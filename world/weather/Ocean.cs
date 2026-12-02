@@ -719,8 +719,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     private Vector2I SurfaceCellAt(Vector2 source)
     {
-        var grid = new Vector2(_grid.SourceParameter(source.X, _surfaceGridCenter.X),
-            _grid.SourceParameter(source.Y, _surfaceGridCenter.Y));
+        var grid = _grid.SourceParameter(source, _surfaceGridCenter);
         var cell = (Vector2I)((grid + Vector2.One) * _grid.HalfIntervals).Floor();
         int last = (int)(2f * _grid.HalfIntervals) - 1;
         return cell.Clamp(Vector2I.Zero, new Vector2I(last, last));
@@ -774,7 +773,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     internal Vector3 GridVertex(Vector2I index)
     {
         var rings = (Vector2)index - Vector2.One * _grid.HalfIntervals;
-        var source = new Vector2(_grid.SourceAxis(rings.X, _surfaceGridCenter.X), _grid.SourceAxis(rings.Y, _surfaceGridCenter.Y));
+        var source = _grid.SourcePoint(rings, _surfaceGridCenter);
         float radius = _grid.Radius(Mathf.Max(Mathf.Abs(rings.X), Mathf.Abs(rings.Y)) / _grid.HalfIntervals);
         float span = _grid.SpanAtRadius(radius);
         float attenuation = _pools.Attenuation(source);

@@ -11,7 +11,9 @@ const float SWELL_HILL_RAMP_INTERVALS = 16.0;
 const float SWELL_HILL_HORIZON_INTERVALS = 9.0;
 const float SWELL_HILL_CELL_M = 22.0;
 const float SWELL_GRID_CORE_RATIO = 0.25;
-const float SWELL_GRID_ANCHOR_FADE_END = 2.0;
+const float SWELL_GRID_AXIS_ANCHOR_END_SCALE = 2.0;
+const float SWELL_GRID_ANCHOR_BLEND_START_CELLS = 16.0;
+const float SWELL_GRID_ANCHOR_BLEND_END_CELLS = 34.0;
 
 struct SwellGridProfile {
 	vec4 ends; // Ring indices at the end of the core, near ramp, hill ramp and constant spacing.
@@ -81,13 +83,18 @@ vec2 swell_grid_point(vec2 uv) {
 vec2 swell_grid_source(vec2 uv) {
 	SwellGridProfile grid = swell_grid_profile();
 	vec2 ring = uv * swell_grid_half_intervals;
-	vec2 local = swell_grid_point(uv, grid);
 	vec2 anchor = floor(voyage_grid_center / swell_grid_cell_m + 0.5);
-	vec2 inner = (anchor + floor(ring) + 0.5) * swell_grid_cell_m;
+	if (max(abs(ring.x), abs(ring.y)) <= grid.ends.x)
+		return (anchor + floor(ring) + 0.5) * swell_grid_cell_m;
+	vec2 local = swell_grid_point(uv, grid);
+	float radius = max(abs(local.x), abs(local.y));
+	float blend_end = grid.radii.x + SWELL_GRID_ANCHOR_BLEND_END_CELLS * swell_grid_cell_m;
+	if (radius >= blend_end) return voyage_grid_center + local;
 	vec2 offset = anchor * swell_grid_cell_m - voyage_grid_center;
-	vec2 weight = 1.0 - smoothstep(grid.radii.x, SWELL_GRID_ANCHOR_FADE_END * grid.radii.x, abs(local));
-	vec2 outer = voyage_grid_center + local + offset * weight;
-	return mix(outer, inner, lessThanEqual(abs(ring), vec2(grid.ends.x)));
+	float blend_start = grid.radii.x + SWELL_GRID_ANCHOR_BLEND_START_CELLS * swell_grid_cell_m;
+	float cross_weight = 1.0 - smoothstep(blend_start, blend_end, radius);
+	vec2 axis_weight = 1.0 - smoothstep(grid.radii.x, SWELL_GRID_AXIS_ANCHOR_END_SCALE * grid.radii.x, abs(local));
+	return voyage_grid_center + local + offset * axis_weight * cross_weight;
 }
 
 float swell_reference_span(float ring, SwellGridProfile grid) {

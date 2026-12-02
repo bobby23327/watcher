@@ -11,9 +11,8 @@ public partial class OceanGridWindingTest : AsyncSceneTest
     private Ocean _sea;
     private ShaderMaterial _water, _probe;
     private SubViewport _field;
-    private Vector2[] _vertices;
+    private Vector2[] _vertices, _sources;
     private OceanSurfaceGrid _grid;
-    private float[] _axisX, _axisZ;
     private Vector2 _center;
     private int _side;
     private float _lowestGpuArea = 1f, _lowestCpuArea = 1f, _largestLimiterDelta;
@@ -53,8 +52,7 @@ public partial class OceanGridWindingTest : AsyncSceneTest
         _water = (ShaderMaterial)_sea.MaterialOverride;
         _side = OceanSurfaceGrid.HillSubdivisions + 2;
         _vertices = new Vector2[_side * _side];
-        _axisX = new float[_side];
-        _axisZ = new float[_side];
+        _sources = new Vector2[_vertices.Length];
         var shader = GD.Load<Shader>("res://tests/ocean_grid_winding.gdshader");
         _field = FoamTransport.CreateField(new(_side, _side), shader, out _probe);
         Root.AddChild(_field);
@@ -73,11 +71,9 @@ public partial class OceanGridWindingTest : AsyncSceneTest
         float intervals = _water.GetShaderParameter("swell_grid_half_intervals").AsSingle();
         float removed = _water.GetShaderParameter("swell_grid_removed_intervals").AsSingle();
         _grid = new OceanSurfaceGrid(intervals, _water.GetShaderParameter("swell_grid_cell_m").AsSingle(), true, removed);
-        for (int i = 0; i < _side; i++)
-        {
-            _axisX[i] = _grid.SourceAxis(i - intervals, _center.X);
-            _axisZ[i] = _grid.SourceAxis(i - intervals, _center.Y);
-        }
+        for (int z = 0; z < _side; z++)
+        for (int x = 0; x < _side; x++)
+            _sources[z * _side + x] = _grid.SourcePoint(new(x - intervals, z - intervals), _center);
     }
 
     private async Task CheckNegativeControl()
@@ -124,7 +120,8 @@ public partial class OceanGridWindingTest : AsyncSceneTest
         for (int x = 0; x < _side; x++)
         {
             Color orbit = image.GetPixel(x, z);
-            _vertices[z * _side + x] = new Vector2(_axisX[x] + orbit.R, _axisZ[z] + orbit.G);
+            int index = z * _side + x;
+            _vertices[index] = _sources[index] + new Vector2(orbit.R, orbit.G);
         }
     }
 
@@ -134,7 +131,7 @@ public partial class OceanGridWindingTest : AsyncSceneTest
         for (int x = 0; x < _side; x++)
         {
             Color sample = raw.GetPixel(x, z);
-            var source = new Vector2(_axisX[x], _axisZ[z]);
+            var source = _sources[z * _side + x];
             var expected = source + _grid.LimitOrbit(source - _center, new(sample.R, sample.G));
             float delta = expected.DistanceTo(_vertices[z * _side + x]);
             if (!float.IsFinite(delta) || delta > LimiterReadbackToleranceMeters)
@@ -170,8 +167,9 @@ public partial class OceanGridWindingTest : AsyncSceneTest
         {
             int i = z * _side + x;
             Vector2 a = _vertices[i], b = _vertices[i + 1], c = _vertices[i + _side], d = _vertices[i + _side + 1];
-            float area = (_axisX[x + 1] - _axisX[x]) * (_axisZ[z + 1] - _axisZ[z]);
-            float first = (b - a).Cross(c - a) / area, second = (c - d).Cross(b - d) / area;
+            Vector2 sa = _sources[i], sb = _sources[i + 1], sc = _sources[i + _side], sd = _sources[i + _side + 1];
+            float first = (b - a).Cross(c - a) / (sb - sa).Cross(sc - sa);
+            float second = (c - d).Cross(b - d) / (sc - sd).Cross(sb - sd);
             minimum = Mathf.Min(minimum, Mathf.Min(first, second));
             if (!(first > floor)) invalid++;
             if (!(second > floor)) invalid++;

@@ -13,7 +13,8 @@ internal readonly struct OceanSurfaceGrid
     private const float CoreEnd = 0.25f, ShelfStart = 0.65f, HorizonStart = 0.76f;
     private const float ShelfSlope = 240f;
     private const float HillRampIntervals = 16f, HillHorizonIntervals = 9f, HillCellMeters = 22f;
-    private const float AnchorFadeEnd = 2f;
+    private const float AxisAnchorEndScale = 2f;
+    private const float AnchorBlendStartCells = 16f, AnchorBlendEndCells = 34f;
     private const int AnchorInverseSteps = 3;
     // Twice the budget stays below one even after the small shortening of edges in the anchor transition.
     private const float OrbitEdgeBudget = 0.45f, OrbitEdgeKnee = 0.30f;
@@ -27,6 +28,8 @@ internal readonly struct OceanSurfaceGrid
     internal bool HillRings { get; }
     internal float RemovedIntervals => _referenceHalfIntervals - HalfIntervals;
     internal float CoreRadius => CellMeters * _coreEnd;
+    private float AnchorBlendStartRadius => CoreRadius + AnchorBlendStartCells * CellMeters;
+    private float AnchorBlendEndRadius => CoreRadius + AnchorBlendEndCells * CellMeters;
 
     internal OceanSurfaceGrid(float halfIntervals, float cellMeters, bool hillRings = false, float removedIntervals = 0f)
     {
@@ -98,30 +101,41 @@ internal readonly struct OceanSurfaceGrid
         return (PreservedRings + compacted) / HalfIntervals;
     }
 
-    internal float SourceAxis(float ring, float center)
+    internal Vector2 SourcePoint(Vector2 rings, Vector2 center)
     {
-        float anchor = AnchorIndex(center);
-        if (Mathf.Abs(ring) <= _coreEnd)
-            return (anchor + Mathf.Floor(ring) + 0.5f) * CellMeters;
-        float radius = Radius(Mathf.Abs(ring) / HalfIntervals);
-        float offset = (anchor * CellMeters - center) * AnchorWeight(radius);
-        return center + Mathf.Sign(ring) * radius + offset;
+        if (SquareRadius(rings) <= _coreEnd)
+            return (AnchorIndex(center) + rings.Floor() + Vector2.One * 0.5f) * CellMeters;
+        var local = new Vector2(SignedRadius(rings.X), SignedRadius(rings.Y));
+        if (SquareRadius(local) >= AnchorBlendEndRadius) return center + local;
+        return center + local + (AnchorIndex(center) * CellMeters - center) * AnchorWeight(local);
     }
 
-    internal float SourceParameter(float source, float center)
+    internal Vector2 SourceParameter(Vector2 source, Vector2 center)
     {
-        float relative = source - center;
-        if (Mathf.Abs(relative) >= AnchorFadeEnd * CoreRadius) return Mathf.Sign(relative) * Parameter(Mathf.Abs(relative));
-        float offset = AnchorIndex(center) * CellMeters - center;
-        float nominal = relative;
-        // The correction is at most half a cell and the transition spans the full core radius.
-        for (int step = 0; step < AnchorInverseSteps; step++) nominal = relative - offset * AnchorWeight(Mathf.Abs(nominal));
-        return Mathf.Sign(nominal) * Parameter(Mathf.Abs(nominal));
+        var relative = source - center;
+        var nominal = relative;
+        if (SquareRadius(relative) < AnchorBlendEndRadius)
+        {
+            var offset = AnchorIndex(center) * CellMeters - center;
+            // Half a cell across this transition makes the inverse iteration a contraction.
+            for (int step = 0; step < AnchorInverseSteps; step++) nominal = relative - offset * AnchorWeight(nominal);
+        }
+        return new(Mathf.Sign(nominal.X) * Parameter(Mathf.Abs(nominal.X)),
+            Mathf.Sign(nominal.Y) * Parameter(Mathf.Abs(nominal.Y)));
     }
 
-    private float AnchorIndex(float center) => Mathf.Floor(center / CellMeters + 0.5f);
+    private Vector2 AnchorIndex(Vector2 center) => (center / CellMeters + Vector2.One * 0.5f).Floor();
+    private float SignedRadius(float ring) => Mathf.Sign(ring) * Radius(Mathf.Abs(ring) / HalfIntervals);
+    private static float SquareRadius(Vector2 point) => Mathf.Max(Mathf.Abs(point.X), Mathf.Abs(point.Y));
 
-    private float AnchorWeight(float radius) => 1f - Mathf.SmoothStep(CoreRadius, AnchorFadeEnd * CoreRadius, radius);
+    private Vector2 AnchorWeight(Vector2 local)
+    {
+        // Keep the near-axis alignment while ending its influence along the full row or column.
+        float cross = 1f - Mathf.SmoothStep(AnchorBlendStartRadius, AnchorBlendEndRadius, SquareRadius(local));
+        float axisEnd = CoreRadius * AxisAnchorEndScale;
+        return cross * new Vector2(1f - Mathf.SmoothStep(CoreRadius, axisEnd, Mathf.Abs(local.X)),
+            1f - Mathf.SmoothStep(CoreRadius, axisEnd, Mathf.Abs(local.Y)));
+    }
 
     private float ReferenceRingAtRadius(float r)
     {

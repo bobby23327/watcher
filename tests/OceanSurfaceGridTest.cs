@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Watcher.Domain.Weather;
 
 public partial class OceanSurfaceGridTest : AsyncSceneTest
 {
@@ -14,6 +15,7 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
     {
         foreach (var profile in GridProfiles()) CheckCurve(profile);
         CheckNearRings();
+        CheckAnchorCrossing();
         float voyageIntervals = (OceanSurfaceGrid.VoyageSubdivisions + 1) * 0.5f;
         var grid = new OceanSurfaceGrid(voyageIntervals, OceanSurfaceGrid.MinimumCellMeters,
             removedIntervals: VoyageHalfIntervals - voyageIntervals);
@@ -21,6 +23,7 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         Require(WaveGain(grid.SpanAtRadius(20f), ChopLength) > 0.85f, "The short chop cannot occupy the boat's approach.");
         Require(WaveGain(grid.SpanAtRadius(120f), ChopLength) == 0f, "The far grid aliases the short chop.");
         CheckSharedWaterline();
+        CheckStormCoastCrossing();
         await CheckFlightContinuity();
         GD.Print("Shore and voyage waterline queries follow the current observer at deck and aerial heights.");
         if (RenderingServer.GetRenderingDevice() != null)
@@ -59,6 +62,29 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
                 Require(Mathf.Abs(compacted - source) < 0.00005f, "Compaction moved an existing near-water vertex.");
             }
             Require(grid.SpanAtRadius(250f) > reference.SpanAtRadius(250f), "The distant grid did not thin.");
+        }
+    }
+
+    private static void CheckAnchorCrossing()
+    {
+        const float CrossingStepCells = 0.002f;
+        foreach (var grid in GridProfiles())
+        {
+            float halfStep = 0.5f * CrossingStepCells * grid.CellMeters;
+            float boundary = 0.5f * grid.CellMeters;
+            var before = new Vector2(boundary - halfStep, 0f);
+            var after = new Vector2(boundary + halfStep, 0f);
+            float outer = grid.CoreRadius + 34f * grid.CellMeters;
+            for (float ring = 0.5f; ring < grid.HalfIntervals; ring++)
+            {
+                float radius = grid.Radius(ring / grid.HalfIntervals);
+                if (radius < outer) continue;
+                if (radius > outer + 8f * grid.CellMeters) break;
+                var rings = new Vector2(0.5f, ring);
+                var shift = grid.SourcePoint(rings, after) - grid.SourcePoint(rings, before);
+                Require(shift.DistanceTo(after - before) < 0.0002f,
+                    $"Crossing the observer grid shifted the outer vertex {rings} by {shift} m.");
+            }
         }
     }
 
@@ -119,6 +145,49 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         sea.SampleRenderedDepths(points, depths);
         Require(Mathf.Abs(sea.SamplePlayerSurfaceHeight(chart) - reference) < 0.0005f &&
             Mathf.Abs(depths[0] - (reference - height)) < 0.0005f, "The cached waterline moved off the camera's triangle.");
+    }
+
+    private void CheckStormCoastCrossing()
+    {
+        const float PeakBearingDegrees = 230f, SettleSeconds = 120f;
+        const float EyeHeight = 3.919519f, SouthShoreZ = 22.3f;
+        var eye = new Camera3D { Position = new(0.05f, EyeHeight, SouthShoreZ) };
+        var sea = OceanWaterline.Ocean.Instantiate<Ocean>();
+        Root.AddChild(eye);
+        eye.MakeCurrent();
+        Root.AddChild(sea);
+        sea.SetProcess(false);
+        sea.EnableVoyage();
+        sea.SetSeaState(Vector2.Right);
+        sea.SetAirVelocity(new HorizontalWind(PeakBearingDegrees, WindReading.MaximumSpeed).Velocity);
+        sea._Process(SettleSeconds);
+        foreach (float phase in new[] { 27.125f, 29.75f, 32.375f, 34.75f })
+        {
+            sea.RestoreVoyageWaveTime(phase);
+            sea._Process(0);
+            RequireStormCrestContinuity(sea, eye);
+        }
+        eye.Free();
+        sea.Free();
+    }
+
+    private static void RequireStormCrestContinuity(Ocean sea, Camera3D eye)
+    {
+        const float HalfCrossingMeters = 0.0002f, MaximumHeightStepMeters = 0.002f;
+        Vector2[] sites = [new(4.799271f, 30.40358f), new(-7.313215f, 49.02123f),
+            new(-8.951237f, 53.92062f), new(-9.749655f, 57.84012f)];
+        float boundary = 0.5f * OceanSurfaceGrid.MinimumCellMeters;
+        var origin = eye.Position;
+        eye.Position = new(boundary - HalfCrossingMeters, origin.Y, origin.Z);
+        sea.UpdateSurfaceObserver(eye);
+        var heights = Array.ConvertAll(sites, sea.SampleRenderedHeight);
+        eye.Position = new(boundary + HalfCrossingMeters, origin.Y, origin.Z);
+        sea.UpdateSurfaceObserver(eye);
+        for (int i = 0; i < sites.Length; i++)
+        {
+            float step = Mathf.Abs(heights[i] - sea.SampleRenderedHeight(sites[i]));
+            Require(step < MaximumHeightStepMeters, $"The frozen storm crest at {sites[i]} jumped {step:F6} m.");
+        }
     }
 
     private async Task CheckFlightContinuity()
