@@ -9,8 +9,15 @@ public partial class Ocean
     private const float LastVisibleHillCellM = 120f;
     private float WindWaveFrequency => HillSurfaceActive ? HillConfig.WaveFreqScale : 1f;
 
-    private Vector3 SurfaceDisplacement(Vector2 source, float span, float attenuation, out Vector4 hill) =>
-        LimitSurfaceOrbit(source, UnrestrictedSurfaceDisplacement(source, span, attenuation, out hill));
+    private Vector3 MeshDisplacement(Vector2 source, float span, float attenuation) =>
+        LimitMeshOrbit(source, UnrestrictedSurfaceDisplacement(source, span, attenuation, out _));
+
+    private Vector3 SimulationDisplacement(Vector2 source, float span, float attenuation)
+    {
+        var wave = UnrestrictedSurfaceDisplacement(source, span, attenuation, out _);
+        var orbit = OceanSurfaceGrid.LimitUniformOrbit(Xz(wave), SimulationWavePitchMeters);
+        return new(orbit.X, wave.Y, orbit.Y);
+    }
 
     private Vector3 UnrestrictedSurfaceDisplacement(Vector2 source, float span, float attenuation, out Vector4 hill)
     {
@@ -28,21 +35,22 @@ public partial class Ocean
         return wave;
     }
 
-    private Vector3 LimitSurfaceOrbit(Vector2 source, Vector3 displacement)
+    private Vector3 LimitMeshOrbit(Vector2 source, Vector3 displacement)
     {
         var orbit = _grid.LimitOrbit(source - _surfaceGridCenter, Xz(displacement));
         return new(orbit.X, displacement.Y, orbit.Y);
     }
 
-    private Vector2 SurfaceOrbitalVelocity(Vector2 source, float span)
+    private Vector2 SimulationOrbitalVelocity(Vector2 source)
     {
         if (HillMacroOnly) return Vector2.Zero;
         float coast = HillControlAt(source);
         float transmission = VoyageWaveTransmissionAt(source);
-        var velocity = SurfaceSpectrum(source, span, coast, true, SampleSeaSurfaceWaves(source, span).ShortDamping) * transmission;
+        float pitch = SimulationWavePitchMeters;
+        var velocity = SurfaceSpectrum(source, pitch, coast, true, SampleSeaSurfaceWaves(source, pitch).ShortDamping) * transmission;
         velocity.X *= _choppiness;
         velocity.Z *= _choppiness;
-        return Xz(HillSurfaceActive ? CoupleWaveToHill(velocity, HillAtFootprint(source, span) * transmission, coast) : velocity);
+        return Xz(HillSurfaceActive ? CoupleWaveToHill(velocity, HillAtFootprint(source, pitch) * transmission, coast) : velocity);
     }
 
     private Vector4 HillAtFootprint(Vector2 source, float span)

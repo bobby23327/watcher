@@ -175,14 +175,14 @@ public partial class Ocean
     {
         // Match the Eulerian shoreline probe. The reservoir only receives water carried in by the incident wave.
         float attenuation = _pools.Attenuation(_backwashColumns[site]);
-        var orbit = SurfaceDisplacement(point, ShoreBackwashField.SpacingM, attenuation, out _);
+        var orbit = SimulationDisplacement(point, ShoreBackwashField.SpacingM, attenuation);
         if (_choppiness > 0f || HillSurfaceActive)
         {
             var source = point - Xz(orbit);
             if (source != point)
             {
                 attenuation = _pools.Attenuation(source);
-                orbit = SurfaceDisplacement(source, ShoreBackwashField.SpacingM, attenuation, out _);
+                orbit = SimulationDisplacement(source, ShoreBackwashField.SpacingM, attenuation);
             }
         }
         return IncidentParcelHeight(point, orbit.Y, attenuation);
