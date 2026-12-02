@@ -26,6 +26,7 @@ internal sealed class BoatBuoyancy
     private readonly BoatWavePreview _preview;
     private readonly BoatBowImpact _bowImpact = new();
     private readonly float _bowProbeZ;
+    private readonly float _gravity;
     private readonly float _pressurePerMeter;
     private readonly float _baseYawInertia;
     private readonly Vector3 _baseCenterOfMass;
@@ -37,6 +38,7 @@ internal sealed class BoatBuoyancy
     internal float YawInertia { get; private set; }
     internal Vector3 AddedInertia { get; private set; }
     internal float AddedDraft { get; private set; }
+    internal float BowWaveLoad { get; private set; }
     internal BoatSlam Strike => _bowImpact.Strike;
 
     internal BoatBuoyancy(Vector4[] probes, float gravity)
@@ -49,6 +51,7 @@ internal sealed class BoatBuoyancy
         _surface = new BoatSurfaceSample[probes.Length];
         _riseRates = new float[probes.Length];
         _localLeads = new float[probes.Length];
+        _gravity = gravity;
         _pressurePerMeter = SeawaterDensity * gravity;
         _waterplaneArea = area;
         Mass = BaseMass = volume * SeawaterDensity;
@@ -94,6 +97,7 @@ internal sealed class BoatBuoyancy
     internal void ResetWavePrediction()
     {
         _hasWaveHistory = false;
+        BowWaveLoad = 0f;
         _preview.Reset();
         _bowImpact.Reset();
     }
@@ -109,6 +113,7 @@ internal sealed class BoatBuoyancy
         }
         else ObserveSurface(pose, surfaceHeight, planingBlend, delta);
         var (lift, torque) = EvaluateProbes(pose, velocity.Y, spin, sharedHeight, planingPressure);
+        BowWaveLoad = _preview.ApproachingBowFace * Mathf.Clamp(lift / (Mass * _gravity), 0f, 1f);
         if (sharedHeight.HasValue) return (Vector3.Up * lift, torque);
         var (impactLift, impactMoment) = _bowImpact.Resolve(pose, CenterOfMass, Mass, delta);
         return (Vector3.Up * (lift + impactLift), torque + impactMoment);

@@ -255,7 +255,8 @@ public partial class SurveyBoat : RigidBody3D
         float cruiseFraction = HullCruiseFraction * _propeller.CruiseFraction;
         var drive = BoatDrive.Forces(relative, forward, input.Y, ShaftLoad, PlaningBlend, _buoyancy.BaseMass,
             cruiseFraction, _offshoreKelpDensity * _propeller.Grip);
-        Vector2 force = drive.Net + windForce;
+        float waveResistance = BoatDrive.BowWaveResistance(AheadThroughWaterSpeed, _buoyancy.BowWaveLoad, Mass);
+        Vector2 force = drive.Net + windForce - forward * waveResistance;
         Vector2 travel = (velocity + force * (delta / Mass)) * delta;
         float steering = Mooring == BoatMooring.TiedToBuoy ? 0f :
             (BoatDrive.YawRate(AheadThroughWaterSpeed, input, _propeller.Grip) - yawRate) * (RudderResponse * _buoyancy.YawInertia);
