@@ -1,0 +1,63 @@
+# D3D12 着色器烘焙自检
+
+Windows Voyage 图形导出用 Shader Baker 将中间着色器写入 PCK。正式运行还可能生成导出时未遇到的材质变体。按受影响的玩家路线查找新写入的 D3D12 ShaderRD 缓存，并把需要的变体补进同一构建。最终图形与计算管线在玩家机器上由驱动创建，首绘耗时单独验收。 [发行开场与计时](performance.md#release-正式开场)
+
+## 判断是否需要检查
+
+- 检查本次差异、未跟踪资源和调用方。新增或改变着色器、着色器包含文件、运行时创建的材质、粒子处理材质、合成通道、视口或渲染配置时，找出它们在 Release 的首次使用点。新模型沿用现有着色器时，也检查它是否第一次启用新的材质或渲染组合。
+- 按玩家实际进入的位置选用例。普通港湾开场用 `release-boot-harbour-1080p`。影响塔区或外海续档时，加测 `release-boot-summit` 或 `release-boot-offshore`。航行或区域流送用实际到达该内容的路线，确认镜头、天气、画质和输入确实触发它。 [Release 用例清单](../../tests/playthrough_audit.json) · [旧岛缓存流程](performance.md#旧岛接近的发行缓存)
+- 显示状态和首绘时序分别提供线索。新写出的 `*.d3d12.cache` 记录 ShaderRD 缓存缺项；时间线上的管线创建指向驱动首用。直接以 `RenderingDevice` 创建的着色器也要检查编译和管线耗时，其耗时可能出现在空的 ShaderRD 缓存目录之外。 [引擎计时接入](../../tools/native_startup/README.md) · [计算管线准备](../../game/StartupComputePreparation.cs)
+
+## 图形导出和捕获
+
+以下以 1080p 港湾为例，从要验证的 worktree 根目录执行。每个构建选用新的输出目录，按正式预设生成发行包。首次使用自定义模板时，先按发行模板流程准备。Shader Baker 需要图形导出。 [模板构建](../../tools/native_startup/README.md#正式发行模板) · [导出预设](../../export_presets.cfg)
+
+```powershell
+$review = '.godot/shader-bake-review'
+$release = Join-Path $review 'release'
+$capture = Join-Path $review 'harbour-capture'
+$bundled = Join-Path $review 'bundled-release'
+$case = 'release-boot-harbour-1080p'
+
+New-Item -ItemType Directory -Path $release -ErrorAction Stop | Out-Null
+& .\tools\godot.ps1 --rendering-driver d3d12 --export-release 'Windows Voyage' "$release/watcher.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Windows Voyage export failed.' }
+
+$captureOptions = @{ ReleaseDirectory = $release; Id = $case; OutputDirectory = $capture; ObserveHost = $true }
+& .\tools\capture_opening_shader_cache.ps1 @captureOptions
+$record = Get-Content -Encoding UTF8 -Raw "$capture/shader-cache-capture.json" | ConvertFrom-Json
+$record.containers | Group-Object { ($_.path -split '/')[0] } | Select-Object Name, Count
+```
+
+捕获工具用独立的应用目录运行正式入口，并记录 EXE、PCK、托管程序集和缓存的构建身份。核对用例完成、目标内容确实出现，以及输入通过。目标工况产生新缓存组时，将这批缓存补进同一构建。目标工况已覆盖且未产生新组时，记录检查结果并保留图形烘焙包。 [捕获工具](../../tools/capture_opening_shader_cache.ps1)
+
+```powershell
+if ($record.containers.Count -gt 0) {
+    $cache = "$capture/release-profile/APPDATA/Godot/app_userdata/watcher/shader_cache"
+    $bundleOptions = @{ ReleaseDirectory = $release; ShaderCacheDirectory = $cache; OutputDirectory = $bundled }
+    & .\tools\bundle_opening_shader_cache.ps1 @bundleOptions
+}
+```
+
+单路线验证可以使用上面的原始缓存输入。多路线正式合包时，在同一份源包上为每个用例生成 `shader-cache-capture.json`，再按发行指南用 `-CaptureManifest` 和 `-BaselineReleaseDirectory` 合并。该入口校验包身份、缓存哈希和发行体积预算，并要求保留旧岛覆盖。游戏着色器或引擎更新后从更新后的包重新捕获。 [多路线合包](performance.md#release-正式开场) · [打包工具](../../tools/bundle_opening_shader_cache.ps1)
+
+## 回归
+
+用补齐包和新的应用目录复跑相同用例。保持系统驱动缓存并记录口径，锁定 D3D12、画质、存档、天气、镜头、分辨率和限帧状态。比较启动耗时时，按 A1、B1、B2、A2 运行，A 为原图形导出包，B 为只补齐 ShaderRD 缓存的包。 [采样规约](performance-rules.md#采样与可比性) · [开场配对](../../tools/measure_opening_pair.ps1)
+
+```powershell
+$verify = Join-Path $review 'harbour-verify'
+$auditOptions = @{
+    Id = $case
+    ReleaseExecutable = Join-Path $bundled 'watcher.exe'
+    OutputDirectory = $verify
+    ObserveHost = $true
+}
+& .\tests\run_playthrough_audit.ps1 @auditOptions
+if ($LASTEXITCODE -ne 0) { throw 'Bundled release audit failed.' }
+Get-ChildItem "$verify/release-profile/APPDATA/Godot/app_userdata/watcher/shader_cache" -Recurse -Filter '*.d3d12.cache'
+```
+
+- 核对补齐包中目标缓存组已命中。检查新应用目录剩余的 `*.d3d12.cache`，发现目标工况还有缺项时用同构建继续捕获、补齐和复跑。
+- 分段记录 `cloud_warmup_ready` 到 `patrol_assembled`、`patrol_assembled` 到 `opening_waterline_frame_drawn`、`player_pre_draw` 到 `player_frame_drawn`。同时保留从启动到玩家首绘、实际移动或操船的时间。前三段分别覆盖场景准备、落位及辅助视口、玩家视口首绘。 [开场时序](../../game/Main.Opening.cs) · [输入探针](../../tests/ReleaseStartupControlTiming.cs)
+- 记录新增缓存组数、PCK 和发行目录体积变化、首用长帧、通过的功能断言及日志路径。按实际工况检查画面和首次交互。若仍慢，用编译和管线计时区分缺失变体、驱动首次创建与其他开销。 [交付记录](performance-rules.md#agent-交付记录)
