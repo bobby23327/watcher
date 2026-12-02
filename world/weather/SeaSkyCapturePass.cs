@@ -1,4 +1,5 @@
 using Godot;
+using System;
 using System.Linq;
 
 internal sealed class SeaSkyCapturePass
@@ -22,11 +23,14 @@ internal sealed class SeaSkyCapturePass
     internal SeaSkyCapturePass(ShaderMaterial source, int side)
     {
         _source = source;
-        Material = new ShaderMaterial { Shader = GD.Load<Shader>(CaptureShader) };
+        Material = new ShaderMaterial { Shader = LoadShader() };
         _inputs = Material.Shader.GetShaderUniformList().Select(input => input.AsGodotDictionary()["name"].AsStringName())
             .Where(name => name != Observer && name != Side).ToArray();
         Material.SetShaderParameter(Side, (float)side);
     }
+
+    internal static Shader LoadShader() => GD.Load<Shader>(CaptureShader)
+        ?? throw new InvalidOperationException("The sea sky capture shader is missing.");
 
     internal void CopyFromSky(Vector3 observer)
     {

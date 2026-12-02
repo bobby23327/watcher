@@ -95,6 +95,8 @@ GPU 回放使用接近水平的夜间掠视和白天混合云层两种机位。
 
 正式巡视开场在读取场景依赖时准备云追踪的驱动着色器和计算管线。加载页等到设备所支持的历史纹理格式下，有多重采样和单样本深度的两套追踪都可用，再交出场景。玩家视口或平面倒影首次使用时接管对应程序；合成管线从实际颜色附件创建。直接打开场景时按实际视口准备。开场审计的 `--render-stages` 分别记录原生字节码生成、着色器对象、计算和合成管线耗时。[启动预备](../../world/weather/cloud_rendering/CloudStartupWarmup.cs) · [视口资源](../../world/weather/cloud_rendering/CloudRenderGpu.cs)
 
+D3D12 正式开场在首张加载画面后提交一次岸边泡沫和海面天空方向图绘制，与后台场景读取并行。两次离屏绘制共用正式画面的着色器资源和 HDR 视口配置。加载阶段完成后释放这两个临时目标，由实时天气和海浪继续发布正式纹理。[Canvas 管线准备](../../world/weather/OpeningWeatherWarmup.cs) · [正式首用管线回归](../../tests/OpeningWeatherWarmupTest.cs)
+
 ```powershell
 & .\tools\godot.ps1 --rendering-driver vulkan --resolution 320x180 --audio-driver Dummy --script res://world/weather/cloud_rendering/authoring/BakeCloudShaders.cs
 & .\tools\validate.ps1 -Step CloudShaders
