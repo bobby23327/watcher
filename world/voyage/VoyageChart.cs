@@ -169,12 +169,15 @@ public sealed class VoyageChart
         ValidateScene(coast.CollisionAndTerrain, coast.Id);
         if (coast.Facilities.Length != 0) ValidateScene(coast.Facilities, coast.Id);
         if (coast.Proxy.Length != 0) ValidateScene(coast.Proxy, coast.Id);
+        if (coast.VisualLod is not { } profile) return;
+        profile.Validate(coast.Id, coast.Proxy);
+        ValidateScene(profile.MiddleScene, coast.Id);
     }
 
     private static void ValidateScene(string path, string id)
     {
         if (!path.StartsWith("res://", StringComparison.Ordinal) ||
-            !path.EndsWith(".tscn", StringComparison.Ordinal) || !ResourceLoader.Exists(path, "PackedScene"))
+            Path.GetExtension(path) is not (".tscn" or ".scn") || !ResourceLoader.Exists(path, "PackedScene"))
             throw new InvalidDataException($"Coast '{id}' has an unavailable scene: '{path}'.");
     }
 

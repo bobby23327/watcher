@@ -61,6 +61,7 @@ public partial class VoyageStreaming : Node3D
     {
         var tree = GetTree();
         foreach (var slot in _working) slot.LeaveTree(tree);
+        _lastHlodView = null;
     }
 
     public void Configure(VoyageChart chart)
@@ -69,13 +70,18 @@ public partial class VoyageStreaming : Node3D
         if (_chart != null) throw new InvalidOperationException("The voyage streamer is configured once.");
         _chart = chart;
         foreach (var coast in chart.Coasts)
-            _coasts.Add(coast, new CoastSlots(coast));
+        {
+            var slots = new CoastSlots(coast, coast.Id == chart.HomeBerth.Id);
+            _coasts.Add(coast, slots);
+            RegisterHlod(slots);
+        }
     }
 
     public void SetOrigin(Vector2 origin)
     {
         if (!origin.IsFinite()) throw new ArgumentOutOfRangeException(nameof(origin));
         if (_origin == origin) return;
+        ShiftCachedHlodView(_origin - origin);
         _origin = origin;
         foreach (var slot in _working) slot.Rebase(origin);
     }
@@ -110,6 +116,7 @@ public partial class VoyageStreaming : Node3D
         if (HasMoved(_focus, playerGlobal, RefreshMovement) || HasMoved(_prediction, predictedGlobal, RefreshMovement))
             RefreshNear(playerGlobal, predictedGlobal);
         if (streamHorizon && HasMoved(_proxyFocus, playerGlobal, ProxyRefreshMovement)) RefreshProxies(playerGlobal);
+        RefreshMiddleProxies(playerGlobal, predictedGlobal);
         int reading = PollReading();
         ProcessOneChange();
         BeginReads(reading, started);
@@ -283,6 +290,7 @@ public partial class VoyageStreaming : Node3D
         {
             if ((!slot.WantsRead && slot.HasAsset) || (!slot.WantsEntry && slot.HasScene))
             {
+                if (HoldNearForHlod(slot)) continue;
                 long started = Stopwatch.GetTimestamp();
                 Release(slot);
                 _peakReleaseMillis = Math.Max(_peakReleaseMillis, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
@@ -355,9 +363,9 @@ public partial class VoyageStreaming : Node3D
 
     private void UpdateVisibility()
     {
-        foreach (var coast in _trackedNear) _coasts[coast].UpdateProxy();
+        foreach (var coast in _trackedNear) UpdateFallbackVisibility(_coasts[coast]);
         foreach (var coast in _proxies)
-            if (!_trackedNear.Contains(coast)) _coasts[coast].UpdateProxy();
+            if (!_trackedNear.Contains(coast)) UpdateFallbackVisibility(_coasts[coast]);
     }
 
     private void CaptureMetrics(long started)
@@ -382,7 +390,7 @@ public partial class VoyageStreaming : Node3D
 
     private readonly record struct ProxyCandidate(VoyageCoastDefinition Coast, float Distance, float Rank);
 
-    private sealed class CoastSlots
+    private sealed partial class CoastSlots
     {
         public const float FacilitiesPriorityOffset = 48f;
         public VoyageSceneSlot Terrain { get; }
@@ -391,28 +399,41 @@ public partial class VoyageStreaming : Node3D
         public bool IsReady => Terrain.Available && (Facilities?.Available ?? true);
         public string Failure => Terrain.Failure.Length > 0 ? Terrain.Failure : Facilities?.Failure ?? "";
 
-        public CoastSlots(VoyageCoastDefinition coast)
+        public CoastSlots(VoyageCoastDefinition coast, bool home)
         {
+            Coast = coast;
+            IsHome = home;
             Terrain = new(coast.CollisionAndTerrain, coast.Center, VoyageSceneSlot.Layer.Near);
             if (coast.Facilities.Length > 0) Facilities = new(coast.Facilities, coast.Center, VoyageSceneSlot.Layer.Near);
+            ConfigureHlod();
             if (coast.Proxy.Length == 0) return;
-            Proxy = new(coast.Proxy, coast.Center, VoyageSceneSlot.Layer.Proxy);
-            Terrain.Show = false;
-            if (Facilities != null) Facilities.Show = false;
+            var tier = Hlod == null ? IslandVisualTier.None : IslandVisualTier.Far;
+            Proxy = new(coast.Proxy, coast.Center, VoyageSceneSlot.Layer.Proxy, tier);
+            Proxy.Show = Hlod == null;
+            SetNearVisibility(home && Hlod != null);
         }
 
         public void UpdateProxy()
         {
             if (Proxy == null) return;
-            bool showNear = IsReady;
-            Terrain.Show = showNear;
+            SetNearVisibility((IsHome && Hlod != null) || IsReady);
+            SetFarVisible(!IsReady);
+        }
+
+        private void SetNearVisibility(bool show)
+        {
+            Terrain.Show = show;
             Terrain.ApplyVisibility();
             if (Facilities != null)
             {
-                Facilities.Show = showNear;
+                Facilities.Show = show;
                 Facilities.ApplyVisibility();
             }
-            Proxy.Show = !showNear;
+        }
+
+        private void SetFarVisible(bool show)
+        {
+            Proxy.Show = show;
             Proxy.ApplyVisibility();
         }
     }

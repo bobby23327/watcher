@@ -17,7 +17,8 @@ public partial class VoyageCoastDefinition : Resource
     [Export] public Vector3 Landing { get; set; }
     [Export] public Vector3 Mooring { get; set; }
     [Export] public float Heading { get; set; }
-    [Export(PropertyHint.File, "*.tscn")] public string Proxy { get; set; } = "";
+    [Export(PropertyHint.File, "*.tscn,*.scn")] public string Proxy { get; set; } = "";
+    [Export] public IslandHlodProfile VisualLod { get; set; }
     [Export(PropertyHint.File, "*.tscn")] public string CollisionAndTerrain { get; set; } = "";
     [Export(PropertyHint.File, "*.tscn")] public string Facilities { get; set; } = "";
 }

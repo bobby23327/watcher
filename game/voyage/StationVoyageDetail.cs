@@ -47,6 +47,9 @@ internal sealed class StationVoyageDetail : IDisposable
 
     public void Dispose() => _station.RegionActorAdded -= TrackRegion;
 
+    internal static bool IsInsideSuspensionRange(Vector2 playerGlobal) =>
+        playerGlobal.LengthSquared() <= SuspendDistance * SuspendDistance;
+
     internal void Update(Vector2 playerGlobal, bool atHelm)
     {
         float range = _near ? SuspendDistance : ReturnDistance;

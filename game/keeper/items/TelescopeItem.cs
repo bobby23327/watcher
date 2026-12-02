@@ -9,7 +9,7 @@ public enum TelescopeFilter { Clear, Polarized }
 public partial class TelescopeItem : HandheldItem, IKeeperCarryPose, IKeeperItemInput
 {
     private const float RaiseSeconds = .3f, RingTurnSeconds = .18f;
-    private const float RaisedMagnification = 6f;
+    internal const float RaisedMagnification = 6f;
     // Past this point the eyecap is inside the lens near plane; the eyepiece view stands in for the tube.
     private const float SeatedAtEye = .72f;
     private const uint WorldLayer = 1u, HeadLayer = 1u << 17;

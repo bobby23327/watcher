@@ -40,6 +40,7 @@
 | 海上读档到油门响应 | [WatchOffshoreResumeTest.cs](../../tests/WatchOffshoreResumeTest.cs) 经正式入口恢复外海驾驶存档，记录落位、首次提交、首个可操作画面和实际 W 油门响应。用 `-- --render-stages --observe-stream` 查看首帧渲染阶段和随后十秒的分批流送，`--quay` 用相同画质采港湾对照。[海上读档实测](../tasks/open-water-startup-2026-11-28.md) |
 | 常态走路、静海、暴雨整帧与尾部 | [PatrolFrameAudit.gd](../../tests/PatrolFrameAudit.gd) 保存帧和事件；用 [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) 做 A1/B1/B2/A2 对照，或用 [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1) 重算样本。[帧时审计](../tasks/performance-audit-2026-11-25.md) · [1× 行走尾部](../tasks/walk-tail-summary-2026-11-25.md) |
 | 群岛航行 1080p60 全程与固定机位 | Release 导出包 `-- voyage-replay`（含 `probe`、`look-ashore`、`audit`、`without-paint`），详见[群岛航行回归](voyage.md#回归) · [航行性能实录](../tasks/voyage-north-reach.md) |
+| 岛屿 HLOD 的绘制增量、举镜与首次交接 | [三岛 HLOD 回放](#三岛-hlod-回放) 分档记录全局绘制调用、主视口可见与阴影、图元和整帧墙钟。 |
 | 384 与 512 米涌浪域 | [外海涌浪域回放](#外海涌浪域回放)覆盖灯塔铁廊与工作艇舵位，记录配对画面和整帧时序。 |
 | 20× 暴雨、卷浪提交与物理追帧 | [RealTimeStormCrestGate.gd](../../tests/RealTimeStormCrestGate.gd) 按墙钟验证卷浪与泡沫连续性。[卷浪验收](../tasks/crest-continuity-2026-11-25.md) · [388 件岸物](../tasks/shore-physics-2026-11-25.md) |
 | FFT 耗时、托管分配和快照一致性 | [FFT 数值回归](coast.md#回归) · [快照复用验收](../tasks/fft-snapshot-buffer-2026-11-25.md) · [双级海谱分项测量](../tasks/perf-simulation-nov26.md) |
@@ -102,6 +103,19 @@ if ($LASTEXITCODE -ne 0) { throw 'Legacy handoff did not complete.' }
 & .\tools\bundle_opening_shader_cache.ps1 -ReleaseDirectory $release -ShaderCacheDirectory "$audit/release-profile/APPDATA/Godot/app_userdata/watcher/shader_cache" -OutputDirectory $ready
 & .\tests\run_playthrough_audit.ps1 -Id release-legacy-handoff -OutputDirectory .godot/legacy-release-verify -ReleaseExecutable (Resolve-Path "$ready/watcher.exe") -ObserveHost
 ```
+
+### 三岛 HLOD 回放
+
+使用 Windows Voyage Release、Forward+ D3D12 和默认画质，以原生 1080p 和 1440p 复查三岛的 1×、6× 固定机位。回望 WATCH 的机位在旧双岛岸外。脚本保存原始逐帧数据、截图、相机与画质元数据。稳态计时之后，用同一机位成对隐藏单岛代理的画面网格和标记，测该岛对 F2 全局绘制调用的增量。稳定的反射遮挡继续参与渲染。远景预算 25 次，中景 80 次，中远交接 105 次。[回放脚本](../../tests/run_island_hlod_audit.ps1)
+
+```powershell
+& .\tests\run_island_hlod_audit.ps1 -Executable .godot/voyage-export/watcher.exe -OutputDirectory .godot/hlod-1080 -ObserveHost
+& .\tests\run_island_hlod_audit.ps1 -Executable .godot/voyage-export/watcher.exe -OutputDirectory .godot/hlod-1440 -Resolution 2560x1440 -ObserveHost
+& .\tests\run_island_hlod_audit.ps1 -Executable .godot/voyage-export/watcher.exe -OutputDirectory .godot/hlod-handoff -Suite handoff
+& .\tests\run_island_hlod_audit.ps1 -Executable .godot/voyage-export/watcher.exe -OutputDirectory .godot/hlod-weather -Suite weather
+```
+
+交接回放用固定步进观察覆盖率反转、岸区接近和碰撞就绪。固定镜头直接设置 6× 投影，实际举镜输入另用望远镜回归。对照基线应构建相同回放代码，用 `-BaselineExecutable` 和 `-CandidateExecutable` 按 A1、B1、B2、A2 运行。分开保留冷、热缓存结果。海上续档沿用独立的实际输入回归。[望远镜回归](../../tests/KeeperTelescopeTest.cs) · [海上续档回归](../../tests/WatchOffshoreResumeTest.cs)
 
 ### 复测必记口径
 
