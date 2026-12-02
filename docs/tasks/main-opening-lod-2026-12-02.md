@@ -107,3 +107,18 @@ New-Item -ItemType Directory -Path .godot/voyage-export -Force | Out-Null
 & .\tests\run_playthrough_audit.ps1 -Id release-boot-input `
     -ReleaseExecutable .godot/voyage-export/watcher.exe -OutputDirectory .godot/startup-input-a1
 ```
+
+## 分支整合后的发行入口验证
+
+基于 `e7e51b06` 整合灯塔外观、开场落位、天气管线准备和发行审计，保留首发设置、物资续档、三岛 HLOD 及 WATCH 门廊水洼移除。在 RTX 4060 上运行 Windows Voyage Release，使用 Forward+ D3D12、原生 1080p、2× MSAA、关闭垂直同步。三个首轮分别创建应用缓存，系统驱动缓存沿用。塔区复跑使用本轮塔区应用缓存。
+
+| 工况 | 进程启动至首绘 | 首次实际输入 | 首 15 秒 P99 / 最长帧 | 退出 |
+| --- | ---: | --- | ---: | --- |
+| 港湾，冷 | 75.71 s | 走动、登船 | 28.15 / 188.86 ms | 0 |
+| 塔区，冷 | 109.11 s | 续档后走动 | 185.17 / 3,769.71 ms | 采样后原生访问冲突 |
+| 外海，冷 | 129.34 s | 续档后实际操船 | 169.51 / 4,200.55 ms | 0 |
+| 塔区，热复跑 | 59.62 s | 续档后走动 | 147.57 / 3,819.09 ms | 0 |
+
+三个落点的输入均通过。塔区首轮退出报告 `0xC0000005`，复跑正常退出，崩溃原因待查。性能对比数据不足，本轮只有集成版的独立采样。
+
+原始证据在集成工作树的 `.godot/opening-integration-release-verified/` 和 `.godot/opening-integration-release-summit-retry/`。运行 [正式入口审计](../../tests/run_playthrough_audit.ps1) 时选取 `release-boot-harbour-1080p`、`release-boot-summit` 和 `release-boot-offshore`。补齐发行程序集时使用本次集成源码、`ExportRelease` 配置及同版本的本地 Windows x64 .NET 运行时包。

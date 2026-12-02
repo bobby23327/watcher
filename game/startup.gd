@@ -6,6 +6,8 @@ const OFFSHORE_SWELL_REPLAY_ARGUMENT := "offshore-swell-replay"
 const OFFSHORE_SWELL_REPLAY_SCENE := "res://tests/offshore_swell_replay.tscn"
 const PATROL_SCENE := "res://game/main.tscn"
 const OPENING_ASSETS := "res://game/opening_assets.tscn"
+const VOYAGE_CHART := "res://world/voyage/north_reach.tres"
+const VOYAGE_OPENING_SCRIPT := "res://game/voyage/VoyageOpeningPlan.cs"
 const OPENING_AUDIT_ARGUMENT := "--watch-opening-audit"
 const OPENING_AUDIT_SCRIPT := "res://tests/StartupTimingProbe.gd"
 const CLOUD_WARMUP_SCRIPT := "res://world/weather/cloud_rendering/CloudStartupWarmup.cs"
@@ -28,58 +30,63 @@ var preparing: bool:
 	get: return load_stage == LoadStage.PREPARING
 var loading_path: String
 var opening_audit := false
-var opening_timing := false
+var trace_opening := false
 var cloud_warmup: Node
+var voyage_plan: Node
+var chart_pending := false
+var patrol_asset: PackedScene
+var landing_requests: Dictionary[StringName, String] = {}
+var landing_assets: Dictionary[StringName, PackedScene] = {}
 
 func _ready() -> void:
 	var arguments := OS.get_cmdline_user_args()
-	select_destination(arguments)
+	select_entry(arguments)
 	opening_audit = patrol_scene == PATROL_SCENE and arguments.has(OPENING_AUDIT_ARGUMENT)
 	var control_timing := patrol_scene == PATROL_SCENE and arguments.has(STARTUP_CONTROL_TIMING_ARGUMENT)
-	opening_timing = opening_audit or control_timing
-	trace_opening_phase("startup_ready")
-	if opening_audit and not attach_opening_audit():
-		fail("Cannot attach the formal patrol opening audit.")
-		return
-	if not opening_audit and control_timing and not attach_startup_control_timing():
+	trace_opening = opening_audit or control_timing
+	mark_phase("startup_ready")
+	if not attach_timing_probes(control_timing):
 		fail("Cannot attach the formal patrol startup timing probe.")
 		return
-	if request_opening():
-		begin_setup(opening_audit or control_timing)
+	loading_path = OPENING_ASSETS if patrol_scene == PATROL_SCENE else patrol_scene
+	if not request(loading_path, "PackedScene"):
+		return
+	if patrol_scene == PATROL_SCENE and not prepare_voyage_entry():
+		return
+	mark_phase("opening_assets_requested")
+	begin_setup(trace_opening)
 
-func select_destination(arguments: PackedStringArray) -> void:
+func select_entry(arguments: PackedStringArray) -> void:
 	if not arguments.is_empty() and arguments[0] == OFFSHORE_SWELL_REPLAY_ARGUMENT:
 		patrol_scene = OFFSHORE_SWELL_REPLAY_SCENE
 	elif arguments.has(VOYAGE_REPLAY_ARGUMENT):
 		patrol_scene = VOYAGE_REPLAY_SCENE
 
-func request_opening() -> bool:
-	# Use one resource load so shared material and shader dependencies load once.
-	loading_path = OPENING_ASSETS if patrol_scene == PATROL_SCENE else patrol_scene
-	if patrol_scene == PATROL_SCENE and RenderingServer.get_rendering_device() != null:
+func attach_timing_probes(control_timing: bool) -> bool:
+	if opening_audit:
+		return attach_probe(load(OPENING_AUDIT_SCRIPT) as GDScript)
+	elif control_timing:
+		return attach_probe(load(STARTUP_CONTROL_TIMING_SCRIPT) as CSharpScript)
+	return true
+
+func prepare_voyage_entry() -> bool:
+	if not request(VOYAGE_CHART, "Resource"):
+		return false
+	chart_pending = true
+	if RenderingServer.get_rendering_device() != null:
 		var warmup_error := begin_cloud_warmup()
 		if warmup_error != OK:
 			fail("Cannot start cloud pipeline preparation (%s)." % error_string(warmup_error))
 			return false
-	var error := ResourceLoader.load_threaded_request(loading_path, "PackedScene")
-	if error == OK:
-		trace_opening_phase("opening_assets_requested")
-		return true
-	fail("Cannot request %s (%s)." % [loading_path, error_string(error)])
-	return false
-
-func attach_opening_audit() -> bool:
-	var script := load(OPENING_AUDIT_SCRIPT) as GDScript
-	if script == null:
-		return false
-	var probe := script.new() as Node
-	if probe == null:
-		return false
-	get_tree().root.add_child.call_deferred(probe)
 	return true
 
-func attach_startup_control_timing() -> bool:
-	var script := load(STARTUP_CONTROL_TIMING_SCRIPT) as CSharpScript
+func request(path: String, type: String) -> bool:
+	var error := ResourceLoader.load_threaded_request(path, type)
+	if error != OK:
+		fail("Cannot request %s (%s)." % [path, error_string(error)])
+	return error == OK
+
+func attach_probe(script: Script) -> bool:
 	if script == null:
 		return false
 	var probe := script.new() as Node
@@ -95,8 +102,22 @@ func begin_cloud_warmup() -> Error:
 	cloud_warmup = script.new() as Node
 	if cloud_warmup == null:
 		return ERR_CANT_CREATE
+	cloud_warmup.EnableOpeningWeatherPreparation()
 	get_tree().root.add_child.call_deferred(cloud_warmup)
 	return OK
+
+func _process(_delta: float) -> void:
+	if load_stage == LoadStage.PREPARING:
+		open_ready_patrol()
+		return
+	if load_stage == LoadStage.READING and poll_chart() and poll_assets():
+		load_stage = LoadStage.LOADED
+		mark_phase("opening_assets_ready")
+	if load_stage == LoadStage.LOADED and not setup_pending:
+		# Present the assembly stage before the scene tree and renderer take the main thread.
+		status_label.text = "UI_STARTUP_ASSEMBLING"
+		progress_bar.value = progress_bar.max_value
+		load_stage = LoadStage.PREPARING
 
 func begin_setup(timing_requested: bool) -> void:
 	var error := setup.connect(&"Completed", finish_setup, CONNECT_ONE_SHOT)
@@ -116,27 +137,59 @@ func finish_setup() -> void:
 	setup_pending = false
 	loading.show()
 
-func _process(_delta: float) -> void:
-	if preparing:
-		open_ready_patrol()
-		return
-	if load_stage == LoadStage.READING:
-		poll_patrol_request()
-	if load_stage == LoadStage.LOADED and not setup_pending:
-		# Present the assembly stage before the scene tree and renderer take the main thread.
-		status_label.text = "UI_STARTUP_ASSEMBLING"
-		progress_bar.value = progress_bar.max_value
-		load_stage = LoadStage.PREPARING
-
-func poll_patrol_request() -> void:
-	match ResourceLoader.load_threaded_get_status(loading_path, progress):
+func poll_chart() -> bool:
+	if not chart_pending:
+		return true
+	match ResourceLoader.load_threaded_get_status(VOYAGE_CHART):
 		ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			progress_bar.value = progress[0]
+			return false
 		ResourceLoader.THREAD_LOAD_LOADED:
-			trace_opening_phase("opening_assets_ready")
-			load_stage = LoadStage.LOADED
+			chart_pending = false
+			return prepare_landing(ResourceLoader.load_threaded_get(VOYAGE_CHART))
 		_:
-			fail("Failed to load patrol scene %s." % loading_path)
+			fail("Failed to load the voyage chart.")
+			return false
+
+func prepare_landing(chart: Resource) -> bool:
+	var script := load(VOYAGE_OPENING_SCRIPT) as CSharpScript
+	if script == null:
+		fail("Cannot load the voyage opening planner.")
+		return false
+	voyage_plan = script.new() as Node
+	if voyage_plan == null or not voyage_plan.PrepareChart(chart):
+		fail("Cannot prepare the opening voyage from the installed chart.")
+		return false
+	mark_phase("voyage_snapshot_ready")
+	landing_requests = voyage_plan.GetLandingAssetsPaths()
+	for key in landing_requests:
+		if not request(landing_requests[key], "PackedScene"):
+			return false
+	return true
+
+func poll_assets() -> bool:
+	if patrol_asset == null:
+		patrol_asset = poll_scene(loading_path, progress)
+	for key in landing_requests:
+		if landing_assets.has(key):
+			continue
+		var scene := poll_scene(landing_requests[key])
+		if scene != null:
+			landing_assets[key] = scene
+	return patrol_asset != null and landing_assets.size() == landing_requests.size()
+
+func poll_scene(path: String, scene_progress: Array = []) -> PackedScene:
+	match ResourceLoader.load_threaded_get_status(path, scene_progress):
+		ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			if path == loading_path:
+				progress_bar.value = scene_progress[0]
+		ResourceLoader.THREAD_LOAD_LOADED:
+			var scene := ResourceLoader.load_threaded_get(path) as PackedScene
+			if scene != null:
+				return scene
+			fail("Expected a packed scene at %s." % path)
+		_:
+			fail("Failed to load patrol scene %s." % path)
+	return null
 
 func open_ready_patrol() -> void:
 	if cloud_warmup != null:
@@ -144,37 +197,33 @@ func open_ready_patrol() -> void:
 		if status == ERR_BUSY:
 			return
 		if status != OK:
-			fail("Cannot prepare cloud pipelines (%s)." % error_string(status))
+			fail("Cannot prepare opening render pipelines (%s)." % error_string(status))
 			return
-		trace_opening_phase("cloud_warmup_ready")
+		mark_phase("cloud_warmup_ready")
 	set_process(false)
-	var scene: PackedScene = ResourceLoader.load_threaded_get(loading_path)
-	if scene == null:
-		fail("Cannot retrieve %s." % loading_path)
-		return
-	var error := open_patrol(scene)
+	var error := open_patrol(patrol_asset)
 	if error != OK:
 		fail("Cannot open %s (%s)." % [patrol_scene, error_string(error)])
 
 func open_patrol(scene: PackedScene) -> Error:
 	if patrol_scene != PATROL_SCENE:
 		return get_tree().change_scene_to_packed(scene)
-	var opening := scene.instantiate()
-	var assets := opening as ResourcePreloader
+	var assets := instantiate_opening_assets(scene)
 	if assets == null:
-		if opening != null:
-			opening.free()
 		return ERR_CANT_CREATE
-	var patrol_resource := assets.get_resource(&"Patrol") as PackedScene
-	if patrol_resource == null:
+	var patrol_scene_asset := assets.get_resource(&"Patrol") as PackedScene
+	if patrol_scene_asset == null:
 		assets.free()
 		return ERR_CANT_OPEN
-	var patrol := patrol_resource.instantiate()
+	var patrol := patrol_scene_asset.instantiate()
 	if patrol == null:
 		assets.free()
 		return ERR_CANT_CREATE
-	trace_opening_phase("patrol_assembled")
+	mark_phase("patrol_instantiated")
 	patrol.add_child(assets)
+	voyage_plan.name = &"OpeningVoyage"
+	patrol.add_child(voyage_plan)
+	voyage_plan = null
 	patrol.set("StreamStationRegions", true)
 	if opening_audit:
 		patrol.set("SuspendOnFocusLoss", false)
@@ -185,9 +234,24 @@ func open_patrol(scene: PackedScene) -> Error:
 		patrol.free()
 	return error
 
-func trace_opening_phase(phase: String) -> void:
-	if opening_timing:
+func instantiate_opening_assets(scene: PackedScene) -> ResourcePreloader:
+	var opening := scene.instantiate()
+	var assets := opening as ResourcePreloader
+	if assets == null:
+		if opening != null:
+			opening.free()
+		return null
+	for key in landing_assets:
+		assets.add_resource(key, landing_assets[key])
+	return assets
+
+func mark_phase(phase: String) -> void:
+	if trace_opening:
 		print("Startup phase=", phase, " engine_ms=", Time.get_ticks_msec())
+
+func _exit_tree() -> void:
+	if is_instance_valid(voyage_plan):
+		voyage_plan.free()
 
 func fail(message: String) -> void:
 	set_process(false)

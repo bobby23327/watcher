@@ -13,7 +13,7 @@
 
 灯塔的光学状态包含供电、滤色和主灯转速。默认 **2.2 RPM**，旋转按站点环境秒推进。正式开场的常驻航标通过灯口坐标发布海上信号。灯室接入时继承当前光学状态和相位，再使用实体窗框的透射率。棱镜、灯芯、方向性灯口、高低聚光和海雾光束沿用这组状态。昼光增强时向下扫光与灯口的额外闪光逐渐收敛。[常驻航标](../../world/lighthouse/ResidentLighthouseBeacon.cs) · [光学状态](../../world/lighthouse/LighthouseSignal.cs) · [菲涅耳灯口](../../world/lighthouse/lens_aperture.gdshader) · [灯芯](../../world/lighting/hdr/arc_filament.gdshader)
 
-正式开场在加载遮罩下预绘 WATCH 塔外、入口、灯室和宿舍。塔外首绘同时提交门廊反射子视口，反射的分辨率、光照与镜面视野沿用游玩时的配置。反射保留预绘附件，之后按可见性更新。WATCH 实体灯塔随航程常驻。启用岛屿代理时隐藏塔区实体，常驻航标用同一转子的姿态、供电、滤色与天气状态发布灯口和远场扫光。进入近景后恢复实体光路、窗框透射和百米级交接。LEGACY 的塔身和宿舍随对应岸区流送。[开场预绘](../../game/Main.Opening.cs) · [WATCH 近景切换](../../game/voyage/WatchIslandVisuals.cs) · [航区流送](voyage.md#流送缓存与原点迁移)
+WATCH 新航程从港湾开场时用轻量外观保留灯塔轮廓。靠近塔区后实体灯塔接替外观，碰撞就绪后开放通行。续档开场装入实体灯塔，保留灯室光学表现。岛屿远景由常驻航标按当前转子姿态、供电、滤色与天气发布灯口和扫光。进入近景后恢复实体光路和窗框透射。LEGACY 的塔身和宿舍随对应岸区流送。[开场落位](../../game/Main.Opening.cs) · [WATCH 近景切换](../../game/voyage/WatchIslandVisuals.cs) · [航区流送](voyage.md#流送缓存与原点迁移)
 
 观测台积水根据当帧插值镜头和积水平面判定是否提交子视口，平面边缘入镜时恢复。远光开启后，近束用与着色器交接距离一致的包围盒参与视锥剔除。[积水捕获](../../world/lighting/reflections/PorchPuddle.cs) · [近束包围盒](../../world/lighthouse/LighthouseBeacon.cs) · [反射边缘回归](../../tests/BeaconReflections.cs)
 

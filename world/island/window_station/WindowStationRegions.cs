@@ -1,7 +1,6 @@
 using Godot;
 using System;
 using System.IO;
-using System.Linq;
 
 internal sealed class WindowStationRegions
 {
@@ -9,6 +8,8 @@ internal sealed class WindowStationRegions
     internal const string QuartersPath = SummitPath + "/Quarters";
     internal const string InstrumentsPath = "Instruments";
     internal const string HabitatPath = "BasaltIsland/CoastalHabitat";
+    internal const string LighthouseAssetsPath = "res://game/opening_lighthouse_assets.tscn";
+    private const string LayoutPath = "res://prototypes/twin_review/layouts/window.json";
     private const float PrefetchMeters = 85f;
     private const float IslandPrefetchRadius = 160f;
     private const float InstallationMeters = 42f;
@@ -17,9 +18,12 @@ internal sealed class WindowStationRegions
     private const double DistantPrefetchSeconds = 8;
     private const double BetweenAreasSeconds = 1;
 
-    private sealed class Area(string nodePath, Vector3[] centers, float approach, Area parent = null, bool offshoreLandmark = false)
+    private sealed class Area(string nodePath, string assetKey, Vector3[] centers, float approach, Area parent = null,
+        string packPath = null, bool distantPrefetch = false)
     {
         internal readonly string NodePath = nodePath;
+        internal readonly string AssetKey = assetKey;
+        internal readonly bool DistantPrefetch = distantPrefetch;
         internal readonly Area Parent = parent;
         internal InstancePlaceholder Mount { get; private set; }
         internal string Path { get; private set; }
@@ -27,19 +31,20 @@ internal sealed class WindowStationRegions
         internal bool Requested;
         internal bool Installed;
         internal ulong InstalledFrame;
-        internal bool Blocks(Vector3 point) => approach > 0 &&
-            centers.Any(center => center.DistanceSquaredTo(point) < approach * approach);
-
-        internal float Distance(Vector3 point) => offshoreLandmark
-            ? centers.Min(center => new Vector2(center.X - point.X, center.Z - point.Z).LengthSquared())
-            : centers.Min(center => center.DistanceSquaredTo(point));
+        internal bool Blocks(Vector3 point) => approach > 0 && Distance(point) < approach * approach;
+        internal float Distance(Vector3 point)
+        {
+            float nearest = float.PositiveInfinity;
+            foreach (var center in centers) nearest = Mathf.Min(nearest, center.DistanceSquaredTo(point));
+            return nearest;
+        }
         internal bool Ready => Installed && Engine.GetPhysicsFrames() > InstalledFrame;
 
         internal void Resolve(InstancePlaceholder mount)
         {
             Mount = mount;
             Path = Mount.GetInstancePath();
-            Reader = new(Path, Vector2.Zero, VoyageSceneSlot.Layer.Near);
+            Reader = new(packPath ?? Path, Vector2.Zero, VoyageSceneSlot.Layer.Near);
         }
 
         internal void Request()
@@ -50,11 +55,16 @@ internal sealed class WindowStationRegions
     }
 
     private readonly Area[] _areas;
+    private readonly Area[] _lighthouseAreas;
     private readonly Area _summit;
     private readonly WatchStation _station;
+    private readonly Transform3D _towerPose;
     private readonly int _openingFrame = Engine.GetFramesDrawn();
     private bool _drawn = DisplayServer.GetName() == "headless";
+    private bool _openingHeld;
     private Area _reading;
+    private ResourcePreloader _lighthouseAssets;
+    private Node3D _landmark;
     private double _played;
     private double _nextInstall = FirstAreaSeconds;
     internal bool HasPresentedQuay => _played >= FirstAreaSeconds;
@@ -62,15 +72,40 @@ internal sealed class WindowStationRegions
     internal WindowStationRegions(WatchStation station, WindowStationIsland island)
     {
         _station = station;
-        var tower = island.Transform * island.TowerPose.Origin;
-        _summit = new Area(SummitPath, [tower], ApproachMeters, offshoreLandmark: true);
-        _areas =
+        _towerPose = island.Transform * island.TowerPose;
+        _summit = new(SummitPath, "Tower", [_towerPose.Origin], ApproachMeters, packPath: LighthouseAssetsPath);
+        _lighthouseAreas =
         [
             _summit,
-            new(QuartersPath, [tower], ApproachMeters, _summit),
-            new(InstrumentsPath, [new(-96.8f, 22f, -12f), new(44f, 36f, -53.2f)], ApproachMeters),
-            new(HabitatPath, [new(-55f, 18f, 3f)], 0f),
+            new(QuartersPath, "Quarters", [_towerPose.Origin], ApproachMeters, _summit),
+            new(InstrumentsPath, "Instruments", [new(-96.8f, 22f, -12f), new(44f, 36f, -53.2f)], ApproachMeters),
         ];
+        _areas =
+        [
+            .. _lighthouseAreas,
+            new(HabitatPath, "CoastalHabitat", [new(-55f, 18f, 3f)], 0f, distantPrefetch: true),
+        ];
+    }
+
+    internal static bool IsInOpeningLighthouse(Vector3 point)
+    {
+        using var layout = TerrainLayout.OpenDocument(LayoutPath);
+        var tower = TerrainLayout.ReadVector(layout.RootElement.GetProperty("tower"));
+        return tower.DistanceSquaredTo(point) < ApproachMeters * ApproachMeters;
+    }
+
+    internal void HoldOpening() => _openingHeld = true;
+    internal void ReleaseOpening() => _openingHeld = false;
+
+    internal void InstallLandmark(PackedScene scene)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        if (_summit.Installed) return;
+        if (_landmark != null) throw new InvalidOperationException("The lighthouse landmark is already in the station.");
+        _landmark = scene.Instantiate<Node3D>();
+        _landmark.Name = "LighthouseLandmark";
+        _landmark.Transform = _towerPose;
+        _station.AddChild(_landmark);
     }
 
     internal void ResolveRoots()
@@ -93,11 +128,10 @@ internal sealed class WindowStationRegions
             LoadImmediately(area);
     }
 
-    internal void LoadLighthouse()
+    internal void LoadLighthouse(PackedScene scene)
     {
-        foreach (var area in _areas)
-            // The tower circuit, acoustic fixtures and rigging share the instrument mast.
-            if (area.NodePath is SummitPath or QuartersPath or InstrumentsPath) LoadImmediately(area);
+        BeginLighthouseInstall(scene);
+        while (InstallNextLighthouseArea()) { }
     }
 
     private void LoadImmediately(Area area)
@@ -135,7 +169,8 @@ internal sealed class WindowStationRegions
     internal bool Tick(Vector3 eye, double delta)
     {
         _drawn |= Engine.GetFramesDrawn() > _openingFrame;
-        if (_drawn) _played += delta;
+        if (_drawn && !_openingHeld) _played += delta;
+        if (InstallNextLighthouseArea()) return true;
         if (PollRead()) return true;
         var near = _station.ToLocal(eye);
         if (TryInstall(near)) return true;
@@ -181,8 +216,9 @@ internal sealed class WindowStationRegions
         {
             if (area.Installed || area.Reader?.State != phase) continue;
             if (area.Requested) return area;
-            if (!_drawn || _played < after) continue;
+            if (_openingHeld || !_drawn || _played < after) continue;
             float distance = area.Distance(near);
+            if (!area.DistantPrefetch && distance >= PrefetchMeters * PrefetchMeters) continue;
             if (distance >= nearest) continue;
             nearest = distance;
             best = area;
@@ -200,13 +236,44 @@ internal sealed class WindowStationRegions
 
     private void InstallPrepared(Area area)
     {
-        Install(area, area.Reader.Release());
+        var scene = area.Reader.Release();
+        if (area == _summit)
+        {
+            BeginLighthouseInstall(scene);
+            InstallNextLighthouseArea();
+        }
+        else Install(area, scene);
         _nextInstall = _played + BetweenAreasSeconds;
     }
 
-    private void Install(Area area, PackedScene packed)
+    private void BeginLighthouseInstall(PackedScene scene)
     {
-        var instance = packed == null ? null : area.Mount.CreateInstance(true, packed) as Node3D;
+        if (_lighthouseAssets != null) throw new InvalidOperationException("The lighthouse is already being installed.");
+        if (scene == null || scene.ResourcePath != LighthouseAssetsPath)
+            throw new InvalidDataException($"Expected the prepared lighthouse assets at {LighthouseAssetsPath}.");
+        _lighthouseAssets = scene.Instantiate<ResourcePreloader>();
+        _station.AddChild(_lighthouseAssets);
+    }
+
+    private bool InstallNextLighthouseArea()
+    {
+        if (_lighthouseAssets == null) return false;
+        foreach (var area in _lighthouseAreas)
+        {
+            if (area.Installed) continue;
+            if (area.Reader?.State == VoyageSceneSlot.Phase.Prepared) area.Reader.Release();
+            Install(area, VoyageOpeningPlan.Require<PackedScene>(_lighthouseAssets, area.AssetKey), preparedLighthouseDetails: true);
+            return true;
+        }
+        _lighthouseAssets.QueueFree();
+        _lighthouseAssets = null;
+        return false;
+    }
+
+    private void Install(Area area, PackedScene packed, bool preparedLighthouseDetails = false)
+    {
+        var instance = packed == null || packed.ResourcePath != area.Path ? null :
+            _station.CreateRegion(area.Mount, packed, preparedLighthouseDetails);
         if (instance == null)
             throw new InvalidDataException($"Cannot install island area {area.Path}.");
         Register(area, instance);
@@ -218,8 +285,17 @@ internal sealed class WindowStationRegions
         _station.BindRegion(instance);
         area.Installed = true;
         area.InstalledFrame = Engine.GetPhysicsFrames();
+        if (area == _summit) ReplaceLandmark();
         foreach (var dependent in _areas)
             if (dependent.Parent == area) Resolve(dependent);
+    }
+
+    private void ReplaceLandmark()
+    {
+        if (!GodotObject.IsInstanceValid(_landmark)) return;
+        _landmark.Hide();
+        _landmark.QueueFree();
+        _landmark = null;
     }
 
     private void RequireRead(Area area)

@@ -94,9 +94,8 @@ public partial class ReleaseStartupControlTiming : Node
 
     private async Task<ulong> FirstPlayerDraw(Main patrol)
     {
-        // The last hidden prewarm draw hands back the player camera in FramePostDraw.
         do { await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePreDraw); }
-        while (!patrol.OpeningComplete || patrol.Voyage.IsPlacing);
+        while (patrol.GetViewport().Disable3D || patrol.GetViewport().GetCamera3D() != patrol.Player.Lens);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         return Time.GetTicksUsec();
     }
@@ -119,7 +118,7 @@ public partial class ReleaseStartupControlTiming : Node
     private void VerifyLanding(Main patrol)
     {
         bool summit = patrol.Station.IsLighthouseApproach(patrol.Player.GlobalPosition);
-        bool offshore = patrol.Player.Piloting && patrol.Voyage.OpensBeyondHomeCoast;
+        bool offshore = patrol.Player.Piloting && patrol.Voyage.OpenedAtSea;
         var actual = offshore ? Landing.Offshore : summit ? Landing.Summit : Landing.Harbour;
         if (actual != _landing || patrol.Voyage.IsPlacing)
             throw new InvalidOperationException($"Expected {_landing}, got {actual} at {patrol.Player.GlobalPosition}.");

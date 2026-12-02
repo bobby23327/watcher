@@ -15,6 +15,7 @@ const WALK_ACTION := &"survey_right"
 const WALK_DISTANCE := 0.015
 const INPUT_TIMEOUT_MS := 3000
 const HARBOUR_OBSERVATION_MS := 15000
+const SUMMIT_STREAM_TIMEOUT_MS := 120000
 # This camera makes the same ground patch comparable to the archived puddle runs.
 const PORCH_GROUND_FOCUS := Vector3(-5.4, 0.0106, 5.4)
 const PORCH_GROUND_EYE_OFFSET := Vector3(0, 1.6, 2.5)
@@ -31,8 +32,8 @@ var loading_drawn := false
 var assembly_drawn := false
 var patrol_process_seen := false
 var patrol_render_seen := false
-var exterior_draw_started := 0
-var exterior_draw_reported := false
+var player_draw_started := 0
+var player_draw_reported := false
 var previous_playable_draw := 0
 var longest_playable_gap := 0
 var native_samples := PackedStringArray()
@@ -79,7 +80,7 @@ func measure() -> void:
 	tree.scene_changed.connect(scene_ready)
 	tree.process_frame.connect(patrol_process)
 	RenderingServer.frame_pre_draw.connect(patrol_render)
-	RenderingServer.frame_pre_draw.connect(begin_exterior_draw)
+	RenderingServer.frame_pre_draw.connect(begin_player_draw)
 	RenderingServer.frame_post_draw.connect(record_draw)
 	if open_scene and tree.change_scene_to_file(entry) != OK:
 		fail("Cannot open %s." % entry)
@@ -189,17 +190,17 @@ func observe_harbour_draws() -> void:
 		" longest_draw_gap_ms=", longest_gap,
 		" new_draw=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW) - pipelines)
 
-func begin_exterior_draw() -> void:
-	if exterior_draw_reported or current_scene == null:
+func begin_player_draw() -> void:
+	if player_draw_reported or current_scene == null or current_scene.scene_file_path != PATROL:
 		return
-	if current_scene.has_node("OpeningLighthouseCamera"):
-		exterior_draw_started = Time.get_ticks_msec()
+	if not root.disable_3d and patrol_camera() != null:
+		player_draw_started = Time.get_ticks_msec()
 
 func record_draw() -> void:
 	var now := Time.get_ticks_msec()
-	if exterior_draw_started != 0 and not exterior_draw_reported:
-		exterior_draw_reported = true
-		print("Startup exterior_draw_ms=", now - exterior_draw_started, " engine_ms=", now)
+	if player_draw_started != 0 and not player_draw_reported:
+		player_draw_reported = true
+		print("Startup player_draw_ms=", now - player_draw_started, " engine_ms=", now)
 	if is_patrol_current():
 		if previous_playable_draw != 0:
 			longest_playable_gap = maxi(longest_playable_gap, now - previous_playable_draw)
@@ -234,24 +235,44 @@ func measure_handoff_draws() -> void:
 		previous = now
 
 func measure_first_lighthouse_looks() -> bool:
-	var tower := current_scene.get_node_or_null("WatchStation/LighthouseSite") as Node3D
-	if tower == null or tower.has_node("PorchPuddle"):
-		fail("The opening view requires the WATCH lighthouse with its porch ground clear of standing water.")
+	var station := current_scene.get_node("WatchStation")
+	var tower := station.get_node_or_null("LighthouseSite") as Node3D
+	var shell := tower if tower != null else station.get_node_or_null("LighthouseLandmark") as Node3D
+	if shell == null:
+		fail("The first quay view has no lighthouse silhouette.")
 		return false
 	var lens := patrol_camera()
 	var camera := lens.duplicate(0) as Camera3D
 	camera.current = false
 	current_scene.add_child(camera)
 	camera.make_current()
-	await measure_first_view(camera, "tower_from_quay", lens.global_position, tower.to_global(Vector3(0, 12, 0)))
+	await measure_first_view(camera, "tower_from_quay", lens.global_position, shell.to_global(Vector3(0, 12, 0)))
+	tower = await wait_for_summit(station)
+	var valid := tower != null and not tower.has_node("PorchPuddle")
+	if valid:
+		await measure_porch_ground(camera, tower)
+	else:
+		fail("The opening audit requires the streamed lighthouse with its porch ground clear of standing water.")
+	lens.make_current()
+	camera.queue_free()
+	return valid
+
+func wait_for_summit(station: Node) -> Node3D:
+	var deadline := Time.get_ticks_msec() + SUMMIT_STREAM_TIMEOUT_MS
+	var tower := station.get_node_or_null("LighthouseSite") as Node3D
+	if tower == null:
+		station.call("RequestFacility", "LighthouseSite")
+	while tower == null and Time.get_ticks_msec() < deadline:
+		await tree.process_frame
+		tower = station.get_node_or_null("LighthouseSite") as Node3D
+	return tower
+
+func measure_porch_ground(camera: Camera3D, tower: Node3D) -> void:
 	var center := tower.to_global(PORCH_GROUND_FOCUS)
 	var previous_pause := tree.paused
 	tree.paused = true
 	await measure_first_view(camera, "porch_ground", center + PORCH_GROUND_EYE_OFFSET, center)
 	tree.paused = previous_pause
-	lens.make_current()
-	camera.queue_free()
-	return true
 
 func measure_first_view(camera: Camera3D, label: String, eye: Vector3, target: Vector3) -> void:
 	var started := Time.get_ticks_msec()
@@ -304,8 +325,6 @@ func install_render_markers(lens: Camera3D) -> void:
 	var traced_compositor := Compositor.new()
 	traced_compositor.compositor_effects = effects
 	lens.compositor = traced_compositor
-	var preview := current_scene.get_node_or_null("OpeningLighthouseCamera") as Camera3D
-	if preview != null: preview.compositor = traced_compositor
 
 func trace_post_sky_effects(original: Array[CompositorEffect]) -> Array[CompositorEffect]:
 	var traced: Array[CompositorEffect] = []
