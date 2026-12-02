@@ -111,6 +111,12 @@ layout_mode = 2
 theme_override_colors/font_color = Color(0.71, 0.77, 0.77, 1)
 text = "00:00"
 
+[node name="ShaderStatus" type="Label" parent="OpeningCover/Backdrop/Center/Loading"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.71, 0.77, 0.77, 1)
+
 [node name="FirstRun" type="MarginContainer" parent="OpeningCover/Backdrop"]
 unique_name_in_owner = true
 visible = false

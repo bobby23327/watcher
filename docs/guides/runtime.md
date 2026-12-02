@@ -13,7 +13,7 @@
 
 | 要改的行为 | 从这里开始 |
 | --- | --- |
-| 启动画面、异步加载、巡视首帧 | [startup.tscn](../../game/startup.tscn) 是项目主场景。后台读取报告百分比，D3D12 正式入口继续在工作线程准备岸浪与云层计算管线，界面显示已完成项数和累计用时。主线程装配 [main.tscn](../../game/main.tscn)，先给辅助视口绘制机会，再绘主视口。主视口准备后撤去加载层并开放控制。按所选场景导出时纳入两者。 |
+| 启动画面、异步加载、巡视首帧 | [startup.tscn](../../game/startup.tscn) 是项目主场景。后台读取报告百分比。Windows D3D12 发行入口用独立状态栏显示着色器编译、管线创建和已用时间。F5 显示开局预热状态。主线程装配 [main.tscn](../../game/main.tscn)，先给辅助视口绘制机会，再绘主视口。落位和主视口准备后撤去加载层并开放控制。[发行模板与回归](performance.md#release-正式开场) |
 | 出生点、输入、暂停和镜头交接 | 在 [main.tscn](../../game/main.tscn) 移动或旋转 `PlayerStart`（局部 −Z 指向出生视线）。步速、快走、灵敏度和基础视野角在 [player.tscn](../../game/player.tscn)。[Main](../../game/Main.cs) 交接玩家输入、调试相机和鼠标捕获。 |
 | 站点、合成器和控制台 | [IslandVisit](../../game/IslandVisit.cs) 持有 [WatchStation](../../world/watch_station.tscn) 和基础合成器。Debug 控制台与调试相机由当前 `Main` 按需装配。 |
 | 调试机位 | [viewpoints.tscn](../../game/debug/camera/viewpoints.tscn) 中的 `Facility` 相对站点，`EyeMarker`、`TargetMarker` 相对设施。显式标记应指向不同的 `Marker3D`。 |

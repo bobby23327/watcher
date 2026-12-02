@@ -53,7 +53,7 @@
 
 Forward+ 的每帧 GPU 时间戳查询上限为 2048。渲染设备启动时读取此值，用于容纳主视口与多个辅助视口在同一帧记录的阶段标记，容量沿用降雨 GPU 回放的设置。[项目配置](../../project.godot) · [降雨回放](../../tools/measure_rain_upgrade.ps1)
 
-正式开场后台读取巡视场景、工作艇和航标。航图和存档决定落点所需的岸区和灯塔资源。新航程先装配港湾碰撞和灯塔外观，塔区细节随后流送，续档保留实体灯塔。Forward+ 预热两种采样的体积云追踪管线。加载层后用灯塔的有效烘焙体积让引擎提前准备 VoxelGI 管线。D3D12 还在工作线程依次创建岸浪冲击、浪涌对齐和浪峰筛选管线，并使用辅助视口准备岸泡和天空方向图的 Canvas 管线。加载界面显示资源百分比、已就绪的准备项和累计用时。[开场资源](../../game/opening_assets.tscn) · [管线准备](../../world/weather/cloud_rendering/CloudStartupWarmup.cs)
+正式开场后台读取巡视场景、工作艇和航标。航图和存档决定落点所需的岸区和灯塔资源。新航程先装配港湾碰撞和灯塔外观，塔区细节随后流送，续档保留实体灯塔。Forward+ 预热两种采样的体积云追踪管线。加载层后用灯塔的有效烘焙体积让引擎提前准备 VoxelGI 管线。D3D12 还在工作线程依次创建岸浪冲击、浪涌对齐和浪峰筛选管线，并使用辅助视口准备岸泡和天空方向图的 Canvas 管线。加载层显示资源进度和准备阶段。F5 同时显示项目开局预热的状态和累计用时。[开场资源](../../game/opening_assets.tscn) · [管线准备](../../world/weather/cloud_rendering/CloudStartupWarmup.cs)
 
 玩家落位后，主视口保持暂停，辅助泡沫、实时天空和干燥镜头的水线预绘依次获得绘制帧。浸水时继续按需绘制水线。首张玩家视角仍由加载层遮住，完成绘制后才放开输入。试验原型和其他入口仍可按需创建未预热的管线。[开场落位](../../game/Main.Opening.cs) · [正式入口回归](../../tests/StationDetailStreamingTest.cs)
 
@@ -77,6 +77,8 @@ Forward+ 用隔离视口预绘普通巡视区块、站点细节和航行近景�
 
 Windows Voyage 的正式发布包用 D3D12 图形导出。Shader Baker 把着色器编译到 DXIL 并写入 PCK。`--headless` 导出可用于打包检查，只有图形导出会执行 Shader Baker。驱动仍在玩家机器上创建实际绘制管线。[Godot Shader Baker](https://docs.godotengine.org/en/4.7/tutorials/performance/pipeline_compilations.html#shader-baker)
 
+正式 Windows Release 使用带原生开局状态栏的 Godot .NET 模板。状态栏每 100 ms 检查实际编译和管线创建调用，单独显示这两种活动，空闲时显示当前无编译。它使用独立的 Win32 消息循环，前台游戏首绘阻塞时仍可更新。创建管线期间，驱动可能直接命中缓存。构建一次模板后再图形导出。[模板构建](../../tools/native_startup/README.md#正式发行模板)
+
 ```powershell
 New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --rendering-driver d3d12 --export-release 'Windows Voyage' .godot/voyage-export/watcher.exe
@@ -96,6 +98,8 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tests\run_playthrough_audit.ps1 -Id release-boot-input `
     -ReleaseExecutable .godot/voyage-export/watcher.exe -OutputDirectory .godot/startup-input-a1
 ```
+
+开场配对加 `-EnforceRenderHandoff` 时，候选包的港湾、塔区和外海冷、热样本均检查编译后到实际输入的 5 秒门槛。日志中的 `required_ready_ms` 取首帧依赖的原生编译或管线创建的最后返回，包含由开场等待或实际绘制消费的工作。异步特化只有在被等待或在开场使用时计入。`post_compile_playable_ms` 为到实际走动或操船的时间差，`-1` 表示没有测到开场所需的编译或管线创建调用。审计跳过首次设置的人工等待，另核对从启动到输入和首 15 秒的帧间隔。[开场配对](../../tools/measure_opening_pair.ps1)
 
 Shader Baker 扫描导出资源。WATCH 正式开场还会生成一些运行时材质变体。先从一个全新的隔离用户目录运行同一 Release 的开场审计，再用该轮的 `shader_cache` 生成补齐缓存的发行包。工具保留源包所有资源，写入匹配的 D3D12 中间着色器，并输出到新目录。用另一个新用户目录验证补齐后的包。[缓存打包工具](../../tools/bundle_opening_shader_cache.ps1)
 

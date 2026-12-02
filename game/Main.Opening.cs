@@ -134,6 +134,7 @@ public partial class Main
         _openingCover = null;
         Station.FinishOpening();
         SetSession(_mouseCaptureSuspended ? Session.WindowUnfocused : Session.Patrol);
+        StartupNativeStatus.Finish();
         if (placed && Player.HasControlInput) MarkOpeningPhase("control_released");
     }
 

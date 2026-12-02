@@ -90,6 +90,7 @@ public partial class ReleaseStartupControlTiming : Node
         var samples = await frames;
         WriteFrameSamples(samples);
         Report(sceneReady, firstDraw, control, timing, samples);
+        ReportRenderHandoff(timing);
     }
 
     private async Task<ulong> FirstPlayerDraw(Main patrol)
@@ -183,6 +184,26 @@ public partial class ReleaseStartupControlTiming : Node
     }
 
     private double AtLaunch(double engineMs) => engineMs == 0 ? 0 : engineMs + _engineOffsetMs;
+
+    private void ReportRenderHandoff(InputTiming input)
+    {
+        if (!StartupNativeStatus.IsActive) return;
+        long timestamp = StartupNativeStatus.RequiredReadyTimestamp;
+        if (timestamp < 0) throw new InvalidOperationException("The native startup audit was not enabled.");
+        double ready = RequiredReadyMs(timestamp);
+        double playable = AtLaunch(_landing == Landing.Offshore ? input.Helm : input.Walk);
+        if (ready >= playable + 1)
+            throw new InvalidOperationException("The last required render call finished after the first playable input.");
+        double tail = timestamp > 0 ? Math.Max(0, playable - ready) : -1;
+        GD.Print(FormattableString.Invariant($"Startup render handoff required_ready_ms={ready:F3} post_compile_playable_ms={tail:F3}"));
+    }
+
+    private double RequiredReadyMs(long timestamp)
+    {
+        if (timestamp == 0) return 0;
+        if (_launchTimestamp != 0) return Stopwatch.GetElapsedTime(_launchTimestamp, timestamp).TotalMilliseconds;
+        return Time.GetTicksUsec() / 1000d - Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds;
+    }
 
     private static double PercentileMs(List<ulong> ordered, double percentile) =>
         ordered[(int)Math.Ceiling(ordered.Count * percentile) - 1] / 1000d;

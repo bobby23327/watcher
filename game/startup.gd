@@ -32,6 +32,7 @@ var loading_path: String
 var opening_audit := false
 var trace_opening := false
 var cloud_warmup: Node
+var shows_native_status := false
 var voyage_plan: Node
 var chart_pending := false
 var patrol_asset: PackedScene
@@ -110,11 +111,23 @@ func _process(_delta: float) -> void:
 	if preparing:
 		open_ready_patrol()
 		return
+	var warmup_status := poll_warmup()
+	if warmup_status != OK and warmup_status != ERR_BUSY:
+		fail("Cannot prepare opening render pipelines (%s)." % error_string(warmup_status))
+		return
 	if load_stage == LoadStage.READING and poll_chart() and poll_assets():
 		load_stage = LoadStage.LOADED
 		mark_phase("opening_assets_ready")
 	if (load_stage == LoadStage.LOADED or load_stage == LoadStage.PREPARING) and not setup_pending:
-		prepare_assembly()
+		prepare_assembly(warmup_status)
+
+func poll_warmup() -> Error:
+	if cloud_warmup == null:
+		return OK
+	var status: Error = cloud_warmup.GetStatus()
+	if not shows_native_status and (status == OK or status == ERR_BUSY) and cloud_warmup.GetTotalCount() > 0:
+		opening_cover.show_project_warmup(status == ERR_BUSY)
+	return status
 
 func begin_setup(timing_requested: bool) -> void:
 	var error := setup.connect(&"Completed", finish_setup, CONNECT_ONE_SHOT)
@@ -123,6 +136,8 @@ func begin_setup(timing_requested: bool) -> void:
 		return
 	var bypass := patrol_scene != PATROL_SCENE or timing_requested or has_meta(SKIP_SETUP_FOR_TEST) \
 		or setup.get_parent().has_meta(SKIP_SETUP_FOR_TEST)
+	shows_native_status = setup.UseNativeStatus(patrol_scene == PATROL_SCENE)
+	opening_cover.show_native_status(shows_native_status)
 	var pending: Variant = setup.call(&"Begin", bypass)
 	if pending is not bool:
 		fail("Cannot initialize first-run settings.")
@@ -190,14 +205,10 @@ func poll_scene(path: String, scene_progress: Array = []) -> PackedScene:
 			fail("Failed to load patrol scene %s." % path)
 	return null
 
-func prepare_assembly() -> void:
+func prepare_assembly(warmup_status: Error) -> void:
 	if cloud_warmup != null:
-		var status: Error = cloud_warmup.GetStatus()
-		if status == ERR_BUSY:
+		if warmup_status == ERR_BUSY:
 			show_pipeline_progress()
-			return
-		if status != OK:
-			fail("Cannot prepare opening render pipelines (%s)." % error_string(status))
 			return
 		cloud_warmup.ActivateCoastalPreparation()
 		mark_phase("cloud_warmup_ready")

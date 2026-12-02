@@ -1,4 +1,23 @@
-# Windows D3D12 首次 Canvas 管线实验
+# Windows D3D12 开局工具
+
+## 正式发行模板
+
+Windows Voyage Release 通过固定的 Godot 4.7.2 .NET 模板显示原生状态栏。它观测 GLSL 编译、DXIL 转换以及 D3D12 图形和计算管线创建。状态栏在独立的 Win32 线程上绘制，按游戏窗口的位置、DPI 和前台状态更新，关闭加载层时停止。F5 继续使用官方编辑器。[启动入口与验收](../../docs/guides/performance.md#release-正式开场)
+
+准备 Godot `4.7.2-stable` 的独立检出、Visual Studio 2022 C++ 工具、Windows SDK 10.0.22621 或更新版本、.NET 8 SDK 和 Python 3.9 以上。从 Visual Studio 的 x64 开发者 PowerShell 构建。Python 环境使用 `SCons==4.10.1` 与 `zstandard==0.25.0`。D3D12 使用 [Mesa NIR 25.3.1-3 的 x64 MSVC 库](https://github.com/godotengine/godot-nir-static/releases/tag/25.3.1-3)。从固定版本的 Godot 源码运行 `misc/scripts/install_accesskit.py` 和 `misc/scripts/install_angle.py` 准备相同版本的 AccessKit 与 ANGLE x64 MSVC 依赖。
+
+```powershell
+& .\tools\native_startup\build_status_template.ps1 `
+    -GodotSource .godot/native-startup/godot-release `
+    -PythonExecutable .godot/native-startup/.venv/Scripts/python.exe `
+    -MesaDirectory .godot/native-startup/mesa `
+    -AccessKitDirectory .godot/native-startup/accesskit `
+    -AngleDirectory .godot/native-startup/angle-x86_64-msvc
+```
+
+脚本验证引擎提交，应用状态观测补丁，并将模板复制到 Windows Voyage 导出预设引用的 `.godot/native-startup/templates/watcher-windows-release.exe`。模板与引擎中间产物留在忽略目录。工作线程的耗时只在 `startup-control-timing` 审计启用。正常游戏只统计当前正在执行的调用，额外使用一个只在开局存活的窗口线程。
+
+## 首次 Canvas 管线实验
 
 该实验模板基于 Godot 4.7.2 .NET `ed1daf0bf001b61586d9930840f2f1394092c079`。它与 Windows Voyage 的常规导出分开构建。两个实验模式共用模板、PCK 和导出的 .NET 运行数据。
 

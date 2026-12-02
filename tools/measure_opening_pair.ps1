@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)] [string] $OutputDirectory,
     [string[]] $CaseId = @('release-boot-harbour-1080p', 'release-boot-summit', 'release-boot-offshore'),
     [ValidateRange(1, 3)] [int] $Rounds = 2,
+    [switch] $EnforceRenderHandoff,
     [string] $StartupFixtureDirectory = (Join-Path $PSScriptRoot '../tests/startup_fixtures')
 )
 
@@ -17,6 +18,8 @@ $baseline = Resolve-WatcherGameExecutable $BaselineExecutable
 $candidate = Resolve-WatcherGameExecutable $CandidateExecutable
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 $bootCases = @('release-boot-input', 'release-boot-harbour-1080p', 'release-boot-summit', 'release-boot-offshore')
+$postCompileBudgetMs = 5000
+$handoffFailures = [Collections.Generic.List[string]]::new()
 if (@($CaseId | Where-Object { $_ -notin $bootCases }).Count) { throw 'Select a Release startup audit case.' }
 if (Test-Path -LiteralPath $output) { throw "Choose a fresh output directory: $output" }
 [void][IO.Directory]::CreateDirectory($output)
@@ -38,7 +41,25 @@ function Read-StartupResult([string] $Id, [string] $Directory, [string] $Run, [s
         $row.Add($value.Groups[1].Value, $value.Groups[2].Value)
     }
     if ($row.time_base -ne 'launch') { throw "Expected process launch timing in $log." }
+    $row.required_ready_ms = ''
+    $row.post_compile_playable_ms = ''
+    $handoff = @(Select-String -LiteralPath $log -Pattern '^Startup render handoff ')
+    if ($handoff.Count -gt 1) { throw "Expected at most one native handoff timing record in $log." }
+    if ($handoff.Count) {
+        foreach ($value in [regex]::Matches($handoff[0].Line, '(\w+)=([^\s]+)')) {
+            $row[$value.Groups[1].Value] = $value.Groups[2].Value
+        }
+    }
     return [pscustomobject]$row
+}
+
+function Test-RenderHandoff([pscustomobject] $Result, [string] $Directory) {
+    if (!$EnforceRenderHandoff -or $Result.run -notmatch '-B[12]$') { return }
+    $tail = $Result.post_compile_playable_ms
+    if ($tail -eq '') { $handoffFailures.Add("Missing native handoff timestamp in $Directory") }
+    elseif ([double]::Parse($tail, [Globalization.CultureInfo]::InvariantCulture) -gt $postCompileBudgetMs) {
+        $handoffFailures.Add("Post-compile input took $tail ms in $Directory")
+    }
 }
 
 function Invoke-StartupTrial([string] $Id, [string] $Run, [string] $Cache, [string] $Executable, [string] $Profile) {
@@ -48,7 +69,9 @@ function Invoke-StartupTrial([string] $Id, [string] $Run, [string] $Cache, [stri
     if ($Profile) { $settings.ReleaseProfileDirectory = $Profile }
     & $audit @settings
     if ($LASTEXITCODE -ne 0) { throw "Startup trial failed at $directory." }
-    Read-StartupResult $Id $directory $Run $Cache | Export-Csv -Append -NoTypeInformation -LiteralPath (Join-Path $output 'summary.csv')
+    $result = Read-StartupResult $Id $directory $Run $Cache
+    $result | Export-Csv -Append -NoTypeInformation -LiteralPath (Join-Path $output 'summary.csv')
+    Test-RenderHandoff $result $directory
 }
 
 Save-ArtifactHashes $baseline $candidate | Export-Csv -NoTypeInformation -LiteralPath (Join-Path $output 'packages.csv')
@@ -63,3 +86,5 @@ foreach ($id in $CaseId) {
         }
     }
 }
+
+if ($handoffFailures.Count) { throw ($handoffFailures -join [Environment]::NewLine) }

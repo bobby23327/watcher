@@ -17,6 +17,7 @@ public partial class StartupSetup : MarginContainer
     private readonly record struct Options(UiLanguage Language, bool Captions, float TextScale, bool ReducedMotion);
 
     public string ConfigPath { get; set; } = "user://settings.cfg";
+    private bool _showNativeStatus;
     private OptionButton _language;
     private CheckButton _captions, _motion;
     private HSlider _textScale;
@@ -64,6 +65,13 @@ public partial class StartupSetup : MarginContainer
         Show();
         _language.GrabFocus();
         return true;
+    }
+
+    public bool UseNativeStatus(bool formalPatrol)
+    {
+        _showNativeStatus = formalPatrol && StartupNativeStatus.IsActive;
+        if (!formalPatrol) StartupNativeStatus.Finish();
+        return _showNativeStatus;
     }
 
     public override void _UnhandledInput(InputEvent input)
@@ -133,6 +141,7 @@ public partial class StartupSetup : MarginContainer
     private void ApplyAppearance(Options options)
     {
         UiText.ApplyLanguage(options.Language);
+        if (_showNativeStatus) StartupNativeStatus.SetAppearance(options.Language, options.TextScale);
         _theme.DefaultFontSize = Mathf.RoundToInt(options.TextScale * _baseSize);
         _theme.SetFontSize(FontSize, TitleType, Mathf.RoundToInt(options.TextScale * _titleSize));
         _scaleValue.Text = UiText.Format("UI_SETTINGS_PERCENT", Mathf.RoundToInt(options.TextScale * 100f));

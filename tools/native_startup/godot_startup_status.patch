@@ -1,0 +1,146 @@
+diff --git a/core/io/resource_loader.cpp b/core/io/resource_loader.cpp
+index e7cf8b8..e45c24e 100644
+--- a/core/io/resource_loader.cpp
++++ b/core/io/resource_loader.cpp
+@@ -1107,0 +1108,5 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken &p_load_token, Erro
++#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
++	if (resource.is_valid() && load_task_ptr->task_id != 0) {
++		WorkerThreadPool::get_singleton()->watcher_require_task(load_task_ptr->task_id);
++	}
++#endif
+diff --git a/core/object/worker_thread_pool.cpp b/core/object/worker_thread_pool.cpp
+index f5574c4..6f33860 100644
+--- a/core/object/worker_thread_pool.cpp
++++ b/core/object/worker_thread_pool.cpp
+@@ -57,0 +58,3 @@ void WorkerThreadPool::_process_task(Task *p_task) {
++#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
++	WatcherStartup::WorkScope watcher_work(p_task->group ? p_task->group->watcher_timing : p_task->watcher_timing);
++#endif
+@@ -412,0 +416,3 @@ Error WorkerThreadPool::wait_for_task_completion(TaskID p_task_id) {
++#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
++		WatcherStartup::require(task->watcher_timing);
++#endif
+@@ -448,0 +455,3 @@ Error WorkerThreadPool::wait_for_task_completion(TaskID p_task_id) {
++#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
++		WatcherStartup::require(task->watcher_timing);
++#endif
+@@ -457,0 +467,3 @@ Error WorkerThreadPool::wait_for_task_completion(TaskID p_task_id) {
++#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
++		WatcherStartup::require(task->watcher_timing);
++#endif
+@@ -467,0 +480,9 @@ Error WorkerThreadPool::wait_for_task_completion(TaskID p_task_id) {
++#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
++void WorkerThreadPool::watcher_require_task(TaskID p_task_id) {
++	if (!WatcherStartup::is_auditing()) return;
++	MutexLock task_lock(task_mutex);
++	Task **task = tasks.getptr(p_task_id);
++	if (task) WatcherStartup::require((*task)->watcher_timing);
++}
++#endif
++
+@@ -742,0 +764,3 @@ void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
++#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
++		WatcherStartup::require(group->watcher_timing);
++#endif
+diff --git a/core/object/worker_thread_pool.h b/core/object/worker_thread_pool.h
+index 808be67..44b2f07 100644
+--- a/core/object/worker_thread_pool.h
++++ b/core/object/worker_thread_pool.h
+@@ -37,0 +38,3 @@
++#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
++#include "platform/windows/watcher_startup_status.h"
++#endif
+@@ -64,0 +68,3 @@ private:
++#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
++		WatcherStartup::WorkTiming watcher_timing;
++#endif
+@@ -75,0 +82,3 @@ private:
++#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
++		WatcherStartup::WorkTiming watcher_timing;
++#endif
+@@ -250,0 +260,3 @@ public:
++#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
++	void watcher_require_task(TaskID p_task_id);
++#endif
+diff --git a/drivers/d3d12/rendering_device_driver_d3d12.cpp b/drivers/d3d12/rendering_device_driver_d3d12.cpp
+index 5afb1b7..6406ad9 100644
+--- a/drivers/d3d12/rendering_device_driver_d3d12.cpp
++++ b/drivers/d3d12/rendering_device_driver_d3d12.cpp
+@@ -31,0 +32 @@
++#include "platform/windows/watcher_startup_status.h"
+@@ -4793,0 +4795 @@ void RenderingDeviceDriverD3D12::command_bind_render_pipeline(CommandBufferID p_
++	WatcherStartup::require(pipeline_info->watcher_created_at);
+@@ -5350,0 +5353 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
++	WatcherStartup::Call watcher_create(WatcherStartup::Activity::Pipeline);
+@@ -5359,0 +5363 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
++	const uint64_t watcher_created_at = watcher_create.finish();
+@@ -5363,0 +5368 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
++	pipeline_info->watcher_created_at = watcher_created_at;
+@@ -5379,0 +5385 @@ void RenderingDeviceDriverD3D12::command_bind_compute_pipeline(CommandBufferID p
++	WatcherStartup::require(pipeline_info->watcher_created_at);
+@@ -5491,0 +5498 @@ RDD::PipelineID RenderingDeviceDriverD3D12::compute_pipeline_create(ShaderID p_s
++	WatcherStartup::Call watcher_create(WatcherStartup::Activity::Pipeline);
+@@ -5500,0 +5508 @@ RDD::PipelineID RenderingDeviceDriverD3D12::compute_pipeline_create(ShaderID p_s
++	const uint64_t watcher_created_at = watcher_create.finish();
+@@ -5504,0 +5513 @@ RDD::PipelineID RenderingDeviceDriverD3D12::compute_pipeline_create(ShaderID p_s
++	pipeline_info->watcher_created_at = watcher_created_at;
+diff --git a/drivers/d3d12/rendering_device_driver_d3d12.h b/drivers/d3d12/rendering_device_driver_d3d12.h
+index 14b3c41..fd995b2 100644
+--- a/drivers/d3d12/rendering_device_driver_d3d12.h
++++ b/drivers/d3d12/rendering_device_driver_d3d12.h
+@@ -726,0 +727 @@ public:
++		uint64_t watcher_created_at = 0;
+diff --git a/drivers/d3d12/rendering_shader_container_d3d12.cpp b/drivers/d3d12/rendering_shader_container_d3d12.cpp
+index 20e4950..98a3773 100644
+--- a/drivers/d3d12/rendering_shader_container_d3d12.cpp
++++ b/drivers/d3d12/rendering_shader_container_d3d12.cpp
+@@ -31,0 +32 @@
++#include "platform/windows/watcher_startup_status.h"
+@@ -493,0 +495 @@ bool RenderingShaderContainerD3D12::_convert_spirv_to_dxil(Span<ReflectShaderSta
++	WatcherStartup::Call watcher_compilation(WatcherStartup::Activity::Shader);
+diff --git a/platform/windows/SCsub b/platform/windows/SCsub
+index 71316b7..dbf62e4 100644
+--- a/platform/windows/SCsub
++++ b/platform/windows/SCsub
+@@ -27,0 +28,3 @@ common_win = [
++if env["d3d12"]:
++    common_win += ["watcher_startup_status.cpp"]
++
+diff --git a/platform/windows/display_server_windows.cpp b/platform/windows/display_server_windows.cpp
+index e821786..fdca1bf 100644
+--- a/platform/windows/display_server_windows.cpp
++++ b/platform/windows/display_server_windows.cpp
+@@ -31,0 +32,3 @@
++#ifdef D3D12_ENABLED
++#include "platform/windows/watcher_startup_status.h"
++#endif
+@@ -8098,0 +8102,9 @@ DisplayServerWindows::DisplayServerWindows(const String &p_rendering_driver, Dis
++#ifdef D3D12_ENABLED
++					if (tested_rendering_driver == "d3d12" && OS::get_singleton()->has_feature("watcher_native_startup")) {
++						const bool audit = OS::get_singleton()->get_cmdline_user_args().find("startup-control-timing") != nullptr;
++						if (!WatcherStartup::start(windows[DisplayServerEnums::MAIN_WINDOW_ID].hWnd, audit)) {
++							r_error = ERR_CANT_CREATE;
++							ERR_FAIL_MSG("Cannot start the Watcher startup status window.");
++						}
++					}
++#endif
+@@ -8118,0 +8131,3 @@ DisplayServerWindows::DisplayServerWindows(const String &p_rendering_driver, Dis
++#ifdef D3D12_ENABLED
++					WatcherStartup::stop();
++#endif
+@@ -8463,0 +8479,3 @@ DisplayServerWindows::~DisplayServerWindows() {
++#ifdef D3D12_ENABLED
++	WatcherStartup::stop();
++#endif
+diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
+index 7574038..f0fab2d 100644
+--- a/servers/rendering/rendering_device.cpp
++++ b/servers/rendering/rendering_device.cpp
+@@ -31,0 +32,3 @@
++#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
++#include "platform/windows/watcher_startup_status.h"
++#endif
+@@ -233,0 +237,3 @@ Vector<uint8_t> RenderingDevice::shader_compile_spirv_from_source(ShaderStage p_
++#if defined(WINDOWS_ENABLED) && defined(D3D12_ENABLED)
++			WatcherStartup::Call watcher_compilation(WatcherStartup::Activity::Shader);
++#endif
