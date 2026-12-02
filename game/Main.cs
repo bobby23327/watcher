@@ -16,7 +16,7 @@ public partial class Main : IslandVisit
 
     [Export] public bool EnableVoyage { get; set; }
     [Export] public bool StreamStationRegions { get; set; }
-    [Export] public string VoyageSavePath { get; set; } = "user://voyage.json";
+    [Export] public string VoyageSavePath { get; set; } = VoyageStorage.DefaultPath;
     internal bool SuspendOnFocusLoss { get; set; } = true;
     private GroundTracks _tracks;
     private Window _window;
@@ -34,9 +34,9 @@ public partial class Main : IslandVisit
 
     public override void _EnterTree()
     {
-        _openingCover = GetNodeOrNull<CanvasLayer>("OpeningCover");
+        EnterOpening();
         if (StreamStationRegions)
-            GetNode<WatchStation>("WatchStation").EnableRegionStreaming(residentLighthouse: !OpeningComplete);
+            GetNode<WatchStation>("WatchStation").EnableRegionStreaming();
         BeginDebugTools();
     }
 
@@ -48,14 +48,17 @@ public partial class Main : IslandVisit
         _settings = GetNode<SettingsPanel>("SettingsPanel");
         _confirmRecovery = GetNode<ConfirmationDialog>("%ConfirmRecovery");
         base._Ready();
+        var assets = GetNodeOrNull<ResourcePreloader>("OpeningAssets");
+        var departure = PrepareDeparture(assets);
         BindPlayer();
         BindSettings();
         BindPresentation();
         BindMenus();
         BindWindow();
         SpawnPlayer();
-        if (EnableVoyage) PrepareVoyage();
-        GetNodeOrNull<ResourcePreloader>("OpeningAssets")?.QueueFree();
+        if (!OpeningComplete) SetSession(Session.Opening);
+        if (EnableVoyage) PrepareVoyage(departure, assets);
+        assets?.QueueFree();
         if (OpeningComplete) SetSession(Session.Patrol);
         else BeginOpening();
     }
@@ -88,12 +91,12 @@ public partial class Main : IslandVisit
         _window.FocusEntered += ResumeOnFocus;
     }
 
-    private void PrepareVoyage()
+    private void PrepareVoyage(VoyageOpeningPlan.Departure departure, ResourcePreloader assets)
     {
         _voyage = new VoyageRuntime { Name = "Voyage" };
         AddChild(_voyage);
         _voyage.BindInvestigation(_investigation);
-        _voyage.Configure(this);
+        _voyage.Configure(this, departure, assets);
         RegisterChartDebugLocations();
     }
 
@@ -164,6 +167,7 @@ public partial class Main : IslandVisit
 
     public override void _ExitTree()
     {
+        _openingDraw.Resume();
         ReleasePresentation();
         if (IsInstanceValid(Player))
         {

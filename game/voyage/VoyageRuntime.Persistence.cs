@@ -16,17 +16,19 @@ internal sealed partial class VoyageRuntime
     private Placement _pending;
     private HullMotion? _departureMotion;
     private float _loadingSeconds;
+    private bool _openingAtDefaultQuay;
     private VoyageBerth _lastBerth;
     private string _tiedBerth;
 
-    internal Vector3 OpeningFocus => _pending == null ? _player.GlobalPosition : PlacementFocus(_pending.Snapshot);
+    internal bool RestoredSavedLanding { get; private set; }
+    internal bool OpeningPlacementReady => _pending == null && !_approachBlock.IsBlocked &&
+        (!_openingAtDefaultQuay || _stream.RequiredReady(Xz(_chart.HomeBerth.Land)));
+    internal bool ShowsOpeningRecovery => IsPlacing && _loadingSeconds >= RestoreWarningSeconds;
 
-    private bool CanResumeAtSea(VoyageLoadResult saved)
+    internal void RequireOpeningCollision()
     {
-        if (!_harbourFirst || !saved.HasSnapshot) return false;
-        var snapshot = saved.Snapshot;
-        return snapshot.Player.Driving && snapshot.Boat.Mooring != VoyageSaveMooring.Tied &&
-            CanEnterVoyage(Xz(snapshot.Player.Position)) && CanEnterVoyage(Xz(snapshot.Boat.Position));
+        if (_openingAtDefaultQuay && !FootContacts.TryPlant(_player, _player.GlobalPosition, out _))
+            throw new InvalidOperationException("The WATCH quay must provide a floor at the starting position.");
     }
 
     private void OpenSavedVoyage(VoyageLoadResult result)
@@ -265,12 +267,8 @@ internal sealed partial class VoyageRuntime
         return true;
     }
 
-    private Vector3 PlacementFocus(VoyageSnapshot snapshot)
-    {
-        if (snapshot.Player.DeckFeet is { } feet) return FindBoatLanding(snapshot.Boat) * feet.LocalPosition;
-        if (snapshot.Player.Driving) return FindBoatLanding(snapshot.Boat).Origin;
-        return Local(snapshot.Player.Position);
-    }
+    private Vector3 PlacementFocus(VoyageSnapshot snapshot) =>
+        VoyageOpeningPlan.LandingFocus(snapshot.Player, FindBoatLanding(snapshot.Boat), Local(snapshot.Player.Position));
 
     private Vector2 PlacementHullPoint(VoyageSnapshot snapshot) =>
         _frame.ChartPoint(Xz(FindBoatLanding(snapshot.Boat).Origin));
@@ -324,6 +322,7 @@ internal sealed partial class VoyageRuntime
         keeper?.Apply();
         if (placement.Intent != PlacementIntent.Resume) _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
         _lastBerth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
+        RestoredSavedLanding = placement.Intent == PlacementIntent.Resume;
         _pending = null;
         _approachBlock = default;
         _loadingSeconds = 0f;
@@ -373,19 +372,8 @@ internal sealed partial class VoyageRuntime
 
     private Transform3D FindBoatLanding(VoyageBoatState state)
     {
-        if (state.Mooring == VoyageSaveMooring.Tied)
-        {
-            var berth = VoyageSnapshotValidation.RequireBerth(_chart, state.TiedBerthId, "tied berth");
-            return new(new Basis(Vector3.Up, berth.Yaw), _frame.LocalPosition(berth.Boat));
-        }
-        Vector3 position = Local(state.Position);
-        Vector2 safe = _boundary.Constrain(Xz(state.Position), BoundaryFallbackInset);
-        position.X = safe.X - _frame.Origin.X;
-        position.Z = safe.Y - _frame.Origin.Y;
-        var basis = state.Motion is { } motion
-            ? Basis.FromEuler(new(motion.Pitch, state.Yaw, motion.Roll))
-            : new Basis(Vector3.Up, state.Yaw);
-        return new(basis, position);
+        var chart = VoyageOpeningPlan.ChartHullLanding(_chart, state);
+        return new(chart.Basis, _frame.LocalPosition(chart.Origin));
     }
 
     private void RestoreBoat(VoyageBoatState state, Transform3D hull)

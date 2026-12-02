@@ -13,8 +13,32 @@ public partial class WatchStation
         _regions = new(this, island);
         _regions.ResolveRoots();
         if (_details == null) _regions.LoadAll();
-        else if (KeepsLighthouseResident) _regions.LoadLighthouse();
         _ = BeaconSignal;
+    }
+
+    internal void PrepareOpeningLighthouse(PackedScene assets)
+    {
+        OpeningRegions().HoldOpening();
+        KeepsLighthouseResident = true;
+        _regions.LoadLighthouse(assets);
+    }
+
+    internal void PrepareOpeningLandmark(PackedScene scene)
+    {
+        OpeningRegions().HoldOpening();
+        _regions.InstallLandmark(scene);
+    }
+
+    private WindowStationRegions OpeningRegions() => _details != null && _regions != null ? _regions
+        : throw new InvalidOperationException("A streamed opening requires WATCH region mounts.");
+
+    internal void FinishOpening() => _regions?.ReleaseOpening();
+
+    internal Node3D CreateRegion(InstancePlaceholder mount, PackedScene scene, bool preparedLighthouseDetails)
+    {
+        _hasPreparedLighthouseDetails = preparedLighthouseDetails;
+        try { return mount.CreateInstance(true, scene) as Node3D; }
+        finally { _hasPreparedLighthouseDetails = false; }
     }
 
     internal bool CanApproach(Vector3 point) => _regions?.AllowApproach(point) ?? true;

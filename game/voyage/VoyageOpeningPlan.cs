@@ -1,0 +1,85 @@
+using Godot;
+using System;
+using System.Linq;
+
+public partial class VoyageOpeningPlan : Node
+{
+    internal sealed record Departure(string SavePath, VoyageChart Chart, VoyageStorage Storage,
+        VoyageLoadResult Saved, Main.OpeningRoute Route);
+
+    private Departure _departure;
+
+    public bool PrepareChart(VoyageChartDefinition definition)
+    {
+        if (_departure != null) throw new InvalidOperationException("The voyage opening is already prepared.");
+        _departure = Read(VoyageStorage.DefaultPath, VoyageChart.Load(definition), streamRegions: true);
+        return true;
+    }
+
+    public Godot.Collections.Dictionary<StringName, string> GetLandingAssetsPaths()
+    {
+        var departure = _departure ?? throw new InvalidOperationException("Prepare the voyage before requesting landing assets.");
+        var paths = new Godot.Collections.Dictionary<StringName, string>();
+        if (departure.Route != Main.OpeningRoute.Offshore)
+            paths.Add("HomeBerth", departure.Chart.Coasts.Single(coast => coast.Id == departure.Chart.HomeBerth.Id).CollisionAndTerrain);
+        if (departure.Route == Main.OpeningRoute.Lighthouse)
+            paths.Add("Lighthouse", WindowStationRegions.LighthouseAssetsPath);
+        return paths;
+    }
+
+    internal Departure Resolve(string savePath)
+    {
+        var prepared = _departure ?? throw new InvalidOperationException("Prepare the voyage before attaching it to the patrol.");
+        return string.Equals(savePath, prepared.SavePath, StringComparison.Ordinal)
+            ? prepared : Read(savePath, prepared.Chart, streamRegions: true);
+    }
+
+    internal static Departure Read(string savePath, VoyageChart chart, bool streamRegions)
+    {
+        var storage = new VoyageStorage(VoyageRuntime.SavePathForLayout(savePath, chart.BuoyLayout, chart.ObstacleRevision), chart);
+        var saved = storage.Load();
+        var route = streamRegions && saved.HasSnapshot ? Classify(chart, saved.Snapshot) : Main.OpeningRoute.Harbour;
+        return new(savePath, chart, storage, saved, route);
+    }
+
+    private static Main.OpeningRoute Classify(VoyageChart chart, VoyageSnapshot snapshot)
+    {
+        var hull = ChartHullLanding(chart, snapshot.Boat);
+        var player = ChartPoint(snapshot.Player.Position);
+        var focus = LandingFocus(snapshot.Player, hull, player);
+        if (snapshot.Player.Driving && snapshot.Boat.Mooring != VoyageSaveMooring.Tied &&
+            IsOpenWater(chart, Xz(player)) && IsOpenWater(chart, Xz(focus)))
+            return Main.OpeningRoute.Offshore;
+        return WindowStationRegions.IsInOpeningLighthouse(focus) ? Main.OpeningRoute.Lighthouse : Main.OpeningRoute.CoastalResume;
+    }
+
+    private static bool IsOpenWater(VoyageChart chart, Vector2 point) =>
+        !chart.Coasts.Any(coast => VoyageChartIndex.Distance(coast, point) <= VoyageStreaming.SafeApproachDistance) &&
+        !chart.Obstacles.Any(obstacle => obstacle.DistanceTo(point) <= VoyageObstacleStreaming.SafetyDistance);
+
+    internal static Transform3D ChartHullLanding(VoyageChart chart, VoyageBoatState state)
+    {
+        if (state.Mooring == VoyageSaveMooring.Tied)
+        {
+            var berth = VoyageSnapshotValidation.RequireBerth(chart, state.TiedBerthId, "tied berth");
+            return new(new Basis(Vector3.Up, berth.Yaw), berth.Boat);
+        }
+        var safe = VoyageBoundary.Constrain(chart.Bounds, Xz(ChartPoint(state.Position)), VoyageBoundary.FallbackClearance);
+        var basis = state.Motion is { } motion
+            ? Basis.FromEuler(new(motion.Pitch, state.Yaw, motion.Roll))
+            : new Basis(Vector3.Up, state.Yaw);
+        return new(basis, new Vector3(safe.X, state.Position.Y, safe.Y));
+    }
+
+    internal static Vector3 LandingFocus(VoyagePlayerState player, Transform3D hull, Vector3 feet)
+    {
+        if (player.DeckFeet is { } deck) return hull * deck.LocalPosition;
+        return player.Driving ? hull.Origin : feet;
+    }
+
+    internal static T Require<T>(ResourcePreloader assets, StringName name) where T : Resource =>
+        assets.GetResource(name) as T ?? throw new InvalidOperationException($"The opening assets require {name} ({typeof(T).Name}).");
+
+    private static Vector3 ChartPoint(VoyageSavePosition point) => new((float)point.X, point.Y, (float)point.Z);
+    private static Vector2 Xz(Vector3 point) => new(point.X, point.Z);
+}
