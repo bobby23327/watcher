@@ -65,8 +65,7 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
     {
         if (GodotObject.IsInstanceValid(Game))
         {
-            foreach (var audio in Game.FindChildren("*", "AudioStreamPlayer", true, false).OfType<AudioStreamPlayer>()) audio.Stop();
-            foreach (var audio in Game.FindChildren("*", "AudioStreamPlayer3D", true, false).OfType<AudioStreamPlayer3D>()) audio.Stop();
+            StopPatrolAudio(Game);
             Game.QueueFree();
             await ToSignal(Game, Node.SignalName.TreeExited);
             Game = null;
@@ -81,6 +80,17 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
         var path = ProjectSettings.GlobalizePath(SavePath);
         File.Delete(path);
         File.Delete(path + ".bak");
+    }
+
+    private static void StopPatrolAudio(Main game)
+    {
+        var players = game.FindChildren("*", nameof(AudioStreamPlayer), true, false);
+        using var nativePlayers = (Godot.Collections.Array)players;
+        foreach (var player in players.OfType<AudioStreamPlayer>()) player.Stop();
+
+        var spatialPlayers = game.FindChildren("*", nameof(AudioStreamPlayer3D), true, false);
+        using var nativeSpatialPlayers = (Godot.Collections.Array)spatialPlayers;
+        foreach (var player in spatialPlayers.OfType<AudioStreamPlayer3D>()) player.Stop();
     }
 
     protected async Task AimAt(Vector3 focus)

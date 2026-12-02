@@ -36,11 +36,11 @@ public partial class StationDetailStreamingTest : WatchStartupTest
             GD.Print($"F5 deferred {OpeningPlaceholders.Length} areas and restored summit collisions and optics on approach.");
         }
         finally { await ClosePatrol(); }
-        VerifyResidentMount();
+        await VerifyResidentMount();
         Quit();
     }
 
-    private void VerifyResidentMount()
+    private async Task VerifyResidentMount()
     {
         const string path = WindowStationRegions.InstrumentsPath;
         var station = GD.Load<PackedScene>("res://world/watch_station.tscn").Instantiate<WatchStation>();
@@ -58,6 +58,8 @@ public partial class StationDetailStreamingTest : WatchStartupTest
             "A resident region must not cause neighboring placeholders to mount.");
         station.GetNode<SurfaceRain>("SurfaceRain").Advance(station.Ocean.Conditions, 0f);
         station.QueueFree();
+        await ToSignal(station, Node.SignalName.TreeExited);
+        await ToSignal(this, SignalName.ProcessFrame);
     }
 
     private async Task VerifyPrefetchAtQuay()
@@ -98,6 +100,7 @@ public partial class StationDetailStreamingTest : WatchStartupTest
         }
         var tower = Station.GetNode<WindowTowerSite>(WindowStationRegions.SummitPath);
         var nodes = tower.FindChildren("*", nameof(Node3D), true, false);
+        using var nativeNodes = (Godot.Collections.Array)nodes;
         var details = nodes.OfType<StationDetailModel>().ToArray();
         Require(!nodes.OfType<PorchPuddle>().Any() && Station.HasNode("Instruments/OuterLandingPuddle"),
             "The WATCH porch must stream without a puddle and the observation terrace must keep its basin.");
@@ -134,6 +137,10 @@ public partial class StationDetailStreamingTest : WatchStartupTest
         }
     }
 
-    private static StationDetailModel[] Models(WatchStation station) =>
-        station.FindChildren("*", "Node3D", true, false).OfType<StationDetailModel>().ToArray();
+    private static StationDetailModel[] Models(WatchStation station)
+    {
+        var nodes = station.FindChildren("*", nameof(Node3D), true, false);
+        using var nativeNodes = (Godot.Collections.Array)nodes;
+        return nodes.OfType<StationDetailModel>().ToArray();
+    }
 }
