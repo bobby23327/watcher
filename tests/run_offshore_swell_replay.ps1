@@ -12,20 +12,31 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\tools\godot_runtime.ps1')
+. (Join-Path $PSScriptRoot '..\tools\watcher_game_slot.ps1')
 $replay = 'offshore-swell-replay'
 $outputRoot = [IO.Path]::GetFullPath($OutputDirectory)
-$launcher = Join-Path $PSScriptRoot '..\tools\godot.ps1'
 if (-not (Test-Path -LiteralPath '.\project.godot' -PathType Leaf)) {
     throw 'Run from the watcher worktree root.'
 }
 if (Test-Path -LiteralPath $outputRoot) {
     throw "Choose a new output directory. Already exists: $outputRoot"
 }
-if ($Executable) { $Executable = (Resolve-Path -LiteralPath $Executable).ProviderPath }
+if ($Executable) { $Executable = Resolve-WatcherGameExecutable $Executable }
 
 function Get-RenderProcesses {
     Get-Process -Name 'Godot*','watcher' -ErrorAction SilentlyContinue |
         Select-Object Id,ProcessName,CPU
+}
+
+function Invoke-OffshoreReplayProcess([hashtable] $Launch, [string] $Run) {
+    if ($Mode -eq 'timing') { $processesBefore = @(Get-RenderProcesses) }
+    Invoke-GodotLaunch $Launch | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw [InvalidOperationException]::new("Godot exited $LASTEXITCODE. See $Run\godot.log") }
+    if ($Mode -eq 'timing') {
+        @{ before = $processesBefore; after = @(Get-RenderProcesses) } | ConvertTo-Json -Depth 3 |
+            Set-Content -LiteralPath (Join-Path $Run 'host-processes.json') -Encoding UTF8
+    }
 }
 
 function Invoke-OffshoreReplay([string] $View, [string] $Conditions, [string] $Label, [int] $Domain) {
@@ -38,17 +49,15 @@ function Invoke-OffshoreReplay([string] $View, [string] $Conditions, [string] $L
         "--domain=$Domain", "--resolution=$Resolution", "--output=$run", "--frames=$Frames",
         "--adaptation-seconds=$AdaptationSeconds")
 
+    $launch = if ($Executable) {
+        @{ Executable = $Executable; Arguments = $replayArgs; Environment = @{} }
+    } else {
+        Get-LocalGodotLaunch (Get-Location).Path $replayArgs
+    }
     Write-Host "$View $Conditions $Mode $Label"
-    if ($Mode -eq 'timing') { $processesBefore = @(Get-RenderProcesses) }
-    if ($Executable) { & $Executable @replayArgs | Out-Host }
-    else { & $launcher @replayArgs | Out-Host }
-    if ($LASTEXITCODE -ne 0) { throw "Godot exited $LASTEXITCODE. See $run\godot.log" }
+    Invoke-WatcherGameSlot { Invoke-OffshoreReplayProcess $launch $run }
     $report = Get-Content -LiteralPath (Join-Path $run "$Mode.json") -Encoding UTF8 -Raw | ConvertFrom-Json
     if ($report.metadata.swell_domain_m -ne $Domain) { throw "Unexpected swell domain in $run." }
-    if ($Mode -eq 'timing') {
-        @{ before = $processesBefore; after = @(Get-RenderProcesses) } | ConvertTo-Json -Depth 3 |
-            Set-Content -LiteralPath (Join-Path $run 'host-processes.json') -Encoding UTF8
-    }
     return $report
 }
 

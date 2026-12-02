@@ -98,7 +98,7 @@ public partial class CoastalSubmersion : Node3D
         {
             _lens.ObserveCamera(camera, Surface, Vector4.One * immersion, seconds);
             if (immersion > 0) DrawWaterView(camera, new(Vector4.One, immersion, true), seconds);
-            else DrawAirView(camera, immersion);
+            else DrawAirView(camera, immersion, seconds);
             return;
         }
         var size = camera.GetViewport().GetVisibleRect().Size;
@@ -109,7 +109,7 @@ public partial class CoastalSubmersion : Node3D
         _lens.ObserveCamera(camera, Surface, depths, seconds);
         if (depths[(int)depths.MaxAxisIndex()] < -WetLens.MeniscusMarginMeters)
         {
-            DrawAirView(camera, immersion);
+            DrawAirView(camera, immersion, seconds);
             return;
         }
         bool covered = depths[(int)depths.MinAxisIndex()] > WetLens.MeniscusMarginMeters;
@@ -123,12 +123,11 @@ public partial class CoastalSubmersion : Node3D
         _split.Draw(camera, contact, seconds, lighting.Environment, lighting.Medium);
     }
 
-    private void DrawAirView(Camera3D camera, float immersion)
+    private void DrawAirView(Camera3D camera, float immersion, float seconds)
     {
-        _split.DrawAir(camera);
+        bool prepare = _split.DrawAir(camera, immersion, seconds);
         RestoreAirborneGeometry();
-        // Warm the capped target offscreen. Waves can cross the eye repeatedly in a single swim.
-        if (!_split.NeedsPreparation(camera)) return;
+        if (!prepare) return;
         var lighting = WaterLighting(camera);
         _split.Prepare(camera, lighting.Environment, lighting.Medium, immersion);
     }

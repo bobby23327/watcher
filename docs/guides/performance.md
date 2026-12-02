@@ -35,7 +35,7 @@
 | 排查范围 | 当前工具和证据 |
 | --- | --- |
 | 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测工作区，Windows Release 用 [`--watch-opening-audit`](#release-正式开场)。两者都从正式玩家入口测到实际走动，可追加合成阶段和灯塔机位检查。[启动编译优化与复测](../tasks/startup-shader-compilation-2026-11-28.md) |
-| 开场实际可操作和出生岛流送 | [StartupControlTiming.cs](../../tests/StartupControlTiming.cs) 在港湾完成绘制后发送移动和登船输入。用 `-- --idle-harbour` 验证停留港内时的输入和帧间隔。用 `-- --stream-check` 测请求远区时的接入。[港湾开场复测](../tasks/harbour-first-startup-2026-11-28.md) |
+| 开场实际可操作和出生岛流送 | [StartupControlTiming.cs](../../tests/StartupControlTiming.cs) 在港湾完成绘制后发送移动和登船输入。用 `-- --idle-harbour` 验证停留港内时的输入和帧间隔。用 `-- --stream-check` 测请求沿岸植被时的接入。[港湾开场复测](../tasks/harbour-first-startup-2026-11-28.md) |
 | Release 港湾走动、登船和长帧 | [`release-boot-input`](#release-正式开场) 经发行包正式入口，在独立空档发送真实输入，并从首张玩家画面开始测量 15 秒。[Release 输入探针](../../tests/ReleaseStartupControlTiming.cs) |
 | 海上读档到油门响应 | [WatchOffshoreResumeTest.cs](../../tests/WatchOffshoreResumeTest.cs) 经正式入口恢复外海驾驶存档，记录落位、首次提交、首个可操作画面和实际 W 油门响应。用 `-- --render-stages --observe-stream` 查看首帧渲染阶段和随后十秒的分批流送，`--quay` 用相同画质采港湾对照。[海上读档实测](../tasks/open-water-startup-2026-11-28.md) |
 | 常态走路、静海、暴雨整帧与尾部 | [PatrolFrameAudit.gd](../../tests/PatrolFrameAudit.gd) 保存帧和事件；用 [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) 做 A1/B1/B2/A2 对照，或用 [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1) 重算样本。[帧时审计](../tasks/performance-audit-2026-11-25.md) · [1× 行走尾部](../tasks/walk-tail-summary-2026-11-25.md) |
@@ -120,6 +120,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Legacy handoff did not complete.' }
 Windows 配对采集可用 `-ObserveGpu` 同步记录其他 Godot 进程的 GPU 和 CPU 活动。观察器在游戏启动前就绪，配对工具要求带起止时间的记录覆盖完整采样区间。ABBA 四轮使用相同的回放工况和帧数。`-EnforceBudget` 拒绝采样区间内有重叠活动的轮次。[配对校验](../../tools/compare_patrol_frames.ps1)
 
 Windows Release 的巡视与港湾回望可用 `voyage-replay budget-10ms walk probe look-ashore home-only audit`。回放固定 1080p、太阳时 15:00，运行正式巡视出生点的步行和驾驶位机位。追加 `squall` 进入暴雨。`scale-75-only` 单独测 75% 3D 比例，保留其他画质设置。`quick-75` 在相同比例下关闭 MSAA，使用半分辨率岸涌、低太阳软阴影和 32×32 雾网格。回放汇总包含超过 10 ms 的帧数，逐帧 CSV 另有渲染提交包络、根视口 CPU 和管线累计计数。[航行回放与导出](voyage.md#release-性能复测与回放参数)
+
+### Windows 启动内存门禁
+
+Windows 游戏进程使用 4 个 Godot 工作线程，低优先级并发上限为 3，限制站点装配期间同时运行的着色器与渲染管线编译。正式入口的 1080p 门禁使用默认画质和独立存档，覆盖首绘、步行与登船，再请求延后装配的沿岸植被并采集 120 帧。进程物理工作集峰值上限为 3,000,000,000 字节。日志同时记录峰值私有提交与 Godot 渲染内存观测值。[引擎工作线程配置](../../project.godot) · [正式入口门禁](../../tests/StartupControlTiming.cs)
+
+复测首次编译压力时，在临时配置中关闭 Godot 的 `rendering/shader_compiler/shader_cache/enabled` 和 `rendering/rendering_device/pipeline_cache/enable`，记录驱动缓存条件与首次可操作时刻。正式构建保留缓存。
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --windowed --resolution 1920x1080 --disable-vsync --audio-driver Dummy --script res://tests/StartupControlTiming.cs '--' --stream-check --memory-budget
+```
 
 ### 外海涌浪域回放
 

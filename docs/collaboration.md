@@ -54,7 +54,7 @@ git -C ../watcher-settings-menu rev-parse HEAD
 
 若 Codex 的写入权限仅覆盖当前仓库，可在仓库内已有 `.gdignore` 的专用目录下建 worktree，如 `.godot/worktrees/`，避免 Godot 扫描副本。需要查找现有目录时，`& .\tools\worktree_status.ps1 -Match 'codex/settings-*'` 只列出匹配项。`-Base` 可改用其他集成目标，可达性以 Git 提交祖先关系为准。长时间保留的分支在交接中记录用途。
 
-每位负责人检查自己的提交范围，执行[按改动选择的验证](validation.md#按改动选用例)，可用[验证入口](validation.md#快速验证入口)保留完整日志。协调者统一运行依赖集成后才有意义的用例。同一 worktree 中将导入、构建与 Godot 用例顺序执行，性能采样期间避免同机并行 GPU 验证。
+每位负责人检查自己的提交范围，执行[按改动选择的验证](validation.md#按改动选用例)，可用[验证入口](validation.md#快速验证入口)保留完整日志。协调者统一运行依赖集成后才有意义的用例。同一 worktree 中将导入、构建与 Godot 用例顺序执行。Windows 性能复测统一排队启动。[同机游戏队列](validation.md#同机串行运行游戏)
 
 ## 集成与收尾
 

@@ -13,6 +13,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'godot_runtime.ps1')
+. (Join-Path $PSScriptRoot 'watcher_game_slot.ps1')
 $timestampQueries = 2048
 $gpuOverride = "[debug]`nsettings/profiler/max_timestamp_query_elements=$timestampQueries`n"
 
@@ -40,15 +42,10 @@ function Invoke-RainReplay($Project, [string]$Folder, [string]$Size, [string]$Ca
     $arguments = New-ReplayArguments $Size $Case $Feature $capture $Project.Revision
     Write-Host "Rain $Mode $Size $Case $Label ($Feature)"
     Push-Location -LiteralPath $Project.Root
-    $overridePath = $null
     try {
-        if ($Mode -eq 'gpu') { $overridePath = New-ReplayQueryOverride $Project.Root }
-        & .\tools\godot.ps1 @arguments *> "$capture.log"
-    }
-    finally {
-        Pop-Location
-        if ($null -ne $overridePath) { Remove-ReplayQueryOverride $overridePath }
-    }
+        $launch = Get-LocalGodotLaunch $Project.Root $arguments
+        Invoke-WatcherGameSlot { Invoke-RainGodot $launch $Project.Root "$capture.log" }
+    } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $capture 'replay.json'))) {
         throw "The rain replay failed. See '$capture.log'."
     }
@@ -56,6 +53,16 @@ function Invoke-RainReplay($Project, [string]$Folder, [string]$Size, [string]$Ca
         throw "The replay reported an engine error. See '$capture.log'."
     }
     Assert-ReplayRevision $Project
+}
+
+function Invoke-RainGodot([hashtable] $Launch, [string] $ProjectRoot, [string] $Log) {
+    $overridePath = $null
+    try {
+        if ($Mode -eq 'gpu') { $overridePath = New-ReplayQueryOverride $ProjectRoot }
+        Invoke-GodotLaunch $Launch *> $Log
+    } finally {
+        if ($null -ne $overridePath) { Remove-ReplayQueryOverride $overridePath }
+    }
 }
 
 function New-ReplayQueryOverride([string] $Project) {
