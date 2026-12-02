@@ -14,8 +14,10 @@ internal sealed class CloudRenderGpu
     private static readonly StringName SkyBuffers = "sky_buffers";
     private static readonly StringName FogOverBlack = "half_texture";
     private static readonly StringName FogOverWhite = "quarter_texture";
-    private const uint Usage = (uint)(RenderingDevice.TextureUsageBits.StorageBit | RenderingDevice.TextureUsageBits.SamplingBit);
-    private readonly RenderingDevice _device = RenderingServer.GetRenderingDevice();
+    private const RenderingDevice.TextureUsageBits HistoryUsage =
+        RenderingDevice.TextureUsageBits.StorageBit | RenderingDevice.TextureUsageBits.SamplingBit;
+    private readonly RenderingDevice _device = RenderingServer.GetRenderingDevice()
+        ?? throw new NotSupportedException("Volumetric clouds require a RenderingDevice.");
     private readonly Dictionary<long, Rid> _drawPipelines = new();
     private readonly record struct HistoryTextures(Rid Color, Rid Geometry, Rid Shafts);
     internal readonly record struct ViewTarget(Rid Shader, Rid Color, Rid Depth, Rid FogBlack, Rid FogWhite,
@@ -32,19 +34,33 @@ internal sealed class CloudRenderGpu
     internal CloudRenderGpu(CloudShaderSource source, CloudShaderPrograms programs, bool msaa, int cameraFloats, int weatherFloats)
     {
         _msaa = msaa;
-        _compactHistory = SupportsHistoryFormat(RenderingDevice.DataFormat.R32Uint)
-            && SupportsHistoryFormat(RenderingDevice.DataFormat.R16Sfloat);
-        _trace = Require(programs.CreateShader(_device, true, msaa, _compactHistory), "trace shader");
-        _resolve = Require(programs.CreateShader(_device, false, msaa, _compactHistory), "resolve shader");
-        _tracePipeline = Require(_device.ComputePipelineCreate(_trace), "trace pipeline");
-        _camera = Require(_device.UniformBufferCreate((uint)(sizeof(float) * cameraFloats)), "camera buffer");
-        _weather = Require(_device.UniformBufferCreate((uint)(sizeof(float) * weatherFloats)), "weather buffer");
-        _nearest = Sampler(false, false, false);
-        _linear = Sampler(true, false, false);
-        _repeat = Sampler(true, true, false);
-        _mipRepeat = Sampler(true, true, true);
-        _weatherSamplers = WeatherSamplers(source);
-        _boundWeatherTextures = new Rid[source.TextureCount];
+        _compactHistory = SupportsCompactHistory(_device);
+        bool initialized = false;
+        try
+        {
+            (_trace, _tracePipeline) = PrepareTrace(programs);
+            _resolve = programs.CreateShader(_device, trace: false, msaa, _compactHistory, CloudPipelinePhase.Callback);
+            _camera = Require(_device.UniformBufferCreate((uint)(sizeof(float) * cameraFloats)), "camera buffer");
+            _weather = Require(_device.UniformBufferCreate((uint)(sizeof(float) * weatherFloats)), "weather buffer");
+            _nearest = Sampler(false, false, false);
+            _linear = Sampler(true, false, false);
+            _repeat = Sampler(true, true, false);
+            _mipRepeat = Sampler(true, true, true);
+            _weatherSamplers = WeatherSamplers(source);
+            _boundWeatherTextures = new Rid[source.TextureCount];
+            initialized = true;
+        }
+        finally { if (!initialized) Release(); }
+    }
+
+    private CloudTracePipeline PrepareTrace(CloudShaderPrograms programs)
+    {
+        var version = CloudShaderPrograms.Version(trace: true, _msaa, _compactHistory);
+        ulong start = CloudPipelineTiming.Start();
+        if (!CloudStartupWarmup.TryTake(version, programs.Fingerprint, out var pipeline))
+            return CloudTracePipeline.Create(_device, programs, _msaa, _compactHistory, CloudPipelinePhase.Callback);
+        CloudPipelineTiming.End(version, CloudPipelinePhase.Callback, "trace_reused", start);
+        return pipeline;
     }
 
     private Rid Sampler(bool linear, bool repeat, bool mips)
@@ -57,7 +73,9 @@ internal sealed class CloudRenderGpu
         return Require(_device.SamplerCreate(state), "sampler");
     }
 
-    private bool SupportsHistoryFormat(RenderingDevice.DataFormat format) => _device.TextureIsFormatSupportedForUsage(format, (RenderingDevice.TextureUsageBits)Usage);
+    internal static bool SupportsCompactHistory(RenderingDevice device) =>
+        device.TextureIsFormatSupportedForUsage(RenderingDevice.DataFormat.R32Uint, HistoryUsage) &&
+        device.TextureIsFormatSupportedForUsage(RenderingDevice.DataFormat.R16Sfloat, HistoryUsage);
 
     private HistoryTextures Textures(RenderSceneBuffersRD buffers, Vector2I size, uint view, int index, bool reflection)
     {
@@ -77,7 +95,7 @@ internal sealed class CloudRenderGpu
 
     private static Rid Texture(RenderSceneBuffersRD buffers, string name, Vector2I size, RenderingDevice.DataFormat format) =>
         buffers.HasTexture(Context, name) ? buffers.GetTexture(Context, name) :
-            Require(buffers.CreateTexture(Context, name, format, Usage,
+            Require(buffers.CreateTexture(Context, name, format, (uint)HistoryUsage,
                 RenderingDevice.TextureSamples.Samples1, size, 1, 1, false, false), name);
 
     internal void UploadWeather(float[] values, long publication)
@@ -183,8 +201,11 @@ internal sealed class CloudRenderGpu
         using var samples = new RDPipelineMultisampleState { SampleCount = texture.Samples };
         using var raster = new RDPipelineRasterizationState();
         using var depth = new RDPipelineDepthStencilState();
+        ulong start = CloudPipelineTiming.Start();
         pipeline = Require(_device.RenderPipelineCreate(_resolve, format, -1, RenderingDevice.RenderPrimitive.Triangles,
             raster, samples, depth, blend), "cloud resolve pipeline");
+        var version = CloudShaderPrograms.Version(trace: false, _msaa, _compactHistory);
+        CloudPipelineTiming.End(version, CloudPipelinePhase.Callback, "render_pipeline", start);
         _drawPipelines.Add(format, pipeline);
         return pipeline;
     }
@@ -251,6 +272,6 @@ internal sealed class CloudRenderGpu
     internal void Release()
     {
         foreach (Rid resource in new[] { _trace, _resolve, _camera, _weather, _nearest, _linear, _repeat, _mipRepeat })
-            _device.FreeRid(resource);
+            if (resource.IsValid) _device.FreeRid(resource);
     }
 }
