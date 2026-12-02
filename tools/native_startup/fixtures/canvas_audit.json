@@ -1,0 +1,20 @@
+[
+  {
+    "area": "startup",
+    "phase": "release",
+    "timeoutSeconds": 35,
+    "id": "native-canvas-hdr",
+    "arguments": [
+      "--rendering-method",
+      "forward_plus",
+      "--rendering-driver",
+      "d3d12",
+      "--verbose",
+      "--windowed",
+      "--resolution",
+      "320x240",
+      "--audio-driver",
+      "Dummy"
+    ]
+  }
+]

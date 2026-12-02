@@ -1,0 +1,206 @@
+diff --git a/scene/gui/color_rect.cpp b/scene/gui/color_rect.cpp
+index 56b023f..b85e1b4 100644
+--- a/scene/gui/color_rect.cpp
++++ b/scene/gui/color_rect.cpp
+@@ -35,0 +36,29 @@
++#ifdef D3D12_ENABLED
++#include "core/object/callable_mp.h"
++#include "scene/main/viewport.h"
++#include "scene/resources/material.h"
++#include "scene/resources/shader.h"
++#include "servers/rendering/renderer_rd/renderer_canvas_render_rd.h"
++#include "servers/rendering/rendering_server.h"
++
++static void watcher_register_opening_rect(const ColorRect *p_rect) {
++	SubViewport *viewport = Object::cast_to<SubViewport>(p_rect->get_parent());
++	if (!viewport || !viewport->get_parent()) {
++		return;
++	}
++	const Ref<ShaderMaterial> material = p_rect->get_material();
++	if (material.is_null() || material->get_shader().is_null()) {
++		return;
++	}
++	using Pass = RendererCanvasRenderRD::WatcherCanvasPass;
++	const Pass pass = RendererCanvasRenderRD::watcher_canvas_pass(material->get_shader()->get_path());
++	const StringName owner = viewport->get_parent()->get_name();
++	constexpr int first_foam_destination = 1;
++	const bool foam = pass == Pass::FOAM_TRANSPORT && owner == SNAME("FoamTransport") && viewport->get_index() == first_foam_destination;
++	const bool sky = pass == Pass::SEA_SKY_REFLECTION && owner == SNAME("SeaSkyReflection") && viewport->get_name() == SNAME("SkyMap1");
++	if (foam || sky) {
++		RS::get_singleton()->call_on_render_thread(callable_mp_static(&RendererCanvasRenderRD::watcher_register_canvas_rect).bind(viewport->get_viewport_rid(), material->get_rid()));
++	}
++}
++#endif
++
+@@ -50,0 +80,5 @@ void ColorRect::_notification(int p_what) {
++#ifdef D3D12_ENABLED
++		case NOTIFICATION_ENTER_TREE: {
++			watcher_register_opening_rect(this);
++		} break;
++#endif
+diff --git a/servers/rendering/renderer_rd/renderer_canvas_render_rd.cpp b/servers/rendering/renderer_rd/renderer_canvas_render_rd.cpp
+index fad67ae..d39c957 100644
+--- a/servers/rendering/renderer_rd/renderer_canvas_render_rd.cpp
++++ b/servers/rendering/renderer_rd/renderer_canvas_render_rd.cpp
+@@ -38,0 +39 @@
++#include "core/os/os.h"
+@@ -45,0 +47,109 @@
++namespace {
++enum class WatcherCanvasMode { OFF, TRACE, PRECOMPILE };
++
++WatcherCanvasMode watcher_canvas_mode() {
++	static const WatcherCanvasMode mode = [] {
++		OS *os = OS::get_singleton();
++		if (os->get_current_rendering_driver_name() != "d3d12") {
++			return WatcherCanvasMode::OFF;
++		}
++		const String value = os->get_environment("WATCHER_NATIVE_STARTUP");
++		if (value == "precompile") {
++			return WatcherCanvasMode::PRECOMPILE;
++		}
++		if (value == "trace") {
++			return WatcherCanvasMode::TRACE;
++		}
++		ERR_FAIL_COND_V_MSG(!value.is_empty(), WatcherCanvasMode::OFF, "WATCHER_NATIVE_STARTUP expects trace or precompile.");
++		return WatcherCanvasMode::OFF;
++	}();
++	return mode;
++}
++
++const char *watcher_canvas_label(RendererCanvasRenderRD::WatcherCanvasPass p_pass) {
++	using Pass = RendererCanvasRenderRD::WatcherCanvasPass;
++	DEV_ASSERT(p_pass == Pass::FOAM_TRANSPORT || p_pass == Pass::SEA_SKY_REFLECTION);
++	return p_pass == Pass::FOAM_TRANSPORT ? "FoamTransport" : "SkyMap1";
++}
++} // namespace
++
++RendererCanvasRenderRD::WatcherCanvasPass RendererCanvasRenderRD::watcher_canvas_pass(const String &p_shader_path) {
++	if (watcher_canvas_mode() == WatcherCanvasMode::OFF) {
++		return WatcherCanvasPass::NONE;
++	}
++	if (p_shader_path == "res://world/weather/foam_transport.gdshader") {
++		return WatcherCanvasPass::FOAM_TRANSPORT;
++	}
++	if (p_shader_path == "res://world/weather/sea_sky_cache.gdshader") {
++		return WatcherCanvasPass::SEA_SKY_REFLECTION;
++	}
++	return WatcherCanvasPass::NONE;
++}
++
++void RendererCanvasRenderRD::watcher_register_canvas_rect(RID p_viewport, RID p_material) {
++	if (watcher_canvas_mode() == WatcherCanvasMode::OFF || !RD::get_singleton()) {
++		return;
++	}
++	auto *storage = RendererRD::MaterialStorage::get_singleton();
++	auto *material = static_cast<CanvasMaterialData *>(storage->material_get_data(p_material, RendererRD::MaterialStorage::SHADER_TYPE_2D));
++	ERR_FAIL_NULL_MSG(material, "The Watcher startup rect needs a Canvas shader material.");
++	CanvasShaderData *shader_data = material->shader_data;
++	ERR_FAIL_NULL(shader_data);
++	const WatcherCanvasPass pass = watcher_canvas_pass(shader_data->path);
++	ERR_FAIL_COND_MSG(pass == WatcherCanvasPass::NONE || shader_data->version.is_null(), "The Watcher startup shader version is unavailable.");
++
++	auto *canvas = static_cast<RendererCanvasRenderRD *>(RendererCanvasRender::singleton);
++	WatcherCanvasProbe &probe = canvas->watcher_canvas_probes[static_cast<int>(pass)];
++	if (probe.render_target.is_valid()) {
++		return;
++	}
++	probe.render_target = RSG::viewport->viewport_get_render_target(p_viewport);
++	ERR_FAIL_COND(probe.render_target.is_null());
++	probe.shader_version = shader_data->version;
++	if (watcher_canvas_mode() == WatcherCanvasMode::PRECOMPILE) {
++		canvas->_watcher_queue_canvas_rect(pass, shader_data, probe);
++	}
++}
++
++void RendererCanvasRenderRD::_watcher_queue_canvas_rect(WatcherCanvasPass p_pass, CanvasShaderData *p_shader_data, WatcherCanvasProbe &r_probe) {
++	auto *storage = RendererRD::TextureStorage::get_singleton();
++	const RID framebuffer = storage->render_target_get_rd_framebuffer(r_probe.render_target);
++	ERR_FAIL_COND(framebuffer.is_null());
++	PipelineKey key;
++	key.framebuffer_format_id = RD::get_singleton()->framebuffer_get_format(framebuffer);
++	ERR_FAIL_COND(key.framebuffer_format_id == RD::INVALID_FORMAT_ID);
++	// These two capture passes draw one unlit ColorRect into their own render targets.
++	key.vertex_format_id = shader.quad_vertex_format_id;
++	key.variant = SHADER_VARIANT_QUAD;
++	key.render_primitive = RD::RENDER_PRIMITIVE_TRIANGLES;
++	key.watcher_probe = p_pass;
++	r_probe.queued_key = key;
++	r_probe.queued_usec = OS::get_singleton()->get_ticks_usec();
++	print_line(vformat("WATCHER_PSO queue pass=%s at_us=%d key=%d fb=%d shader=%d target=%d", watcher_canvas_label(p_pass), r_probe.queued_usec, key.hash(), key.framebuffer_format_id, r_probe.shader_version.get_id(), r_probe.render_target.get_id()));
++	p_shader_data->pipeline_hash_map.compile_pipeline(key, key.hash(), RSE::PIPELINE_SOURCE_CANVAS, true);
++}
++
++RID RendererCanvasRenderRD::_watcher_get_rect_pipeline(RID p_render_target, CanvasShaderData *p_shader_data, PipelineKey &r_key, PushConstant &r_push_constant) {
++	const WatcherCanvasPass pass = watcher_canvas_pass(p_shader_data->path);
++	if (pass == WatcherCanvasPass::NONE) {
++		return _get_pipeline_specialization_or_ubershader(p_shader_data, r_key, r_push_constant);
++	}
++	WatcherCanvasProbe &probe = watcher_canvas_probes[static_cast<int>(pass)];
++	if (probe.traced || probe.render_target != p_render_target) {
++		return _get_pipeline_specialization_or_ubershader(p_shader_data, r_key, r_push_constant);
++	}
++	probe.traced = true;
++	r_key.watcher_probe = pass;
++	const PipelineKey &queued = probe.queued_key;
++	const bool matched = probe.queued_usec != 0 && probe.shader_version == p_shader_data->version &&
++			queued.variant == r_key.variant && queued.framebuffer_format_id == r_key.framebuffer_format_id &&
++			queued.vertex_format_id == r_key.vertex_format_id && queued.render_primitive == r_key.render_primitive &&
++			queued.shader_specialization.packed_0 == r_key.shader_specialization.packed_0 &&
++			queued.lcd_blend == r_key.lcd_blend && queued.ubershader == r_key.ubershader;
++	const uint64_t start = OS::get_singleton()->get_ticks_usec();
++	const RID pipeline = _get_pipeline_specialization_or_ubershader(p_shader_data, r_key, r_push_constant);
++	const uint64_t elapsed = OS::get_singleton()->get_ticks_usec() - start;
++	print_line(vformat("WATCHER_PSO first_draw pass=%s at_us=%d key=%d fb=%d shader=%d target=%d matched=%s wait_us=%d valid=%s", watcher_canvas_label(pass), start, r_key.hash(), r_key.framebuffer_format_id, p_shader_data->version.get_id(), p_render_target.get_id(), matched, elapsed, pipeline.is_valid()));
++	return pipeline;
++}
++
+@@ -1532,0 +1643,2 @@ void RendererCanvasRenderRD::CanvasShaderData::_create_pipeline(PipelineKey p_pi
++	const bool probe = p_pipeline_key.watcher_probe != WatcherCanvasPass::NONE;
++	const uint64_t shader_start = probe ? OS::get_singleton()->get_ticks_usec() : 0;
+@@ -1535,0 +1648 @@ void RendererCanvasRenderRD::CanvasShaderData::_create_pipeline(PipelineKey p_pi
++	const uint64_t pso_start = probe ? OS::get_singleton()->get_ticks_usec() : 0;
+@@ -1536,0 +1650,4 @@ void RendererCanvasRenderRD::CanvasShaderData::_create_pipeline(PipelineKey p_pi
++	if (probe) {
++		const uint64_t pso_end = OS::get_singleton()->get_ticks_usec();
++		print_line(vformat("WATCHER_PSO create pass=%s at_us=%d key=%d shader_us=%d pso_us=%d valid=%s", watcher_canvas_label(p_pipeline_key.watcher_probe), shader_start, p_pipeline_key.hash(), pso_start - shader_start, pso_end - pso_start, pipeline.is_valid()));
++	}
+@@ -2335 +2452 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
+-		_render_batch(draw_list, shader_data, fb_format, p_lights, current_batch, r_render_info);
++		_render_batch(draw_list, p_to_render_target.render_target, shader_data, fb_format, p_lights, current_batch, r_render_info);
+@@ -3008 +3125 @@ void RendererCanvasRenderRD::_canvas_texture_invalidation_callback(bool p_delete
+-void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list, CanvasShaderData *p_shader_data, RenderingDevice::FramebufferFormatID p_framebuffer_format, Light *p_lights, Batch const *p_batch, RenderingServerTypes::RenderInfo *r_render_info) {
++void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list, RID p_render_target, CanvasShaderData *p_shader_data, RenderingDevice::FramebufferFormatID p_framebuffer_format, Light *p_lights, Batch const *p_batch, RenderingServerTypes::RenderInfo *r_render_info) {
+@@ -3065 +3182 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list, CanvasSha
+-			pipeline = _get_pipeline_specialization_or_ubershader(p_shader_data, pipeline_key, push_constant);
++			pipeline = _watcher_get_rect_pipeline(p_render_target, p_shader_data, pipeline_key, push_constant);
+diff --git a/servers/rendering/renderer_rd/renderer_canvas_render_rd.h b/servers/rendering/renderer_rd/renderer_canvas_render_rd.h
+index dbdddaf..e000056 100644
+--- a/servers/rendering/renderer_rd/renderer_canvas_render_rd.h
++++ b/servers/rendering/renderer_rd/renderer_canvas_render_rd.h
+@@ -44,0 +45,7 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
++public:
++	enum class WatcherCanvasPass { NONE, FOAM_TRANSPORT, SEA_SKY_REFLECTION, COUNT };
++
++	static WatcherCanvasPass watcher_canvas_pass(const String &p_shader_path);
++	static void watcher_register_canvas_rect(RID p_viewport, RID p_material);
++
++private:
+@@ -135,0 +143 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
++		WatcherCanvasPass watcher_probe = WatcherCanvasPass::NONE;
+@@ -182,0 +191,10 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
++	struct WatcherCanvasProbe {
++		RID render_target;
++		RID shader_version;
++		PipelineKey queued_key;
++		uint64_t queued_usec = 0;
++		bool traced = false;
++	};
++
++	WatcherCanvasProbe watcher_canvas_probes[static_cast<int>(WatcherCanvasPass::COUNT)];
++
+@@ -675,0 +694,2 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
++	void _watcher_queue_canvas_rect(WatcherCanvasPass p_pass, CanvasShaderData *p_shader_data, WatcherCanvasProbe &r_probe);
++	RID _watcher_get_rect_pipeline(RID p_render_target, CanvasShaderData *p_shader_data, PipelineKey &r_key, PushConstant &r_push_constant);
+@@ -678 +698 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
+-	void _render_batch(RD::DrawListID p_draw_list, CanvasShaderData *p_shader_data, RenderingDevice::FramebufferFormatID p_framebuffer_format, Light *p_lights, Batch const *p_batch, RenderingServerTypes::RenderInfo *r_render_info = nullptr);
++	void _render_batch(RD::DrawListID p_draw_list, RID p_render_target, CanvasShaderData *p_shader_data, RenderingDevice::FramebufferFormatID p_framebuffer_format, Light *p_lights, Batch const *p_batch, RenderingServerTypes::RenderInfo *r_render_info = nullptr);
