@@ -65,8 +65,10 @@ internal sealed class FftSurfaceResolve : IDisposable
         var revision = (_sea.AtlasRevision, weight);
         if (_published == revision) return;
         _published = revision;
+        long started = _sea.BeginSnapshotStage();
         RenderingServer.CallOnRenderThread(Callable.From(() => Resolve(weight)));
         _water.SetShaderParameter(Blend, weight);
+        _sea.EndSnapshotStage(FftSea.SnapshotStage.PreblendSubmit, started);
     }
 
     private void Resolve(float weight)

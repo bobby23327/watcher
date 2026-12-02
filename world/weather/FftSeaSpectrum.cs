@@ -19,6 +19,7 @@ public sealed partial class FftSeaSpectrum
     public const int LayerRows = Resolution + 1;
     public const int LayerSamples = Resolution * LayerRows;
     public const int LayersPerTile = 3;
+    internal const int TileSamples = LayersPerTile * LayerSamples;
     private readonly FftSeaTransform _plan;
     private readonly float[] _waveNumbers;
     private readonly float _inverseCellArea;
@@ -197,18 +198,22 @@ public sealed partial class FftSeaSpectrum
         }
     }
 
-    internal sealed class SnapshotBuffer
+    internal sealed class SnapshotBuffer(Memory<Vector4> samples)
     {
+        internal SnapshotBuffer() : this(new Vector4[TileSamples]) { }
+
         internal Vector4[] Frequencies { get; } = new Vector4[Resolution * Resolution];
         internal Vector4[] Spatial { get; } = new Vector4[Resolution * Resolution];
-        internal Vector4[] Samples { get; } = new Vector4[LayersPerTile * LayerSamples];
+        internal Memory<Vector4> Samples { get; } = samples.Length == TileSamples ? samples
+            : throw new ArgumentException("Snapshot storage must cover one cascade.", nameof(samples));
     }
 
     public Vector4[] Snapshot(double seconds, float storm = 0.0f)
     {
-        var buffer = new SnapshotBuffer();
+        var samples = new Vector4[TileSamples];
+        var buffer = new SnapshotBuffer(samples);
         WriteSnapshot(seconds, storm, null, buffer);
-        return buffer.Samples;
+        return samples;
     }
 
     internal void WriteSnapshot(double seconds, float storm, IReadOnlyList<Vector4> seeds, SnapshotBuffer buffer, float swellFraction = 0f)
@@ -229,13 +234,13 @@ public sealed partial class FftSeaSpectrum
             RequireStormWeight(storm);
             if (!WriteOffshoreFrequencies(buffer.Frequencies, seconds, orbitGain, seeds))
             {
-                Array.Clear(buffer.Samples);
+                buffer.Samples.Span.Clear();
                 return;
             }
         }
         _plan.InversePair(buffer.Frequencies, buffer.Spatial);
         WriteDifferentiatedAtlas(buffer);
-        DuplicateFirstRows(buffer.Samples);
+        DuplicateFirstRows(buffer.Samples.Span);
     }
 
     private void WriteWindFrequencies(SnapshotBuffer buffer, double seconds, float storm, IReadOnlyList<Vector4> seeds,
@@ -315,9 +320,10 @@ public sealed partial class FftSeaSpectrum
 
     private void WriteDifferentiatedAtlas(SnapshotBuffer buffer)
     {
-        var dx = buffer.Samples.AsSpan(LayerSamples, Resolution * Resolution);
-        var dz = buffer.Samples.AsSpan(2 * LayerSamples, Resolution * Resolution);
-        WriteDisplacementAndCurvature(buffer);
+        var samples = buffer.Samples.Span;
+        var dx = samples.Slice(LayerSamples, Resolution * Resolution);
+        var dz = samples.Slice(2 * LayerSamples, Resolution * Resolution);
+        WriteDisplacementAndCurvature(buffer.Spatial, samples);
         // Both packed complex lanes admit the same i·k derivative. The output layers double as scratch.
         for (int z = 0; z < Resolution; z++)
         for (int x = 0; x < Resolution; x++)
@@ -338,10 +344,9 @@ public sealed partial class FftSeaSpectrum
         }
     }
 
-    private void WriteDisplacementAndCurvature(SnapshotBuffer buffer)
+    private void WriteDisplacementAndCurvature(Vector4[] height, Span<Vector4> samples)
     {
         const int Wrap = Resolution - 1;
-        var height = buffer.Spatial;
         for (int z = 0; z < Resolution; z++)
         {
             int row = z * Resolution;
@@ -355,16 +360,19 @@ public sealed partial class FftSeaSpectrum
                 float neighbors = height[row + ((x - 1) & Wrap)].X + height[row + ((x + 1) & Wrap)].X
                     + height[north + x].X + height[south + x].X;
                 sample.W = (4f * sample.Y - neighbors) * _inverseCellArea;
-                buffer.Samples[i] = sample;
+                samples[i] = sample;
             }
         }
     }
 
-    private static void DuplicateFirstRows(Vector4[] samples)
+    private static void DuplicateFirstRows(Span<Vector4> samples)
     {
         // A duplicate row lets hardware filtering wrap within a cascade at both signs of world Z.
         for (int layer = 0; layer < LayersPerTile; layer++)
-            Array.Copy(samples, layer * LayerSamples, samples, layer * LayerSamples + Resolution * Resolution, Resolution);
+        {
+            var tileLayer = samples.Slice(layer * LayerSamples, LayerSamples);
+            tileLayer[..Resolution].CopyTo(tileLayer[(Resolution * Resolution)..]);
+        }
     }
 
     private static Vector4 AtlasAxes(Vector4 value) => new(value.Y, value.X, value.Z, 0.0f);

@@ -58,7 +58,7 @@ func schedule() -> bool:
 	var previous := 0.0
 	for fraction in [0.25, 0.875, 1.125, 2.5, 4.25, 8.375, 12.0, 12.0, 16.125, 13.75, 1.375, 2.25]:
 		var clock: float = fraction / SNAPSHOT_HZ
-		sea.AdvanceField(clock, maxf(0.0, clock - previous), Vector2.RIGHT, STORM_SCALE, CALM_SCALE)
+		sea.AdvanceField(clock, maxf(0.0, clock - previous), Vector2.RIGHT, STORM_SCALE, CALM_SCALE, 0.0)
 		if not await capture("advance", clock): return false
 		previous = clock
 	return true
@@ -68,7 +68,7 @@ func batched_publications() -> bool:
 	for batch in [[3.125, 4.5, 5.25], [9.0, 10.25, 3.75, 4.125], [5.5, 7.875, 8.25]]:
 		for fraction: float in batch:
 			var clock := fraction / SNAPSHOT_HZ
-			sea.AdvanceField(clock, maxf(0.0, clock - previous), Vector2.RIGHT, STORM_SCALE, CALM_SCALE)
+			sea.AdvanceField(clock, maxf(0.0, clock - previous), Vector2.RIGHT, STORM_SCALE, CALM_SCALE, 0.0)
 			sea.BindTo(water)
 			previous = clock
 		if not await capture("batched", previous): return false
@@ -78,7 +78,7 @@ func wind_and_reset() -> bool:
 	sea.SetAirVelocity(Vector2(-11.0, 19.0))
 	var clock := 4.0
 	for i in 12:
-		sea.AdvanceField(clock, 1.0 / 3.0, Vector2.RIGHT, STORM_SCALE, CALM_SCALE)
+		sea.AdvanceField(clock, 1.0 / 3.0, Vector2.RIGHT, STORM_SCALE, CALM_SCALE, 0.0)
 		if not await capture("wind", clock): return false
 		clock += 1.0 / 3.0
 	sea.UpdateField(clock, Vector2.DOWN, CALM_SCALE)

@@ -87,7 +87,7 @@ public partial class OffshoreSwellSpectrumTest : AsyncSceneTest
         for (int snapshot = 0; snapshot < snapshots; snapshot++)
         {
             spectrum.WriteSnapshot(snapshot * intervalSeconds, 0, seeds, buffer);
-            foreach (var sample in buffer.Samples.AsSpan(0, Side * Side))
+            foreach (var sample in buffer.Samples.Span[..(Side * Side)])
                 power += sample.Y * sample.Y;
         }
         float expected = float.Hypot(Primary.SignificantHeightMeters, Secondary.SignificantHeightMeters);
@@ -96,7 +96,7 @@ public partial class OffshoreSwellSpectrumTest : AsyncSceneTest
             $"The combined significant height was {measured:F3}m, expected {expected:F3}m.");
         GD.Print($"Offshore spectrum {spectrum.ModeCount} modes, opposing swell Hs {measured:F3}m.");
         spectrum.WriteSnapshot(0, 0, new Vector4[spectrum.ModeCount], buffer);
-        foreach (var sample in buffer.Samples)
+        foreach (var sample in buffer.Samples.Span)
             Require(sample == Vector4.Zero, "A zero-energy snapshot retained samples from the prior swell.");
     }
 

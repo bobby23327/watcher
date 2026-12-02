@@ -41,11 +41,11 @@ public partial class WindDetailSpectrumTest : AsyncSceneTest
             $"{band} failed its configured phase loop.");
         var buffer = new FftSeaSpectrum.SnapshotBuffer();
         spectrum.WriteSnapshot(3.75f, 1f, new Vector4[spectrum.ModeCount], buffer);
-        foreach (var sample in buffer.Samples) Require(sample == Vector4.Zero, "A silent spectrum acquired roughness.");
+        foreach (var sample in buffer.Samples.Span) Require(sample == Vector4.Zero, "A silent spectrum acquired roughness.");
         Measure(spectrum, band);
     }
 
-    private static void CheckWrapAndDerivatives(Vector4[] samples, float domain)
+    private static void CheckWrapAndDerivatives(ReadOnlySpan<Vector4> samples, float domain)
     {
         CheckStationaryBins(samples);
         var kernel = new float[Side];
@@ -53,7 +53,7 @@ public partial class WindDetailSpectrumTest : AsyncSceneTest
         for (int mode = 1; mode < Side / 2; mode++)
             kernel[offset] += (float)(2.0 / Side * Math.Tau * mode / domain * Math.Sin(Math.Tau * mode * offset / Side));
         for (int layer = 0; layer < FftSeaSpectrum.LayersPerTile; layer++)
-            Require(samples.AsSpan(layer * Layer, Side).SequenceEqual(samples.AsSpan(layer * Layer + Side * Side, Side)),
+            Require(samples.Slice(layer * Layer, Side).SequenceEqual(samples.Slice(layer * Layer + Side * Side, Side)),
                 "The detail atlas border did not wrap.");
         foreach (var point in new[] { Vector2I.Zero, new Vector2I(63, 35), new Vector2I(7, 63), new Vector2I(21, 13) })
         {
@@ -71,7 +71,7 @@ public partial class WindDetailSpectrumTest : AsyncSceneTest
         }
     }
 
-    private static void CheckStationaryBins(Vector4[] samples)
+    private static void CheckStationaryBins(ReadOnlySpan<Vector4> samples)
     {
         var dc = Vector4.Zero;
         for (int row = 0; row < Side; row++)
@@ -173,8 +173,8 @@ public partial class WindDetailSpectrumTest : AsyncSceneTest
                     $"{band} at one metre fetch did not concentrate near its represented short-wave edge: {moments.X} rad/m.");
                 var buffer = new FftSeaSpectrum.SnapshotBuffer();
                 shortFetch.WriteSnapshot(2.375f, 0.45f, seeds, buffer);
-                foreach (var value in buffer.Samples) Require(value.IsFinite(), "A one-metre fetch produced a non-finite water surface.");
-                Require(Rms(buffer.Samples, 0, 1) > 0.01, "The band-limited fetch did not displace water.");
+                foreach (var value in buffer.Samples.Span) Require(value.IsFinite(), "A one-metre fetch produced a non-finite water surface.");
+                Require(Rms(buffer.Samples.Span, 0, 1) > 0.01, "The band-limited fetch did not displace water.");
             }
         }
         GD.Print($"{band} at 1 m fetch retained unit seed variance at fair, onset and low wind, including isolated crossing lobes.");
@@ -244,7 +244,7 @@ public partial class WindDetailSpectrumTest : AsyncSceneTest
         seeds[FindMode(spectrum, new Vector2I(6, 0))].X = 0.5f * Side * Side;
         var buffer = new FftSeaSpectrum.SnapshotBuffer();
         spectrum.WriteSnapshot(time, 0.5f, seeds, buffer);
-        return buffer.Samples;
+        return buffer.Samples.ToArray();
     }
 
     private static float HeightChange(Vector4[] a, Vector4[] b)
@@ -288,7 +288,7 @@ public partial class WindDetailSpectrumTest : AsyncSceneTest
         seeds[FindMode(spectrum, cell)].X = 0.5f * Side * Side;
         var buffer = new FftSeaSpectrum.SnapshotBuffer();
         spectrum.WriteSnapshot(time, 0.5f, seeds, buffer);
-        return buffer.Samples;
+        return buffer.Samples.ToArray();
     }
 
     private void CheckWidePhaseIndex(FftSeaSpectrum.Band band, float domain, DetailSeaBandSettings shape,
@@ -406,8 +406,8 @@ public partial class WindDetailSpectrumTest : AsyncSceneTest
         var later = new FftSeaSpectrum.SnapshotBuffer();
         swell.WriteSnapshot(0.375f, 0.2f, seeds, first);
         swell.WriteSnapshot(11.375f, 0.2f, seeds, later);
-        CheckWrapAndDerivatives(first.Samples, 512f);
-        Require(first.Samples.AsSpan().SequenceEqual(later.Samples), "The dynamic offshore sources did not loop.");
+        CheckWrapAndDerivatives(first.Samples.Span, 512f);
+        Require(first.Samples.Span.SequenceEqual(later.Samples.Span), "The dynamic offshore sources did not loop.");
         var local = new FftSeaSpectrum(_plan, 80f, 10f, Wind, Seed, band: FftSeaSpectrum.Band.LocalWindSea, repeatSeconds: 11f);
         Require(local.Snapshot(0.375f).AsSpan().SequenceEqual(local.Snapshot(11.375f)), "The original wind band did not loop.");
     }
@@ -427,12 +427,12 @@ public partial class WindDetailSpectrumTest : AsyncSceneTest
         }
         bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
         Array.Sort(times);
-        GD.Print($"{band} unit RMS atlas at t={((frames - 1) / FftSea.SnapshotHz):F3}s: height {Rms(buffer.Samples, 0, 1):F4}, " +
-            $"x/z slope {Rms(buffer.Samples, Layer, 1):F4}/{Rms(buffer.Samples, 2 * Layer, 1):F4}; CPU P50/P95 {times[31]:F3}/{times[60]:F3} ms, allocated {bytes} B.");
+        GD.Print($"{band} unit RMS atlas at t={((frames - 1) / FftSea.SnapshotHz):F3}s: height {Rms(buffer.Samples.Span, 0, 1):F4}, " +
+            $"x/z slope {Rms(buffer.Samples.Span, Layer, 1):F4}/{Rms(buffer.Samples.Span, 2 * Layer, 1):F4}; CPU P50/P95 {times[31]:F3}/{times[60]:F3} ms, allocated {bytes} B.");
         Require(bytes == 0, "The warmed detail snapshot allocated managed memory.");
     }
 
-    private static double Rms(Vector4[] values, int offset, int lane)
+    private static double Rms(ReadOnlySpan<Vector4> values, int offset, int lane)
     {
         double sum = 0;
         for (int i = 0; i < Side * Side; i++) sum += Math.Pow(values[offset + i][lane], 2);

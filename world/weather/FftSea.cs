@@ -139,10 +139,11 @@ public partial class FftSea : Node
     private int _nextSlot;
     private float _windVarianceM2;
     private bool _liveWind;
-    private sealed class Tile(FftSeaSpectrum spectrum, float contribution, Vector2 orbit, bool measureSlopes)
+    private sealed class Tile(FftSea owner, FftSeaSpectrum spectrum, float contribution, Vector2 orbit, bool measureSlopes,
+        Memory<Vector4> samples)
     {
         private readonly Vector4 _componentGain = contribution * new Vector4(orbit.X, 1f, orbit.Y, 1f);
-        private readonly FftSeaSpectrum.SnapshotBuffer _buffer = new();
+        private readonly FftSeaSpectrum.SnapshotBuffer _buffer = new(samples);
         public Vector4 DisplacementBounds { get; private set; }
         public Task Calculation { get; private set; } = Task.CompletedTask;
         public Vector4[] Seeds { get; } = new Vector4[spectrum.ModeCount];
@@ -155,19 +156,21 @@ public partial class FftSea : Node
             Calculation = Task.Run(() => Calculate(seconds, storm, useSeeds, swellFraction));
         }
 
-        public Vector4[] Samples => _buffer.Samples;
+        public Memory<Vector4> Samples => _buffer.Samples;
 
         private void Calculate(double seconds, float storm, bool useSeeds, float swellFraction)
         {
+            long started = owner.BeginSnapshotStage();
             spectrum.WriteSnapshot(seconds, storm, useSeeds ? Seeds : null, _buffer, swellFraction);
-            if (measureSlopes) SlopeMoment = OpticalSlopeMoment(Samples);
+            if (measureSlopes) SlopeMoment = OpticalSlopeMoment(Samples.Span);
             ApplyGainAndMeasureBounds();
+            owner.EndSnapshotStage(SnapshotStage.Worker, started);
         }
 
         private void ApplyGainAndMeasureBounds()
         {
             // Publish the culling bounds with the snapshot so the main thread only reads the result.
-            var samples = Samples.AsSpan();
+            var samples = Samples.Span;
             var displacement = samples[..(Side * Side)];
             var maximum = Vector4.Zero;
             for (int i = 0; i < displacement.Length; i++)
@@ -192,12 +195,16 @@ public partial class FftSea : Node
         public Vector2 SwellAxis { get; private set; }
         public float SwellPeak { get; private set; }
         public Tile[] Tiles { get; } = new Tile[CascadeCount];
+        public Vector4[] Samples { get; } = new Vector4[CascadeCount * FftSeaSpectrum.TileSamples];
         public Tile Swell => Tiles[0];
 
-        public Frame(FftSeaSpectrum[] spectra, Vector4 contributions, Vector2 orbit)
+        public Frame(FftSea owner, FftSeaSpectrum[] spectra, Vector4 contributions, Vector2 orbit)
         {
             for (int i = 0; i < Tiles.Length; i++)
-                Tiles[i] = new Tile(spectra[i], contributions[i], orbit, i == FirstWindTile || i == FirstWindTile + 1);
+            {
+                var tile = Samples.AsMemory(i * FftSeaSpectrum.TileSamples, FftSeaSpectrum.TileSamples);
+                Tiles[i] = new Tile(owner, spectra[i], contributions[i], orbit, i == FirstWindTile || i == FirstWindTile + 1, tile);
+            }
         }
 
         public void Prepare(SnapshotTick tick, double phaseSeconds, Vector2 weather, Vector2 swellAxis, float swellPeak,
@@ -584,7 +591,7 @@ public partial class FftSea : Node
         else
         {
             // A seek or hitch goes directly to absolute spectral phase, without replaying missed transforms.
-            _future.Join();
+            WaitForSnapshot(_future);
             _lower = Request(tick);
         }
         _upper = Request(_snapshotClock.Next(tick));
@@ -595,8 +602,8 @@ public partial class FftSea : Node
     {
         _lower.StartPreparedBands();
         _upper.StartPreparedBands();
-        _lower.Join();
-        _upper.Join();
+        WaitForSnapshot(_lower);
+        WaitForSnapshot(_upper);
         PublishAtlas(change);
         _future = Request(_snapshotClock.Next(_upper.Tick), forecast);
         _hasPublishedPair = true;
@@ -611,9 +618,9 @@ public partial class FftSea : Node
         float elapsed = (float)(_snapshotClock.Elapsed(_lastWindTick, tick) * _secondsPerWaveSecond);
         _lastWindTick = tick;
         // Reserving lower, upper and forecast in publication order keeps all three buffers distinct across a loop seam.
-        var slot = _slots[_nextSlot] ??= new Frame(_spectra, _bandContributions, _horizontalOrbitScale);
+        var slot = _slots[_nextSlot] ??= new Frame(this, _spectra, _bandContributions, _horizontalOrbitScale);
         _nextSlot = (_nextSlot + 1) % _slots.Length;
-        slot.Join();
+        WaitForSnapshot(slot);
         // Wind history depends on reservation order even when a skipped tick never needs its transforms.
         _swell.WriteSeeds(clockOffset, slot.Swell.Seeds);
         if (_liveWind) WriteWindSeeds(slot, weather.Y, elapsed);
@@ -699,7 +706,7 @@ public partial class FftSea : Node
         material.SetShaderParameter(Uniform.ChopSlopeCovariance, OpticalSlopeCovariance(FirstWindTile + 1));
     }
 
-    private static Vector3 OpticalSlopeMoment(Vector4[] samples)
+    private static Vector3 OpticalSlopeMoment(ReadOnlySpan<Vector4> samples)
     {
         const int layer = FftSeaSpectrum.LayerSamples;
         var moment = Vector3.Zero;
@@ -788,10 +795,10 @@ public partial class FftSea : Node
     }
 
     private Vector4 SampleTile(int tile, Vector2 source, float cellsPerMeter, float gain, bool velocity) =>
-        gain == 0f || _bandContributions[tile] == 0f ? Vector4.Zero : SampleCascade(_lower.Tiles[tile].Samples, _upper.Tiles[tile].Samples,
-            source, cellsPerMeter, velocity) * gain;
+        gain == 0f || _bandContributions[tile] == 0f ? Vector4.Zero : SampleCascade(_lower.Samples, _upper.Samples,
+            tile * FftSeaSpectrum.TileSamples, source, cellsPerMeter, velocity) * gain;
 
-    private Vector4 SampleCascade(Vector4[] lower, Vector4[] upper, Vector2 source, float cellsPerMeter, bool derivative)
+    private Vector4 SampleCascade(Vector4[] lower, Vector4[] upper, int tileStart, Vector2 source, float cellsPerMeter, bool derivative)
     {
         const int wrap = Side - 1;
         var grid = source * cellsPerMeter;
@@ -799,7 +806,7 @@ public partial class FftSea : Node
         var uv = grid - (Vector2)cell;
         int x = cell.X & wrap, nextX = (x + 1) & wrap;
         int z = cell.Y & wrap;
-        int row = z * Side, nextRow = ((z + 1) & wrap) * Side;
+        int row = tileStart + z * Side, nextRow = tileStart + ((z + 1) & wrap) * Side;
         float weight = derivative ? _snapshotClock.Rate : _mix;
         if (System.Numerics.Vector.IsHardwareAccelerated)
         {

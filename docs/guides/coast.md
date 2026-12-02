@@ -49,6 +49,8 @@ FFT 选帧、频谱相位和航程存档使用双精度浪钟。CPU 发布当前
 
 Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F 纹理。主海面的顶点与片元按原样做双线性空间采样，其他时间的查询仍从原始快照对插值。[快照预混](../../world/weather/FftSurfaceResolve.cs) · [采样误差回归](../../tests/OceanWaterline.cs)
 
+每个快照槽位有一块连续的四级联缓冲。工作线程各写自己的级联切片，CPU 水面采样沿用该切片，连续一拍时直接把新端点交给 RenderingDevice。跨拍、回拨和兼容后端按原顺序打包完整快照。站岸雷雨夹具分开记录 worker、主线程等待、拼包、纹理更新、设备复制提交和预混提交。[FFT 发布](../../world/weather/FftSea.Atlas.cs) · [站岸雷雨夹具](../../tests/FftGroundedStormAudit.gd)
+
 `WaveProfile.Chop` 和 `Ripple` 的 `DomainMeters` 决定一张 64² 海谱图覆盖的海面宽度，每格为域长除以 64。`PeakWavelengthMeters` 指定选频窗和空间滤波的参考波长。两个参数各自填 0 时沿用该带默认值，短浪为 24 米域、4 米参考波长，细浪为 8 米域、1.4 米参考波长。风区与水深也会影响实际能量峰。水线、白沫和岸击共用这组物理尺度。[短浪参数](../../world/weather/processes/WindWaveBandProfile.cs)
 
 正式场景为短风浪和细浪分别指定 3.05 m、1.18 m 参考波长，风区为 2,000 m、340 m，贡献为 1.12、1.17。短浪在长涌两侧产生更多相互错开的脊线。可在 `WaveProfile` 独立调整各带贡献、交叉来向、成组强弱与空间扭曲。频率循环周期为 0 时连续传播，固定谱力下可用正周期制作回放。[正式海谱](../../world/weather/processes/swell/four_band_sea.tres) · [测得的浪峰数量](../tasks/ink-wavelets.md)

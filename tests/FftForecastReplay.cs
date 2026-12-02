@@ -139,8 +139,8 @@ public partial class FftForecastReplay : AsyncSceneTest
             var frame = Field(sea, field);
             foreach (var tile in (Array)Property(frame, "Tiles"))
             {
-                var samples = (Vector4[])Property(tile, "Samples");
-                hash.AppendData(MemoryMarshal.AsBytes(samples.AsSpan()));
+                var samples = (Memory<Vector4>)Property(tile, "Samples");
+                hash.AppendData(MemoryMarshal.AsBytes(samples.Span));
             }
         }
         Span<Vector3> query = stackalloc Vector3[2];

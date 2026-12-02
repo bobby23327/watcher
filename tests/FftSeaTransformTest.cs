@@ -238,7 +238,7 @@ public partial class FftSeaTransformTest : SceneTree
         CheckShortWindDerivatives();
     }
 
-    private void CheckSurfaceCell(Vector4[] data, double[] weights, int x, int z)
+    private void CheckSurfaceCell(ReadOnlySpan<Vector4> data, double[] weights, int x, int z)
     {
         int side = FftSea.Side;
         int layer = FftSeaSpectrum.LayerSamples;

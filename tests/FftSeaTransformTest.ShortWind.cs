@@ -25,7 +25,7 @@ public partial class FftSeaTransformTest
         {
             direction.WriteSnapshotSeeds(storm, seeds);
             spectrum.WriteSnapshot(3.37f + storm / FftSea.SnapshotHz, storm, seeds, buffer);
-            CheckWindDftSamples(buffer.Samples, weights);
+            CheckWindDftSamples(buffer.Samples.Span, weights);
         }
         var lower = spectrum.Snapshot(7f / FftSea.SnapshotHz, 0.45f);
         var upper = spectrum.Snapshot(8f / FftSea.SnapshotHz, 0.45f);
@@ -45,7 +45,7 @@ public partial class FftSeaTransformTest
         seeds[index].X = WindSide * WindSide * 0.5f;
         var buffer = new FftSeaSpectrum.SnapshotBuffer();
         spectrum.WriteSnapshot(0f, 0f, seeds, buffer);
-        var samples = buffer.Samples;
+        var samples = buffer.Samples.Span;
         float k = Mathf.Tau * axialMode / FftSea.DomainM.Y;
         Check(Mathf.Abs(samples[0].Y - 1f) < Tolerance && Mathf.Abs(samples[2].Y + 1f) < Tolerance,
             "The 5 m probe must sample the crest and trough at nodes zero and two.");
@@ -68,12 +68,12 @@ public partial class FftSeaTransformTest
         return weights;
     }
 
-    private void CheckWindDftSamples(Vector4[] samples, double[] weights)
+    private void CheckWindDftSamples(ReadOnlySpan<Vector4> samples, double[] weights)
     {
         foreach (var node in new Vector2I[] { new(0, 0), new(3, 19), new(35, 41), new(63, 63) })
             CheckSurfaceCell(samples, weights, node.X, node.Y);
         for (int layer = 0; layer < FftSeaSpectrum.LayersPerTile; layer++)
-            Check(samples.AsSpan(layer * WindLayer, WindSide).SequenceEqual(samples.AsSpan(layer * WindLayer + WindSide * WindSide, WindSide)),
+            Check(samples.Slice(layer * WindLayer, WindSide).SequenceEqual(samples.Slice(layer * WindLayer + WindSide * WindSide, WindSide)),
                 "A short-wind displacement or derivative row does not wrap.");
     }
 
@@ -138,7 +138,7 @@ public partial class FftSeaTransformTest
         foreach (var (time, storm) in new[] { (0f, 0f), (3.37f, 0.45f), (280.125f, 1f) })
         {
             spectrum.WriteSnapshot(time, storm, null, buffer);
-            var displacement = buffer.Samples.AsSpan(0, WindLayer);
+            var displacement = buffer.Samples.Span[..WindLayer];
             // Keep the displacement digest independent of the crest curvature stored in alpha.
             for (int i = 0; i < displacement.Length; i++) displacement[i].W = 0f;
             digest.AppendData(MemoryMarshal.AsBytes(displacement));

@@ -1,5 +1,7 @@
 using Godot;
 using System;
+using System.Diagnostics;
+using System.Threading;
 using Watcher.Domain.Environment;
 
 public partial class PatrolAuditCounters : RefCounted
@@ -7,6 +9,31 @@ public partial class PatrolAuditCounters : RefCounted
     private WatchStation _station;
     private Surf _surf;
     private int _strikes;
+    private readonly long[] _snapshotTicks = new long[Enum.GetValues<FftSea.SnapshotStage>().Length];
+    private long _snapshotPublications;
+
+    public void MeasureFftSnapshots(WatchStation station)
+    {
+        ArgumentNullException.ThrowIfNull(station);
+        station.Ocean.Sea.GetNode<FftSea>("FFTSea").SnapshotMeasured = RecordSnapshotStage;
+    }
+
+    private void RecordSnapshotStage(FftSea.SnapshotStage stage, long ticks)
+    {
+        Interlocked.Add(ref _snapshotTicks[(int)stage], ticks);
+        if (stage == FftSea.SnapshotStage.TextureUpdate) _snapshotPublications++;
+    }
+
+    public double[] TakeFftSnapshotMetrics()
+    {
+        double ticksToMicroseconds = 1_000_000d / Stopwatch.Frequency;
+        var result = new double[_snapshotTicks.Length + 1];
+        for (int index = 0; index < _snapshotTicks.Length; index++)
+            result[index] = Interlocked.Exchange(ref _snapshotTicks[index], 0) * ticksToMicroseconds;
+        result[^1] = _snapshotPublications;
+        _snapshotPublications = 0;
+        return result;
+    }
 
     public long MainBytes() => GC.GetAllocatedBytesForCurrentThread();
     public long ProcessBytes(bool precise) => GC.GetTotalAllocatedBytes(precise);

@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 public partial class FftSea
@@ -13,6 +14,24 @@ public partial class FftSea
     private Image _uploadImage;
     private Texture2D _atlas;
     private SnapshotAtlasGpu _gpuAtlas;
+
+    internal enum SnapshotStage { Worker, Wait, Pack, TextureUpdate, TextureCopy, PreblendSubmit }
+    // Worker measurements can arrive concurrently. The optional audit owns aggregation.
+    internal Action<SnapshotStage, long> SnapshotMeasured { get; set; }
+
+    internal long BeginSnapshotStage() => SnapshotMeasured == null ? 0 : Stopwatch.GetTimestamp();
+
+    internal void EndSnapshotStage(SnapshotStage stage, long started)
+    {
+        if (started != 0) SnapshotMeasured?.Invoke(stage, Stopwatch.GetTimestamp() - started);
+    }
+
+    private void WaitForSnapshot(Frame frame)
+    {
+        long started = BeginSnapshotStage();
+        frame.Join();
+        EndSnapshotStage(SnapshotStage.Wait, started);
+    }
 
     internal Texture2D PublishedAtlas
     {
@@ -31,40 +50,33 @@ public partial class FftSea
             _atlas = _gpuAtlas?.Texture;
         }
         bool advance = change == AtlasChange.AdvanceEndpoint && _gpuAtlas != null;
-        _uploadPixels ??= new byte[AtlasBytes];
-        var pixels = _uploadPixels.AsSpan(0, advance ? EndpointBytes : AtlasBytes);
-        PackAtlas(pixels, advance);
+        long started = BeginSnapshotStage();
+        ReadOnlySpan<byte> pixels = advance ? MemoryMarshal.AsBytes(_upper.Samples.AsSpan()) : PackPair();
+        EndSnapshotStage(SnapshotStage.Pack, started);
         if (_gpuAtlas != null) _gpuAtlas.Upload(pixels, advance);
-        else PublishImageAtlas(pixels);
+        else
+        {
+            started = BeginSnapshotStage();
+            PublishImageAtlas(pixels);
+            EndSnapshotStage(SnapshotStage.TextureUpdate, started);
+        }
     }
 
-    private static SnapshotAtlasGpu CreateGpuAtlas()
+    private SnapshotAtlasGpu CreateGpuAtlas()
     {
         // The editor needs ImageTexture.Update to invalidate its GetImage cache.
         // A separate render thread needs the synchronous texture metadata supplied by ImageTexture.
         if (Engine.IsEditorHint() || !RenderingServer.IsOnRenderThread()) return null;
         var device = RenderingServer.GetRenderingDevice();
-        return device != null && SnapshotAtlasGpu.IsSupported(device) ? new SnapshotAtlasGpu(device) : null;
+        return device != null && SnapshotAtlasGpu.IsSupported(device) ? new SnapshotAtlasGpu(this, device) : null;
     }
 
-    private void PackAtlas(Span<byte> pixels, bool advance)
+    private ReadOnlySpan<byte> PackPair()
     {
-        if (!advance)
-        {
-            PackEndpoint(_lower, pixels[..EndpointBytes]);
-            pixels = pixels[EndpointBytes..];
-        }
-        PackEndpoint(_upper, pixels);
-    }
-
-    private static void PackEndpoint(Frame frame, Span<byte> pixels)
-    {
-        foreach (var tile in frame.Tiles)
-        {
-            var samples = MemoryMarshal.AsBytes(tile.Samples.AsSpan());
-            samples.CopyTo(pixels);
-            pixels = pixels[samples.Length..];
-        }
+        var pixels = (_uploadPixels ??= new byte[AtlasBytes]).AsSpan();
+        MemoryMarshal.AsBytes(_lower.Samples.AsSpan()).CopyTo(pixels[..EndpointBytes]);
+        MemoryMarshal.AsBytes(_upper.Samples.AsSpan()).CopyTo(pixels[EndpointBytes..]);
+        return pixels;
     }
 
     private void PublishImageAtlas(ReadOnlySpan<byte> pixels)
@@ -81,7 +93,7 @@ public partial class FftSea
         }
     }
 
-    private sealed class SnapshotAtlasGpu
+    private sealed class SnapshotAtlasGpu(FftSea owner, RenderingDevice device)
     {
         private const RenderingDevice.DataFormat Format = RenderingDevice.DataFormat.R32G32B32A32Sfloat;
         private const RenderingDevice.TextureUsageBits StagingUsage = RenderingDevice.TextureUsageBits.CanUpdateBit
@@ -89,12 +101,10 @@ public partial class FftSea
         private const RenderingDevice.TextureUsageBits SurfaceUsage = StagingUsage | RenderingDevice.TextureUsageBits.SamplingBit;
         private static readonly Vector3 EndpointSize = new(Side, AtlasEndpointRows, 1);
         private static readonly Vector3 UpperOrigin = new(0, AtlasEndpointRows, 0);
-        private readonly RenderingDevice _device;
+        private readonly RenderingDevice _device = device;
         private Rid _surface, _residentUpper;
         private bool _residentMatchesUpper;
         internal Texture2Drd Texture { get; } = new();
-
-        internal SnapshotAtlasGpu(RenderingDevice device) => _device = device;
 
         internal static bool IsSupported(RenderingDevice device) => device.TextureIsFormatSupportedForUsage(Format, SurfaceUsage)
             && device.TextureIsFormatSupportedForUsage(Format, StagingUsage);
@@ -137,14 +147,18 @@ public partial class FftSea
 
         private void Copy(Rid source, Rid target, Vector3 from, Vector3 to)
         {
+            long started = owner.BeginSnapshotStage();
             if (_device.TextureCopy(source, target, from, to, EndpointSize, 0, 0, 0, 0) != Error.Ok)
                 throw new InvalidOperationException("Could not copy an FFT snapshot endpoint.");
+            owner.EndSnapshotStage(SnapshotStage.TextureCopy, started);
         }
 
         private void Update(Rid target, ReadOnlySpan<byte> pixels)
         {
+            long started = owner.BeginSnapshotStage();
             if (_device.TextureUpdate(target, 0, pixels) != Error.Ok)
                 throw new InvalidOperationException("Could not upload FFT snapshot texels.");
+            owner.EndSnapshotStage(SnapshotStage.TextureUpdate, started);
         }
 
         internal void Dispose() => RenderingServer.CallOnRenderThread(Callable.From(Release));
