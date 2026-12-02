@@ -22,12 +22,12 @@ public partial class CloudBlueNoiseTest : AsyncSceneTest
     private static void VerifyCursor()
     {
         var cursor = new CloudBlueNoise.Cursor(0, 0f);
-        int period = Slices * CloudBlueNoise.CheckerboardPhases;
+        int period = Slices;
         for (int frame = 1; frame <= period; frame++)
         {
             cursor = cursor.Advance(frame);
-            Check(cursor.Slice == frame / CloudBlueNoise.CheckerboardPhases % Slices,
-                "Cloud blue noise must advance one slice per complete checkerboard cycle.");
+            Check(cursor.Slice == frame % Slices,
+                "Cloud blue noise must advance one slice per traced checkerboard phase.");
             Check(cursor.Advance(frame) == cursor, "A frozen cloud clock must retain the same blue-noise slice.");
         }
     }

@@ -150,7 +150,7 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
 
     private async Task CheckCloudDescriptorSlotReuse()
     {
-        const int CameraFloats = 80;
+        const int CameraFloats = 84;
         var source = new CloudShaderSource();
         using var before = SolidTexture(Colors.Black);
         using var after = SolidTexture(Colors.White);

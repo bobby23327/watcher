@@ -259,6 +259,9 @@ WallViewHit wall_cloud_hit(vec3 eye, vec3 ray, vec2 span) {
 	float first_km = -1.0;
 	float shading_moment = 0.0;
 	float t = span.x, moment = 0.0, opacity = 0.0;
+#ifdef CLOUD_COMPUTE
+	t += cloud_jitter * wall_step_footprint(t, span, eye.y + ray.y * t, 0.0);
+#endif
 	for (int i = 0; i < WALL_CLOUD_STEPS; i++) {
 		if (t >= span.y || opacity > 0.995) { break; }
 		vec3 step_sample = wall_view_step(eye + ray * t, t, span);
@@ -488,6 +491,6 @@ vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, bool sky_visible, out 
 	if (body_weight > 0.0) {
 		color += body_weight * wall_cloud_radiance(eye + ray * hit.shading_km, ray, hit.shading_km, body.y, light, body_normal);
 	}
-	if (discharge_active()) { color += wall_discharge_scatter(eye, ray, hit, rain, body_normal); }
+	if (discharge_active()) { emit_wall_discharge(color, wall_discharge_scatter(eye, ray, hit, rain, body_normal), cloud_wall_front.w); }
 	return vec4(color, opacity) * cloud_wall_front.w;
 }

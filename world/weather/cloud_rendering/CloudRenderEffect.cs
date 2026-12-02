@@ -12,13 +12,19 @@ public partial class CloudRenderEffect : CompositorEffect
         SpatiotemporalBlueNoise,
     }
 
+    // Matches TRACE_* in cloud_camera.gdshaderinc.
+    internal enum TraceMode
+    {
+        Checkerboard, Full, Progressive,
+    }
+
     internal enum HistoryReset
     {
-        None, NewView, FrameGap, Reflection, Size, Weather, Jitter, Flash,
+        None, NewView, FrameGap, Reflection, Size, Weather, Jitter,
         CloudClock, CloudDrift, StormCell, Sun, Camera, Projection, CloudWall, RainField,
     }
 
-    private const int CameraFloats = 80;
+    private const int CameraFloats = 84;
     private const int PublicationSlots = 3;
     private const int HistoryBufferCount = 2;
     private const uint KeepHistoryFrames = 120;
@@ -30,7 +36,7 @@ public partial class CloudRenderEffect : CompositorEffect
     private static readonly StringName Sun = "solar_direction";
     private static readonly StringName Clock = "cloud_clock";
     private static readonly StringName Lightning = "lightning";
-    private static readonly StringName LightningPosition = "lightning_cloud_km";
+    private static readonly StringName FlashCount = "storm_flash_count";
     private readonly CloudShaderSource _source = new();
     private readonly Dictionary<Rid, ViewHistory> _history = new();
     private readonly CloudRenderGpu[] _gpu = new CloudRenderGpu[2];
@@ -61,8 +67,8 @@ public partial class CloudRenderEffect : CompositorEffect
     private readonly record struct ViewHistory(uint GlobalFrame, int Sequence, Motion Weather, Transform3D Eye,
         Projection Clip, Projection WorldToClip, Projection ClipToWorld, Vector2I Size, bool Reflection,
         CloudRenderGpu.ViewPass[] Passes, CloudBlueNoise.Cursor Noise);
-    private readonly record struct Motion(Vector2 Drift, Vector2 Cell, Vector4 Wall, Vector3 Sun, float Clock, float Flash,
-        Vector3 FlashPosition, int Revision, JitterMode Jitter, bool RainFieldEnabled);
+    private readonly record struct Motion(Vector2 Drift, Vector2 Cell, Vector4 Wall, Vector3 Sun, float Clock, bool Discharge,
+        int Revision, JitterMode Jitter, bool RainFieldEnabled);
 
     [Export]
     public JitterMode JitterSampling
@@ -91,8 +97,7 @@ public partial class CloudRenderEffect : CompositorEffect
         frame.Background = environment.BackgroundEnergyMultiplier;
         frame.Weather = new(sky.GetShaderParameter(Drift).AsVector2(), new(storm.X, storm.Y), sky.GetShaderParameter(WallFront).AsVector4(),
             sky.GetShaderParameter(Sun).AsVector3(), sky.GetShaderParameter(Clock).AsSingle(),
-            sky.GetShaderParameter(Lightning).AsSingle(), sky.GetShaderParameter(LightningPosition).AsVector3(), _revision, JitterSampling,
-            rain.AsBool());
+            Discharging(sky), _revision, JitterSampling, rain.AsBool());
         frame.Beam = beam;
         frame.Publication = ++_publication;
         lock (_frameLock) _frame = frame;
@@ -165,25 +170,44 @@ public partial class CloudRenderEffect : CompositorEffect
         int sequence = reuse ? previous.Sequence + 1 : 0;
         // Descriptor lifetimes follow the viewport attachments even when a camera cut resets the temporal sequence.
         var passes = previous.Passes ?? new CloudRenderGpu.ViewPass[HistoryBufferCount];
-        var noise = hasPrevious ? previous.Noise.Advance(frame.Weather.Clock) : new CloudBlueNoise.Cursor(0, frame.Weather.Clock);
+        // A reset restarts the noise sequence, so returning to an earlier view and clock repeats its samples.
+        var noise = reuse ? previous.Noise.Advance(frame.Weather.Clock) : new CloudBlueNoise.Cursor(0, frame.Weather.Clock);
         var current = new ViewHistory(globalFrame, sequence, frame.Weather, eye, clip, worldToClip, worldToClip.Inverse(),
             size, reflection, passes, noise);
         Span<float> camera = stackalloc float[CameraFloats];
-        CameraConstants(camera, current, reuse ? previous : current, frame, fullTrace: !reuse);
+        var mode = TraceFor(reset);
+        CameraConstants(camera, current, reuse ? previous : current, frame, mode, accumulate: reuse && Accumulates(previous, current));
         CloudShaderSource.Copy(camera[68..], frame.Beam.Lens);
         CloudShaderSource.Copy(camera[72..], frame.Beam.Axis);
         CloudShaderSource.Copy(camera[76..], frame.Beam.Radiance);
         int output = (int)((uint)sequence % HistoryBufferCount);
-        if (CountTraceModes) CountTrace(reuse);
+        if (CountTraceModes) CountTrace(mode);
         gpu.Draw(buffers, view, half, camera, frame.Textures, reflection, output, reset, CaptureGpuTimings, ref passes[output]);
         _history[key] = current;
     }
 
-    private void CountTrace(bool checkerboard)
+    private void CountTrace(TraceMode mode)
     {
-        if (checkerboard) Interlocked.Increment(ref _checkerboardTraces);
-        else Interlocked.Increment(ref _fullTraces);
+        if (mode == TraceMode.Full) Interlocked.Increment(ref _fullTraces);
+        else Interlocked.Increment(ref _checkerboardTraces);
     }
+
+    // A still view under a frozen cloud clock repeats its jitter, so blending would only pull it toward the clip mean.
+    // A moving view reprojects samples from neighbouring jitter, which accumulation averages instead of swimming.
+    private static bool Accumulates(in ViewHistory previous, in ViewHistory current) =>
+        current.Noise != previous.Noise || current.Eye != previous.Eye || current.Clip != previous.Clip;
+
+    private static TraceMode TraceFor(HistoryReset reset) => reset switch
+    {
+        HistoryReset.None => TraceMode.Checkerboard,
+        // These views may draw only once, so a progressive reset would never complete its cycle.
+        HistoryReset.NewView or HistoryReset.FrameGap or HistoryReset.Reflection => TraceMode.Full,
+        // A progressive reset costs one checkerboard phase and fills the rest over the next three frames.
+        _ => TraceMode.Progressive,
+    };
+
+    private static bool Discharging(ShaderMaterial sky) =>
+        sky.GetShaderParameter(Lightning).AsSingle() > 0f || sky.GetShaderParameter(FlashCount).AsInt32() > 0;
 
     private static HistoryReset ResetReason(in ViewHistory previous, in Motion frame, Transform3D eye,
         Projection clip, Vector2I size, uint globalFrame, bool reflection)
@@ -202,8 +226,6 @@ public partial class CloudRenderEffect : CompositorEffect
         if (Mathf.Abs(frame.Wall.W - old.Wall.W) > MaxWallStrengthStep ||
             (frame.Wall.W > 0f && old.Wall.W > 0f && (frame.Wall.X != old.Wall.X
             || frame.Wall.Y != old.Wall.Y || Mathf.Abs(frame.Wall.Z - old.Wall.Z) > 0.10f))) return HistoryReset.CloudWall;
-        if (old.Flash != frame.Flash || (frame.Flash > 0f && old.FlashPosition != frame.FlashPosition))
-            return HistoryReset.Flash;
         if (!(Mathf.Abs(frame.Clock - old.Clock) <= MaxCloudClockDelta)) return HistoryReset.CloudClock;
         if (!(frame.Drift.DistanceSquaredTo(old.Drift) < MaxDriftSquared)) return HistoryReset.CloudDrift;
         if (!(frame.Cell.DistanceSquaredTo(old.Cell) < MaxCellDriftSquared)) return HistoryReset.StormCell;
@@ -217,14 +239,14 @@ public partial class CloudRenderEffect : CompositorEffect
     }
 
     private static void CameraConstants(Span<float> values, in ViewHistory current, in ViewHistory previous, Frame frame,
-        bool fullTrace)
+        TraceMode mode, bool accumulate)
     {
         Matrix(values, current.ClipToWorld);
         Matrix(values[16..], previous.ClipToWorld);
         Matrix(values[32..], previous.WorldToClip);
         var a = current.Eye.Origin;
         var b = previous.Eye.Origin;
-        CloudShaderSource.Copy(values[48..], new(a.X, a.Y, a.Z, current.Weather.Wall.Z - previous.Weather.Wall.Z));
+        CloudShaderSource.Copy(values[48..], new(a.X, a.Y, a.Z, 0));
         CloudShaderSource.Copy(values[52..], new(b.X, b.Y, b.Z, 0));
         var drift = current.Weather.Drift - previous.Weather.Drift;
         var cell = current.Weather.Cell - previous.Weather.Cell;
@@ -232,7 +254,10 @@ public partial class CloudRenderEffect : CompositorEffect
         CloudShaderSource.Copy(values[60..], new(current.Sequence % CloudBlueNoise.CheckerboardPhases, current.Noise.Slice,
             current.Weather.Jitter == JitterMode.SpatiotemporalBlueNoise ? 1f : 0f, current.Clip.W.W == 1f ? 1f : 0f));
         float beamLimitKm = frame.Beam.Active ? CloudLightingLimitKm(a, frame.Beam.Position) : 0f;
-        CloudShaderSource.Copy(values[64..], new(frame.Background, current.Reflection ? 0f : 1f, beamLimitKm, fullTrace ? 1f : 0f));
+        CloudShaderSource.Copy(values[64..], new(frame.Background, current.Reflection ? 0f : 1f, beamLimitKm, (float)mode));
+        float wallTravel = current.Weather.Wall.Z - previous.Weather.Wall.Z;
+        CloudShaderSource.Copy(values[80..], new(wallTravel * current.Weather.Wall.X, wallTravel * current.Weather.Wall.Y,
+            accumulate ? 1f : 0f, frame.Weather.Discharge ? 1f : 0f));
     }
 
     private static float CloudLightingLimitKm(Vector3 observer, Vector3 lens)

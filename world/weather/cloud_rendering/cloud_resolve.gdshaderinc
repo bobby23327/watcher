@@ -6,6 +6,7 @@ layout(location=0) out vec4 frag_color;
 layout(set=0, binding=3) uniform sampler2D cloud_color;
 layout(set=0, binding=5) uniform sampler2D fog_over_black;
 layout(set=0, binding=6) uniform sampler2D fog_over_white;
+layout(set=0, binding=9) uniform sampler2D cloud_discharge;
 
 vec3 fogged_cloud(vec4 cloud, vec2 uv) {
 	vec3 scatter = textureLod(fog_over_black, uv, 0.0).rgb;
@@ -24,6 +25,7 @@ float resolve_depth(ivec2 pixel) {
 }
 
 float cloud_resolve_weight(vec3 geometry, float scene_km, float depth_scale, float spatial_weight) {
+	if (pending_history(geometry.z)) { return 0.0; }
 	bool rain = rain_history(geometry.z);
 	if (rain && !rain_end_visible(geometry, scene_km)) { return 0.0; }
 	float separation = scene_km - geometry.y;
@@ -49,11 +51,66 @@ struct CloudResolveSample {
 CloudResolveSample cloud_at(ivec2 cell, float scene_km, float depth_scale, float spatial_weight) {
 	vec3 geometry = read_geometry(cell);
 	float weight = cloud_resolve_weight(geometry, scene_km, depth_scale, spatial_weight);
+	if (weight <= 0.0) { return CloudResolveSample(vec4(0.0), 0.0, geometry.x, 0.0); }
 	vec4 color = texelFetch(cloud_color, cell, 0);
 	bool rain = rain_history(geometry.z);
 	if (!rain && color.a > 0.002 && geometry.x > scene_km) { color = vec4(0.0); }
 	color.rgb += vec3(1.0, 0.89, 0.73) * read_shafts(cell);
 	return CloudResolveSample(color * weight, weight, geometry.x, rain ? 0.0 : color.a * weight);
+}
+
+struct CloudFilter {
+	vec4 sum;
+	float total;
+	float best_opacity;
+	float front_km;
+	float beam_opacity;
+};
+
+void add_cloud_tap(inout CloudFilter taps, ivec2 cell, float scene_km, float depth_scale, float spatial_weight) {
+	if (spatial_weight <= 0.0) { return; }
+	CloudResolveSample sample_cloud = cloud_at(cell, scene_km, depth_scale, spatial_weight);
+	if (sample_cloud.beam_opacity > taps.best_opacity) {
+		taps.front_km = sample_cloud.front_km;
+		taps.best_opacity = sample_cloud.beam_opacity;
+	}
+	taps.beam_opacity += sample_cloud.beam_opacity;
+	taps.sum += sample_cloud.color;
+	taps.total += sample_cloud.weight;
+}
+
+// The half pixels traced this frame: every second one on the checkerboard phase, unless the view was retraced.
+struct FreshLattice {
+	ivec2 base;
+	vec2 fraction;
+	ivec2 last;
+	int stride;
+	ivec2 phase;
+};
+
+FreshLattice fresh_lattice(vec2 pixel, ivec2 half_size) {
+	int stride = trace_mode() == TRACE_FULL ? 1 : 2;
+	ivec2 phase = stride == 1 ? ivec2(0) : checkerboard_offset();
+	vec2 position = ((pixel - 1.5) * 0.5 - vec2(phase)) / float(stride);
+	return FreshLattice(ivec2(floor(position)), fract(position), (half_size - 1 - phase) / stride, stride, phase);
+}
+
+ivec2 lattice_cell(FreshLattice lattice, ivec2 offset) {
+	return clamp(lattice.base + offset, ivec2(0), lattice.last) * lattice.stride + lattice.phase;
+}
+
+float lattice_weight(FreshLattice lattice, ivec2 offset) {
+	vec2 axis = mix(1.0 - lattice.fraction, lattice.fraction, vec2(offset));
+	return axis.x * axis.y;
+}
+
+// After a progressive reset, pending pixels are filled from this frame's lattice, which is always traced.
+void fill_pending(inout CloudFilter taps, vec2 pixel, ivec2 half_size, float scene_km, float depth_scale) {
+	FreshLattice lattice = fresh_lattice(pixel, half_size);
+	for (int i = 0; i < 4; i++) {
+		ivec2 offset = ivec2(i & 1, i >> 1);
+		add_cloud_tap(taps, lattice_cell(lattice, offset), scene_km, depth_scale, lattice_weight(lattice, offset));
+	}
 }
 
 vec4 filter_cloud(vec2 pixel, float scene_km, out float front_km, out float beam_opacity) {
@@ -62,28 +119,46 @@ vec4 filter_cloud(vec2 pixel, float scene_km, out float front_km, out float beam
 	float depth_scale = 4.0 / max(0.008, 0.08 * scene_km);
 	ivec2 base = ivec2(floor(position));
 	vec2 fraction = fract(position);
-	vec4 sum = vec4(0.0);
-	float total = 0.0;
-	float best_opacity = 0.0;
-	front_km = CLOUD_VISIBLE_KM;
-	beam_opacity = 0.0;
+	CloudFilter taps = CloudFilter(vec4(0.0), 0.0, 0.0, CLOUD_VISIBLE_KM, 0.0);
+	bool pending = false;
 	for (int i = 0; i < 4; i++) {
 		ivec2 offset = ivec2(i & 1, i >> 1);
 		ivec2 cell = clamp(base + offset, ivec2(0), half_size - 1);
+		pending = pending || pending_history(read_geometry(cell).z);
 		vec2 weight = mix(1.0 - fraction, fraction, vec2(offset));
-		CloudResolveSample sample_cloud = cloud_at(cell, scene_km, depth_scale, weight.x * weight.y);
-		if (sample_cloud.beam_opacity > best_opacity) { front_km = sample_cloud.front_km; best_opacity = sample_cloud.beam_opacity; }
-		beam_opacity += sample_cloud.beam_opacity;
-		sum += sample_cloud.color;
-		total += sample_cloud.weight;
+		add_cloud_tap(taps, cell, scene_km, depth_scale, weight.x * weight.y);
+	}
+	if (pending) {
+		taps = CloudFilter(vec4(0.0), 0.0, 0.0, CLOUD_VISIBLE_KM, 0.0);
+		fill_pending(taps, pixel, half_size, scene_km, depth_scale);
 	}
 #ifdef CLOUD_MSAA
 	const float min_valid_weight = 0.00001;
 #else
 	const float min_valid_weight = 0.10;
 #endif
-	beam_opacity /= max(total, min_valid_weight);
-	return sum / max(total, min_valid_weight);
+	front_km = taps.front_km;
+	beam_opacity = taps.beam_opacity / max(taps.total, min_valid_weight);
+	return taps.sum / max(taps.total, min_valid_weight);
+}
+
+// Discharge light exists only on the lattice traced this frame, so it is reconstructed from that lattice alone.
+vec3 filter_discharge(vec2 pixel, float scene_km) {
+	if (!discharge_published()) { return vec3(0.0); }
+	FreshLattice lattice = fresh_lattice(pixel, textureSize(cloud_color, 0));
+	float depth_scale = 4.0 / max(0.008, 0.08 * scene_km);
+	vec3 sum = vec3(0.0);
+	float total = 0.0;
+	for (int i = 0; i < 4; i++) {
+		ivec2 offset = ivec2(i & 1, i >> 1);
+		ivec2 cell = lattice_cell(lattice, offset);
+		vec3 geometry = read_geometry(cell);
+		float weight = cloud_resolve_weight(geometry, scene_km, depth_scale, lattice_weight(lattice, offset));
+		if (!rain_history(geometry.z) && geometry.x > scene_km) { weight = 0.0; }
+		sum += weight * texelFetch(cloud_discharge, cell, 0).rgb;
+		total += weight;
+	}
+	return total > 0.00001 ? sum / total : vec3(0.0);
 }
 
 void main() {
@@ -101,6 +176,7 @@ void main() {
 		frag_color.rgb *= view_lighting.x;
 		return;
 	}
+	frag_color.rgb += filter_discharge(gl_FragCoord.xy, scene_km);
 	frag_color.rgb = fogged_cloud(frag_color, uv);
 	if (beam_opacity > 0.002 && front < min(scene_km, view_lighting.z)) {
 		vec3 origin = ray_origin(uv, world_from_clip, eye_m.xyz);

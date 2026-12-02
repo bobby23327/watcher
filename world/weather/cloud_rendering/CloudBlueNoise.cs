@@ -23,11 +23,11 @@ internal static class CloudBlueNoise
 
     internal readonly record struct Cursor(int Frame, float Clock)
     {
-        internal int Slice => Frame / CheckerboardPhases;
+        internal int Slice => Frame;
 
-        // A pixel normally gets traced once per checkerboard cycle. Each phase must see the same slice.
+        // Accumulated history mixes consecutive phases, so each traced phase takes the next slice.
         internal Cursor Advance(float clock) => Clock == clock
             ? this
-            : new((Frame + 1) % (CheckerboardPhases * SliceCount), clock);
+            : new((Frame + 1) % SliceCount, clock);
     }
 }

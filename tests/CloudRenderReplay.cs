@@ -326,7 +326,6 @@ public partial class CloudRenderReplay : AsyncSceneTest
             shot switch
             {
                 Shot.CameraCut => CloudRenderEffect.HistoryReset.Camera,
-                Shot.WallPulse or Shot.WallOverlapPulse => CloudRenderEffect.HistoryReset.Flash,
                 _ => CloudRenderEffect.HistoryReset.None,
             });
     }

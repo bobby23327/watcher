@@ -17,7 +17,7 @@ internal sealed class CloudRenderGpu
     private const uint Usage = (uint)(RenderingDevice.TextureUsageBits.StorageBit | RenderingDevice.TextureUsageBits.SamplingBit);
     private readonly RenderingDevice _device = RenderingServer.GetRenderingDevice();
     private readonly Dictionary<long, Rid> _drawPipelines = new();
-    private readonly record struct HistoryTextures(Rid Color, Rid Geometry, Rid Shafts);
+    private readonly record struct HistoryTextures(Rid Color, Rid Geometry, Rid Shafts, Rid Discharge);
     internal readonly record struct ViewTarget(Rid Shader, Rid Color, Rid Depth, Rid FogBlack, Rid FogWhite,
         Vector2I Size, uint Layer, bool Reflection);
     internal readonly record struct ViewPass(ViewTarget Target, Rid Trace, Rid Resolve, Rid Framebuffer, Rid Pipeline);
@@ -101,7 +101,8 @@ internal sealed class CloudRenderGpu
             string name = reflection ? $"unused_shafts_{index}" : $"shafts_{view}_{index}";
             shafts = Texture(buffers, name, reflection ? Vector2I.One : size, RenderingDevice.DataFormat.R16Sfloat);
         }
-        return new(color, geometry, shafts);
+        // Discharge light lives for one frame, so both history buffers share it.
+        return new(color, geometry, shafts, Texture(buffers, $"discharge_{view}", size, Rgba));
     }
 
     private static Rid Texture(RenderSceneBuffersRD buffers, string name, Vector2I size, RenderingDevice.DataFormat format) =>
@@ -161,7 +162,8 @@ internal sealed class CloudRenderGpu
         Godot.Collections.Array<RDUniform> bindings =
             [Buffer(0, _camera), Buffer(1, _weather), Sampled(2, _nearest, depth),
              Sampled(3, _nearest, earlier.Color), Sampled(4, _nearest, earlier.Geometry),
-             Bind(5, RenderingDevice.UniformType.Image, later.Color), Bind(6, RenderingDevice.UniformType.Image, later.Geometry)];
+             Bind(5, RenderingDevice.UniformType.Image, later.Color), Bind(6, RenderingDevice.UniformType.Image, later.Geometry),
+             Bind(9, RenderingDevice.UniformType.Image, later.Discharge)];
         if (_compactHistory)
         {
             bindings.Add(Sampled(7, _nearest, earlier.Shafts));
@@ -185,7 +187,7 @@ internal sealed class CloudRenderGpu
     {
         Godot.Collections.Array<RDUniform> bindings = [Buffer(0, _camera), Sampled(2, _nearest, target.Depth),
             Sampled(3, _nearest, output.Color), Sampled(4, _nearest, output.Geometry),
-            Sampled(5, _linear, target.FogBlack), Sampled(6, _linear, target.FogWhite)];
+            Sampled(5, _linear, target.FogBlack), Sampled(6, _linear, target.FogWhite), Sampled(9, _nearest, output.Discharge)];
         if (_compactHistory) bindings.Add(Sampled(7, _nearest, output.Shafts));
         return CachedSet(_resolve, 0, bindings);
     }
