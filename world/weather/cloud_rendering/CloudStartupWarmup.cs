@@ -85,10 +85,14 @@ public partial class CloudStartupWarmup : Node
             BeginVariant(programs, msaa: false, compact);
             _active = this;
         }
-        if (_preparation != Preparation.PatrolOpening || RenderingServer.GetCurrentRenderingDriverName() != "d3d12") return;
-        _coastal = new StartupComputePreparation();
-        _coastal.Begin(_device);
-        _weather = OpeningWeatherWarmup.Create();
+        if (_preparation != Preparation.PatrolOpening) return;
+        bool prepareD3D12 = RenderingServer.GetCurrentRenderingDriverName() == "d3d12";
+        if (prepareD3D12)
+        {
+            _coastal = new StartupComputePreparation();
+            _coastal.Begin(_device);
+        }
+        _weather = OpeningWeatherWarmup.Create(prepareWeatherCanvas: prepareD3D12);
         AddChild(_weather);
     }
 
