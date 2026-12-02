@@ -173,8 +173,7 @@ public partial class WatchStation
 
     internal bool AdvanceStormFixtures()
     {
-        // The circuit examines the installed porch meshes when it registers its light sources.
-        if (!_stormFixturesPending || _regions.Summit is not WindowTowerSite { PorchDetail.IsLoaded: true }) return false;
+        if (!_stormFixturesPending) return false;
         if (RegionalStreamFrameBudget.TryClaim(this, RegionalStreamLane.StationRegion)) AddStormFixtures();
         return true;
     }

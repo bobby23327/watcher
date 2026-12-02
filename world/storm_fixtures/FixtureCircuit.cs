@@ -8,6 +8,7 @@ internal sealed class FixtureCircuit : IDisposable
     private readonly List<(MeshInstance3D Mesh, int Slot, Material Original, BaseMaterial3D Lamp, float Energy)> _bulbs = new();
     private readonly List<(MeshInstance3D Mesh, float Height)> _tips = new();
     private readonly NeedleMotion _needle;
+    private readonly StationDetailModel _porchDetail;
     private float _age = 3, _gain, _charge, _power = 1, _renderedPower = 1, _renderedCharge, _flickerTime;
     internal event Action<float> VoltageSagChanged;
 
@@ -26,7 +27,15 @@ internal sealed class FixtureCircuit : IDisposable
         AddBulbs(rooms.GetNode<Node3D>("ServiceRoom/InspectionLamp"));
         AddBulbs(rooms.GetNode<Node3D>("WatchRoom/ObservationDesk/DeskLamp"));
         AddBulbs(rooms.GetNode<Node3D>("LanternControls/Bathometer"));
-        AddBulbs(tower.GetNode<Node3D>("EntryPorch"));
+        var porch = tower.GetNode<Node3D>("EntryPorch");
+        AddBulbs(porch);
+        _porchDetail = porch as StationDetailModel;
+        if (_porchDetail != null) _porchDetail.ChildEnteredTree += RegisterPorchBulbs;
+    }
+
+    private void RegisterPorchBulbs(Node child)
+    {
+        if (child is Node3D model && child.Name == StationDetailModel.ModelName) AddBulbs(model);
     }
 
     private static IEnumerable<MeshInstance3D> Meshes(Node3D root)
@@ -58,7 +67,9 @@ internal sealed class FixtureCircuit : IDisposable
                 lamp.EmissionTexture = lamp.AlbedoTexture;
                 lamp.EmissionEnergyMultiplier = 0.28f;
             }
-            _bulbs.Add((mesh, slot, mesh.GetSurfaceOverrideMaterial(slot), lamp, lamp.EmissionEnergyMultiplier));
+            float unsaggedEnergy = lamp.EmissionEnergyMultiplier;
+            _bulbs.Add((mesh, slot, mesh.GetSurfaceOverrideMaterial(slot), lamp, unsaggedEnergy));
+            lamp.EmissionEnergyMultiplier = unsaggedEnergy * _renderedPower;
             mesh.SetSurfaceOverrideMaterial(slot, lamp);
         }
     }
@@ -111,6 +122,7 @@ internal sealed class FixtureCircuit : IDisposable
 
     public void Dispose()
     {
+        if (_porchDetail != null) _porchDetail.ChildEnteredTree -= RegisterPorchBulbs;
         SetPower(1f, 1f);
         SetCharge(0f, 1f);
         foreach (var bulb in _bulbs)
