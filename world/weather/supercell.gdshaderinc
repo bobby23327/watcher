@@ -3,6 +3,7 @@ uniform vec2 anvil_slip = vec2(0.0);
 const vec3 CELL_MIN = vec3(-31.0, 0.12, -26.0);
 const vec3 CELL_MAX = vec3(38.0, 17.8, 27.0);
 const float CELL_SKIN_KM = 0.24;
+const float CELL_MIN_STEP_KM = 0.095;
 
 uniform vec4 hp_forward = vec4(5.8, -4.6, 9.5, 6.8);
 uniform vec4 hp_rear = vec4(-3.0, -7.0, 8.1, 5.7);
@@ -280,21 +281,26 @@ vec2 trace_cell_volume(ConvectiveCell cell, vec3 eye, vec3 ray, float limit_km, 
 	vec4 incident = vec4(0.0, 0.0, 0.0, -1.0);
 	for (int i = 0; i < 112; i++) {
 		if (distance_km >= end_km || opacity > 0.992) { break; }
-		vec3 p = eye + ray * distance_km;
+		float sample_km = distance_km;
+#ifdef CLOUD_COMPUTE
+		// Jitter the first density probe within a step while retaining the clipped path length.
+		if (i == 0) { sample_km += cloud_jitter * min(CELL_MIN_STEP_KM, end_km - distance_km); }
+#endif
+		vec3 p = eye + ray * sample_km;
 		float field = cell_distance(cell, p);
-		float step_km = min(end_km - distance_km, max(0.095, (field - CELL_SKIN_KM) * 0.62));
+		float step_km = min(end_km - distance_km, max(CELL_MIN_STEP_KM, (field - CELL_SKIN_KM) * 0.62));
 		float density = 1.0 - smoothstep(-CELL_SKIN_KM, CELL_SKIN_KM, field);
 		float extinction = cell.compact ? mix(0.32, 6.5, smoothstep(0.98, 1.38, p.y)) : 6.5;
 		float weight = (1.0 - opacity) * (1.0 - exp(-density * extinction * step_km));
 #ifdef CLOUD_VIEW_LIGHTING
 		if (weight > 0.0001 && discharge_active()) {
-			if (distance_km - incident.w > CELL_SKIN_KM) {
-				incident = vec4(cell_discharge_light(cell, p, ray), distance_km);
+			if (sample_km - incident.w > CELL_SKIN_KM) {
+				incident = vec4(cell_discharge_light(cell, p, ray), sample_km);
 			}
 			flash += weight * incident.rgb;
 		}
 #endif
-		depth += distance_km * weight;
+		depth += sample_km * weight;
 		opacity += weight;
 		distance_km += step_km;
 	}

@@ -4,7 +4,61 @@ uniform float storm_flash_energy[5];
 
 const vec3 DISCHARGE_TINT = vec3(1.36, 1.58, 1.94);
 
+// A flash lasts fewer frames than the cloud history needs to converge, so the compute trace keeps
+// discharge light out of the accumulated body and returns it separately. Every compositing level
+// that scales a sublayer gives that sublayer's discharge light the same weight, so the separated
+// sum equals what the sky shader adds inline.
+#ifdef CLOUD_COMPUTE
+vec3 discharge_light = vec3(0.0);
+vec3 wall_discharge_light = vec3(0.0);
+
+vec3 begin_discharge_layer() {
+	vec3 outer = discharge_light;
+	discharge_light = vec3(0.0);
+	return outer;
+}
+
+void end_discharge_layer(vec3 outer, float weight) {
+	discharge_light = outer + weight * discharge_light;
+}
+
+void scale_discharge(float weight) {
+	discharge_light *= weight;
+}
+
+// later_weight is the factor the emitting function still applies to its radiance.
+void emit_discharge(inout vec3 radiance, vec3 light, float later_weight) {
+	discharge_light += later_weight * light;
+}
+
+// The wall is shaded before the layers are sorted, and composited only if it lies in front of the storms.
+void emit_wall_discharge(inout vec3 radiance, vec3 light, float later_weight) {
+	wall_discharge_light = later_weight * light;
+}
+
+void composite_wall_discharge() {
+	discharge_light += wall_discharge_light;
+}
+#else
+vec3 begin_discharge_layer() { return vec3(0.0); }
+void end_discharge_layer(vec3 outer, float weight) {}
+void scale_discharge(float weight) {}
+void composite_wall_discharge() {}
+
+void emit_discharge(inout vec3 radiance, vec3 light, float later_weight) {
+	radiance += light;
+}
+
+void emit_wall_discharge(inout vec3 radiance, vec3 light, float later_weight) {
+	radiance += light;
+}
+#endif
+
 bool discharge_active() {
+#ifdef CLOUD_COMPUTE
+	// Discharge light is published on one checkerboard lattice per frame, never into accumulated history.
+	if (!trace_discharge) { return false; }
+#endif
 	return lightning > 0.0 || storm_flash_count > 0;
 }
 

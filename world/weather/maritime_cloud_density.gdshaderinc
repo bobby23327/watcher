@@ -90,11 +90,7 @@ float cumulus_billow_relief(vec2 centered_lobes) {
 	return centered_lobes.x + CUMULUS_BILLOW_FINE_WEIGHT * centered_lobes.y;
 }
 
-float cumulus_density(vec3 p, float shape_lod) {
-	float height = cloud_height(p.y);
-	if (height <= 0.0 || height >= 1.0) { return 0.0; }
-	vec3 rising = wind_sheared_shape(p, height);
-	float bank = maritime_bank(rising.xz);
+float cumulus_body(vec3 rising, float height, float bank, float shape_lod) {
 	if (bank <= 0.12) { return 0.0; }
 	vec3 volume_uv = rising * CUMULUS_BILLOW_UV_PER_KM;
 	vec2 lobes = textureLod(billows, volume_uv, shape_lod).rg;
@@ -109,22 +105,54 @@ float cumulus_density(vec3 p, float shape_lod) {
 	return fair > 0.0 ? mix(deck, fair_cumulus(rising, height, bank, billow), fair) : deck;
 }
 
+float cumulus_density(vec3 p, float shape_lod) {
+	float height = cloud_height(p.y);
+	if (height <= 0.0 || height >= 1.0) { return 0.0; }
+	vec3 rising = wind_sheared_shape(p, height);
+	return cumulus_body(rising, height, maritime_bank(rising.xz), shape_lod);
+}
+
+// The moisture mask varies over kilometres, so light probes reuse the value at the sample they shade.
+float cumulus_density(vec3 p, float shape_lod, float bank) {
+	float height = cloud_height(p.y);
+	if (height <= 0.0 || height >= 1.0) { return 0.0; }
+	return cumulus_body(wind_sheared_shape(p, height), height, bank, shape_lod);
+}
+
+// The moisture mask at the point where the density field would read it.
+float sample_bank(vec3 p) {
+	float height = cloud_height(p.y);
+	if (height <= 0.0 || height >= 1.0) { return maritime_bank(p.xz); }
+	return maritime_bank(wind_sheared_shape(p, height).xz);
+}
+
 float ordinary_cloud_density(vec3 p, vec2 drift, float shape_lod) {
 	return p.y < cumulus_heights_km().x
 			? scud_density(p, scud_heights_km(), drift, shape_lod)
 			: cumulus_density(p, shape_lod);
 }
 
+float ordinary_cloud_density(vec3 p, vec2 drift, float shape_lod, float bank) {
+	return p.y < cumulus_heights_km().x
+			? scud_density(p, scud_heights_km(), drift, shape_lod, bank)
+			: cumulus_density(p, shape_lod, bank);
+}
+
+float with_mammatus(vec3 p, float ordinary, float cover) {
+	if (cover <= 0.0) { return ordinary; }
+	return mix(ordinary, mammatus_density(p), cover);
+}
+
 float cloud_density(vec3 p, vec2 drift, float shape_lod) {
 	float cover = mammatus_front(p.xz);
-	float pendant = 0.0;
-	if (cover > 0.0) {
-		pendant = mammatus_density(p);
-		if (cover >= 1.0) { return pendant; }
-	}
-	float fair = ordinary_cloud_density(p, drift, shape_lod);
-	if (cover <= 0.0) { return fair; }
-	return mix(fair, pendant, cover);
+	if (cover >= 1.0) { return mammatus_density(p); }
+	return with_mammatus(p, ordinary_cloud_density(p, drift, shape_lod), cover);
+}
+
+float cloud_density(vec3 p, vec2 drift, float shape_lod, float bank) {
+	float cover = mammatus_front(p.xz);
+	if (cover >= 1.0) { return mammatus_density(p); }
+	return with_mammatus(p, ordinary_cloud_density(p, drift, shape_lod, bank), cover);
 }
 
 float cloud_density(vec3 p, vec2 drift) {

@@ -25,9 +25,11 @@
 
 - **MSAA 剪影**。半分辨率格沿用固定射线，追踪深度从对应 2×2 全分辨率范围的所有 MSAA 样本取最远值。合成按每个 MSAA 样本的深度拒绝被近景截短的远侧候选，并检查云前缘是否在可见范围内。[追踪深度](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [上采样](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc)
 
+- **历史累积与放电**。相机切换或天气跳变后，每帧重建一个棋盘格相位，合成从当帧相位补齐待重建像素。首次绘制、视图停绘后的恢复、反射类型切换和半分辨率任一维小于两格的视图在一帧追完。运动中的新云样本仅和前缘距离、类别及场景遮挡相符的历史混合。放电只写当帧的独立附件，穿过与对应云体和雨层相同的雾，脉冲变化时可继续复用背景云历史。双缓冲共用该附件，每个 1080p 视图约增加 3.96 MiB 显存。[追踪与累积](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [放电重建](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc) · [视图附件](../../world/weather/cloud_rendering/CloudRenderGpu.cs)
+
 - **球壳曲率、噪声与视线积分**：主积云、碎云与卷云共享 **300 km** 视觉曲率半径（使岸上平视可见低处云岸），海面遮挡与上方约 150 m 贴海薄雾使用 **6,371 km** 半径。384² 可平铺 `marine_noise.tres` 给出大尺度湿度与空洞；144³ `cloud_billows.res` 在 RG8 保存云团形状（R）与细节侵蚀（G）。暴雨权重提升云带覆盖，对流单体入流侧在背景云带上留出空隙。每条射线裁出有效区间后按路径长分配采样（掠射偏前景），以 `1 − exp(−密度 × 消光系数 × 步长)` 累积至不透明度超约 `0.992` 提前退出；三阶散射复用日月方向光学厚度，结合 Draine–HG 定向散射与 Beer–Powder 褶皱厚度，闪电沿云体步进积分并被背景云与乳状云吸收散射。[云层边界](../../world/weather/maritime_cloud_density.gdshaderinc) · [球壳与衰减](../../world/weather/cloud_volume.gdshaderinc) · [视线积分与卷云](../../world/weather/maritime_sky.gdshaderinc) · [相函数](../../world/weather/cloud_scattering.gdshaderinc) · [湿度资源](../../world/weather/marine_noise.tres) · [烘焙入口](../../world/weather/authoring/BakeCloudBillows.cs)
 - **普通云自阴影**。光向 150 m 的近探针读取 144³ 原始层与边缘侵蚀，460 m 与 1,080 m 的探针分别读取 72³ 与 36³。迎光侧与背光侧的密度差控制云肩的明暗，背日方向的海平线提供漫射补光。乳状云继续使用云囊的自阴影路径。[光向样本](../../world/weather/maritime_sky.gdshaderinc) · [三维 mip 烘焙](../../world/weather/authoring/BakeCloudBillows.cs)
-- **远云采样稳定性**。主视口用时空蓝噪声分散云步进的偏移，无历史的天空和倒影使用固定像素散列。积云和碎云按采样区间的实际长度过滤细节，远处新增区间时保留前面已有的采样位置。距相机 5–12 km 时，随机偏移从原幅度的 32% 渐收至 12%。晴天云团之间的薄云密度较低，向阳云肩和背光云底根据沿光线采到的云体厚度分色。天空、云影与倒影共用这份密度场。[视线采样](../../world/weather/maritime_sky.gdshaderinc) · [积云密度](../../world/weather/maritime_cloud_density.gdshaderinc) · [云缘实机对照](../tasks/coastal-daylight.md)
+- **远云采样稳定性**。主视口用时空蓝噪声分散云步进的偏移。每个棋盘格相位独立循环访问 32 个切片，同一云时钟值重复绘制时保持采样位置。无历史的天空和倒影使用固定像素散列，并在距相机 5–12 km 时将随机偏移从原幅度的 32% 渐收至 12%。积云和碎云按采样区间的实际长度过滤细节，远处新增区间时保留前面已有的采样位置。晴天云团之间的薄云密度较低，向阳云肩和背光云底根据沿光线采到的云体厚度分色。天空、云影与倒影共用这份密度场。[视线采样](../../world/weather/maritime_sky.gdshaderinc) · [积云密度](../../world/weather/maritime_cloud_density.gdshaderinc) · [蓝噪声回归](../../tests/CloudBlueNoiseTest.cs) · [云缘实机对照](../tasks/coastal-daylight.md)
 
 ## 云如何移动和翻卷
 

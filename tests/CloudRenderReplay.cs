@@ -365,7 +365,6 @@ public partial class CloudRenderReplay : AsyncSceneTest
             shot switch
             {
                 Shot.CameraCut => CloudReplayTimestamps.HistoryExpectation.CameraCut,
-                Shot.WallPulse or Shot.WallOverlapPulse => CloudReplayTimestamps.HistoryExpectation.ChangingDischarge,
                 _ => CloudReplayTimestamps.HistoryExpectation.Steady,
             });
     }

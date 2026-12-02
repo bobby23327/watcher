@@ -346,8 +346,20 @@ float wall_step_opacity(WallMedium medium, float skin_km, float crown, float ste
 	return 1.0 - exp(-wall_density(medium, skin_km) * extinction * step_km);
 }
 
+float wall_view_sample_km(vec2 span, float start_km, float end_km, bool coarse) {
+#ifdef CLOUD_COMPUTE
+	if (coarse) { return mix(start_km, end_km, cloud_jitter); }
+	if (start_km == span.x) {
+		// The adaptive march still integrates from the entry of the wall.
+		float first_end = min(span.y, start_km + wall_step_footprint(start_km, span, 0.0, 0.0));
+		return mix(start_km, first_end, cloud_jitter);
+	}
+#endif
+	return coarse ? 0.5 * (start_km + end_km) : start_km;
+}
+
 vec3 wall_view_step(vec3 eye, vec3 ray, vec2 span, float start_km, float end_km, bool coarse) {
-	float at_km = coarse ? 0.5 * (start_km + end_km) : start_km;
+	float at_km = wall_view_sample_km(span, start_km, end_km, coarse);
 	vec3 p = eye + ray * at_km;
 	float detail = wall_view_detail(at_km);
 	WallMedium medium = wall_medium(p, wall_view_mip(at_km, detail), detail);
@@ -357,7 +369,7 @@ vec3 wall_view_step(vec3 eye, vec3 ray, vec2 span, float start_km, float end_km,
 		float footprint = wall_step_footprint(start_km, span, p.y, crown);
 		float empty_km = 0.73 * (wall_medium_field(medium) - skin);
 		end_km = min(span.y, max(start_km + max(footprint, empty_km), end_km));
-		at_km += min(0.5 * (end_km - start_km), skin);
+		if (at_km == start_km) { at_km += min(0.5 * (end_km - start_km), skin); }
 	}
 	return vec3(end_km, at_km, wall_step_opacity(medium, skin, crown, end_km - start_km));
 }
@@ -674,9 +686,13 @@ vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, out float depth_km) {
 	if (body_weight > 0.0) {
 		color += body_weight * wall_cloud_radiance(eye + ray * hit.shading_km, ray, hit.shading_km, body.y, light, body_normal);
 	}
-	if (discharge_active()) { color += wall_discharge_scatter(eye, ray, hit, rain, body_normal); }
 	// Surface visibility carries too much airlight for the shadowed cloud face. Rain still uses the full haze.
 	float fog_depth_scale = mix(WALL_CLOUD_FOG_DEPTH_SCALE, 1.0, rain.y / opacity);
-	vec4 layer = maritime_fog_layer(vec4(color, opacity), eye, ray, depth_km, fog_depth_scale);
-	return layer * (cloud_wall_front.w * wall_distant_visibility(depth_km));
+	float transmitted;
+	vec4 layer = maritime_fog_layer(vec4(color, opacity), eye, ray, depth_km, fog_depth_scale, transmitted);
+	float visibility = cloud_wall_front.w * wall_distant_visibility(depth_km);
+	if (discharge_active()) {
+		emit_wall_discharge(layer.rgb, wall_discharge_scatter(eye, ray, hit, rain, body_normal) * transmitted, visibility);
+	}
+	return layer * visibility;
 }

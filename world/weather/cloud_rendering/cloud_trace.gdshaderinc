@@ -12,9 +12,10 @@ float cloud_jitter;
 float front_km = CLOUD_VISIBLE_KM;
 float front_cell = 0.0;
 float rain_end_km = 0.0;
+const float VISIBLE_CLOUD_ALPHA = 0.002;
 
 void record_cloud_depth(float distance_km, float opacity, float cell) {
-	if (opacity > 0.002 && distance_km < front_km) {
+	if (opacity > VISIBLE_CLOUD_ALPHA && distance_km < front_km) {
 		front_km = distance_km;
 		front_cell = cell;
 	}
@@ -24,12 +25,15 @@ void record_rain_end(float distance_km, float opacity) {
 	if (opacity > 0.0) { rain_end_km = max(rain_end_km, distance_km); }
 }
 
+bool trace_discharge = false;
+
 #include "res://world/weather/maritime_sky.gdshaderinc"
 #include "res://world/weather/solar_cloud_projection.gdshaderinc"
 
 layout(local_size_x=8, local_size_y=8) in;
 layout(set=0, binding=3) uniform sampler2D history_color;
 layout(set=0, binding=5, rgba16f) uniform writeonly image2D cloud_color;
+layout(set=0, binding=9, rgba16f) uniform writeonly image2D cloud_discharge;
 #ifdef CLOUD_COMPACT_HISTORY
 layout(set=0, binding=6, r32ui) uniform writeonly uimage2D cloud_geometry;
 layout(set=0, binding=8, r16f) uniform writeonly image2D cloud_shafts_image;
@@ -65,6 +69,23 @@ float cloud_shafts(vec3 eye, vec3 ray, float limit_km) {
 	return 0.035 * horizon * min(phase, 7.0) * integral * step_km;
 }
 
+// Accumulation keeps three quarters of the clipped history per fresh trace. Reprojection blur
+// grows with motion, so moving pixels trust the fresh sample more.
+const float FRESH_WEIGHT = 0.25;
+const float FRESH_WEIGHT_PER_MOVED_PIXEL = 0.12;
+const float MAX_FRESH_WEIGHT = 0.85;
+const float CLIP_DEVIATIONS = 1.25;
+const float MIN_CLIP_EXTENT = 0.0015;
+const int MIN_CLIP_NEIGHBOURS = 4;
+const float MIN_HISTORY_COVERAGE = 0.5;
+const float HISTORY_FRONT_MIN_TOLERANCE_KM = 0.025;
+const float HISTORY_FRONT_MAX_TOLERANCE_KM = 0.20;
+const float HISTORY_FRONT_RELATIVE_TOLERANCE = 0.035;
+const int GROUP_INVOCATIONS = 64;
+
+shared vec4 fresh_samples[GROUP_INVOCATIONS];
+shared bool fresh_valid[GROUP_INVOCATIONS];
+
 vec2 previous_uv(vec3 position_m, vec2 delta_km) {
 	position_m.xz -= delta_km / WORLD_TO_KM;
 	vec4 projected = previous_clip_from_world * vec4(position_m, 1.0);
@@ -77,28 +98,13 @@ bool in_history(vec2 uv) {
 
 vec2 flow_at(float packed_age) {
 	if (rain_history(packed_age)) { return vec2(0.0); }
-	if (packed_age >= 8.0) { return eye_m.w * cloud_wall_front.xy; }
+	if (packed_age >= 8.0) { return history_control.xy; }
 	return packed_age >= 4.0 ? flow_km.zw : flow_km.xy;
 }
 
 ivec2 history_pixel(vec2 uv, ivec2 size) {
 	ivec2 point = ivec2(floor((uv * vec2(size) - 0.5) * 0.5));
 	return clamp(point, ivec2(0), textureSize(history_geometry, 0) - 1);
-}
-
-vec2 trace_uv(ivec2 pixel, ivec2 size) {
-	return (vec2(min(pixel * 2 + ivec2(1), size - 1)) + 0.5) / vec2(size);
-}
-
-float trace_opaque_depth(ivec2 first, ivec2 last) {
-	float depth = opaque_depth(last);
-#ifdef CLOUD_MSAA
-	// Keep one stable ray for reprojection, but retain background coverage anywhere in its footprint.
-	if (depth > 0.0 && first.x < last.x) { depth = min(depth, opaque_depth(ivec2(first.x, last.y))); }
-	if (depth > 0.0 && first.y < last.y) { depth = min(depth, opaque_depth(ivec2(last.x, first.y))); }
-	if (depth > 0.0 && all(lessThan(first, last))) { depth = min(depth, opaque_depth(first)); }
-#endif
-	return depth;
 }
 
 float reproject_shafts(vec3 origin, vec3 ray, float scene_km, ivec2 size) {
@@ -135,34 +141,46 @@ float reproject_cloud_depth(vec3 geometry, vec2 old_uv, vec3 origin, vec3 ray) {
 	return max(0.0, dot(point - origin, ray) * WORLD_TO_KM);
 }
 
-bool reuse_cloud(ivec2 pixel, ivec2 size, vec3 origin, vec3 ray, float scene_km, out vec4 color, out vec4 result) {
+void pending_pixel(float age, out vec4 color, out vec4 geometry) {
+	color = vec4(0.0);
+	geometry = vec4(SKY_DEPTH_KM, SKY_DEPTH_KM, age, 0.0);
+}
+
+bool reuse_cloud(ivec2 pixel, ivec2 size, HalfPixelView view, out vec4 color, out vec4 result) {
 	ivec2 old_pixel;
 	vec3 geometry;
-	if (!history_anchor(pixel, size, origin, ray, old_pixel, geometry)) { return false; }
-	if (mod(geometry.z, 4.0) >= 3.0 || !same_opaque_depth(scene_km, geometry.y)) { return false; }
+	if (!history_anchor(pixel, size, view.origin, view.ray, old_pixel, geometry)) { return false; }
+	if (pending_history(geometry.z)) {
+		// A pixel left untraced by a reset waits at most one checkerboard cycle for its phase.
+		pending_pixel(geometry.z + 1.0, color, result);
+		return geometry.z + 1.0 < 0.0;
+	}
+	// Every pixel is traced once per checkerboard cycle, so an older sample means a missed refresh.
+	if (mod(geometry.z, HISTORY_AGES_PER_CATEGORY) >= HISTORY_AGES_PER_CATEGORY - 1.0 || !same_opaque_depth(view.scene_km, geometry.y)) { return false; }
 	color = texelFetch(history_color, old_pixel, 0);
 	bool rain = rain_history(geometry.z);
-	if (color.a > 0.002 || rain) {
-		geometry.x = reproject_cloud_depth(geometry, trace_uv(old_pixel, size), origin, ray);
-		float limit = rain ? max(scene_km, half_distance_km(scene_km)) : scene_km;
+	if (color.a > VISIBLE_CLOUD_ALPHA || rain) {
+		geometry.x = reproject_cloud_depth(geometry, half_pixel_uv(old_pixel, size), view.origin, view.ray);
+		float limit = rain ? max(view.scene_km, half_distance_km(view.scene_km)) : view.scene_km;
 		if (geometry.x > limit) { return false; }
 	}
-	geometry.y = scene_km;
+	geometry.y = view.scene_km;
 	geometry.z += 1.0;
-	result = vec4(geometry, reproject_shafts(origin, ray, scene_km, size));
+	result = vec4(geometry, reproject_shafts(view.origin, view.ray, view.scene_km, size));
 	return true;
 }
 
+bool phase_workgroup() {
+	ivec2 tile = ivec2(gl_WorkGroupID.xy) & ~ivec2(1);
+	return all(lessThan(tile + 1, ivec2(gl_NumWorkGroups.xy)));
+}
+
 ivec2 trace_pixel(bool full_trace) {
-	// Full retraces use consecutive pixels to retain locality.
-	if (full_trace) { return ivec2(gl_GlobalInvocationID.xy); }
+	// Full retraces and the partial edge groups use consecutive pixels to retain locality.
+	if (full_trace || !phase_workgroup()) { return ivec2(gl_GlobalInvocationID.xy); }
 	// One checkerboard phase per workgroup keeps the expensive marcher out of history-only waves.
 	ivec2 group = ivec2(gl_WorkGroupID.xy);
-	ivec2 tile = group & ~ivec2(1);
-	if (any(greaterThanEqual(tile + 1, ivec2(gl_NumWorkGroups.xy)))) {
-		return ivec2(gl_GlobalInvocationID.xy);
-	}
-	return tile * ivec2(gl_WorkGroupSize.xy) + 2 * ivec2(gl_LocalInvocationID.xy) + (group & 1);
+	return (group & ~ivec2(1)) * ivec2(gl_WorkGroupSize.xy) + 2 * ivec2(gl_LocalInvocationID.xy) + (group & 1);
 }
 
 void store_history(ivec2 pixel, vec4 color, vec4 geometry) {
@@ -190,42 +208,156 @@ float jitter_sample(ivec2 pixel) {
 	return fract(noise + time_slice * 0.61803398875);
 }
 
-void trace_cloud(ivec2 pixel, vec3 origin, vec3 ray, float opaque, float scene_km) {
-	float limit_km = min(scene_km, CLOUD_VISIBLE_KM);
+void trace_cloud(ivec2 pixel, HalfPixelView view, bool discharge, out vec4 color, out vec4 geometry) {
+	trace_discharge = discharge && discharge_published();
+	float limit_km = min(view.scene_km, CLOUD_VISIBLE_KM);
 	cloud_jitter = jitter_sample(pixel);
-	vec3 eye = origin * WORLD_TO_KM;
-	vec4 color = sky_cloud_layers(eye, ray, vec2(pixel), limit_km, opaque <= 0.0);
+	vec3 eye = view.origin * WORLD_TO_KM;
+	color = sky_cloud_layers(eye, view.ray, vec2(pixel), limit_km, view.opaque <= 0.0);
 	float depth_km = front_km;
-	float age = 4.0 * front_cell;
+	float age = HISTORY_AGES_PER_CATEGORY * front_cell;
 	if (rain_end_km > 0.0) {
 		// The integration endpoint replaces the front in history. The fresh optical moment
 		// still supplies the point on the lighthouse beam before the rain enters history.
-		if (color.a > 0.002 && front_km < min(scene_km, view_lighting.z)) {
-			vec3 point = origin + ray * (front_km / WORLD_TO_KM);
+		if (color.a > VISIBLE_CLOUD_ALPHA && front_km < min(view.scene_km, view_lighting.z)) {
+			vec3 point = view.origin + view.ray * (front_km / WORLD_TO_KM);
 			color.rgb += beacon_radiance.rgb * (2.0 * color.a * beacon_irradiance(point, beacon_lens, beacon_axis, false));
 		}
 		depth_km = rain_end_km;
 		age = RAIN_HISTORY_AGE_BASE;
 	}
-	store_history(pixel, color, vec4(depth_km, scene_km, age, cloud_shafts(eye, ray, limit_km)));
+	geometry = vec4(depth_km, view.scene_km, age, cloud_shafts(eye, view.ray, limit_km));
+}
+
+// Luma and chroma separate, so the clip box stays tight around grey cloud bodies.
+vec4 to_ycocg(vec4 color) {
+	return vec4(dot(color.rgb, vec3(0.25, 0.5, 0.25)), dot(color.rgb, vec3(0.5, 0.0, -0.5)),
+		dot(color.rgb, vec3(-0.25, 0.5, -0.25)), color.a);
+}
+
+vec4 from_ycocg(vec4 color) {
+	return vec4(color.x + color.y - color.z, color.x + color.z, color.x - color.y - color.z, color.w);
+}
+
+int group_slot(ivec2 local) {
+	return local.y * int(gl_WorkGroupSize.x) + local.x;
+}
+
+void share_fresh_sample(bool fresh, vec4 color) {
+	int slot = group_slot(ivec2(gl_LocalInvocationID.xy));
+	fresh_samples[slot] = to_ycocg(color);
+	fresh_valid[slot] = fresh;
+}
+
+// Fresh samples lie two half pixels apart: adjacent invocations in a phase workgroup,
+// every second invocation in an edge group.
+bool fresh_neighbourhood(out vec4 mean, out vec4 deviation) {
+	ivec2 local = ivec2(gl_LocalInvocationID.xy);
+	ivec2 side = ivec2(gl_WorkGroupSize.xy);
+	int stride = phase_workgroup() ? 1 : 2;
+	vec4 sum = vec4(0.0), squares = vec4(0.0);
+	int count = 0;
+	for (int i = 0; i < 9; i++) {
+		ivec2 neighbour = local + stride * (ivec2(i % 3, i / 3) - 1);
+		if (any(lessThan(neighbour, ivec2(0))) || any(greaterThanEqual(neighbour, side))) { continue; }
+		int slot = group_slot(neighbour);
+		if (!fresh_valid[slot]) { continue; }
+		sum += fresh_samples[slot];
+		squares += fresh_samples[slot] * fresh_samples[slot];
+		count++;
+	}
+	mean = sum / float(max(count, 1));
+	deviation = sqrt(max(squares / float(max(count, 1)) - mean * mean, vec4(0.0)));
+	return count >= MIN_CLIP_NEIGHBOURS;
+}
+
+vec4 clip_history(vec4 history, vec4 mean, vec4 deviation) {
+	vec4 offset = to_ycocg(history) - mean;
+	vec4 extent = max(CLIP_DEVIATIONS * deviation, vec4(MIN_CLIP_EXTENT));
+	vec4 units = abs(offset / extent);
+	float reach = max(max(units.x, units.y), max(units.z, units.w));
+	return reach > 1.0 ? from_ycocg(mean + offset / reach) : history;
+}
+
+bool sample_history(vec2 old_uv, ivec2 size, float scene_km, float expected_front, float packed_age, out vec4 color) {
+	vec2 texel = (old_uv * vec2(size) - 1.5) * 0.5;
+	ivec2 base = ivec2(floor(texel));
+	vec2 fraction = texel - vec2(base);
+	ivec2 last = textureSize(history_geometry, 0) - 1;
+	float tolerance = clamp(expected_front * HISTORY_FRONT_RELATIVE_TOLERANCE,
+			HISTORY_FRONT_MIN_TOLERANCE_KM, HISTORY_FRONT_MAX_TOLERANCE_KM);
+	float category = floor(packed_age / HISTORY_AGES_PER_CATEGORY);
+	color = vec4(0.0);
+	float total = 0.0;
+	for (int i = 0; i < 4; i++) {
+		ivec2 corner = ivec2(i & 1, i >> 1);
+		ivec2 tap = clamp(base + corner, ivec2(0), last);
+		vec2 axis = mix(1.0 - fraction, fraction, vec2(corner));
+		float weight = axis.x * axis.y;
+		vec3 old = read_geometry(tap);
+		if (weight <= 0.0 || pending_history(old.z) || !same_opaque_depth(scene_km, old.y)) { continue; }
+		if (floor(old.z / HISTORY_AGES_PER_CATEGORY) != category || abs(old.x - expected_front) > tolerance) { continue; }
+		vec4 radiance = texelFetch(history_color, tap, 0);
+		if (radiance.a <= VISIBLE_CLOUD_ALPHA) { continue; }
+		color += weight * radiance;
+		total += weight;
+	}
+	color /= max(total, 0.00001);
+	return total >= MIN_HISTORY_COVERAGE;
+}
+
+vec4 accumulate_fresh(ivec2 size, HalfPixelView view, vec4 fresh, vec4 geometry) {
+	// An integrated rain endpoint cannot prove that the contributing cloud front survived.
+	if (fresh.a <= VISIBLE_CLOUD_ALPHA || geometry.x >= CLOUD_VISIBLE_KM || rain_history(geometry.z)) { return fresh; }
+	vec4 mean, deviation, history;
+	if (!fresh_neighbourhood(mean, deviation)) { return fresh; }
+	vec3 anchor = view.origin + view.ray * (geometry.x / WORLD_TO_KM);
+	anchor.xz -= flow_at(geometry.z) / WORLD_TO_KM;
+	vec2 old_uv = previous_uv(anchor, vec2(0.0));
+	if (!in_history(old_uv)) { return fresh; }
+	vec3 old_origin = ray_origin(old_uv, previous_world_from_clip, previous_eye_m.xyz);
+	float old_front = length(anchor - old_origin) * WORLD_TO_KM;
+	if (!sample_history(old_uv, size, view.scene_km, old_front, geometry.z, history)) { return fresh; }
+	float moved_half_pixels = 0.5 * length((old_uv - view.uv) * vec2(size));
+	float weight = min(FRESH_WEIGHT + FRESH_WEIGHT_PER_MOVED_PIXEL * moved_half_pixels, MAX_FRESH_WEIGHT);
+	return mix(clip_history(history, mean, deviation), fresh, weight);
+}
+
+bool reuse_pixel(int mode, ivec2 pixel, ivec2 size, HalfPixelView view, out vec4 color, out vec4 geometry) {
+	if (mode != TRACE_PROGRESSIVE) { return reuse_cloud(pixel, size, view, color, geometry); }
+	// A reset traces only this frame's phase, so a cut costs no more than an ordinary frame.
+	pending_pixel(PENDING_HISTORY_AGE, color, geometry);
+	return true;
+}
+
+void store_discharge(ivec2 pixel) {
+	imageStore(cloud_discharge, pixel, vec4(discharge_light, 1.0));
 }
 
 void main() {
-	// The view-wide flag lets both modes share a driver pipeline.
-	bool full_trace = view_lighting.w > 0.5;
+	int mode = trace_mode();
+	bool full_trace = mode == TRACE_FULL;
 	ivec2 pixel = trace_pixel(full_trace);
-	if (any(greaterThanEqual(pixel, imageSize(cloud_color)))) { return; }
+	bool inside = all(lessThan(pixel, imageSize(cloud_color)));
+	bool phase_pixel = full_trace || all(equal(pixel & 1, checkerboard_offset()));
 	ivec2 size = scene_size();
-	vec2 uv = trace_uv(pixel, size);
-	vec3 origin = ray_origin(uv, world_from_clip, eye_m.xyz);
-	vec3 ray = world_ray(uv, world_from_clip, origin);
-	float opaque = trace_opaque_depth(pixel * 2, min(pixel * 2 + ivec2(1), size - 1));
-	float scene_km = scene_distance_km(uv, origin, opaque);
-	int phase = (pixel.x & 1) + 2 * (pixel.y & 1);
-	vec4 color, geometry;
-	if (!full_trace && phase != int(temporal.x) && reuse_cloud(pixel, size, origin, ray, scene_km, color, geometry)) {
-		store_history(pixel, color, geometry);
-	} else {
-		trace_cloud(pixel, origin, ray, opaque, scene_km);
+	HalfPixelView view;
+	vec4 color = vec4(0.0), geometry = vec4(0.0);
+	bool fresh = false;
+	if (inside) {
+		view = half_pixel_view(pixel, size);
+		fresh = phase_pixel || !reuse_pixel(mode, pixel, size, view, color, geometry);
+		// Discharge light is published on this frame's lattice and never enters history.
+		if (fresh) { trace_cloud(pixel, view, phase_pixel, color, geometry); }
 	}
+	if (mode == TRACE_CHECKERBOARD && history_control.z > 0.5) {
+		// Every invocation reaches the barrier because the clip box reads neighbouring fresh samples.
+		share_fresh_sample(fresh && phase_pixel, color);
+		memoryBarrierShared();
+		barrier();
+		if (inside && phase_pixel) { color = accumulate_fresh(size, view, color, geometry); }
+	}
+	if (!inside) { return; }
+	store_history(pixel, color, geometry);
+	if (phase_pixel && discharge_published()) { store_discharge(pixel); }
 }

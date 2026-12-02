@@ -21,13 +21,30 @@ internal static class CloudBlueNoise
         return texture;
     }
 
-    internal readonly record struct Cursor(int Frame, float Clock)
+    internal readonly record struct PhaseSlices
     {
-        internal int Slice => Frame / CheckerboardPhases;
+        private const int PhaseOffset = SliceCount / CheckerboardPhases;
+        private readonly Vector4 _clocks;
+        internal Vector4 SliceIndices { get; }
 
-        // A pixel normally gets traced once per checkerboard cycle. Each phase must see the same slice.
-        internal Cursor Advance(float clock) => Clock == clock
-            ? this
-            : new((Frame + 1) % (CheckerboardPhases * SliceCount), clock);
+        internal PhaseSlices(float clock)
+            : this(new Vector4(0, PhaseOffset, 2 * PhaseOffset, 3 * PhaseOffset), new Vector4(clock, clock, clock, clock)) { }
+
+        private PhaseSlices(Vector4 slices, Vector4 clocks)
+        {
+            SliceIndices = slices;
+            _clocks = clocks;
+        }
+
+        internal PhaseSlices Advance(int phase, float clock)
+        {
+            // Multiple phases can draw during one weather tick. Each visits the complete atlas at its own pace.
+            if (_clocks[phase] == clock) return this;
+            var slices = SliceIndices;
+            var clocks = _clocks;
+            slices[phase] = (slices[phase] + 1) % SliceCount;
+            clocks[phase] = clock;
+            return new(slices, clocks);
+        }
     }
 }

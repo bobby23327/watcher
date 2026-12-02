@@ -30,7 +30,9 @@ vec3 paint_cell(ConvectiveCell cell, vec3 p, vec3 ray, float distance_km, vec3 s
 	vec3 n = cell_normal(cell, p);
 	CloudLighting light = wall_filtered_cloud_lighting(cloud_lighting(ray), cell_world_position(cell, p), ray);
 	if (!cell.compact) {
-		return supercell_radiance(cell, p, n, ray, light, distance_km) + scatter * exp(-0.007 * distance_km);
+		vec3 lit = supercell_radiance(cell, p, n, ray, light, distance_km);
+		emit_discharge(lit, scatter * exp(-0.007 * distance_km), 1.0);
+		return lit;
 	}
 	vec3 sun = cell_frame(cell, light.source);
 	float diffuse = smoothstep(-0.32, 0.82, dot(n, sun));
@@ -42,8 +44,8 @@ vec3 paint_cell(ConvectiveCell cell, vec3 p, vec3 ray, float distance_km, vec3 s
 	float rim = pow(1.0 - abs(dot(n, cell_frame(cell, ray))), 2.5);
 	vec3 lit = shade + light.direct * (0.035 + 0.85 * diffuse + 0.16 * rim) * cloud_multiple_scattering(-log(max(open_sky, 0.0001)), light.phase);
 	lit = mix(light.haze * vec3(0.35, 0.42, 0.51), lit, smoothstep(0.95, 1.38, p.y));
-	lit += scatter;
-	float haze = exp(-distance_km * mix(0.011, 0.029, squall));
+	float haze = physical_atmosphere() ? 1.0 : exp(-distance_km * mix(0.011, 0.029, squall));
+	emit_discharge(lit, scatter, haze);
 	return physical_atmosphere() ? lit : mix(light.haze, lit, haze);
 }
 
@@ -55,8 +57,9 @@ vec3 shaft_light(ConvectiveCell cell, vec3 p, vec3 ray, float opacity) {
 	float veil = smoothstep(0.17, 0.72, streak) * smoothstep(0.26, 1.0, length(q));
 	float beam = incoming_light(cell, p, cell_frame(cell, light.source));
 	float through = (0.22 + 0.35 * veil + 0.43 * (1.0 - opacity)) * (0.38 + 0.62 * rain_forward_lobe(ray, light.source));
-	return light.ambient * (0.63 + 0.30 * veil) + 0.12 * light.haze + light.direct * (0.10 + through) * sqrt(beam)
-			+ world_discharge_scatter(world, ray) * 0.43;
+	vec3 lit = light.ambient * (0.63 + 0.30 * veil) + 0.12 * light.haze + light.direct * (0.10 + through) * sqrt(beam);
+	emit_discharge(lit, world_discharge_scatter(world, ray) * 0.43, 1.0);
+	return lit;
 }
 
 // Every volume supplies a moment depth. Integrate the ordinary deck only in the gaps
@@ -75,6 +78,7 @@ struct StormLayer {
 vec4 shade_storm_layer(StormLayer layer, vec3 eye, vec3 ray) {
     ConvectiveCell cell = storm_at(layer.slot);
     vec3 point = cell_eye(cell, eye + ray * layer.hit.x);
+    vec3 outer_discharge = begin_discharge_layer();
     vec3 radiance;
     if (layer.shaft) {
         radiance = shaft_light(cell, point, ray, layer.hit.y);
@@ -83,14 +87,22 @@ vec4 shade_storm_layer(StormLayer layer, vec3 eye, vec3 ray) {
         radiance = paint_cell(cell, point, ray, layer.hit.x, layer.scatter / max(optical, 0.00001));
     }
     vec3 world = eye + ray * layer.hit.x;
-    vec3 shaded = weather_air_path(radiance, ray, layer.hit.x);
+    float aerial_transmission;
+    vec3 shaded = weather_air_path(radiance, ray, layer.hit.x, aerial_transmission);
+    scale_discharge(aerial_transmission);
     if (cloud_wall_front.w > 0.0) {
+        // The wall hides daylight, not the discharge inside the storm.
         float daylight = cloud_wall_daylight(world.xz);
         vec3 flash = layer.shaft ? 0.43 * world_discharge_scatter(world, ray) :
             layer.scatter * cell.location.z * (1.0 - anomaly) / max(layer.hit.y, 0.00001);
-        shaded = mix(flash, shaded, daylight);
+        shaded *= daylight;
+        scale_discharge(daylight);
+        emit_discharge(shaded, (1.0 - daylight) * flash, 1.0);
     }
-    return maritime_fog_layer(layer.hit.y * vec4(shaded, 1.0), eye, ray, layer.hit.x);
+    float fog;
+    vec4 color = maritime_fog_layer(layer.hit.y * vec4(shaded, 1.0), eye, ray, layer.hit.x, 1.0, fog);
+    end_discharge_layer(outer_discharge, layer.hit.y * fog);
+    return color;
 }
 
 struct StormIntersection {
@@ -112,13 +124,19 @@ vec4 composite_storm_layer(StormLayer layer, vec3 eye, vec3 ray, vec4 color, vec
     float category = layer.slot == WALL_LAYER_SLOT ? 2.0 : (layer.slot == 0 ? 1.0 : 0.0);
     float opacity = (1.0 - color.a) * layer.hit.y;
     record_cloud_depth(layer.hit.x, opacity, category);
+    vec3 outer_discharge = begin_discharge_layer();
     vec4 lit = wall_rgba;
     if (layer.slot == FIELD_RAIN_LAYER_SLOT) {
 #ifdef CLOUD_COMPUTE
         record_rain_end(layer.rain_end_km, opacity);
 #endif
         lit = shade_cloud_rain(eye, ray, layer.hit);
-    } else if (layer.slot >= 0) { lit = shade_storm_layer(layer, eye, ray); }
+    } else if (layer.slot >= 0) {
+        lit = shade_storm_layer(layer, eye, ray);
+    } else {
+        composite_wall_discharge();
+    }
+    end_discharge_layer(outer_discharge, 1.0 - color.a);
     return color + (1.0 - color.a) * lit;
 }
 
@@ -139,7 +157,11 @@ int collect_rain_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km,
     vec3 eye_m = eye_km / KM_PER_METRE;
     vec2 span = rain_field_trace_span(eye_m, ray, rf_handoff_start(), limit_km / KM_PER_METRE);
     if (span.y <= span.x) { return count; }
+#ifdef CLOUD_COMPUTE
+    float jitter = cloud_march_jitter(pixel);
+#else
     float jitter = mix(0.20, 0.80, cloud_march_jitter(pixel));
+#endif
     // Both ranges march the combined field once, including where rain sources overlap.
     for (int band = 0; band < 2; band++) {
         bool midrange = band == 0;
@@ -176,7 +198,10 @@ vec4 composite_cloud_layers(vec3 eye, vec3 ray, vec2 pixel, float far_km, vec4 w
             layer = take_nearest_layer(layers, i, count);
         }
         float end = has_storms ? layer.hit.x : min(layer.hit.x, far_km);
-        color += (1.0 - color.a) * low_clouds(eye, ray, pixel, vec2(start, end));
+        vec3 outer_discharge = begin_discharge_layer();
+        vec4 deck = low_clouds(eye, ray, pixel, vec2(start, end));
+        end_discharge_layer(outer_discharge, 1.0 - color.a);
+        color += (1.0 - color.a) * deck;
         if (tail || (has_storms && color.a >= 0.992)) { break; }
         color = composite_storm_layer(layer, eye, ray, color, wall_rgba);
         if (color.a >= 0.992 || (!has_storms && far_km <= layer.hit.x)) { break; }

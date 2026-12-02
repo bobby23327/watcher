@@ -1,7 +1,6 @@
 using Godot;
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using System.Threading.Tasks;
 
 public partial class CloudBlueNoiseTest : AsyncSceneTest
@@ -21,66 +20,48 @@ public partial class CloudBlueNoiseTest : AsyncSceneTest
         float spatial = SpatialPower(values);
         GD.Print($"Cloud blue noise normalized spatial power: {spatial:F3}.");
         Check(spatial < MaximumLowFrequencyPower, "The cloud noise tile must suppress low spatial frequencies.");
-        VerifyPhaseSampling(values, SharedCursorVisits());
-        var independent = typeof(CloudBlueNoise).GetNestedType("PhaseSlices", BindingFlags.NonPublic);
-        if (independent != null) VerifyPhaseSampling(values, IndependentCursorVisits(independent));
+        VerifyPhaseSampling(values, IndependentCursorVisits());
+        VerifySmallViewMode();
         if (RenderingServer.GetRenderingDevice() != null) await VerifyVisibleModes();
         Quit();
     }
 
-    private static int[,] SharedCursorVisits()
+    private static int[,] IndependentCursorVisits()
     {
         const int phases = CloudBlueNoise.CheckerboardPhases;
         var visits = new int[phases, Slices];
-        var cursor = new CloudBlueNoise.Cursor(0, 0f);
-        for (int frame = 0; frame < Slices * phases; frame++)
-        {
-            Check(cursor.Slice >= 0 && cursor.Slice < Slices, $"Invalid blue-noise slice {cursor.Slice}.");
-            Check(cursor.Advance(frame) == cursor, "A frozen cloud clock must retain the same blue-noise slice.");
-            visits[frame % phases, frame / phases] = cursor.Slice;
-            cursor = cursor.Advance(frame + 1);
-        }
-        Check(cursor.Slice == visits[0, 0], "Cloud blue noise must wrap after a complete atlas cycle.");
-        return visits;
-    }
-
-    private static int[,] IndependentCursorVisits(Type sampler)
-    {
-        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
-        var create = sampler.GetConstructor(instance, null, [typeof(float)], null)
-            ?? throw new MissingMethodException(sampler.Name, ".ctor(float)");
-        var update = sampler.GetMethod("Advance", instance) ?? throw new MissingMethodException(sampler.Name, "Advance");
-        var slices = sampler.GetProperty("SliceIndices", instance) ?? throw new MissingMemberException(sampler.Name, "SliceIndices");
-        object state = create.Invoke([0f]);
-        return SampleIndependentPhases((phase, clock) =>
-        {
-            state = update.Invoke(state, [phase, clock]);
-            return (Vector4)slices.GetValue(state);
-        });
-    }
-
-    private static int[,] SampleIndependentPhases(Func<int, float, Vector4> advance)
-    {
-        const int phases = CloudBlueNoise.CheckerboardPhases;
-        var visits = new int[phases, Slices];
-        Vector4 previous = Vector4.Zero;
+        var state = new CloudBlueNoise.PhaseSlices(0f);
         // A weather tick shared by all four draws must advance each phase exactly once.
         for (int tick = 0; tick < Slices; tick++)
         for (int phase = 0; phase < phases; phase++)
         {
-            var current = advance(phase, tick);
+            var previous = state.SliceIndices;
+            state = state.Advance(phase, tick);
+            var current = state.SliceIndices;
             visits[phase, tick] = Mathf.RoundToInt(current[phase]);
             Check(current[phase] == visits[phase, tick] && visits[phase, tick] is >= 0 and < Slices,
                 $"Invalid phase {phase} blue-noise slice {current[phase]}.");
             for (int other = 0; other < phases; other++)
                 Check(other == phase || current[other] == previous[other], $"Phase {phase} advanced phase {other}'s blue noise.");
-            Check(advance(phase, tick) == current, $"A frozen cloud clock changed phase {phase}'s blue noise.");
-            previous = current;
+            Check(state.Advance(phase, tick) == state, $"A frozen cloud clock changed phase {phase}'s blue noise.");
         }
         for (int phase = 0; phase < phases; phase++)
-            Check(advance(phase, Slices)[phase] == visits[phase, 0], $"Phase {phase} did not wrap to its initial slice.");
+            Check(state.Advance(phase, Slices).SliceIndices[phase] == visits[phase, 0], $"Phase {phase} did not wrap to its initial slice.");
         GD.Print("Cloud blue noise checked production phase cursors with a weather tick shared by all four draws.");
         return visits;
+    }
+
+    private static void VerifySmallViewMode()
+    {
+        foreach (var size in new Vector2I[] { new(1, 12), new(12, 1), Vector2I.One })
+        {
+            Check(CloudRenderEffect.TraceFor(CloudRenderEffect.HistoryReset.None, size) == CloudRenderEffect.TraceMode.Full,
+                $"Narrow {size} history must trace all pixels to resolve fresh discharge.");
+            Check(CloudRenderEffect.TraceFor(CloudRenderEffect.HistoryReset.Camera, size) == CloudRenderEffect.TraceMode.Full,
+                $"Narrow {size} history must remain full after a camera cut.");
+        }
+        Check(CloudRenderEffect.TraceFor(CloudRenderEffect.HistoryReset.None, new(2, 2)) == CloudRenderEffect.TraceMode.Checkerboard,
+            "The smallest complete lattice should resume checkerboard tracing.");
     }
 
     private static float[,,] ReadAtlas()

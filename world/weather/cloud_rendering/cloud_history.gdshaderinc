@@ -1,4 +1,13 @@
 const float RAIN_HISTORY_AGE_BASE = 12.0;
+const float HISTORY_AGES_PER_CATEGORY = 4.0;
+
+// A progressive reset traces one checkerboard phase. The other pixels stay pending, ages -4 to
+// -1, until their own phase is traced; the resolve rebuilds them from the traced lattice meanwhile.
+const float PENDING_HISTORY_AGE = -4.0;
+
+bool pending_history(float age) {
+	return age < 0.0;
+}
 
 bool rain_history(float age) {
 	return age >= RAIN_HISTORY_AGE_BASE;
@@ -35,6 +44,8 @@ const uint RAIN_LINEAR_DEPTH_CODES = 1024u;
 const uint RAIN_DISTANT_DEPTH_CODES = 128u;
 const uint RAIN_DEPTH_CODES = RAIN_LINEAR_DEPTH_CODES + RAIN_DISTANT_DEPTH_CODES;
 // 4 * RAIN_DEPTH_CODES * DEPTH_CODES = 103,813,632 of the 107,597,812 remaining codes.
+// Pending pixels need no depth. Their four ages take the last codes, above every rain code.
+const uint PENDING_HISTORY_START = 0xfffffffcu;
 
 uint encode_rain_end(float distance_km) {
 	if (distance_km <= RAIN_LINEAR_LIMIT_KM) {
@@ -55,6 +66,7 @@ float decode_rain_end(uint code) {
 }
 
 uint encode_geometry(vec3 geometry) {
+	if (pending_history(geometry.z)) { return PENDING_HISTORY_START + uint(geometry.z - PENDING_HISTORY_AGE); }
 	uint halves = packHalf2x16(geometry.xy) & 0x7fff7fffu;
 	if (rain_history(geometry.z)) {
 		uint index = (halves >> 16) * RAIN_DEPTH_CODES + encode_rain_end(geometry.x);
@@ -71,6 +83,9 @@ uint encode_geometry(vec3 geometry) {
 
 vec3 read_geometry(ivec2 pixel) {
 	uint code = texelFetch(history_geometry, pixel, 0).r;
+	if (code >= PENDING_HISTORY_START) {
+		return vec3(SKY_DEPTH_KM, SKY_DEPTH_KM, PENDING_HISTORY_AGE + float(code - PENDING_HISTORY_START));
+	}
 	if (code >= RAIN_HISTORY_START) {
 		uint packed_rain = code - RAIN_HISTORY_START;
 		uint rain_index = packed_rain >> 2;

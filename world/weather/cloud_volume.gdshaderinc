@@ -109,11 +109,9 @@ vec3 wind_sheared_shape(vec3 point, float height) {
 	return point;
 }
 
-float scud_density(vec3 point, vec2 bounds, vec2 drift_km, float shape_lod) {
+float scud_density(vec3 point, vec2 bounds, vec2 drift_km, float shape_lod, float parent_bank) {
 	float h = (point.y - bounds.x) / (bounds.y - bounds.x);
-	if (h <= 0.0 || h >= 1.0) { return 0.0; }
-	float parent_bank = maritime_bank(point.xz);
-	if (parent_bank <= SCUD_PARENT_COVERAGE.x) { return 0.0; }
+	if (h <= 0.0 || h >= 1.0 || parent_bank <= SCUD_PARENT_COVERAGE.x) { return 0.0; }
 	vec2 gust = point.xz + SCUD_DRIFT_LAG * drift_km;
 	vec2 fetch = vec2(dot(gust, BANK_AXIS), dot(gust, BANK_CROSS));
 	vec3 uv = vec3(fetch.x * 0.16, point.y * 0.51, fetch.y * 0.26);
@@ -124,6 +122,11 @@ float scud_density(vec3 point, vec2 bounds, vec2 drift_km, float shape_lod) {
 	float fringe = abs(h * 2.0 - 1.0) + 0.18 * (0.5 - rag);
 	return max(lobe - 0.12 * fringe * fringe, 0.0) * (1.0 - smoothstep(0.68, 1.0, fringe))
 			* smoothstep(SCUD_PARENT_COVERAGE.x, SCUD_PARENT_COVERAGE.y, parent_bank) * (1.0 - 0.75 * anomaly);
+}
+
+float scud_density(vec3 point, vec2 bounds, vec2 drift_km, float shape_lod) {
+	if (point.y <= bounds.x || point.y >= bounds.y) { return 0.0; }
+	return scud_density(point, bounds, drift_km, shape_lod, maritime_bank(point.xz));
 }
 
 float erode_cloud_edge(vec3 advected_point, vec2 drift_km, float density, float erosion_lod) {
