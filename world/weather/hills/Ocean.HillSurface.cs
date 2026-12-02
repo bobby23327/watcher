@@ -9,9 +9,6 @@ public partial class Ocean
     private const float LastVisibleHillCellM = 120f;
     private float WindWaveFrequency => HillSurfaceActive ? HillConfig.WaveFreqScale : 1f;
 
-    private Vector3 MeshDisplacement(Vector2 source, float span, float attenuation) =>
-        LimitMeshOrbit(source, UnrestrictedSurfaceDisplacement(source, span, attenuation, out _));
-
     private Vector3 SimulationDisplacement(Vector2 source, float span, float attenuation)
     {
         var wave = UnrestrictedSurfaceDisplacement(source, span, attenuation, out _);

@@ -59,7 +59,7 @@ func set_up_storm() -> bool:
 	return true
 
 func set_up_targets() -> bool:
-	var ocean := game.get_node("WatchStation/Weather/Sea") as MeshInstance3D
+	var ocean := game.get_node("WatchStation/Weather/Sea") as GeometryInstance3D
 	water = ocean.material_override as ShaderMaterial
 	for child in ocean.get_node("FoamTransport").get_children():
 		if child is not SubViewport: continue

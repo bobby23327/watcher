@@ -61,7 +61,7 @@ const TIMING_ORDER := [Surface.BASELINE, Surface.REFRACTION, Surface.REFRACTION,
 const CAPTURE_ORDER := [Surface.BASELINE, Surface.REFRACTION, Surface.BASELINE]
 
 var game: Node3D
-var sea_node: MeshInstance3D
+var sea_node: MultiMeshInstance3D
 var submersion: Node3D
 var waterline: CanvasLayer
 var sdr := SDR_CAPTURE.new()

@@ -104,15 +104,16 @@ public partial class OceanSurfaceGridTest
         Root.AddChild(view);
         using var shader = new Shader { Code = FrustumProbeShader };
         using var probe = new ShaderMaterial { Shader = shader };
-        float intervals = (OceanSurfaceGrid.VoyageSubdivisions + 1) * 0.5f;
-        probe.SetShaderParameter("swell_grid_half_intervals", intervals);
-        probe.SetShaderParameter("swell_grid_removed_intervals", VoyageHalfIntervals - intervals);
         probe.SetShaderParameter("fft_displacement_bound", new Vector3(9, 12, 8));
         probe.SetShaderParameter("orbital_steepness", 1f);
         probe.SetShaderParameter("voyage_grid_center", new Vector2(0.083f, -0.067f));
-        int divisions = OceanSurfaceGrid.VoyageSubdivisions;
-        var mesh = new PlaneMesh { Size = new(2, 2), SubdivideWidth = divisions, SubdivideDepth = divisions };
-        view.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = probe, CustomAabb = new(new(-8400, -100, -8400), new(16800, 200, 16800)) });
+        probe.SetShaderParameter("ocean_tile_blend", OceanTileLayout.MorphRanges());
+        var layout = new OceanTileLayout();
+        layout.Update(new(0.083f, -0.067f));
+        var batch = new OceanTileBatch();
+        batch.Publish(layout);
+        view.AddChild(new MultiMeshInstance3D { Multimesh = batch.Mesh, MaterialOverride = probe,
+            CustomAabb = new(new(-11000, -100, -11000), new(22000, 200, 22000)) });
         var eye = new Camera3D { Fov = 70, Near = 0.1f, Far = 8000f, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
         view.AddChild(eye);
         eye.MakeCurrent();
@@ -123,18 +124,13 @@ public partial class OceanSurfaceGridTest
         eye.Projection = Camera3D.ProjectionType.Orthogonal;
         eye.Size = 180f;
         await CheckClipPose(view, eye, probe, new(0, 16f, 7950), new(0, 3f, 8200));
-        await CheckHillClipPoses(view, mesh, eye, probe);
+        await CheckHillClipPoses(view, eye, probe);
         view.Free();
-        GD.Print("Projected sea frustum: seven full-mesh pairs are pixel-identical, including summit, valley and horizon edges.");
+        GD.Print("Tiled sea frustum: seven full-mesh pairs are pixel-identical, including summit, valley and horizon edges.");
     }
 
-    private async Task CheckHillClipPoses(SubViewport view, PlaneMesh mesh, Camera3D eye, ShaderMaterial probe)
+    private async Task CheckHillClipPoses(SubViewport view, Camera3D eye, ShaderMaterial probe)
     {
-        mesh.SubdivideWidth = mesh.SubdivideDepth = OceanSurfaceGrid.HillSubdivisions;
-        float intervals = (mesh.SubdivideWidth + 1) * 0.5f;
-        probe.SetShaderParameter("swell_grid_half_intervals", intervals);
-        probe.SetShaderParameter("swell_grid_removed_intervals", OceanSurfaceGrid.HillReferenceHalfIntervals - intervals);
-        probe.SetShaderParameter("swell_grid_hill_rings", true);
         probe.SetShaderParameter("hill_displacement_bound", new Vector2(16f, 3f));
         eye.Projection = Camera3D.ProjectionType.Perspective;
         await CheckClipPose(view, eye, probe, new(0, -5f, 0), new(30f, 4f, -150f));
@@ -210,21 +206,33 @@ public partial class OceanSurfaceGridTest
         #include "res://world/weather/horizon_light.gdshaderinc"
         #include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
         #include "res://world/weather/ocean_surface.gdshaderinc"
+        #include "res://world/weather/ocean_tiles.gdshaderinc"
         #include "res://world/weather/ocean_grid_visibility.gdshaderinc"
         uniform bool probe_cull = false;
         varying vec3 marker;
+        vec3 displaced(vec2 source) {
+            float phase = dot(source, vec2(0.039, 0.047));
+            float ridge = sin(dot(source, vec2(0.0083, -0.011)));
+            vec3 hill = vec3(hill_displacement_bound.y, hill_displacement_bound.x, -hill_displacement_bound.y) * ridge;
+            return vec3(source.x + 9.0 * cos(phase), 12.0 * sin(phase), source.y + 8.0 * cos(phase)) + hill;
+        }
         void vertex() {
-            vec2 source = swell_grid_source(VERTEX.xz);
-            bool outside = ocean_grid_outside_view(VERTEX.xz, source, PROJECTION_MATRIX * MODELVIEW_MATRIX);
+            OceanTileVertex tile = ocean_tile_vertex(VERTEX.xz, INSTANCE_CUSTOM);
+            vec2 source = tile.source;
+            bool outside = ocean_surface_outside_view(source, tile.span * (tile.blend > 0.0 ? 2.0 : 1.0),
+                    PROJECTION_MATRIX * MODELVIEW_MATRIX);
             if (probe_cull && outside) {
                 VERTEX = vec3(source.x, u_TideLevel, source.y);
                 marker = vec3(1.0, 0.0, 1.0);
             } else {
-                float phase = dot(source, vec2(0.039, 0.047));
-                float ridge = sin(dot(source, vec2(0.0083, -0.011)));
-                vec3 hill = vec3(hill_displacement_bound.y, hill_displacement_bound.x, -hill_displacement_bound.y) * ridge;
-                VERTEX = vec3(source.x + 9.0 * cos(phase), 12.0 * sin(phase), source.y + 8.0 * cos(phase)) + hill;
-                marker = vec3(0.1, 0.7 + 0.3 * sin(phase), 0.9);
+                int count = ocean_tile_sample_count(tile);
+                vec3 surface = vec3(0.0);
+                for (int i = 0; i < count; i++) {
+                    vec4 point = ocean_tile_sample_at(tile, i, count);
+                    surface = mix(surface, displaced(point.xy), point.w);
+                }
+                VERTEX = surface;
+                marker = vec3(0.1, 0.7 + 0.3 * sin(dot(source, vec2(0.039, 0.047))), 0.9);
             }
         }
         void fragment() { ALBEDO = marker; }

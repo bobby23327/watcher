@@ -8,9 +8,35 @@ public partial class Ocean
     private const float SurfaceEdgeTolerance = -0.00001f;
     private const int AdjacentSurfaceWalkSteps = 2;
     private const int SurfaceTriangleWalkSteps = 15;
-    private Vector2I? _playerSurfaceCell;
+    private static readonly StringName TileBlendParameter = "ocean_tile_blend";
+    private readonly OceanTileLayout _tileLayout = new();
+    private OceanTileBatch _tileBatch;
+    private Vector2 _tileDisplacementBound;
+    private OceanTileLayout.Cell? _playerSurfaceCell;
     private SurfaceTriangle _playerSurfaceTriangle;
     private ulong _playerSurfaceVersion;
+    internal OceanTileLayout SurfaceTiles => _tileLayout;
+
+    private void InitializeSurfaceTiles()
+    {
+        _water.SetShaderParameter(TileBlendParameter, OceanTileLayout.MorphRanges());
+        _baseCullingBounds = CustomAabb;
+        _tileBatch = new OceanTileBatch();
+        _tileLayout.Update(_surfaceGridCenter);
+        _tileBatch.Publish(_tileLayout);
+        UpdateTileBounds(_baseCullingBounds.Value);
+        Multimesh = _tileBatch.Mesh;
+    }
+
+    private void UpdateTileBounds(Aabb authored)
+    {
+        var coverage = _tileLayout.Coverage;
+        var start = OceanTileLayout.Position(coverage.Position) - Vector2.One * _tileDisplacementBound.Y;
+        var size = OceanTileLayout.Position(coverage.Size) + Vector2.One * (2f * _tileDisplacementBound.Y);
+        var bounds = new Aabb(new(start.X, authored.Position.Y - _tileDisplacementBound.X, start.Y),
+            new(size.X, authored.Size.Y + 2f * _tileDisplacementBound.X, size.Y));
+        if (CustomAabb != bounds) CustomAabb = bounds;
+    }
 
     private readonly record struct SurfaceTriangle(Vector3 Corner, Vector3 Left, Vector3 Right)
     {
@@ -31,7 +57,7 @@ public partial class Ocean
     {
         if (depths.Length != points.Length) throw new ArgumentException("Water depth samples require matching spans.", nameof(depths));
         RefreshFrame();
-        Vector2I? cell = null;
+        OceanTileLayout.Cell? cell = null;
         SurfaceTriangle triangle = default;
         for (int index = 0; index < points.Length; index++)
         {
@@ -58,16 +84,12 @@ public partial class Ocean
         return _pose.Origin.Y + height;
     }
 
-    private bool OutsideSurfaceGrid(Vector2 local)
-    {
-        var offset = (local - _surfaceGridCenter).Abs();
-        return Mathf.Max(offset.X, offset.Y) >= OceanSurfaceGrid.ExtentMeters;
-    }
+    private bool OutsideSurfaceGrid(Vector2 local) => !_tileLayout.Contains(local);
 
-    private float CachedTriangleHeight(Vector2 point, ref Vector2I? cell, ref SurfaceTriangle triangle, bool triangleCurrent = true)
+    private float CachedTriangleHeight(Vector2 point, ref OceanTileLayout.Cell? cell, ref SurfaceTriangle triangle, bool triangleCurrent = true)
     {
         // Nearby queries often share a displaced triangle along a rail or a near plane.
-        if (cell is Vector2I previous)
+        if (cell is OceanTileLayout.Cell previous)
         {
             if (triangleCurrent)
             {
@@ -76,8 +98,9 @@ public partial class Ocean
                     return triangle.InterpolateHeight(weights);
             }
             // Across wave updates only the cell is a search hint. Its three vertices must be rebuilt.
-            if (TryLocateSurfaceTriangle(point, ref previous, AdjacentSurfaceWalkSteps, out var adjacent, out var adjacentWeights)
-                && adjacentWeights.X >= SurfaceEdgeTolerance)
+            var source = OceanTileLayout.Position(previous.Index);
+            if (_tileLayout.TryGetCell(source + Vector2.One * (OceanTileLayout.Pitch(previous.Level) * 0.5f), out var active)
+                && active == previous && TryLocateSurfaceTriangle(point, ref previous, AdjacentSurfaceWalkSteps, out var adjacent, out var adjacentWeights))
             {
                 cell = previous;
                 triangle = adjacent;
@@ -89,4 +112,52 @@ public partial class Ocean
         return triangle.InterpolateHeight(resolvedWeights);
     }
 
+    private SurfaceTriangle LocateSurfaceTriangle(Vector2 local, out OceanTileLayout.Cell cell, out Vector3 weights)
+    {
+        if (_tileLayout.TryGetCell(local, out cell) &&
+            TryLocateSurfaceTriangle(local, ref cell, SurfaceTriangleWalkSteps, out var triangle, out weights)) return triangle;
+        throw new InvalidOperationException($"Cannot locate an ocean tile triangle at {local}.");
+    }
+
+    private bool TryLocateSurfaceTriangle(Vector2 point, ref OceanTileLayout.Cell cell, int stepLimit,
+        out SurfaceTriangle triangle, out Vector3 weights)
+    {
+        triangle = default;
+        weights = default;
+        for (int step = 0; step < stepLimit; step++)
+        {
+            Vector3 left = TileVertex(cell.At(Vector2I.Down)), right = TileVertex(cell.At(Vector2I.Right));
+            bool lower = Xz(right - left).Cross(point - Xz(left)) <= 0f;
+            triangle = new(TileVertex(lower ? cell : cell.At(Vector2I.One)), left, right);
+            weights = triangle.Weights(point);
+            if (weights.Y >= SurfaceEdgeTolerance && weights.Z >= SurfaceEdgeTolerance) return true;
+            Vector2I direction = lower ? (weights.Y < weights.Z ? Vector2I.Up : Vector2I.Left)
+                : (weights.Y < weights.Z ? Vector2I.Right : Vector2I.Down);
+            if (!_tileLayout.TryStep(cell, direction, point, out cell)) return false;
+        }
+        return false;
+    }
+
+    internal Vector3 TileVertex(OceanTileLayout.Cell vertex)
+    {
+        var source = OceanTileLayout.Position(vertex.Index);
+        float weight = _tileLayout.MorphWeight(source, vertex.Level);
+        if (weight <= 0f) return TileSample(source, vertex.Level);
+        var (first, second) = OceanTileLayout.ParentSamples(vertex);
+        var coarse = TileSample(OceanTileLayout.Position(first), vertex.Level + 1);
+        if (first != second)
+            coarse = (coarse + TileSample(OceanTileLayout.Position(second), vertex.Level + 1)) * 0.5f;
+        return weight >= 1f ? coarse : TileSample(source, vertex.Level).Lerp(coarse, weight);
+    }
+
+    private Vector3 TileSample(Vector2 source, int level)
+    {
+        float pitch = OceanTileLayout.Pitch(level);
+        float attenuation = _pools.Attenuation(source);
+        var wave = UnrestrictedSurfaceDisplacement(source, pitch, attenuation, out _);
+        // Parent samples stay inside the child's horizontal orbit budget during the blend.
+        var orbit = OceanSurfaceGrid.LimitUniformOrbit(Xz(wave), Mathf.Max(OceanTileLayout.BasePitch, pitch * 0.5f));
+        var displaced = source + orbit;
+        return new(displaced.X, AttenuatedParcelHeight(displaced, wave.Y, attenuation), displaced.Y);
+    }
 }

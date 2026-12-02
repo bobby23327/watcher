@@ -31,7 +31,8 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
             await CheckGpuGrid();
             await CheckFrustumEdges();
         }
-        GD.Print($"Voyage geometry at 5 / 20 / 88 m: {grid.SpanAtRadius(5):F3} / {grid.SpanAtRadius(20):F3} / {grid.SpanAtRadius(88):F3} m per edge.");
+        GD.Print($"Chart clipmap: {OceanTileLayout.LevelCount} levels, {OceanTileLayout.TileCount} tiles, "
+            + $"{OceanTileLayout.TriangleCount} triangles at {OceanTileLayout.BasePitch:F2} m minimum pitch.");
         Quit();
     }
 
@@ -125,8 +126,8 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
 
     private static void CheckPrimitiveCount(Ocean sea)
     {
-        var arrays = sea.Mesh.SurfaceGetArrays(0);
-        int triangles = arrays[(int)Mesh.ArrayType.Index].AsInt32Array().Length / 3;
+        var arrays = sea.Multimesh.Mesh.SurfaceGetArrays(0);
+        int triangles = sea.Multimesh.InstanceCount * arrays[(int)Mesh.ArrayType.Index].AsInt32Array().Length / 3;
         Require(triangles > 0 && triangles <= SurfaceTriangleBudget, $"The sea mesh submits {triangles:N0} triangles.");
     }
 
@@ -138,7 +139,9 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         var center = material.GetShaderParameter("voyage_grid_center").AsVector2();
         float spacing = material.GetShaderParameter("swell_grid_cell_m").AsSingle();
         Require(spacing == OceanSurfaceGrid.MinimumCellMeters && center == chart,
-            "The sea mesh did not follow the shoreline or voyage observer.");
+            "The sea did not update LOD selection for the shoreline or voyage observer.");
+        Require(sea.SurfaceTiles.TryGetCell(chart, out var cell) && cell.Level == 0,
+            "The closest water is missing its finest chart tile.");
         float reference = sea.SampleRenderedHeight(chart);
         Span<Vector3> points = stackalloc Vector3[] { new(chart.X, height, chart.Y) };
         Span<float> depths = stackalloc float[1];
@@ -166,6 +169,7 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
             sea.RestoreVoyageWaveTime(phase);
             sea._Process(0);
             RequireStormCrestContinuity(sea, eye);
+            CheckTileSeams(sea);
         }
         eye.Free();
         sea.Free();
@@ -173,11 +177,16 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
 
     private static void RequireStormCrestContinuity(Ocean sea, Camera3D eye)
     {
-        const float HalfCrossingMeters = 0.0002f, MaximumHeightStepMeters = 0.002f;
         Vector2[] sites = [new(4.799271f, 30.40358f), new(-7.313215f, 49.02123f),
             new(-8.951237f, 53.92062f), new(-9.749655f, 57.84012f)];
-        float boundary = 0.5f * OceanSurfaceGrid.MinimumCellMeters;
         var origin = eye.Position;
+        for (int level = 0; level < 4; level++)
+            CheckStormTileCrossing(sea, eye, origin, OceanTileLayout.Pitch(level) * OceanTileLayout.TileCells, sites);
+    }
+
+    private static void CheckStormTileCrossing(Ocean sea, Camera3D eye, Vector3 origin, float boundary, Vector2[] sites)
+    {
+        const float HalfCrossingMeters = 0.0002f, MaximumHeightStepMeters = 0.002f;
         eye.Position = new(boundary - HalfCrossingMeters, origin.Y, origin.Z);
         sea.UpdateSurfaceObserver(eye);
         var heights = Array.ConvertAll(sites, sea.SampleRenderedHeight);
@@ -186,8 +195,34 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         for (int i = 0; i < sites.Length; i++)
         {
             float step = Mathf.Abs(heights[i] - sea.SampleRenderedHeight(sites[i]));
-            Require(step < MaximumHeightStepMeters, $"The frozen storm crest at {sites[i]} jumped {step:F6} m.");
+            Require(step < MaximumHeightStepMeters, $"The frozen storm crest at {sites[i]} jumped {step:F6} m crossing {boundary:F2} m.");
         }
+    }
+
+    private static void CheckTileSeams(Ocean sea)
+    {
+        for (int level = 0; level < OceanTileLayout.LevelCount - 1; level++)
+        {
+            var window = sea.SurfaceTiles.Window(level);
+            int stride = 1 << level;
+            for (int offset = 0; offset <= window.Size.X; offset += stride)
+            {
+                var near = window.Position + Vector2I.Right * offset;
+                var far = near + Vector2I.Down * window.Size.Y;
+                CheckTileVertex(sea, new(near, level));
+                CheckTileVertex(sea, new(far, level));
+                CheckTileVertex(sea, new(window.Position + Vector2I.Down * offset, level));
+                CheckTileVertex(sea, new(window.Position + new Vector2I(window.Size.X, offset), level));
+            }
+        }
+    }
+
+    private static void CheckTileVertex(Ocean sea, OceanTileLayout.Cell fine)
+    {
+        var (a, b) = OceanTileLayout.ParentSamples(fine);
+        var parent = (sea.TileVertex(new(a, fine.Level + 1)) + sea.TileVertex(new(b, fine.Level + 1))) * 0.5f;
+        float gap = (sea.TileVertex(fine) - parent).Length();
+        Require(gap <= 0.0002f, $"Water seam at {fine} has a {gap:F6} m gap.");
     }
 
     private async Task CheckFlightContinuity()

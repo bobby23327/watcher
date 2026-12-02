@@ -131,7 +131,7 @@ public partial class VoyageObstacleWaterTest : AsyncSceneTest
         float reflected = Mathf.Abs(_sea.SampleHeight(Windward) - windwardOpen);
         Check(open > 0.08f && sheltered < open * 0.57f, $"Dynamic surface relief open/sheltered: {open:F4}/{sheltered:F4} m.");
         Check(reflected > MinimumVisibleReflectionMeters && reflected < 0.48f, $"Expected a bounded windward reflection, measured {reflected:F4} m.");
-        var vertex = _sea.GridVertex(Vector2I.One * CenterVertex);
+        var vertex = _sea.TileVertex(new(CenterVertex, 0));
         var point = new Vector2(vertex.X, vertex.Z);
         Check(Mathf.Abs(_sea.SampleRenderedHeight(point) - vertex.Y) < PositionToleranceMeters, "Rendered query disagrees with the sheltered grid vertex.");
         Check(Mathf.Abs(_sea.SamplePlayerSurfaceHeight(Lee) - _sea.SampleRenderedHeight(Lee)) < PositionToleranceMeters,
@@ -142,7 +142,7 @@ public partial class VoyageObstacleWaterTest : AsyncSceneTest
         GD.Print($"Ocean dynamic relief above {ProbeTide:F3} m tide: {open:F4} m open, {sheltered:F4} m sheltered, {reflected:F4} m reflected.");
     }
 
-    private int CenterVertex => ((PlaneMesh)_sea.Mesh).SubdivideWidth / 2;
+    private static Vector2I CenterVertex => (Vector2I)(Lee / OceanTileLayout.BasePitch).Round();
 
     private float DynamicRms()
     {
@@ -151,7 +151,7 @@ public partial class VoyageObstacleWaterTest : AsyncSceneTest
         for (int z = -Radius; z <= Radius; z++)
         for (int x = -Radius; x <= Radius; x++)
         {
-            float height = _sea.GridVertex(Vector2I.One * CenterVertex + new Vector2I(x, z)).Y - ProbeTide;
+            float height = _sea.TileVertex(new(CenterVertex + new Vector2I(x, z), 0)).Y - ProbeTide;
             square += height * height;
         }
         return Mathf.Sqrt(square) / (2 * Radius + 1);

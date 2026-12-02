@@ -15,7 +15,6 @@ internal readonly struct OceanSurfaceGrid
     private const float HillRampIntervals = 16f, HillHorizonIntervals = 9f, HillCellMeters = 22f;
     private const float AxisAnchorEndScale = 2f;
     private const float AnchorBlendStartCells = 16f, AnchorBlendEndCells = 34f;
-    private const int AnchorInverseSteps = 3;
     // Twice the budget stays below one even after the small shortening of edges in the anchor transition.
     private const float OrbitEdgeBudget = 0.45f, OrbitEdgeKnee = 0.30f;
     private const float OrbitLoadSmoothing = 0.01f;
@@ -108,20 +107,6 @@ internal readonly struct OceanSurfaceGrid
         var local = new Vector2(SignedRadius(rings.X), SignedRadius(rings.Y));
         if (SquareRadius(local) >= AnchorBlendEndRadius) return center + local;
         return center + local + (AnchorIndex(center) * CellMeters - center) * AnchorWeight(local);
-    }
-
-    internal Vector2 SourceParameter(Vector2 source, Vector2 center)
-    {
-        var relative = source - center;
-        var nominal = relative;
-        if (SquareRadius(relative) < AnchorBlendEndRadius)
-        {
-            var offset = AnchorIndex(center) * CellMeters - center;
-            // Half a cell across this transition makes the inverse iteration a contraction.
-            for (int step = 0; step < AnchorInverseSteps; step++) nominal = relative - offset * AnchorWeight(nominal);
-        }
-        return new(Mathf.Sign(nominal.X) * Parameter(Mathf.Abs(nominal.X)),
-            Mathf.Sign(nominal.Y) * Parameter(Mathf.Abs(nominal.Y)));
     }
 
     private Vector2 AnchorIndex(Vector2 center) => (center / CellMeters + Vector2.One * 0.5f).Floor();

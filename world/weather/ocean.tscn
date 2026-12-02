@@ -13,12 +13,7 @@
 [ext_resource type="Resource" path="res://world/weather/processes/swell/four_band_sea.tres" id="waves"]
 [ext_resource type="Resource" path="res://world/weather/hills/offshore_hills.tres" id="hills"]
 
-[sub_resource type="PlaneMesh" id="OceanGrid"]
-size = Vector2(2,2)
-subdivide_width = 176
-subdivide_depth = 176
-
-[node name="Sea" type="MeshInstance3D"]
+[node name="Sea" type="MultiMeshInstance3D"]
 script = ExtResource("4")
 Survey = ExtResource("survey")
 WaveProfile = ExtResource("waves")
@@ -28,7 +23,6 @@ cast_shadow = 0
 gi_mode = 0
 custom_aabb = AABB(-8300,-16,-8300,16600,92,16600)
 material_override = ExtResource("1")
-mesh = SubResource("OceanGrid")
 
 [node name="Surf" parent="." instance=ExtResource("2")]
 

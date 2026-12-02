@@ -17,11 +17,11 @@ const PHASE_FRAMES := 8
 const AMPLIFIED_DRAWS := 8
 var draws_per_view := 1
 var views: Array[SubViewport] = []
-var meshes: Array[MeshInstance3D] = []
+var meshes: Array[MultiMeshInstance3D] = []
 var materials: Array[ShaderMaterial] = []
 
 func setup(lab: Node, root: Window, trace: RefCounted) -> bool:
-	var sea: MeshInstance3D = lab.get_node("Station/Weather/Sea")
+	var sea: MultiMeshInstance3D = lab.get_node("Station/Weather/Sea")
 	var eye: Camera3D = lab.get_node("Camera")
 	var source: ShaderMaterial = sea.material_override
 	if source.get_shader_parameter("wading_window").z <= 0: return false
@@ -52,7 +52,7 @@ func make_material(source: ShaderMaterial, active: bool) -> ShaderMaterial:
 			material.set_shader_parameter(info.name, source.get_shader_parameter(info.name))
 	return material
 
-func create_view(root: Window, eye: Camera3D, sea: MeshInstance3D, trace: RefCounted, label: String) -> void:
+func create_view(root: Window, eye: Camera3D, sea: MultiMeshInstance3D, trace: RefCounted, label: String) -> void:
 	var view := SubViewport.new()
 	view.size = root.size
 	view.msaa_3d = root.msaa_3d
@@ -69,9 +69,9 @@ func create_view(root: Window, eye: Camera3D, sea: MeshInstance3D, trace: RefCou
 	trace.attach(camera, label)
 	views.append(view)
 
-func add_ocean(view: SubViewport, sea: MeshInstance3D) -> void:
-	var mesh := MeshInstance3D.new()
-	mesh.mesh = sea.mesh
+func add_ocean(view: SubViewport, sea: MultiMeshInstance3D) -> void:
+	var mesh := MultiMeshInstance3D.new()
+	mesh.multimesh = sea.multimesh
 	mesh.custom_aabb = sea.custom_aabb
 	mesh.material_override = materials[0]
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

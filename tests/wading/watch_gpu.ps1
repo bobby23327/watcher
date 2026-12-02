@@ -31,7 +31,7 @@ do {
     $cpuMs = 0.0
     foreach ($id in $current.Keys) {
         if (!$previous.ContainsKey($id)) { continue }
-        $gpuMs += [Math]::Max(0, $current[$id].Gpu - $previous[$id].Gpu) / 10000.0
+        $gpuMs += [Math]::Max([long]0, $current[$id].Gpu - $previous[$id].Gpu) / 10000.0
         $cpuMs += 1000 * [Math]::Max(0.0, $current[$id].Cpu - $previous[$id].Cpu)
     }
     $newProcess = @($current.Keys | Where-Object { !$previous.ContainsKey($_) }).Count -gt 0

@@ -37,7 +37,7 @@ const SANDBAR := Vector3(-10, 0, 37)
 @onready var eye: Camera3D = $Camera
 @onready var caption: Label = $Mode
 var station: Node3D
-var sea: MeshInstance3D
+var sea: GeometryInstance3D
 var fronts: MultiMeshInstance3D
 var strip: MultiMeshInstance3D
 var baseline: ShaderMaterial

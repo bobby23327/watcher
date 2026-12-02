@@ -63,12 +63,12 @@ public partial class SeaViewMediumRenderTest : AsyncSceneTest
     {
         int fragment = source.IndexOf("\nvoid fragment() {", StringComparison.Ordinal);
         if (fragment < 0) throw new InvalidOperationException("Missing production sea fragment.");
-        const string MeshPosition = "VERTEX = water_position;";
+        const string MeshPosition = "VERTEX = water_position - vec3(0.0, surface.position_and_drop.w, 0.0);";
         string vertices = source[..fragment];
         if (!vertices.Contains(MeshPosition, StringComparison.Ordinal))
             throw new InvalidOperationException("Missing production sea vertex placement.");
-        // Reintroduce folded geometry in the fixture to isolate the separate view-medium filter.
-        vertices = vertices.Replace(MeshPosition, "water_position.xz += mesh_orbit.zw - mesh_orbit.xy; " + MeshPosition);
+        // Force folded geometry in the fixture to isolate the separate view-medium filter.
+        vertices = vertices.Replace(MeshPosition, "water_position.xz += 3.0 * mesh_orbit.zw - mesh_orbit.xy; " + MeshPosition);
         return vertices + """
             void fragment() {
                 if (hidden_by_view_medium(CAMERA_POSITION_WORLD, SCREEN_UV, FRONT_FACING)) discard;
@@ -99,6 +99,7 @@ public partial class SeaViewMediumRenderTest : AsyncSceneTest
             var name = item.AsGodotDictionary()["name"].AsStringName();
             _probe.SetShaderParameter(name, _water.GetShaderParameter(name));
         }
+        _probe.SetShaderParameter("fft_displacement_bound", -Vector3.One);
     }
 
     private void Aim(float eyeHeight, float targetHeight) => _eye.LookAtFromPosition(

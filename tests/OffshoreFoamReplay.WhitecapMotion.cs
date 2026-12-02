@@ -14,7 +14,7 @@ public partial class OffshoreFoamReplay
 
     private async Task CaptureWhitecapMotion()
     {
-        string baseline = File.ReadAllText(ProjectSettings.GlobalizePath(WhitecapBaseline));
+        string baseline = ReadWhitecapBaseline();
         using var before = WhitecapMaterial(baseline, probe: true);
         using var after = WhitecapMaterial(_water.Shader.Code, probe: true);
         var points = WhitecapMotionPoints();
@@ -100,7 +100,7 @@ public partial class OffshoreFoamReplay
 
     private async Task MeasureWhitecaps()
     {
-        string baseline = File.ReadAllText(ProjectSettings.GlobalizePath(WhitecapBaseline));
+        string baseline = ReadWhitecapBaseline();
         using var before = WhitecapMaterial(baseline, probe: false);
         var blocks = new List<object>();
         foreach (string variant in new[] { "A1", "B1", "B2", "A2" })
@@ -112,6 +112,21 @@ public partial class OffshoreFoamReplay
         }
         _sea.MaterialOverride = _water;
         WriteJson("whitecap-timing", blocks);
+    }
+
+    private string ReadWhitecapBaseline()
+    {
+        const string Include = "#include \"res://world/weather/ocean_surface.gdshaderinc\"";
+        string archived = File.ReadAllText(ProjectSettings.GlobalizePath(WhitecapBaseline));
+        if (archived.Contains("ocean_tiles.gdshaderinc", StringComparison.Ordinal)) return archived;
+        string current = _water.Shader.Code;
+        int oldStart = archived.IndexOf("void vertex() {", StringComparison.Ordinal);
+        int oldEnd = archived.IndexOf("\n}", oldStart, StringComparison.Ordinal) + 2;
+        int newStart = current.IndexOf("struct OceanVertex {", StringComparison.Ordinal);
+        int newEnd = current.IndexOf("float drifting_film(", newStart, StringComparison.Ordinal);
+        // Whitecap comparisons keep the historical fragment and draw both on the same lattice.
+        string patched = archived[..oldStart] + current[newStart..newEnd] + archived[oldEnd..];
+        return PatchProbe(patched, Include, Include + "\n#include \"res://world/weather/ocean_tiles.gdshaderinc\"");
     }
 
     private async Task<object> WhitecapTimingBlock(string variant)

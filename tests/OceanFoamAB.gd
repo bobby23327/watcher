@@ -117,7 +117,11 @@ func set_up_station() -> bool:
 		RenderingServer.viewport_set_measure_render_time(view.get_viewport_rid(), true)
 	return true
 
+var historical_sea: MeshInstance3D
+
 func select_surface(shader: Shader) -> bool:
+	if not is_instance_valid(historical_sea) and not shader.code.contains("ocean_tiles.gdshaderinc"):
+		bind_historical_sea()
 	if water.shader == shader: return true
 	for uniform in water.shader.get_shader_uniform_list():
 		var name: StringName = uniform.name
@@ -130,6 +134,30 @@ func select_surface(shader: Shader) -> bool:
 		var name: StringName = uniform.name
 		if surface_parameters.has(name): water.set_shader_parameter(name, surface_parameters[name])
 	return true
+
+func bind_historical_sea() -> void:
+	var sea := station.get_node("Weather/Sea") as MultiMeshInstance3D
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(2, 2)
+	var divisions := int(2.0 * water.get_shader_parameter("swell_grid_half_intervals")) - 1
+	plane.subdivide_width = divisions
+	plane.subdivide_depth = divisions
+	historical_sea = MeshInstance3D.new()
+	historical_sea.mesh = plane
+	historical_sea.material_override = water
+	historical_sea.layers = sea.layers
+	historical_sea.cast_shadow = sea.cast_shadow
+	historical_sea.gi_mode = sea.gi_mode
+	historical_sea.custom_aabb = sea.custom_aabb
+	sea.add_child(historical_sea)
+	sea.multimesh.visible_instance_count = 0
+	RenderingServer.frame_pre_draw.connect(copy_historical_sea_parameters.bind(sea))
+
+func copy_historical_sea_parameters(sea: MultiMeshInstance3D) -> void:
+	if not is_instance_valid(historical_sea): return
+	for parameter in [&"split_eye", &"split_depths", &"launch_searchlight_origin_range", &"launch_bow_fill_origin_range"]:
+		var value: Variant = sea.get_instance_shader_parameter(parameter)
+		if value != null: historical_sea.set_instance_shader_parameter(parameter, value)
 
 func validate_water() -> bool:
 	if view.get_camera_3d() != eye or view.get_texture().get_size() != Vector2(size):

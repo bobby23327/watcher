@@ -7,6 +7,44 @@ const SETTLED_EYE := Vector3(0.05, 3.919519, 22.3)
 const EYE_TOLERANCE_M := 0.02
 const MAX_HORIZONTAL_ALIGNMENT_M := 0.05
 const FLOOR_WAIT_MSEC := 5000
+const PEAK_MOVE_START_FRAME := 240
+const PEAK_STRAFE_FRAMES := 32
+const FAST := &"survey_fast"
+
+var move_in_peak := false
+
+func configure_patrol(patrol: Node3D) -> bool:
+	move_in_peak = OS.get_cmdline_user_args().has("--move-peak=1")
+	if move_in_peak and scenario != LoadCase.PEAK:
+		return fail("Moving in peak conditions requires --case=peak.")
+	return super.configure_patrol(patrol)
+
+func drive_case(frame: int) -> bool:
+	if not super.drive_case(frame):
+		return false
+	if not move_in_peak or frame < PEAK_MOVE_START_FRAME or (frame - PEAK_MOVE_START_FRAME) % PEAK_STRAFE_FRAMES != 0:
+		return true
+	var leg := floori(float(frame - PEAK_MOVE_START_FRAME) / PEAK_STRAFE_FRAMES)
+	var toward_right := leg % 2 == 0
+	Input.action_press(FAST)
+	Input.action_release(WALK_LEFT if toward_right else WALK_RIGHT)
+	Input.action_press(WALK_RIGHT if toward_right else WALK_LEFT)
+	return true
+
+func record_frame(frame: int, wall: float, drawn_usec: int) -> void:
+	if move_in_peak:
+		max_travel_m = maxf(max_travel_m, start_position.distance_to(player.global_position))
+	super.record_frame(frame, wall, drawn_usec)
+
+func validate_capture() -> bool:
+	if move_in_peak:
+		Input.action_release(FAST)
+		Input.action_release(WALK_LEFT)
+		Input.action_release(WALK_RIGHT)
+		if max_travel_m <= MIN_PATROL_TRAVEL_M:
+			return fail("The peak-wind patrol did not traverse the shore.")
+		print("Peak patrol maximum travel m=", max_travel_m)
+	return super.validate_capture()
 
 func start_patrol() -> bool:
 	seed(PATROL_SEED)

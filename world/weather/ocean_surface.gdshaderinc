@@ -120,7 +120,7 @@ void add_sea_surface_ring(vec2 source, float span, float attenuation, inout vec3
 	gradient += ring.yz;
 }
 
-float sample_mesh_hill_orbits(vec2 source, float span, float clock,
+float sample_mesh_hill_orbits(vec2 source, float span, float orbit_pitch, float clock,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec3 short_form,
 		out vec4 hill, out vec3 projection, out vec4 curvature, out vec2 raw_orbit, out mat2 unrestricted_mapping) {
 	HillWaveFrame frame;
@@ -140,8 +140,17 @@ float sample_mesh_hill_orbits(vec2 source, float span, float clock,
 	gradient += shelter.lift.yz;
 	raw_orbit = displacement.xz;
 	unrestricted_mapping = mapping;
-	limit_surface_orbit(source, displacement, mapping);
+	if (orbit_pitch > 0.0)
+		apply_ocean_orbit_limit(ocean_orbit_limit_at_pitch(displacement.xz, vec2(orbit_pitch), vec2(0.0)), displacement, mapping);
+	else limit_surface_orbit(source, displacement, mapping);
 	return attenuation;
+}
+
+float sample_mesh_hill_orbits(vec2 source, float span, float clock,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec3 short_form, out vec4 hill,
+		out vec3 projection, out vec4 curvature, out vec2 raw_orbit, out mat2 unrestricted_mapping) {
+	return sample_mesh_hill_orbits(source, span, 0.0, clock, displacement, gradient, mapping,
+			short_form, hill, projection, curvature, raw_orbit, unrestricted_mapping);
 }
 
 float sample_unlimited_hill_swell_orbits(vec2 source, float span, float clock, float offset_s,

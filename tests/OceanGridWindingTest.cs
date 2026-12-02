@@ -7,15 +7,21 @@ public partial class OceanGridWindingTest : AsyncSceneTest
     private const int StepsPerUnit = 100;
     private const float AreaFloor = 0.009f;
     private const float LimiterReadbackToleranceMeters = 0.003f;
+    private const float TileOrbitToleranceMeters = 0.008f;
+    private const float NegativeControlOrbitGain = 3f;
     private static readonly Vector2 Offshore = new(-868f, -864f);
+    private const int TileColumns = 44;
+    private const int TileRows = (OceanTileLayout.TileCount + TileColumns - 1) / TileColumns;
+    private const int TileSide = OceanTileLayout.TileCells + 1;
+    private const int TileVertices = TileSide * TileSide;
     private Ocean _sea;
     private ShaderMaterial _water, _probe;
     private SubViewport _field;
-    private Vector2[] _vertices, _sources;
-    private OceanSurfaceGrid _grid;
-    private Vector2 _center;
-    private int _side;
+    private ImageTexture _instances;
+    private readonly Vector2[] _vertices = new Vector2[OceanTileLayout.TileCount * TileVertices];
+    private readonly OceanTileLayout.Cell[] _sources = new OceanTileLayout.Cell[OceanTileLayout.TileCount * TileVertices];
     private float _lowestGpuArea = 1f, _lowestCpuArea = 1f, _largestLimiterDelta;
+    private float _largestTileOrbitDelta;
     private long _gpuTriangles, _cpuTriangles;
 
     protected override async Task RunTest()
@@ -35,7 +41,8 @@ public partial class OceanGridWindingTest : AsyncSceneTest
         PublishWave(new Vector2(93f, -103f), 41.75f, Vector2.Zero);
         foreach (float steepness in new[] { 0f, 1f, 2f }) await CheckWinding(steepness, true);
         GD.Print($"Grid winding: {_gpuTriangles:N0} GPU triangles, minimum area ratio {_lowestGpuArea:F5}; "
-            + $"{_cpuTriangles:N0} CPU triangles, minimum {_lowestCpuArea:F5}; limiter parity {_largestLimiterDelta:F6} m.");
+            + $"{_cpuTriangles:N0} CPU triangles, minimum {_lowestCpuArea:F5}; limiter parity {_largestLimiterDelta:F6} m, "
+            + $"tile orbit parity {_largestTileOrbitDelta:F6} m.");
         _field.Free();
         _sea.Free();
         Quit();
@@ -50,13 +57,11 @@ public partial class OceanGridWindingTest : AsyncSceneTest
         _sea.EnableVoyage();
         _sea.ConfigureVoyageSoundings(static _ => 250f);
         _water = (ShaderMaterial)_sea.MaterialOverride;
-        _side = OceanSurfaceGrid.HillSubdivisions + 2;
-        _vertices = new Vector2[_side * _side];
-        _sources = new Vector2[_vertices.Length];
         var shader = GD.Load<Shader>("res://tests/ocean_grid_winding.gdshader");
-        _field = FoamTransport.CreateField(new(_side, _side), shader, out _probe);
+        _field = FoamTransport.CreateField(new(TileColumns * TileSide, TileRows * TileSide), shader, out _probe);
         Root.AddChild(_field);
-        _probe.SetShaderParameter("vertex_side", (float)_side);
+        _probe.SetShaderParameter("tile_side", TileSide);
+        _probe.SetShaderParameter("ocean_tile_blend", _water.GetShaderParameter("ocean_tile_blend"));
     }
 
     private void PublishWave(Vector2 center, float clock, Vector2 weather)
@@ -67,22 +72,45 @@ public partial class OceanGridWindingTest : AsyncSceneTest
         _sea.SetHillStrengthPreview(1f);
         _sea.CenterVoyageGridAt(center);
         for (int step = 0; step < 40; step++) _sea._Process(0.05);
-        _center = _water.GetShaderParameter("voyage_grid_center").AsVector2();
-        float intervals = _water.GetShaderParameter("swell_grid_half_intervals").AsSingle();
-        float removed = _water.GetShaderParameter("swell_grid_removed_intervals").AsSingle();
-        _grid = new OceanSurfaceGrid(intervals, _water.GetShaderParameter("swell_grid_cell_m").AsSingle(), true, removed);
-        for (int z = 0; z < _side; z++)
-        for (int x = 0; x < _side; x++)
-            _sources[z * _side + x] = _grid.SourcePoint(new(x - intervals, z - intervals), _center);
+        PublishTiles();
+    }
+
+    private void PublishTiles()
+    {
+        var entries = new float[TileColumns * TileRows * 4];
+        for (int tile = 0; tile < OceanTileLayout.TileCount; tile++)
+        {
+            var data = _sea.Multimesh.GetInstanceCustomData(tile);
+            int offset = tile * 4;
+            entries[offset] = data.R;
+            entries[offset + 1] = data.G;
+            entries[offset + 2] = data.B;
+            entries[offset + 3] = data.A;
+            CacheTileSources(tile, new((int)data.R, (int)data.G), (int)data.A - 1);
+        }
+        var bytes = new byte[entries.Length * sizeof(float)];
+        Buffer.BlockCopy(entries, 0, bytes, 0, bytes.Length);
+        using var image = Image.CreateFromData(TileColumns, TileRows, false, Image.Format.Rgbaf, bytes);
+        if (_instances == null) _instances = ImageTexture.CreateFromImage(image);
+        else _instances.Update(image);
+        _probe.SetShaderParameter("tile_instances", _instances);
+    }
+
+    private void CacheTileSources(int tile, Vector2I origin, int level)
+    {
+        var first = new OceanTileLayout.Cell(origin, level);
+        for (int z = 0; z < TileSide; z++)
+        for (int x = 0; x < TileSide; x++)
+            _sources[tile * TileVertices + z * TileSide + x] = first.At(new(x, z));
     }
 
     private async Task CheckNegativeControl()
     {
-        using var raw = await Sample(2f, true);
+        using var raw = await Sample(2f, true, NegativeControlOrbitGain);
         ReadGpuVertices(raw);
         var (minimum, invalid) = MeasureTriangles(0f);
-        if (invalid == 0) throw new InvalidOperationException("The unrestricted fixture did not reproduce a folded grid.");
-        GD.Print($"Unrestricted storm grid at 2×: {invalid} folded triangles, minimum area ratio {minimum:F5}.");
+        if (invalid == 0) throw new InvalidOperationException($"The unrestricted stress grid did not fold, minimum area ratio {minimum:F5}.");
+        GD.Print($"Unrestricted storm stress grid: {invalid} folded triangles, minimum area ratio {minimum:F5}.");
     }
 
     private async Task CheckWinding(float steepness, bool compareCpu)
@@ -90,18 +118,16 @@ public partial class OceanGridWindingTest : AsyncSceneTest
         using var image = await Sample(steepness, false);
         ReadGpuVertices(image);
         _lowestGpuArea = Mathf.Min(_lowestGpuArea, RequireWinding(steepness, "GPU"));
-        _gpuTriangles += TrianglesPerGrid;
+        _gpuTriangles += OceanTileLayout.TriangleCount;
         if (!compareCpu) return;
         using var raw = await Sample(steepness, true);
         CompareLimiter(raw);
         ReadCpuVertices();
         _lowestCpuArea = Mathf.Min(_lowestCpuArea, RequireWinding(steepness, "CPU"));
-        _cpuTriangles += TrianglesPerGrid;
+        _cpuTriangles += OceanTileLayout.TriangleCount;
     }
 
-    private long TrianglesPerGrid => 2L * (_side - 1) * (_side - 1);
-
-    private async Task<Image> Sample(float steepness, bool unrestricted)
+    private async Task<Image> Sample(float steepness, bool unrestricted, float orbitGain = 1f)
     {
         var config = (OceanHillConfig)_sea.HillConfig.Duplicate();
         config.WaveSteepness = steepness;
@@ -109,6 +135,7 @@ public partial class OceanGridWindingTest : AsyncSceneTest
         foreach (string name in OceanWaterline.MaterialInputs)
             _probe.SetShaderParameter(name, _water.GetShaderParameter(name));
         _probe.SetShaderParameter("unrestricted", unrestricted);
+        _probe.SetShaderParameter("orbit_gain", orbitGain);
         _field.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         return _field.GetTexture().GetImage();
@@ -116,38 +143,47 @@ public partial class OceanGridWindingTest : AsyncSceneTest
 
     private void ReadGpuVertices(Image image)
     {
-        for (int z = 0; z < _side; z++)
-        for (int x = 0; x < _side; x++)
+        for (int index = 0; index < _vertices.Length; index++)
         {
-            Color orbit = image.GetPixel(x, z);
-            int index = z * _side + x;
-            _vertices[index] = _sources[index] + new Vector2(orbit.R, orbit.G);
+            Color orbit = ReadOrbit(image, index);
+            _vertices[index] = OceanTileLayout.Position(_sources[index].Index) + new Vector2(orbit.R, orbit.G);
         }
+    }
+
+    private static Color ReadOrbit(Image image, int index)
+    {
+        int tile = index / TileVertices, vertex = index % TileVertices;
+        return image.GetPixel(tile % TileColumns * TileSide + vertex % TileSide, tile / TileColumns * TileSide + vertex / TileSide);
     }
 
     private void CompareLimiter(Image raw)
     {
-        for (int z = 0; z < _side; z++)
-        for (int x = 0; x < _side; x++)
+        for (int index = 0; index < _sources.Length; index++)
         {
-            Color sample = raw.GetPixel(x, z);
-            var source = _sources[z * _side + x];
-            var expected = source + _grid.LimitOrbit(source - _center, new(sample.R, sample.G));
-            float delta = expected.DistanceTo(_vertices[z * _side + x]);
+            var vertex = _sources[index];
+            var source = OceanTileLayout.Position(vertex.Index);
+            if (_sea.SurfaceTiles.MorphWeight(source, vertex.Level) > 0f) continue;
+            var sample = ReadOrbit(raw, index);
+            float pitch = Mathf.Max(OceanTileLayout.BasePitch, 0.5f * OceanTileLayout.Pitch(vertex.Level));
+            var expected = source + OceanSurfaceGrid.LimitUniformOrbit(new(sample.R, sample.G), pitch);
+            float delta = expected.DistanceTo(_vertices[index]);
             if (!float.IsFinite(delta) || delta > LimiterReadbackToleranceMeters)
-                throw new InvalidOperationException($"The CPU and GPU orbit limits differ by {delta:F6} m at grid vertex ({x}, {z}).");
+                throw new InvalidOperationException($"The CPU and GPU orbit limits differ by {delta:F6} m at {vertex}.");
             _largestLimiterDelta = Mathf.Max(_largestLimiterDelta, delta);
         }
     }
 
     private void ReadCpuVertices()
     {
-        for (int z = 0; z < _side; z++)
-        for (int x = 0; x < _side; x++)
+        for (int index = 0; index < _vertices.Length; index++)
         {
-            var vertex = _sea.GridVertex(new(x, z));
-            _vertices[z * _side + x] = new Vector2(vertex.X, vertex.Z);
+            var vertex = _sea.TileVertex(_sources[index]);
+            var cpu = new Vector2(vertex.X, vertex.Z);
+            _largestTileOrbitDelta = Mathf.Max(_largestTileOrbitDelta, cpu.DistanceTo(_vertices[index]));
+            _vertices[index] = cpu;
         }
+        if (!float.IsFinite(_largestTileOrbitDelta) || _largestTileOrbitDelta > TileOrbitToleranceMeters)
+            throw new InvalidOperationException($"CPU and GPU tile travel differ by {_largestTileOrbitDelta:F6} m.");
     }
 
     private float RequireWinding(float steepness, string backend)
@@ -162,14 +198,15 @@ public partial class OceanGridWindingTest : AsyncSceneTest
     {
         float minimum = float.PositiveInfinity;
         int invalid = 0;
-        for (int z = 0; z < _side - 1; z++)
-        for (int x = 0; x < _side - 1; x++)
+        for (int tile = 0; tile < OceanTileLayout.TileCount; tile++)
+        for (int z = 0; z < TileSide - 1; z++)
+        for (int x = 0; x < TileSide - 1; x++)
         {
-            int i = z * _side + x;
-            Vector2 a = _vertices[i], b = _vertices[i + 1], c = _vertices[i + _side], d = _vertices[i + _side + 1];
-            Vector2 sa = _sources[i], sb = _sources[i + 1], sc = _sources[i + _side], sd = _sources[i + _side + 1];
-            float first = (b - a).Cross(c - a) / (sb - sa).Cross(sc - sa);
-            float second = (c - d).Cross(b - d) / (sc - sd).Cross(sb - sd);
+            int i = tile * TileVertices + z * TileSide + x;
+            Vector2 a = _vertices[i], b = _vertices[i + 1], c = _vertices[i + TileSide], d = _vertices[i + TileSide + 1];
+            float pitch = OceanTileLayout.Pitch(_sources[i].Level);
+            float first = (b - a).Cross(c - a) / (pitch * pitch);
+            float second = (c - d).Cross(b - d) / (pitch * pitch);
             minimum = Mathf.Min(minimum, Mathf.Min(first, second));
             if (!(first > floor)) invalid++;
             if (!(second > floor)) invalid++;

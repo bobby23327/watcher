@@ -121,7 +121,7 @@ public partial class Ocean
             if (WaveProfile != null) _offshoreFoam.ConfigureLevels(WaveProfile.FoamCoverage, WaveProfile.DynamicContactFilm);
             AddChild(_offshoreFoam);
         }
-        SetVoyageMesh(HillConfig != null);
+        SetVoyageEffectFootprint(HillConfig != null);
         EnableHillsForVoyage();
     }
 
@@ -237,8 +237,8 @@ public partial class Ocean
     internal void UpdateSurfaceObserver(Camera3D observer)
     {
         if (!GodotObject.IsInstanceValid(observer)) return;
-        if (_voyageEnabled && _grid.HillRings != (HillConfig != null)) SetVoyageMesh(HillConfig != null);
-        // Use the current pose so the render grid moves with a teleport or rebase before the next draw.
+        if (_voyageEnabled && _grid.HillRings != (HillConfig != null)) SetVoyageEffectFootprint(HillConfig != null);
+        // A teleport updates tile selection before the next draw.
         var eye = ToCoastXZ(Xz(observer.GlobalPosition));
         UpdateSurfaceGrid(eye);
         if (!_voyageEnabled) return;
@@ -275,12 +275,11 @@ public partial class Ocean
     private float ObserverSeaLevel(Vector2 coastXz) =>
         _pose.Origin.Y + MeanLocalHeight(coastXz) + SampleHillField(coastXz).X * VoyageWaveTransmissionAt(coastXz);
 
-    private void SetVoyageMesh(bool hillRings)
+    private void SetVoyageEffectFootprint(bool hillRings)
     {
         int divisions = hillRings ? OceanSurfaceGrid.HillSubdivisions : OceanSurfaceGrid.VoyageSubdivisions;
         float reference = hillRings ? OceanSurfaceGrid.HillReferenceHalfIntervals : OceanSurfaceGrid.VoyageReferenceHalfIntervals;
         float halfIntervals = (divisions + 1) * 0.5f;
-        Mesh = new PlaneMesh { Size = new(2f, 2f), SubdivideWidth = divisions, SubdivideDepth = divisions };
         SetGridShape(new(halfIntervals, _grid.CellMeters, hillRings, reference - halfIntervals));
     }
 
@@ -307,13 +306,8 @@ public partial class Ocean
             throw new ArgumentOutOfRangeException(nameof(displacementBound));
         _baseCullingBounds ??= CustomAabb;
         var authored = _baseCullingBounds.Value;
-        Vector3 margin = new(displacementBound.Y, displacementBound.X, displacementBound.Y);
-        var size = authored.Size + 2f * margin;
-        var origin = new Vector3(_surfaceGridCenter.X - 0.5f * size.X, authored.Position.Y - margin.Y,
-            _surfaceGridCenter.Y - 0.5f * size.Z);
-        var bounds = new Aabb(origin, size);
-        if (CustomAabb == bounds) return;
-        CustomAabb = bounds;
+        _tileDisplacementBound = displacementBound;
+        UpdateTileBounds(authored);
         _spindrift?.SetHillCullingMargin(displacementBound.X);
     }
 
@@ -324,10 +318,9 @@ public partial class Ocean
         _shoreQueryVersion++;
         _water.SetShaderParameter("voyage_grid_center", eye);
         _shelf?.SetShaderParameter("voyage_grid_center", eye);
-        // Move the authored culling envelope together with the shader's chart-space geometry.
-        var bounds = CustomAabb;
-        bounds.Position = new Vector3(eye.X - bounds.Size.X * 0.5f, bounds.Position.Y, eye.Y - bounds.Size.Z * 0.5f);
-        CustomAabb = bounds;
+        if (!_tileLayout.Update(eye)) return;
+        _tileBatch.Publish(_tileLayout);
+        UpdateTileBounds(_baseCullingBounds.Value);
     }
 
     internal void CenterVoyageGridAt(Vector2 worldXz)

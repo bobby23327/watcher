@@ -3,7 +3,7 @@ using System;
 using Watcher.Domain.Coast;
 
 [Tool]
-public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IShoreWaterField
+public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSea, IShoreWaterField
 {
     public const int MaxInverseSteps = 12;
     public const int FixedPointSteps = 3;
@@ -131,6 +131,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         _water = (ShaderMaterial)MaterialOverride;
         SetGridShape(new(GridHalfIntervals, OceanSurfaceGrid.MinimumCellMeters,
             removedIntervals: OceanSurfaceGrid.CoastReferenceHalfIntervals - GridHalfIntervals));
+        InitializeSurfaceTiles();
         _surf = GetNode<Surf>("Surf");
         _fronts = GetNode<CrestFronts>("CrestFronts");
         _foam = GetNode<FoamTransport>("FoamTransport");
@@ -701,7 +702,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         return best;
     }
 
-    // The visible interface is the displaced PlaneMesh triangles, even between FFT sample locations.
+    // The visible interface is the displaced triangles, even between FFT sample locations.
     internal float SampleRenderedHeight(Vector2 worldXz)
     {
         if (!worldXz.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldXz));
@@ -717,44 +718,6 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         return triangle.InterpolateHeight(weights);
     }
 
-    private Vector2I SurfaceCellAt(Vector2 source)
-    {
-        var grid = _grid.SourceParameter(source, _surfaceGridCenter);
-        var cell = (Vector2I)((grid + Vector2.One) * _grid.HalfIntervals).Floor();
-        int last = (int)(2f * _grid.HalfIntervals) - 1;
-        return cell.Clamp(Vector2I.Zero, new Vector2I(last, last));
-    }
-
-    private SurfaceTriangle LocateSurfaceTriangle(Vector2 local, out Vector2I cell, out Vector3 weights)
-    {
-        // The bounded horizontal orbit keeps the rendered cell at or next to the original lattice position.
-        cell = SurfaceCellAt(local);
-        if (TryLocateSurfaceTriangle(local, ref cell, SurfaceTriangleWalkSteps, out var triangle, out weights)) return triangle;
-        throw new InvalidOperationException($"Cannot locate ocean grid triangle at {local}.");
-    }
-
-    private bool TryLocateSurfaceTriangle(Vector2 local, ref Vector2I cell, int stepLimit, out SurfaceTriangle triangle, out Vector3 weights)
-    {
-        triangle = default;
-        weights = default;
-        int limit = (int)(2f * _grid.HalfIntervals);
-        for (int step = 0; step < stepLimit; step++)
-        {
-            if ((uint)cell.X >= limit || (uint)cell.Y >= limit) return false;
-            Vector3 left = GridVertex(cell + Vector2I.Down), right = GridVertex(cell + Vector2I.Right);
-            Vector2 diagonal = Xz(right - left);
-            bool lower = diagonal.Cross(local - Xz(left)) <= 0;
-            Vector3 corner = GridVertex(lower ? cell : cell + Vector2I.One);
-            triangle = new SurfaceTriangle(corner, left, right);
-            weights = triangle.Weights(local);
-            if (weights.Y >= SurfaceEdgeTolerance && weights.Z >= SurfaceEdgeTolerance) return true;
-            // Horizontal orbital displacement can put the visible point in the neighbouring grid cell.
-            cell += lower ? (weights.Y < weights.Z ? Vector2I.Up : Vector2I.Left)
-                : (weights.Y < weights.Z ? Vector2I.Right : Vector2I.Down);
-        }
-        return false;
-    }
-
     private static Vector2 Xz(Vector3 point) => new(point.X, point.Z);
 
     private Vector3 CrestParcelDisplacement(Vector2 source, float span)
@@ -768,18 +731,6 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         // Crest tracking expresses orbit in spectral units and tests local breaking above the broad hill.
         var orbit = _choppiness > 0f ? Xz(wave) / _choppiness : Vector2.Zero;
         return new Vector3(orbit.X, height, orbit.Y);
-    }
-
-    internal Vector3 GridVertex(Vector2I index)
-    {
-        var rings = (Vector2)index - Vector2.One * _grid.HalfIntervals;
-        var source = _grid.SourcePoint(rings, _surfaceGridCenter);
-        float radius = _grid.Radius(Mathf.Max(Mathf.Abs(rings.X), Mathf.Abs(rings.Y)) / _grid.HalfIntervals);
-        float span = _grid.SpanAtRadius(radius);
-        float attenuation = _pools.Attenuation(source);
-        var wave = MeshDisplacement(source, span, attenuation);
-        var xz = source + Xz(wave);
-        return new Vector3(xz.X, AttenuatedParcelHeight(xz, wave.Y, attenuation), xz.Y);
     }
 
     private Vector3 SampleSimulationDisplacement(Vector2 source, out float attenuation)

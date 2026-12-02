@@ -44,7 +44,7 @@ void fragment() {
 """
 
 var view := SubViewport.new()
-var sea: MeshInstance3D
+var sea: GeometryInstance3D
 
 func _initialize() -> void:
 	run.call_deferred()

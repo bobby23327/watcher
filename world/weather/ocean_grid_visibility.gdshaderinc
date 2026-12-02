@@ -15,14 +15,10 @@ bool ocean_grid_overlaps_shore(vec2 point, vec2 reach) {
 	return false;
 }
 
-bool ocean_grid_outside_view(vec2 grid_uv, vec2 source, mat4 local_to_clip) {
+bool ocean_surface_outside_view(vec2 source, float edge, mat4 local_to_clip) {
 	if (any(lessThan(fft_displacement_bound, vec3(0.0))) || special_sea_state.x != 0.0) return false;
-	// The grid derivative is monotone. This upper bound also contains the inward edge at the last vertex.
-	float outer = min(1.0, max(abs(grid_uv.x), abs(grid_uv.y)) + 1.0 / swell_grid_half_intervals);
 	float numerical_pad = max(0.02, 0.000002 * max(abs(source.x), abs(source.y)));
-	// The tapered anchor can move adjacent vertices by different fractions of half a cell.
-	float lattice_pad = 0.5 * swell_grid_cell_m;
-	vec2 reach = vec2(swell_grid_span(outer) + numerical_pad + lattice_pad + hill_displacement_bound.y) + fft_displacement_bound.xz * orbital_steepness;
+	vec2 reach = vec2(edge + numerical_pad + hill_displacement_bound.y) + fft_displacement_bound.xz * orbital_steepness;
 	if (ocean_grid_overlaps_shore(source, reach)) return false;
 	float bottom = min(u_TideLevel, u_WaveEnvelope);
 	float top = max(u_TideLevel + offshore_rise_m, u_WaveEnvelope);
@@ -36,4 +32,10 @@ bool ocean_grid_outside_view(vec2 grid_uv, vec2 source, mat4 local_to_clip) {
 	vec4 margin = abs(local_to_clip[0]) * reach.x + abs(local_to_clip[1]) * vertical + abs(local_to_clip[2]) * reach.y;
 	// Each eye uses its own clip transform. Includes every real adjacent triangle, including those crossing the near plane.
 	return any(greaterThan(abs(center.xy), vec2(center.w + margin.w) + margin.xy));
+}
+
+bool ocean_grid_outside_view(vec2 grid_uv, vec2 source, mat4 local_to_clip) {
+	// The reference grid's derivative bounds the outer edge and the tapered anchor.
+	float outer = min(1.0, max(abs(grid_uv.x), abs(grid_uv.y)) + 1.0 / swell_grid_half_intervals);
+	return ocean_surface_outside_view(source, swell_grid_span(outer) + 0.5 * swell_grid_cell_m, local_to_clip);
 }

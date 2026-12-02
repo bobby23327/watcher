@@ -101,7 +101,7 @@ public partial class SpecialSeaBudgetTest : AsyncSceneTest
             RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
         Root.AddChild(_view);
         _material = (ShaderMaterial)_sea.MaterialOverride.Duplicate();
-        _view.AddChild(new MeshInstance3D { Mesh = _sea.Mesh, MaterialOverride = _material, CustomAabb = _sea.CustomAabb });
+        _view.AddChild(new MultiMeshInstance3D { Multimesh = _sea.Multimesh, MaterialOverride = _material, CustomAabb = _sea.CustomAabb });
         var camera = new Camera3D();
         _view.AddChild(camera);
         var target = new Vector3(_focus.X, 0, _focus.Y);

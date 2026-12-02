@@ -85,7 +85,7 @@ public partial class OceanHillReplay
             compute = compute.Length == 0 ? null : Stats(compute), compute_ms_per_draw = compute.Sum() / root.Length };
         var pose = Eye.GetCameraTransform();
         Write("timing", new { enabled, summary, chart_eye = Point(ChartPoint(pose.Origin)),
-            forward = Point(-pose.Basis.Z), up = Point(pose.Basis.Y), mesh_subdivisions = ((PlaneMesh)Sea.Mesh).SubdivideWidth,
+            forward = Point(-pose.Basis.Z), up = Point(pose.Basis.Y), sea_tiles = Sea.Multimesh.InstanceCount,
             frames = root.Select((s, i) => new { rd_frame = s.frame, gpu_ms = gpu[i] }),
             bakes = matched.Select((s, i) => new { rd_frame = s.frame, gpu_ms = compute[i] }), wall_ms = wall,
             eight_water_queries_ms = cpu, video_bytes = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.VideoMemUsed) });
