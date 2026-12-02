@@ -17,6 +17,7 @@ internal sealed class WaveBarrierGeometry
     private readonly Node3D _station, _ocean;
     private readonly CoastalBathymetry _bed;
     private readonly SceneTree _tree;
+    private readonly Func<MeshInstance3D, bool> _meshVisible;
     private readonly Dictionary<ulong, Source> _roots = [];
     private readonly Dictionary<ulong, Source> _polledRoots = [];
     private readonly Dictionary<ulong, WaveBarrierSource> _sources = [];
@@ -35,6 +36,7 @@ internal sealed class WaveBarrierGeometry
         if (!station.IsInsideTree() || !station.IsAncestorOf(ocean))
             throw new ArgumentException("Wave barriers require an ocean in the station's active subtree.", nameof(ocean));
         (_station, _ocean, _bed, _tree) = (station, ocean, bed, station.GetTree());
+        _meshVisible = station is WatchStation watch ? watch.IsWaveBarrierVisible : static mesh => mesh.IsVisibleInTree();
         Refresh();
         _tree.NodeAdded += OnNodeAdded;
         _tree.NodeRemoved += OnNodeRemoved;
@@ -95,7 +97,7 @@ internal sealed class WaveBarrierGeometry
         foreach (var (id, (node, effects)) in active)
         {
             if (!_sources.TryGetValue(id, out var source))
-                _sources.Add(id, new WaveBarrierSource(node, effects));
+                _sources.Add(id, new WaveBarrierSource(node, effects, _meshVisible));
             else
             {
                 changed |= source.Slice != null && source.Effects != effects;

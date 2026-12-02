@@ -8,6 +8,7 @@ internal sealed class VoyageSceneSlot
     public enum Layer { Near, Proxy }
 
     private readonly string _path;
+    private readonly IslandVisualTier _visualTier;
     private PackedScene _packed;
     private Node3D _scene;
     private VoyageSceneAssembly _assembly;
@@ -23,12 +24,14 @@ internal sealed class VoyageSceneSlot
     public float Priority { get; set; }
     public bool Show { get; set; } = true;
     public Vector2 Center { get; }
+    internal IslandHlodProxy HlodProxy { get; private set; }
     internal static int PendingReadDrains { get; private set; }
 
-    public VoyageSceneSlot(string path, Vector2 center, Layer detail)
+    public VoyageSceneSlot(string path, Vector2 center, Layer detail, IslandVisualTier visualTier = IslandVisualTier.None)
     {
         if (string.IsNullOrWhiteSpace(path)) throw new InvalidDataException("A voyage scene slot needs a resource path.");
         _path = path;
+        _visualTier = visualTier;
         Center = center;
         Detail = detail;
     }
@@ -79,10 +82,10 @@ internal sealed class VoyageSceneSlot
         _scene = scene;
         State = Phase.Staged;
         Rebase(origin);
-        if (scene is not IVoyageBatchedScene batched) return;
         try
         {
-            _assembly = batched.BeginAssembly();
+            if (_visualTier != IslandVisualTier.None) HlodProxy = new(scene, _visualTier);
+            if (scene is IVoyageBatchedScene batched) _assembly = batched.BeginAssembly();
         }
         catch (InvalidDataException failure)
         {
@@ -192,6 +195,7 @@ internal sealed class VoyageSceneSlot
         if (_scene.GetParent() == null) _scene.Free();
         else _scene.QueueFree();
         _scene = null;
+        HlodProxy = null;
         State = Phase.Prepared;
     }
 

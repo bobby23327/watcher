@@ -1,6 +1,7 @@
 [gd_resource type="Resource" script_class="VoyageCoastDefinition" format=3]
 
 [ext_resource type="Script" path="res://world/voyage/VoyageCoastDefinition.cs" id="coast"]
+[ext_resource type="Resource" path="res://world/voyage/island_hlod/kittiwake_profile.tres" id="hlod"]
 
 [resource]
 script = ExtResource("coast")
@@ -17,4 +18,5 @@ Heading = 0
 CollisionAndTerrain = "res://world/voyage/island/kittiwake_coast.tscn"
 DepthProfile = PackedVector2Array(0.04, -24, 0.13, -24, 0.23, -22, 0.34, -19, 0.45, -15, 0.57, -11, 0.69, -7, 0.8, -4.4, 0.885, -2.4, 0.94, -1.05, 1, 0, 1.035, 0.8, 1.085, 2.4, 1.15, 5.4, 1.28, 10.8, 1.43, 19, 1.56, 30, 1.7, 48)
 Facilities = "res://world/voyage/island/kittiwake_lookout.tscn"
-Proxy = "res://world/voyage/island/kittiwake_proxy.tscn"
+Proxy = "res://world/voyage/island_hlod/kittiwake_far.scn"
+VisualLod = ExtResource("hlod")

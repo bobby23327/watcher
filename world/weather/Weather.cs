@@ -60,8 +60,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     public IslandClock Clock { get; private set; }
     private Ocean _sea;
     internal Ocean Sea => _sea;
-    internal void BindOffshoreBeacon(LighthouseBeacon beacon) =>
-        _air.BindOffshoreBeacon(beacon, _sea);
+    internal void BindOffshoreBeacon(LighthouseBeacon beacon, Func<float, OffshoreBeam> capture = null) =>
+        _air.BindOffshoreBeacon(beacon, _sea, capture);
     internal void BindOffshoreSignal(Func<float, OffshoreBeam> capture) => _air.BindOffshoreSignal(capture, _sea);
     internal void BindOffshorePaint(OilPaintEffect paint) => _air.BindPainterlyFinish(paint);
     internal Gulls Birds => _gulls;

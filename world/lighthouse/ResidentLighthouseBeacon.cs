@@ -6,7 +6,8 @@ public partial class ResidentLighthouseBeacon : Node3D
     private const float LanternFrameRadius = 3.447f;
     private WatchStation _station;
     private Transform3D _projector;
-    internal LighthouseSignal Signal { get; } = new();
+    private LighthouseBeacon _optics;
+    internal LighthouseSignal Signal { get; private set; } = new();
 
     internal void Bind(WatchStation station, WindowStationIsland island)
     {
@@ -19,6 +20,8 @@ public partial class ResidentLighthouseBeacon : Node3D
 
     internal OffshoreBeam CaptureOffshore(float seaLevel)
     {
+        // The mounted rotor preserves the stopped phase and live speed changes across the visual handoff.
+        if (_optics != null) return _optics.CaptureResidentOffshore(seaLevel);
         var rotor = GlobalTransform;
         rotor.Basis = rotor.Basis.Rotated(Vector3.Up, Phase);
         float daylight = LighthouseSignal.ExteriorDaylight(_station.Clock.Daylight.SunDirection.Y,
@@ -28,7 +31,13 @@ public partial class ResidentLighthouseBeacon : Node3D
             with { HasLanternGeometry = false };
     }
 
-    internal void AttachOptics(LighthouseBeacon beacon) => beacon.AttachSignal(Signal, Phase, _station.Ocean.CurrentWeather);
+    internal void AttachOptics(LighthouseBeacon beacon, bool preserveResidentSignal)
+    {
+        ArgumentNullException.ThrowIfNull(beacon);
+        if (preserveResidentSignal) beacon.AttachSignal(Signal, Phase, _station.Ocean.CurrentWeather);
+        Signal = beacon.Signal;
+        _optics = beacon;
+    }
 
     private float Phase => Signal.RotationAt(_station.Clock.PlaybackSeconds);
 }

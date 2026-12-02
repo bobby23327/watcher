@@ -136,15 +136,19 @@ def main():
 CHART_TEMPLATE = """[gd_resource type="Resource" script_class="VoyageCoastDefinition" format=3]
 
 [ext_resource type="Script" path="res://world/voyage/VoyageCoastDefinition.cs" id="coast"]
+[ext_resource type="Resource" path="res://world/voyage/island_hlod/watch_station_profile.tres" id="hlod"]
 
 [resource]
 script = ExtResource("coast")
 Id = "watch_station"
+DisplayName = "守望主岛"
 BeaconCallsign = "WATCH"
 Center = Vector2(0, 0)
 CoastalBounds = Rect2(-160, -160, 320, 320)
 {fields}
 CollisionAndTerrain = "res://world/voyage/island/watch_berth.tscn"
+Proxy = "res://world/voyage/island_hlod/watch_station_far.scn"
+VisualLod = ExtResource("hlod")
 """
 
 

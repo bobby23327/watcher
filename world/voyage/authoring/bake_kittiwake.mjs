@@ -125,10 +125,12 @@ function writeCoastDefinition() {
   const coast = `[gd_resource type="Resource" script_class="VoyageCoastDefinition" format=3]
 
 [ext_resource type="Script" path="res://world/voyage/VoyageCoastDefinition.cs" id="coast"]
+[ext_resource type="Resource" path="res://world/voyage/island_hlod/kittiwake_profile.tres" id="hlod"]
 
 [resource]
 script = ExtResource("coast")
 Id = "kittiwake"
+DisplayName = "Kittiwake 岛"
 BeaconCallsign = "${destinationBerth.callsign}"
 Center = ${vector(destinationCenter)}
 CoastalBounds = Rect2(-239, 1421, 478, 478)
@@ -140,7 +142,8 @@ Heading = ${godotNumbers([yaw])}
 CollisionAndTerrain = "res://world/voyage/island/kittiwake_coast.tscn"
 DepthProfile = ${packed2(depth)}
 Facilities = "res://world/voyage/island/kittiwake_lookout.tscn"
-Proxy = "res://world/voyage/island/kittiwake_proxy.tscn"
+Proxy = "res://world/voyage/island_hlod/kittiwake_far.scn"
+VisualLod = ExtResource("hlod")
 `;
   writeFileSync(new URL("kittiwake_chart.tres", assets), coast);
 }

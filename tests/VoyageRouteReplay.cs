@@ -58,6 +58,11 @@ public partial class VoyageRouteReplay : Node
 
     public override void _Ready()
     {
+        if (HasOption(IslandHlodAudit.ReplayArgument))
+        {
+            AddChild(new IslandHlodAudit());
+            return;
+        }
         _tree = GetTree();
         _tree.ProcessFrame += _frameClock.Advance;
         Callable.From(RunReplay).CallDeferred();

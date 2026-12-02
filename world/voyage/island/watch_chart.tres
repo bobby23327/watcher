@@ -1,6 +1,7 @@
 [gd_resource type="Resource" script_class="VoyageCoastDefinition" format=3]
 
 [ext_resource type="Script" path="res://world/voyage/VoyageCoastDefinition.cs" id="coast"]
+[ext_resource type="Resource" path="res://world/voyage/island_hlod/watch_station_profile.tres" id="hlod"]
 
 [resource]
 script = ExtResource("coast")
@@ -15,3 +16,5 @@ Landing = Vector3(-42, 1.54, 51.65)
 Mooring = Vector3(-42, 0, 55.2)
 Heading = -1.828567469
 CollisionAndTerrain = "res://world/voyage/island/watch_berth.tscn"
+Proxy = "res://world/voyage/island_hlod/watch_station_far.scn"
+VisualLod = ExtResource("hlod")

@@ -9,6 +9,7 @@
 [ext_resource type="Resource" path="res://world/voyage/north_reach_hydrography.tres" id="hydrography"]
 [ext_resource type="Resource" path="res://world/voyage/north_reach_buoys.tres" id="buoys"]
 [ext_resource type="Resource" path="res://world/voyage/obstacles/layout/north_reach_obstacles.tres" id="obstacles"]
+[ext_resource type="Resource" path="res://world/voyage/island_hlod/legacy_watch_profile.tres" id="legacy_hlod"]
 
 [sub_resource type="Resource" id="legacy_grid"]
 script = ExtResource("survey_grid")
@@ -31,7 +32,8 @@ Mooring = Vector3(-1123.10, 0, 899.25)
 Heading = 3.14159
 CollisionAndTerrain = "res://world/voyage/legacy_watch/coast.tscn"
 Facilities = "res://world/voyage/legacy_watch/facilities.tscn"
-Proxy = "res://world/voyage/legacy_watch/proxy.tscn"
+Proxy = "res://world/voyage/island_hlod/legacy_watch_far.scn"
+VisualLod = ExtResource("legacy_hlod")
 
 [resource]
 script = ExtResource("chart")

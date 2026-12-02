@@ -22,6 +22,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private VoyageStreaming _stream;
     private VoyageBoundary _boundary;
     private StationVoyageDetail _stationDetail;
+    private WatchIslandVisuals _watchVisuals;
     private VoyageCoastDepth _shelf;
     private SurveyBoat _boat;
     private PatrolPlayer _player;
@@ -91,11 +92,12 @@ internal sealed partial class VoyageRuntime : Node3D
         Sea.ConfigureVoyageSoundings(_chart.DepthAt);
         _stream = new VoyageStreaming { Name = "Sectors" };
         _stream.Configure(_chart);
+        if (_stream.HasHlod) _watchVisuals = new(_station);
         _stream.TreeEntered += BindVoyageCoasts;
         _stream.TreeExiting += UnbindVoyageCoasts;
         AddChild(_stream);
         PrepareObstacles();
-        if (CanResumeAtSea(saved)) _offshoreOpening = new(_station, Xz(saved.Snapshot.Player.Position));
+        if (CanResumeAtSea(saved)) _offshoreOpening = new(_station, Xz(saved.Snapshot.Player.Position), _watchVisuals);
         else
         {
             SelectShelf(Xz(_chart.HomeBerth.Boat));
@@ -181,6 +183,7 @@ internal sealed partial class VoyageRuntime : Node3D
         ReleaseOffshorePresentation();
         ReleaseObstacles();
         ReleaseBoatEffects();
+        _watchVisuals?.Dispose();
         if (!IsInstanceValid(_window)) return;
         _window.CloseRequested -= CloseWithSave;
         _stationDetail?.SetNear(true);
@@ -206,10 +209,21 @@ internal sealed partial class VoyageRuntime : Node3D
 
     public override void _Process(double seconds)
     {
+        PresentIslandHlod((float)seconds);
         PresentBoatEffects((float)seconds);
         PresentBuoyMooring();
         PresentOffshore((float)seconds);
         PresentObstacleEffects((float)seconds);
+    }
+
+    private void PresentIslandHlod(float seconds)
+    {
+        if (_stream?.HasHlod != true || !IsInstanceValid(_player)) return;
+        var camera = GetViewport().GetCamera3D();
+        float magnification = camera == _player.Lens ? _player.HeldMagnification : 1f;
+        var player = _frame.ChartPoint(Xz(_player.GlobalPosition));
+        _stream.PresentHlod(camera, player, magnification, seconds, StationVoyageDetail.IsInsideSuspensionRange(player));
+        _watchVisuals.SetDetailed(_stream.HomeIsDetailed);
     }
 
     public override void _PhysicsProcess(double seconds)

@@ -272,7 +272,7 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
     private async Task ObserveStream()
     {
         ulong previous = Time.GetTicksMsec(), longest = 0, deadline = previous + StreamingObservationMs;
-        var geology = Station.GetNode<Node3D>("BasaltIsland/Geology");
+        var stream = Game.Voyage.GetNode<VoyageStreaming>("Sectors");
         do
         {
             await NextDraw();
@@ -281,12 +281,16 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
             {
                 longest = now - previous;
                 if (_traceRender && longest >= 200)
-                    GD.Print($"Offshore new_draw_gap_ms={longest} frame_end_ms={now} island_visible={geology.Visible}");
+                    GD.Print($"Offshore new_draw_gap_ms={longest} frame_end_ms={now} island={stream.GetHlodStatus("watch_station").Displayed}");
             }
             previous = now;
         } while (previous < deadline);
-        Require(geology.Visible && !Station.GetNode<Harbour>("Harbour").Visible && Player.HasControlInput,
-            "The visible island must arrive in play while the distant harbour stays deferred.");
+        var island = stream.GetHlodStatus("watch_station");
+        var beam = Station.Ocean.Atmosphere.CaptureOffshore();
+        Require(island.Displayed is IslandVisualTier.Far or IslandVisualTier.Mid &&
+            !Station.GetNode<Harbour>("Harbour").IsVisibleInTree() && Player.HasControlInput,
+            "The offshore proxy must arrive without exposing the detailed harbour or blocking control.");
+        Require(beam.Active && !beam.HasLanternGeometry, "The proxy must continue publishing the resident lantern signal.");
         GD.Print($"Offshore stream ended_ms={previous} longest_draw_gap_ms={longest}");
     }
 
@@ -299,6 +303,8 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
         var nearshore = opening.LanternCenter + Vector3.Forward * NearshoreTestRange;
         nearshore.Y = Player.Lens.GlobalPosition.Y;
         await CheckContrast(camera, nearshore, opening.LanternCenter);
+        await CheckMooringRecovery();
+        await NextDraw();
         await CheckResidentLaunch(camera);
     }
 

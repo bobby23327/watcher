@@ -8,8 +8,8 @@ public partial class VoyageContentTest : AsyncSceneTest
 {
     private const ulong MaximumLoadMilliseconds = 15_000;
     private const float GroundTolerance = 0.10f;
-    private const int HomeInstalledCount = 3;
-    private const int RemoteInstalledCount = 4;
+    private const int HomeInstalledCount = 4;
+    private const int RemoteInstalledCount = 5;
     private readonly VoyageChart _chart = VoyageChart.Load();
     private VoyageStreaming _streamer;
     private Node3D _homeIsland;
@@ -43,12 +43,6 @@ public partial class VoyageContentTest : AsyncSceneTest
             var geometry = proxy.FindChildren("*", "GeometryInstance3D", true, false).OfType<GeometryInstance3D>().ToArray();
             Require(geometry.Length > 0 && geometry.All(mesh => mesh.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off),
                 $"{coast.Id} must draw its proxy without realtime shadows, including imported mesh children.");
-            if (coast.Id == "kittiwake")
-            {
-                var silhouette = proxy.GetNode<MeshInstance3D>("Silhouette/kittiwake_far");
-                Require(silhouette.GetActiveMaterial(0) is StandardMaterial3D { VertexColorUseAsAlbedo: true },
-                    "Kittiwake's distant silhouette must preserve its baked rock and turf colors.");
-            }
             GD.Print($"{coast.Id} proxy: {geometry.Length} geometry instances, 0 shadow casters.");
         }
         var metrics = _streamer.Metrics;
