@@ -4,21 +4,35 @@
 
 [sub_resource type="StyleBoxFlat" id="Track"]
 bg_color = Color(0.14, 0.19, 0.21, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_left = 2
+corner_radius_bottom_right = 2
 
 [sub_resource type="StyleBoxFlat" id="Fill"]
 bg_color = Color(0.79, 0.73, 0.56, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_left = 2
+corner_radius_bottom_right = 2
 
-[node name="Startup" type="ColorRect"]
+[node name="Startup" type="Node"]
+
+[node name="LoadingScreen" type="CanvasLayer" parent="."]
+process_mode = 3
+layer = 100
+script = ExtResource("loader")
+patrol_scene = "res://game/main.tscn"
+
+[node name="Backdrop" type="ColorRect" parent="LoadingScreen"]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 color = Color(0.045, 0.073, 0.085, 1)
-script = ExtResource("loader")
-patrol_scene = "res://game/main.tscn"
 
-[node name="Center" type="CenterContainer" parent="."]
+[node name="Center" type="CenterContainer" parent="LoadingScreen/Backdrop"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -26,19 +40,39 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Loading" type="VBoxContainer" parent="Center"]
-custom_minimum_size = Vector2(256, 0)
+[node name="Loading" type="VBoxContainer" parent="LoadingScreen/Backdrop/Center"]
+custom_minimum_size = Vector2(360, 0)
 layout_mode = 2
 theme_override_constants/separation = 16
 
-[node name="Title" type="Label" parent="Center/Loading"]
+[node name="Title" type="Label" parent="LoadingScreen/Backdrop/Center/Loading"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.93, 0.93, 0.86, 1)
 theme_override_font_sizes/font_size = 32
 text = "灯塔守望"
 horizontal_alignment = 1
 
-[node name="Progress" type="ProgressBar" parent="Center/Loading"]
+[node name="Details" type="HBoxContainer" parent="LoadingScreen/Backdrop/Center/Loading"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Status" type="Label" parent="LoadingScreen/Backdrop/Center/Loading/Details"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.71, 0.77, 0.77, 1)
+theme_override_font_sizes/font_size = 20
+text = "正在读取场景资源…"
+
+[node name="Elapsed" type="Label" parent="LoadingScreen/Backdrop/Center/Loading/Details"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.71, 0.77, 0.77, 1)
+theme_override_font_sizes/font_size = 20
+text = "00:00"
+horizontal_alignment = 2
+
+[node name="Progress" type="ProgressBar" parent="LoadingScreen/Backdrop/Center/Loading"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 4)
 layout_mode = 2
@@ -47,10 +81,4 @@ theme_override_styles/fill = SubResource("Fill")
 max_value = 1.0
 step = 0.0
 show_percentage = false
-
-[node name="Status" type="Label" parent="Center/Loading"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_colors/font_color = Color(0.71, 0.77, 0.77, 1)
-text = "正在载入岛屿…"
-horizontal_alignment = 1
+indeterminate = true

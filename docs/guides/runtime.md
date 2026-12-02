@@ -13,7 +13,7 @@
 
 | 要改的行为 | 从这里开始 |
 | --- | --- |
-| 启动画面、异步加载、巡视首帧 | [startup.tscn](../../game/startup.tscn) 是项目主场景。后台读取资源，主线程装配 [main.tscn](../../game/main.tscn)，再进入巡视。按所选场景导出时纳入两者。 |
+| 启动画面、异步加载、巡视首帧 | [startup.tscn](../../game/startup.tscn) 是项目主场景。显示资源读取进度、场景装配和首帧准备三个阶段及累计用时。后台读取报告进度后显示百分比，其余等待阶段使用循环进度条。主线程装配 [main.tscn](../../game/main.tscn)，首帧绘制完成后撤去加载画面。按所选场景导出时纳入两者。 |
 | 出生点、输入、暂停和镜头交接 | 在 [main.tscn](../../game/main.tscn) 移动或旋转 `PlayerStart`（局部 −Z 指向出生视线）。步速、快走、灵敏度和基础视野角在 [player.tscn](../../game/player.tscn)。[Main](../../game/Main.cs) 交接玩家输入、调试相机和鼠标捕获。 |
 | 站点、合成器和控制台 | [IslandVisit](../../game/IslandVisit.cs) 持有 [WatchStation](../../world/watch_station.tscn) 和基础合成器。Debug 控制台与调试相机由当前 `Main` 按需装配。 |
 | 调试机位 | [viewpoints.tscn](../../game/debug/camera/viewpoints.tscn) 中的 `Facility` 相对站点，`EyeMarker`、`TargetMarker` 相对设施。显式标记应指向不同的 `Marker3D`。 |
@@ -154,6 +154,7 @@ float height = station.SeaHeightAt(new Vector2(12, 30));
 
 | 改动 | 用例 |
 | --- | --- |
+| 正式加载界面与巡视首帧交接 | Forward+ 运行 [StartupTiming.gd](../../tests/StartupTiming.gd)，检查加载阶段先后绘制、首帧仍被加载层覆盖及随后的撤场。 |
 | 巡视、设置、控制台与镜头交接 | [RuntimeDebugConsoleTest](../../tests/RuntimeDebugConsoleTest.cs) · [PlayerPatrol](../../tests/PlayerPatrol.cs) · [StationSmoke](../../tests/StationSmoke.cs) · [PatrolSettingsTest](../../tests/PatrolSettingsTest.cs) · [PatrolGymRoute](../../tests/PatrolGymRoute.cs) |
 | 泊位、门、望远镜及工位的输入选择 | [WatchPlayerInteractionTest](../../tests/WatchPlayerInteractionTest.cs) · [WatchHarbourPassage](../../tests/WatchHarbourPassage.cs) · [WatchWindowPatrol](../../tests/WatchWindowPatrol.cs) |
 | 正式暂停、失焦、手柄确认、保存和回泊重试 | [PatrolPauseTest](../../tests/PatrolPauseTest.cs) · [回泊失败及重试](../../tests/PatrolPauseTest.Recovery.cs) · [VoyagePatrol](../../tests/VoyagePatrol.cs) |

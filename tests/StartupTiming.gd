@@ -1,6 +1,8 @@
 extends SceneTree
 
 const PATROL := "res://game/main.tscn"
+const LoadingScreen := preload("res://game/startup.gd")
+const LOADING_SCREEN := ^"LoadingScreen"
 const RENDER_TRACE_ARGUMENT := "--render-stages"
 const POST_HANDOFF_DRAWS := 2
 const RENDER_STAGES := [
@@ -14,6 +16,8 @@ var entry: String
 var trace_render := false
 var loading_drawn := false
 var assembly_drawn := false
+var first_frame_stage_drawn := false
+var first_patrol_draw_covered := false
 var patrol_process_seen := false
 var patrol_render_seen := false
 
@@ -57,19 +61,36 @@ func measure() -> void:
 		fail("Cannot open %s." % entry)
 		return
 	await wait_for_patrol_draw()
-	if entry != PATROL and not (loading_drawn and assembly_drawn):
-		fail("The loading stages must be visible before entering the patrol.")
+	if not report_first_patrol_draw():
 		return
+	var handoff_valid := await verify_loading_handoff()
+	if not handoff_valid:
+		return
+	await release_patrol()
+	quit()
+
+func report_first_patrol_draw() -> bool:
+	if entry != PATROL and not (loading_drawn and assembly_drawn and first_frame_stage_drawn and first_patrol_draw_covered):
+		fail("The loading stages must draw before the patrol and cover its first draw.")
+		return false
 	if patrol_camera() == null:
 		fail("The completed patrol frame requires the player's camera.")
-		return
+		return false
 	print("Startup patrol_draw_ms=", Time.get_ticks_msec(),
 		" mesh_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_MESH),
 		" surface_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE),
 		" draw_pipelines=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW))
-	if trace_render: await measure_handoff_draws()
-	await release_patrol()
-	quit()
+	return true
+
+func verify_loading_handoff() -> bool:
+	if trace_render:
+		await measure_handoff_draws()
+	else:
+		await RenderingServer.frame_post_draw
+	if current_scene.has_node(LOADING_SCREEN):
+		fail("The loading screen must close after the first patrol draw.")
+		return false
+	return true
 
 func measure_handoff_draws() -> void:
 	var previous := Time.get_ticks_msec()
@@ -87,14 +108,27 @@ func wait_for_patrol_draw() -> void:
 		await RenderingServer.frame_post_draw
 		if current_scene == null:
 			continue
-		if current_scene.scene_file_path == PATROL:
+		var screen := current_scene.get_node_or_null(LOADING_SCREEN) as LoadingScreen
+		if is_patrol_current():
+			first_patrol_draw_covered = showing_first_frame_stage(screen)
 			return
-		if not loading_drawn:
-			print("Startup loading_draw_ms=", Time.get_ticks_msec())
-			loading_drawn = true
-		if current_scene.preparing and not assembly_drawn:
-			print("Startup assembly_draw_ms=", Time.get_ticks_msec())
-			assembly_drawn = true
+		record_loading_draw(screen)
+
+func record_loading_draw(screen: LoadingScreen) -> void:
+	if screen == null or not screen.visible:
+		return
+	if not loading_drawn:
+		print("Startup loading_draw_ms=", Time.get_ticks_msec())
+		loading_drawn = true
+	if screen.stage == LoadingScreen.Stage.ASSEMBLING_SCENE and not assembly_drawn:
+		print("Startup assembly_draw_ms=", Time.get_ticks_msec())
+		assembly_drawn = true
+	if showing_first_frame_stage(screen) and not first_frame_stage_drawn:
+		print("Startup first_frame_stage_draw_ms=", Time.get_ticks_msec())
+		first_frame_stage_drawn = true
+
+func showing_first_frame_stage(screen: LoadingScreen) -> bool:
+	return screen != null and screen.visible and screen.stage == LoadingScreen.Stage.PREPARING_FIRST_FRAME
 
 func scene_ready() -> void:
 	if not is_patrol_current():
