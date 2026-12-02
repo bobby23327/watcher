@@ -74,7 +74,9 @@ Windows Release 的巡视与港湾回望可用 `voyage-replay budget-10ms walk p
 
 ### Windows 启动内存门禁
 
-Windows 游戏进程使用 8 个 Godot 工作线程，低优先级并发上限为 4，限制站点装配期间同时运行的着色器与渲染管线编译。正式入口的 1080p 门禁使用默认画质和独立存档，覆盖首绘、步行与登船、塔身、宿舍、仪器和沿岸植被接入，再采集 120 帧。进程物理工作集峰值上限为 3,000,000,000 字节。日志同时记录峰值私有提交与 Godot 渲染内存观测值。[引擎工作线程配置](../../project.godot) · [正式入口门禁](../../tests/StartupControlTiming.cs)
+Windows 游戏进程使用 4 个 Godot 工作线程，低优先级并发上限为 3，限制站点装配期间同时运行的着色器与渲染管线编译。正式入口的 1080p 门禁使用默认画质和独立存档，覆盖首绘、步行与登船、塔身、宿舍、仪器和沿岸植被接入，再采集 120 帧。进程物理工作集峰值上限为 3,000,000,000 字节。日志同时记录峰值私有提交与 Godot 渲染内存观测值。[引擎工作线程配置](../../project.godot) · [正式入口门禁](../../tests/StartupControlTiming.cs)
+
+复测首次编译压力时，在临时配置中关闭 Godot 的 `rendering/shader_compiler/shader_cache/enabled` 和 `rendering/rendering_device/pipeline_cache/enable`，记录驱动缓存条件与首次可操作时刻。正式构建保留缓存。
 
 ```powershell
 & .\tools\godot.ps1 --rendering-driver d3d12 --windowed --resolution 1920x1080 --disable-vsync --audio-driver Dummy --script res://tests/StartupControlTiming.cs '--' --stream-check --memory-budget
