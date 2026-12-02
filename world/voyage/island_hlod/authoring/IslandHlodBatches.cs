@@ -22,7 +22,7 @@ internal sealed class IslandHlodBatches(IslandHlodTier tier)
     internal IEnumerable<KeyValuePair<IslandHlodCell, IslandHlodBatch>> Ordered =>
         _cells.OrderBy(cell => cell.Key.Part).ThenBy(cell => cell.Key.Index.X).ThenBy(cell => cell.Key.Index.Y);
 
-    internal void Add(IslandHlodSurface surface, IslandHlodGeometry geometry)
+    internal void Add(IslandHlodPart part, IslandHlodGeometry geometry)
     {
         var vertices = geometry.Vertices;
         var triangles = geometry.Triangles;
@@ -31,14 +31,14 @@ internal sealed class IslandHlodBatches(IslandHlodTier tier)
         {
             var center = (vertices[triangles[start]].Position + vertices[triangles[start + 1]].Position
                 + vertices[triangles[start + 2]].Position) / 3f;
-            var cell = Cell(surface.Part, center);
+            var cell = Cell(part, center);
             if (!_cells.TryGetValue(cell, out var batch))
                 _cells.Add(cell, batch = new IslandHlodBatch());
             if (!remaps.TryGetValue(cell, out var remap))
                 remaps.Add(cell, remap = []);
             batch.Add(vertices, triangles.AsSpan(start, 3), remap);
         }
-        if (surface.Part is IslandHlodPart.Marker or IslandHlodPart.Reflection) return;
+        if (part is IslandHlodPart.Marker or IslandHlodPart.Reflection) return;
         InputTriangles += geometry.SourceTriangles.Length / 3;
         LodErrorMeters = Math.Max(LodErrorMeters, geometry.LodErrorMeters);
     }

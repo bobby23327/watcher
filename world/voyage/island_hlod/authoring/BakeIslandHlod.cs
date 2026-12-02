@@ -8,7 +8,8 @@ public partial class BakeIslandHlod : SceneTree
 {
     private const string AssetRoot = "res://world/voyage/island_hlod/";
     private const string ScratchRoot = "res://.godot/island_hlod_bake/";
-    private static readonly string[] Islands = ["watch_station", "legacy_watch", "kittiwake"];
+    private const string LegacyWatch = "legacy_watch";
+    private static readonly string[] Islands = ["watch_station", LegacyWatch, "kittiwake"];
     private enum BakeMode { Bake, Check, Inspect }
 
     public override void _Initialize() => Callable.From(Run).CallDeferred();
@@ -93,7 +94,19 @@ public partial class BakeIslandHlod : SceneTree
         using var pigments = new IslandHlodPigments();
         var batches = new IslandHlodBatches(tier);
         StandardMaterial3D marker = null;
-        foreach (var surface in source.For(island, tier).SelectMany(IslandHlodMeshSource.Read))
+        foreach (var section in source.For(island, tier))
+        {
+            if (island == LegacyWatch && IslandHlodLegacyRelief.TryAddCliff(section, tier, batches, pigments)) continue;
+            marker = AddSection(island, tier, section, pigments, batches) ?? marker;
+        }
+        return IslandHlodScene.Prepare(StagePath(island, tier), tier, batches, marker);
+    }
+
+    private static StandardMaterial3D AddSection(string island, IslandHlodTier tier, IslandHlodSelection input,
+        IslandHlodPigments pigments, IslandHlodBatches batches)
+    {
+        StandardMaterial3D marker = null;
+        foreach (var surface in IslandHlodMeshSource.Read(input))
         {
             if (island == "kittiwake" && tier == IslandHlodTier.Far && IsLandingFender(surface))
             {
@@ -102,9 +115,9 @@ public partial class BakeIslandHlod : SceneTree
             }
             if (surface.Part == IslandHlodPart.Marker)
                 marker = (StandardMaterial3D)surface.Material.Duplicate();
-            batches.Add(surface, IslandHlodGeometry.Capture(surface, tier, pigments));
+            batches.Add(surface.Part, IslandHlodGeometry.Capture(surface, tier, pigments));
         }
-        return IslandHlodScene.Prepare(StagePath(island, tier), tier, batches, marker);
+        return marker;
     }
 
     private void Inspect(string island, IslandHlodTier tier)

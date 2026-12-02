@@ -52,7 +52,7 @@ internal sealed class IslandHlodSources(Window root) : IDisposable
         var facilities = Open(Legacy + "facilities.tscn");
         var bridge = OpenLegacyBridge();
         var exterior = Select(near, IslandHlodPart.Land, "BasaltIsland/ColumnarBasalt",
-                "BasaltIsland/Satellite/ShatteredBasalt", "BasaltIsland/MeadowTurf",
+                "BasaltIsland/Satellite/ShatteredBasalt", "BasaltIsland/MeadowTurf/Caps",
                 "BasaltIsland/Littoral/BasaltTalus", "BasaltIsland/LighthouseApron")
             .Concat(Select(bridge, IslandHlodPart.Crossing, "."))
             .Concat(Select(near, IslandHlodPart.Crossing, "BasaltIsland/BridgeApproach"))

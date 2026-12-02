@@ -17,7 +17,23 @@ internal readonly record struct IslandHlodGeometry(
     private const float BelowWaterCutoff = -5f;
     private const float LodNormalMergeDegrees = 28f;
 
+    internal static float ErrorLimitMeters(IslandHlodTier tier) => tier switch
+    {
+        IslandHlodTier.Far => FarErrorMeters,
+        IslandHlodTier.Mid => MidErrorMeters,
+        _ => throw new ArgumentOutOfRangeException(nameof(tier)),
+    };
+
     internal static IslandHlodGeometry Capture(IslandHlodSurface surface, IslandHlodTier tier, IslandHlodPigments pigments)
+    {
+        var reference = CaptureSource(surface, pigments);
+        if (surface.Part is IslandHlodPart.Reflection or IslandHlodPart.Marker ||
+            reference.Triangles.Length < MinimumLodTriangles * 3)
+            return reference;
+        return Simplify(reference.Vertices, reference.Triangles, tier, surface.Part);
+    }
+
+    internal static IslandHlodGeometry CaptureSource(IslandHlodSurface surface, IslandHlodPigments pigments)
     {
         using var arrays = surface.Arrays;
         var positions = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
@@ -32,14 +48,12 @@ internal readonly record struct IslandHlodGeometry(
         if (indices.Length % 3 != 0) throw new InvalidDataException($"HLOD source {surface.Name} is not a triangle list.");
         var vertices = Transform(surface, pigments.Read(surface), positions, normals, colors, texcoords, detail);
         indices = TrimTriangles(vertices, indices, surface.Transform.Basis.Determinant() < 0f);
-        if (surface.Part is IslandHlodPart.Reflection or IslandHlodPart.Marker || indices.Length < MinimumLodTriangles * 3)
-            return new(vertices, indices, indices, 0f);
-        return Simplify(vertices, indices, tier, surface.Part);
+        return new(vertices, indices, indices, 0f);
     }
 
     private static IslandHlodGeometry Simplify(IslandHlodVertex[] vertices, int[] source, IslandHlodTier tier, IslandHlodPart part)
     {
-        float limit = tier == IslandHlodTier.Mid ? MidErrorMeters : FarErrorMeters;
+        float limit = ErrorLimitMeters(tier);
         var measurement = IslandHlodError.Prepare(vertices, source);
         if (part == IslandHlodPart.Land)
         {

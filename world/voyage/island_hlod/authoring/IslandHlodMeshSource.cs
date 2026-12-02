@@ -27,6 +27,8 @@ internal static class IslandHlodMeshSource
             throw new InvalidDataException($"{selection.Scene.SceneFilePath}:{selection.Path} has no visible source mesh.");
     }
 
+    internal static Transform3D IslandTransform(Node3D node) => ParentTransform(node) * node.Transform;
+
     private static IEnumerable<IslandHlodSurface> ReadBranch(Node node, Transform3D transform, IslandHlodPart part)
     {
         if (NonExterior.Contains(node.Name)) yield break;
