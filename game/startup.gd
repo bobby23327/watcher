@@ -28,6 +28,7 @@ var preparing: bool:
 	get: return load_stage == LoadStage.PREPARING
 var loading_path: String
 var opening_audit := false
+var opening_timing := false
 var cloud_warmup: Node
 
 func _ready() -> void:
@@ -35,6 +36,8 @@ func _ready() -> void:
 	select_destination(arguments)
 	opening_audit = patrol_scene == PATROL_SCENE and arguments.has(OPENING_AUDIT_ARGUMENT)
 	var control_timing := patrol_scene == PATROL_SCENE and arguments.has(STARTUP_CONTROL_TIMING_ARGUMENT)
+	opening_timing = opening_audit or control_timing
+	trace_opening_phase("startup_ready")
 	if opening_audit and not attach_opening_audit():
 		fail("Cannot attach the formal patrol opening audit.")
 		return
@@ -60,6 +63,7 @@ func request_opening() -> bool:
 			return false
 	var error := ResourceLoader.load_threaded_request(loading_path, "PackedScene")
 	if error == OK:
+		trace_opening_phase("opening_assets_requested")
 		return true
 	fail("Cannot request %s (%s)." % [loading_path, error_string(error)])
 	return false
@@ -129,6 +133,7 @@ func poll_patrol_request() -> void:
 		ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			progress_bar.value = progress[0]
 		ResourceLoader.THREAD_LOAD_LOADED:
+			trace_opening_phase("opening_assets_ready")
 			load_stage = LoadStage.LOADED
 		_:
 			fail("Failed to load patrol scene %s." % loading_path)
@@ -141,6 +146,7 @@ func open_ready_patrol() -> void:
 		if status != OK:
 			fail("Cannot prepare cloud pipelines (%s)." % error_string(status))
 			return
+		trace_opening_phase("cloud_warmup_ready")
 	set_process(false)
 	var scene: PackedScene = ResourceLoader.load_threaded_get(loading_path)
 	if scene == null:
@@ -167,6 +173,7 @@ func open_patrol(scene: PackedScene) -> Error:
 	if patrol == null:
 		assets.free()
 		return ERR_CANT_CREATE
+	trace_opening_phase("patrol_assembled")
 	patrol.add_child(assets)
 	patrol.set("StreamStationRegions", true)
 	if opening_audit:
@@ -177,6 +184,10 @@ func open_patrol(scene: PackedScene) -> Error:
 	if error != OK:
 		patrol.free()
 	return error
+
+func trace_opening_phase(phase: String) -> void:
+	if opening_timing:
+		print("Startup phase=", phase, " engine_ms=", Time.get_ticks_msec())
 
 func fail(message: String) -> void:
 	set_process(false)
