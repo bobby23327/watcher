@@ -122,4 +122,5 @@ public sealed record VoyageSnapshot(
     [property: JsonRequired] VoyageEnvironmentState Environment,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageJournalState? Journal = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OffshoreVoyageState? Offshore = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] KeeperVoyageState? Keeper = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] KeeperVoyageState? Keeper = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageSupplyState? Supplies = null);

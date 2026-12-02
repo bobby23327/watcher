@@ -50,7 +50,7 @@ public partial class StormFixtures : Node3D, IEnvironmentPlayback
         // A fast-forwarded clock shortens storm intervals. Filaments and cables still have visible response times.
         float seconds = (float)delta * Mathf.Min(_rate,1);
         float forecast = _weather.Discharges.Corona;
-        _circuit.Advance(seconds,forecast);
+        _circuit.Advance(seconds, forecast, _weather.StormFlashGain);
         var eye = GetViewport().GetCamera3D();
         if (eye == null) return;
         _sound?.Advance(seconds,_weather,eye,forecast);

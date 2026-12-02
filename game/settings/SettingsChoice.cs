@@ -11,6 +11,7 @@ public partial class SettingsChoice : HBoxContainer
     private readonly List<Button> _buttons = [];
     private string[] _options = [];
     private Label _value;
+    private Button _previous, _next;
     private bool _disabled;
     private bool _etchedSelection;
 
@@ -59,28 +60,27 @@ public partial class SettingsChoice : HBoxContainer
 
     private void BuildStepper()
     {
-        AddStepButton("Previous", "‹", "UI_SETTINGS_STEP_PREVIOUS", -1);
+        _previous = AddStepButton("Previous", "‹", -1);
         _value = new Label
         {
             Name = "Value",
-            ThemeTypeVariation = "SeaInkTelemetry",
+            ThemeTypeVariation = "SeaInkSettingValue",
             HorizontalAlignment = HorizontalAlignment.Center,
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        _value.AddThemeFontSizeOverride("font_size", 19);
         AddChild(_value);
-        AddStepButton("Next", "›", "UI_SETTINGS_STEP_NEXT", 1);
+        _next = AddStepButton("Next", "›", 1);
         UpdateButtonAvailability();
     }
 
-    private void AddStepButton(string name, string glyph, string actionKey, int offset)
+    private Button AddStepButton(string name, string glyph, int offset)
     {
         var button = NewButton(name, glyph);
         button.CustomMinimumSize = new Vector2(TargetHeight, TargetHeight);
         button.SizeFlagsHorizontal = SizeFlags.Fill;
-        button.AccessibilityName = ContextDescription(UiText.Label(actionKey));
         button.Pressed += () => ChangeSelection(Mathf.PosMod(SelectedIndex + offset, OptionCount));
+        return button;
     }
 
     private void BuildSegments()
@@ -140,6 +140,8 @@ public partial class SettingsChoice : HBoxContainer
         {
             _value.Text = _options[index];
             _value.AccessibilityName = ContextDescription(_value.Text);
+            _previous.AccessibilityName = ContextDescription(UiText.Label("UI_SETTINGS_STEP_PREVIOUS"));
+            _next.AccessibilityName = ContextDescription(UiText.Label("UI_SETTINGS_STEP_NEXT"));
         }
         else
         {
@@ -155,5 +157,5 @@ public partial class SettingsChoice : HBoxContainer
     }
 
     private string ContextDescription(string text) =>
-        UiText.Format("UI_SETTINGS_CHOICE_CONTEXT", AccessibilityName, text);
+        UiText.Format("UI_SETTINGS_CHOICE_CONTEXT", Tr(AccessibilityName), text);
 }

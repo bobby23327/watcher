@@ -3,7 +3,7 @@ using System;
 
 public partial class PatrolPlayer
 {
-    private const string PanelAction = "voyage_panel";
+    private ControlSource _panelOpener;
     private const float ReachSeconds = .63f, WithdrawSeconds = .74f, ReachAcceleration = 20f;
     private const float ViewAlignSeconds = .32f;
     private const float PressSeconds = .26f, DwellSeconds = .085f, ReleaseSeconds = .23f;
@@ -15,7 +15,7 @@ public partial class PatrolPlayer
     private ButtonStroke _stroke;
     private HelmButton? _hover;
     private HelmButton _pressedKey;
-    private bool _panelMouseDown;
+    private bool _panelPressDown;
     private bool _panelUsesPad;
     private float _panelViewWeight;
     private Vector2 _panelCursor;
@@ -29,55 +29,67 @@ public partial class PatrolPlayer
     private HelmButton? HandTarget => UsingHelmPanel ? (_stroke == ButtonStroke.Idle ? _hover : _pressedKey) : null;
     internal string HelmPanelPrompt => (_deckGrip ?? _deckHover) switch
     {
-        DeckGrip.Lamp => "握住手柄并转动探照灯",
-        DeckGrip.Horn => "按住配重球拉响雾笛",
-        _ => HandTarget is { } key ? _helmBoat.Panel.Instruction(key, ShowButtonHints, _panelUsesPad)
-            : PanelSelectionHint(),
+        DeckGrip.Lamp => PanelActionHint(ControlText.Local("握住手柄并转动探照灯", "Hold and aim the searchlight")),
+        DeckGrip.Horn => PanelActionHint(ControlText.Local("按住配重球拉响雾笛", "Hold the pull to sound the horn")),
+        _ => HandTarget is { } key ? PanelActionHint(_helmBoat.Panel.Instruction(key)) : PanelSelectionHint(),
     };
 
     private string PanelSelectionHint()
     {
-        if (!ShowButtonHints) return "选择仪表按钮";
-        return _panelUsesPad ? "右摇杆选择设备  ·  A 操作  ·  松开左摇杆按键返回"
-            : "移动指针选择设备  ·  左键操作  ·  松开空格返回";
+        if (!ShowButtonHints) return ControlText.Local("选择仪表按钮", "Select a helm device");
+        return $"{ControlText.PanelSelection(_panelUsesPad)}  ·  {PanelActionHint(ControlText.Local("操作", "operate"))}";
+    }
+
+    private string PanelActionHint(string action)
+    {
+        if (!ShowButtonHints) return action;
+        var device = _panelUsesPad ? BindingDevice.Gamepad : BindingDevice.KeyboardMouse;
+        string press = ControlPrompt.For(ControlCatalog.HelmPress, device);
+        string opener = ControlPrompt.For(ControlCatalog.HelmPanel, device);
+        return $"{press} {action}  ·  {ControlText.ReturnFromPanel(opener)}";
     }
 
     private bool ReceiveHelmPanelInput(InputEvent input, bool enabled)
     {
-        if (input.IsAction(PanelAction)) return ReceivePanelToggle(input, enabled);
+        if (input.IsAction(ControlCatalog.HelmPanel)) return ReceivePanelOpener(input, enabled);
         if (!UsingHelmPanel) return false;
         if (input is InputEventMouseMotion move)
         {
             if (!_panelUsesPad)
             {
-                if (_deckHeld) PanHeldLamp(move.ScreenRelative * Mathf.DegToRad(DegreesPerMousePixel));
+                if (_deckHeld) PanHeldLamp(_controls.MouseDelta(move.ScreenRelative, DegreesPerMousePixel));
                 else SelectPanelKey(move.Position);
             }
             return true;
         }
-        if (input is InputEventMouseButton button)
-        {
-            if (button.ButtonIndex != MouseButton.Left || _panelUsesPad) return false;
-            if (button.Position != _panelCursor) SelectPanelKey(button.Position);
-            PressPanel(button.Pressed);
-            return true;
-        }
-        if (input is not InputEventJoypadButton pad || !_panelUsesPad || pad.ButtonIndex != JoyButton.A) return false;
-        PressPanel(pad.Pressed);
+
+        if (input.IsEcho() || !input.IsAction(ControlCatalog.HelmPress)) return false;
+        var device = ControlSource.From(input);
+        if (device.Type != null && device.IsPad != _panelUsesPad) return true;
+        if (input is InputEventMouseButton button && button.Position != _panelCursor) SelectPanelKey(button.Position);
+        bool held = ControlBinding.IsHeld(input, ControlCatalog.HelmPress);
+        if (enabled || !held) PressPanel(held);
         return true;
     }
 
-    private bool ReceivePanelToggle(InputEvent input, bool enabled)
+    private bool ReceivePanelOpener(InputEvent input, bool enabled)
     {
+        if (input.IsEcho()) return UsingHelmPanel;
         if (!UsingHelmPanel && !(enabled && Piloting)) return false;
-        if (input.IsActionReleased(PanelAction)) CloseHelmPanel(animateCap: true);
-        else if (!UsingHelmPanel && input.IsActionPressed(PanelAction)) OpenHelmPanel(input is InputEventJoypadButton);
+        bool held = ControlBinding.IsHeld(input, ControlCatalog.HelmPanel);
+        var source = ControlSource.From(input);
+        if (!held && UsingHelmPanel && source == _panelOpener) CloseHelmPanel(animateCap: true);
+        else if (held && !UsingHelmPanel)
+        {
+            _panelOpener = source;
+            OpenHelmPanel(source.IsPad);
+        }
         return true;
     }
 
     private void PressPanel(bool pressed)
     {
-        if (pressed && !_panelMouseDown && _stroke == ButtonStroke.Idle)
+        if (pressed && !_panelPressDown && _stroke == ButtonStroke.Idle)
         {
             if (_hover is { } key)
             {
@@ -87,7 +99,7 @@ public partial class PatrolPlayer
             else if (_deckHover is { } grip) BeginDeckGrip(grip);
         }
         if (!pressed && _deckHeld) ReleaseDeckGrip();
-        _panelMouseDown = pressed;
+        _panelPressDown = pressed;
         if (!pressed && _pressedKey == HelmButton.Bilge && _stroke != ButtonStroke.Idle)
         {
             if (_stroke == ButtonStroke.Held) _helmBoat.Panel.SetPumpHeld(false);
@@ -98,6 +110,7 @@ public partial class PatrolPlayer
     private void OpenHelmPanel(bool usesPad)
     {
         _panelMotion ??= new(GetNode<Skeleton3D>("Keeper/Model/Skeleton3D"));
+        _controls.ReleaseHeldActions(ControlCatalog.HelmPress);
         _handInput.CancelEquipment(this);
         ReleaseHelmGrips();
         _panelUsesPad = usesPad;
@@ -134,7 +147,7 @@ public partial class PatrolPlayer
         _deckHover = null;
         _helmBoat.Panel.Highlight(null);
         _hover = null;
-        _panelMouseDown = false;
+        _panelPressDown = false;
         HelmPanelModeChanged?.Invoke();
     }
 

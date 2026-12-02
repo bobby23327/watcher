@@ -250,7 +250,7 @@ public partial class VoyagePatrol : AsyncSceneTest
         float turning = angle();
         Input.ActionRelease(Starboard);
         Input.ActionPress(Port, 0.7f);
-        float target = WheelLockDegrees * PatrolControls.ReadAxes().X;
+        float target = WheelLockDegrees * Player.ReadControlAxes().X;
         await Ticks(1);
         Require(angle() > turning, "Reversing in motion should first brake the moving wheel.");
         await Ticks(WheelSettleTicks);

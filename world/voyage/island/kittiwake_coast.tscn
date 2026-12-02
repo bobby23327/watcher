@@ -13,6 +13,8 @@
 [ext_resource type="Script" path="res://world/lighting/skylight/TerrainSkylight.cs" id="skylight"]
 
 [ext_resource type="Resource" path="res://world/voyage/island/kittiwake_skylight.res" id="skylight_data"]
+[ext_resource type="PackedScene" path="res://world/interaction/supplies/breakable_supply_crate.tscn" id="supply_crate"]
+[ext_resource type="Resource" path="res://world/interaction/supplies/standard_crate_drops.tres" id="supply_drops"]
 
 [sub_resource type="BoxShape3D" id="LandingDeckShape"]
 size = Vector3(2.4, 0.18, 16.5)
@@ -64,6 +66,12 @@ shape = ExtResource("shape")
 
 [node name="TimberLanding" parent="." groups=["coastal_impact", "wave_barrier"] instance=ExtResource("jetty")]
 position = Vector3(3, 0, -134.25)
+
+[node name="KittiwakeSupplyCrate" parent="." instance=ExtResource("supply_crate")]
+position = Vector3(2.39, 1.45, -129.8)
+rotation = Vector3(0, -1.47, 0)
+SourceId = "kittiwake_landing_crate"
+DropTable = ExtResource("supply_drops")
 
 [node name="Walkway" type="StaticBody3D" parent="."]
 metadata/ground_surface = ExtResource("footfalls")

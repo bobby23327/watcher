@@ -9,7 +9,7 @@ public partial class AcousticCue : Resource
     [Export] public float MinimumGainDb { get; set; } = -24;
     [Export] public float MaximumGainDb { get; set; } = -8;
     [Export] public float RangeMeters { get; set; } = 40;
-    [Export] public string Caption { get; set; } = "";
+    [Export] public string CaptionKey { get; set; } = "";
 
     internal void Validate()
     {

@@ -36,8 +36,19 @@ internal sealed partial class VoyageRuntime
         if (!_player.HasControlInput || !IsInstanceValid(_boat) || !_boat.IsInsideTree() || _boat.IsQueuedForDeletion()) return default;
         if (_player.BoardingBoat) return (new(Kind.TakeHelm, _boat.Seat), default, default, default);
         bool aboard = IsAboard();
-        return (BoatUseChoice(aboard), BearingChoice(), aboard ? new(Kind.Anchor, _boat) : default,
+        var choice = BoatUseChoice(aboard);
+        if (!aboard && _player.CurrentMedium == SurveyWalker.Medium.Land && !_player.PresentingBoatTransfer)
+            choice = ShoreUseChoice(choice);
+        return (choice, BearingChoice(), aboard ? new(Kind.Anchor, _boat) : default,
             aboard ? new(Kind.Tie, _boat) : default);
+    }
+
+    private PatrolInteractionChoice ShoreUseChoice(PatrolInteractionChoice choice)
+    {
+        var clock = PunchClockChoice();
+        if (clock.Outranks(choice)) choice = clock;
+        var drop = SupplyDropChoice();
+        return drop.Outranks(choice) ? drop : choice;
     }
 
     private PatrolInteractionChoice PlacementChoice()
@@ -109,7 +120,7 @@ internal sealed partial class VoyageRuntime
         var feet = _frame.LocalPosition(home.LandingFeet);
         if (!_stream.RequiredReady(Xz(home.Land)) || !_player.HasStandingRoom(feet))
         {
-            NotifyPlayer("码头落脚处受阻");
+            NotifyPlayer(UiText.Label("UI_VOYAGE_QUAY_BLOCKED"));
             return;
         }
         ReturnBoatHook();
@@ -117,7 +128,7 @@ internal sealed partial class VoyageRuntime
         _submersion.CameraRelocated(_player.Lens);
     }
 
-    internal void ExecuteInteraction(Kind kind)
+    internal void ExecuteInteraction(Kind kind, Node3D target = null)
     {
         switch (kind)
         {
@@ -132,6 +143,8 @@ internal sealed partial class VoyageRuntime
             case Kind.ReadBuoyLocker: InspectOffshoreBuoyLocker(); break;
             case Kind.OpenOffshoreCanister: OpenOffshoreCanister(); break;
             case Kind.RepairOffshoreHull: RepairOffshoreHull(); break;
+            case Kind.PunchSaveClock: PunchSaveClock(target); break;
+            case Kind.TakeSupplyDrop: TakeSupplyDrop(target); break;
             case Kind.TuneBearing: TuneBeacon(); break;
             case Kind.RetryPlacement:
                 _loadingSeconds = 0f;
@@ -153,7 +166,7 @@ internal sealed partial class VoyageRuntime
         Vector3 feet = _boat.DeckExit.GlobalPosition;
         if (!_player.HasStandingRoom(feet))
         {
-            NotifyPlayer("甲板落脚处受阻");
+            NotifyPlayer(UiText.Label("UI_VOYAGE_DECK_BLOCKED"));
             return;
         }
         var start = _player.CaptureBoatTransfer(_boat);
@@ -170,9 +183,9 @@ internal sealed partial class VoyageRuntime
     private void ToggleAnchor()
     {
         if (_boat.TryAnchor())
-            NotifyPlayer(_boat.Mooring == BoatMooring.Anchored ? "已下锚" : "已起锚");
+            NotifyPlayer(UiText.Label(_boat.Mooring == BoatMooring.Anchored ? "UI_VOYAGE_ANCHOR_LOWERED" : "UI_VOYAGE_ANCHOR_RAISED"));
         else
-            NotifyPlayer("无法下锚。请解缆、降速并选择合适水深及回转空间。");
+            NotifyPlayer(UiText.Label("UI_VOYAGE_ANCHOR_UNAVAILABLE"));
     }
 
     private void ToggleTie()
@@ -182,13 +195,13 @@ internal sealed partial class VoyageRuntime
             CancelBoatHookAttempt();
             _boat.Release();
             _tiedBerth = null;
-            NotifyPlayer("已解缆");
+            NotifyPlayer(UiText.Label("UI_VOYAGE_UNTIED"));
         }
         else if (TryNearestBerth(out var berth) && _boat.Mooring == BoatMooring.Free
             && _boat.VelocityXZ.LengthSquared() <= TieSpeed * TieSpeed)
             TieAt(berth);
         else
-            NotifyPlayer("系缆前请起锚并低速驶近泊位");
+            NotifyPlayer(UiText.Label("UI_VOYAGE_TIE_UNAVAILABLE"));
     }
 
     private void TieAt(VoyageBerth berth)
@@ -200,14 +213,14 @@ internal sealed partial class VoyageRuntime
         _tiedBerth = berth.Id;
         _lastBerth = berth;
         _tunedBeacon = null;
-        NotifyPlayer("已系缆  ·  更新安全泊位");
+        NotifyPlayer(UiText.Label("UI_VOYAGE_TIED"));
     }
 
     private void TuneBeacon()
     {
         var next = _chart.NextBeacon(BearingTarget, _lastBerth.Id);
         _tunedBeacon = next;
-        NotifyPlayer($"目标岛 {next.Callsign}");
+        NotifyPlayer(UiText.Format("UI_VOYAGE_DESTINATION", next.Callsign));
     }
 
     private void OperatePanel(HelmButton key)
@@ -216,7 +229,7 @@ internal sealed partial class VoyageRuntime
         {
             case HelmButton.Sounding:
                 float depth = SoundBoatDepth(Xz(_boat.GlobalPosition));
-                NotifyPlayer($"回声测深  ·  水深 {Mathf.Max(0,depth):F1} 米");
+                NotifyPlayer(UiText.Format("UI_VOYAGE_SOUNDING", Mathf.Max(0, depth)));
                 break;
             case HelmButton.Bearing: TuneBeacon(); break;
             case HelmButton.Hydrophone: ToggleOffshoreHydrophone(); break;

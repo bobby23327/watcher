@@ -129,7 +129,7 @@ public partial class SeaInkBudget : AsyncSceneTest
         _view.AddChild(layer);
         layer.AddChild(actions);
         _presentation.StyleMenu(actions);
-        foreach (string path in new[] { "Actions/Logbook", "Actions/SaveVoyage", "Actions/RecoverVoyage" })
+        foreach (string path in new[] { "Actions/Logbook", "Actions/SaveAndExit", "Actions/RecoverVoyage" })
             actions.GetNode<Button>(path).Show();
         return layer;
     }

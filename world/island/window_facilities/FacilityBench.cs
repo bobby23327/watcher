@@ -137,7 +137,7 @@ public partial class FacilityBench : Marker3D
         if (_audio == null) { _sound.Play(); return; }
         _sound.Bus = _audio.NearBus;
         _audio.Voices.Play(_sound, AcousticVoiceClass.Focus);
-        _audio.Caption("［设备响应］", _sound.GlobalPosition, AcousticCaptionPriority.Interaction);
+        _audio.CaptionKey("UI_CAPTION_EQUIPMENT_RESPONSE", _sound.GlobalPosition, AcousticCaptionPriority.Interaction);
     }
 
     public override void _Process(double delta)

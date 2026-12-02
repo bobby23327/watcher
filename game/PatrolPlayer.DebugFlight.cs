@@ -20,7 +20,7 @@ public partial class PatrolPlayer
     internal void BeginDebugFlight(Camera3D source, Transform3D view)
     {
         if (IsDebugFlying) throw new InvalidOperationException("The player is already flying.");
-        var projection = (_restFov, source.Near, source.Far, source.KeepAspect);
+        var projection = (BaseVerticalFov, source.Near, source.Far, source.KeepAspect);
         _patrolProjection = (Lens.Near, Lens.Far, Lens.KeepAspect);
         _patrolKeeperVisible = KeeperModel.Visible;
 

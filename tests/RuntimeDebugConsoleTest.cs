@@ -137,24 +137,8 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         Require(MenuVisible() && PerformanceOverlay.Visible && Root.GuiGetFocusOwner() == focus,
             "F2 did not show the performance overlay without changing pause menu focus.");
         Press(Key.F2);
-        Click(_game.GetNode<Button>("%RecoverVoyage"));
-        var recovery = _game.GetNode<ConfirmationDialog>("%ConfirmRecovery");
-        Require(recovery.Visible, "The safe berth confirmation did not open.");
-        Press(Key.F2);
-        Press(Key.Quoteleft);
-        Press(Key.F6);
-        Require(recovery.Visible && _game.DebugConsole == null && !PerformanceOverlay.Visible,
-            "Debug tools appeared over the recovery confirmation.");
-        recovery.Hide();
-        Click(_game.GetNode<Button>("%Settings"));
-        var done = _game.GetNode<SettingsPanel>("SettingsPanel").GetNode<Button>("%Done");
-        Press(Key.F2);
-        Press(Key.Quoteleft);
-        Press(Key.F6);
-        Require(done.IsVisibleInTree() && _game.DebugConsole == null && !PerformanceOverlay.Visible,
-            "Debug tools appeared over settings.");
-        Press(Key.Escape);
-        Require(MenuVisible() && !done.IsVisibleInTree(), "Escape did not close settings into the menu.");
+        await CheckRecoveryModal();
+        await CheckSettingsModal();
         Click(_game.GetNode<Button>("%Tools"));
         Require(DockVisible() && Root.GetCamera3D() == Player.Lens && _game.DebugCamera == null,
             "Opening the console from the menu must keep the player view and allocate the camera lazily.");
@@ -166,6 +150,35 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
             "Closing the console did not restore the menu and player camera.");
         CheckMouseMode(Input.MouseModeEnum.Visible);
         Press(Key.Escape);
+    }
+
+    private async Task CheckRecoveryModal()
+    {
+        Click(_game.GetNode<Button>("%RecoverVoyage"));
+        var recovery = _game.GetNode<ConfirmationDialog>("%ConfirmRecovery");
+        Require(recovery.Visible, "The safe berth confirmation did not open.");
+        Press(Key.F2);
+        Press(Key.Quoteleft);
+        Press(Key.F6);
+        Require(recovery.Visible && _game.DebugConsole == null && !PerformanceOverlay.Visible,
+            "Debug tools appeared over the recovery confirmation.");
+        recovery.Hide();
+        await ToSignal(this, SignalName.ProcessFrame);
+    }
+
+    private async Task CheckSettingsModal()
+    {
+        Click(_game.GetNode<Button>("%Settings"));
+        var settings = _game.GetNode<SettingsPanel>("SettingsPanel");
+        Press(Key.F2);
+        Press(Key.Quoteleft);
+        Press(Key.F6);
+        Require(settings.Visible && _game.DebugConsole == null && !PerformanceOverlay.Visible,
+            "Debug tools appeared over settings.");
+        Press(Key.Escape);
+        await ToSignal(this, SignalName.ProcessFrame);
+        Require(MenuVisible() && !settings.Visible,
+            $"Escape did not close settings into the menu (save prompt: {settings.GetNode<Window>("ReturnConfirmation").Visible}).");
     }
 
     private async Task CheckWeatherPopup()
@@ -645,10 +658,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
             Require(Player.Piloting && boat.WakeInput.PropellerGrip > 0 && Mathf.IsZeroApprox(boat.WakeInput.Throttle),
                 "An open console applied throttle or stopped sampling the piloted hull.");
             Press(Key.Quoteleft);
-            await Ticks(SampleTicks);
-            Require(boat.LeverDemand > 0 && Root.GetCamera3D() == Player.Lens, "Closing the console did not restore helm input.");
-            await Ticks(SettleTicks - SampleTicks);
-            Require(boat.WakeInput.Throttle > 0, "The restored helm did not engage after the lever passed the detent.");
+            await CheckHelmAfterConsole(boat);
             Press(Key.F6);
             await Ticks(SampleTicks);
             Require(Player.IsDebugFlying && !Player.Piloting && Root.GetCamera3D() == Player.Lens &&
@@ -658,6 +668,18 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         }
         finally { Input.ActionRelease(PlayerPatrol.Forward); }
         Player.TakeHelm(boat.Seat, boat.GlobalRotation.Y, 0f);
+    }
+
+    private async Task CheckHelmAfterConsole(SurveyBoat boat)
+    {
+        await Ticks(SampleTicks);
+        Require(Mathf.IsZeroApprox(boat.LeverDemand) && Root.GetCamera3D() == Player.Lens,
+            "Closing the console applied a held throttle or left the player camera inactive.");
+        Input.ActionRelease(PlayerPatrol.Forward);
+        await Ticks(1);
+        Input.ActionPress(PlayerPatrol.Forward);
+        await Ticks(SettleTicks);
+        Require(boat.WakeInput.Throttle > 0, "The helm did not engage after releasing and pressing throttle again.");
     }
 
     private async Task CheckHeldInteractions(SurveyBoat boat)
@@ -712,7 +734,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         PreviewMidnight();
         Press(Key.Escape);
         Press(Key.Escape);
-        Click(_game.GetNode<Button>("%SaveVoyage"));
+        Require(Voyage.SaveNow(), "The debug patrol could not save its current state.");
         CheckSnapshot(ManualSaveTime, WeatherPreset.Squall);
         var log = CheckBoundedLogger();
         await UnloadPatrol();

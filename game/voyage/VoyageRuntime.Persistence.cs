@@ -10,7 +10,8 @@ internal sealed partial class VoyageRuntime
     private VoyageStorage _storage;
     private InvestigationJournal _investigation;
     private enum PlacementIntent { Resume, ResumeAtBerth, Recovery }
-    private enum SaveOutcome { Saved, AwaitingPlacement, ProtectedSave, Failed }
+    private enum SavePayment { Free, Card }
+    internal enum SaveOutcome { Saved, AwaitingPlacement, NoCards, FutureVersion, Oversized, Failed }
     private sealed record Placement(VoyageSnapshot Snapshot, PlacementIntent Intent, VoyageSaveSource? Source = null);
     private readonly record struct HullMotion(Vector3 Linear, Vector3 Angular, bool Frozen);
     private Placement _pending;
@@ -18,6 +19,16 @@ internal sealed partial class VoyageRuntime
     private float _loadingSeconds;
     private VoyageBerth _lastBerth;
     private string _tiedBerth;
+    internal SupplyInventory Supplies { get; private set; }
+    internal bool IsSavePending => _pending != null || _player.PresentingBoatTransfer;
+
+    private VoyageLoadResult LoadVoyage(string path)
+    {
+        _storage = new(SavePathForLayout(path, _chart.BuoyLayout, _chart.ObstacleRevision), _chart);
+        var saved = _storage.Load();
+        Supplies = new(saved.HasSnapshot ? saved.Snapshot.Supplies : null, saved.LegacySupplySeed);
+        return saved;
+    }
 
     internal Vector3 OpeningFocus => _pending == null ? _player.GlobalPosition : PlacementFocus(_pending.Snapshot);
 
@@ -43,7 +54,7 @@ internal sealed partial class VoyageRuntime
         GD.PushWarning($"Voyage save could not be restored. {result.Detail}");
         NotifyPlayer(result.RequiresProtection
             ? ProtectedSaveNotice(result.Status)
-            : "无法读取航程存档，已从主岛开始");
+            : UiText.Label("UI_VOYAGE_CORRUPT_SAVE"));
     }
 
     private void RestoreOpenWaterVoyage(VoyageSavePosition position)
@@ -64,51 +75,68 @@ internal sealed partial class VoyageRuntime
         _investigation = investigation;
     }
 
-    internal bool SaveNow() => SaveVoyage() == SaveOutcome.Saved;
-
-    private SaveOutcome SaveVoyage()
+    internal bool SaveNow()
     {
-        if (_pending != null)
-        {
-            NotifyPlayer("航程恢复后可保存");
-            return SaveOutcome.AwaitingPlacement;
-        }
+        var outcome = SaveForExit();
+        NotifyPlayer(outcome == SaveOutcome.Saved ? UiText.Label("UI_VOYAGE_SAVED") : SaveNotice(outcome));
+        return outcome == SaveOutcome.Saved;
+    }
+
+    internal SaveOutcome SaveForExit() => SaveVoyage(SavePayment.Free);
+
+    private SaveOutcome SaveVoyage(SavePayment payment)
+    {
+        if (IsSavePending) return SaveOutcome.AwaitingPlacement;
+        void Write(VoyageSupplyState supplies) => _storage.Save(CreateSnapshot(supplies));
         try
         {
-            _storage.Save(CreateSnapshot());
-            NotifyPlayer("航程已保存");
+            if (payment == SavePayment.Card)
+                return Supplies.TrySaveWithCard(Write) ? SaveOutcome.Saved : SaveOutcome.NoCards;
+            Supplies.SaveWithoutCard(Write);
             return SaveOutcome.Saved;
         }
         catch (VoyageProtectedSaveException failure)
         {
             GD.PushWarning($"Voyage save was preserved: {failure.Message}");
-            NotifyPlayer(ProtectedSaveNotice(failure.Status));
-            return SaveOutcome.ProtectedSave;
+            return ProtectedSaveOutcome(failure.Status);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             GD.PushWarning($"Cannot save the voyage: {failure.Message}");
-            NotifyPlayer("航程保存失败");
             return SaveOutcome.Failed;
         }
     }
 
-    private void CloseWithSave()
+    internal void RetrySavePlacement()
     {
-        if (_pending != null || SaveVoyage() is SaveOutcome.Saved or SaveOutcome.ProtectedSave)
-            GetTree().Quit();
+        if (_pending == null) return;
+        _loadingSeconds = 0f;
+        RetryVoyageGeometry();
     }
 
-    private static string ProtectedSaveNotice(VoyageLoadStatus status) => status switch
+    private static SaveOutcome ProtectedSaveOutcome(VoyageLoadStatus status) => status switch
     {
-        VoyageLoadStatus.FutureVersion => "航程存档来自更高版本，原文件已保留",
-        VoyageLoadStatus.OversizedUnknownVersion => "航程存档超过读取上限，原文件已保留",
+        VoyageLoadStatus.FutureVersion => SaveOutcome.FutureVersion,
+        VoyageLoadStatus.OversizedUnknownVersion => SaveOutcome.Oversized,
         _ => throw new ArgumentOutOfRangeException(nameof(status)),
     };
 
-    private VoyageSnapshot CreateSnapshot() =>
+    private static string ProtectedSaveNotice(VoyageLoadStatus status) => SaveNotice(ProtectedSaveOutcome(status));
+
+    internal static string SaveNotice(SaveOutcome outcome) => UiText.Label(outcome switch
+    {
+        SaveOutcome.AwaitingPlacement => "UI_VOYAGE_SAVE_WAIT",
+        SaveOutcome.NoCards => "UI_SAVE_CARDS_EMPTY",
+        SaveOutcome.FutureVersion => "UI_VOYAGE_SAVE_FUTURE",
+        SaveOutcome.Oversized => "UI_VOYAGE_SAVE_OVERSIZED",
+        SaveOutcome.Failed => "UI_VOYAGE_SAVE_FAILED",
+        _ => throw new ArgumentOutOfRangeException(nameof(outcome)),
+    });
+
+    private VoyageSnapshot CreateSnapshot(VoyageSupplyState supplies = null) =>
         new(CapturePlayer(), CaptureBoat(), _lastBerth.Id, CaptureEnvironment(),
-            VoyageJournalState.Capture(_investigation), CaptureOffshore(), _player.CaptureKeeper());
+            VoyageJournalState.Capture(_investigation), CaptureOffshore(), _player.CaptureKeeper(),
+            supplies ?? Supplies.Capture());
 
     private VoyagePlayerState CapturePlayer()
     {
@@ -181,7 +209,7 @@ internal sealed partial class VoyageRuntime
         if (_loadingSeconds < RestoreWarningSeconds) return false;
         string reason = PlacementBlockReason();
         AbortManualRecovery();
-        NotifyPlayer($"{reason}  ·  可在菜单重试返回安全泊位");
+        NotifyPlayer(UiText.Format("UI_VOYAGE_RETRY_BERTH", reason));
         return true;
     }
 
@@ -189,18 +217,18 @@ internal sealed partial class VoyageRuntime
     {
         var snapshot = _pending.Snapshot;
         var target = PlacementFocus(snapshot);
-        if (!_station.CanApproach(target)) return "正在载入巡视区域…";
+        if (!_station.CanApproach(target)) return UiText.Label("UI_VOYAGE_LOADING_LANDING");
         string reason = GeometryBlockReason(_frame.ChartPoint(Xz(target)));
         if (!string.IsNullOrWhiteSpace(reason)) return reason;
         reason = _obstacleStreaming.BlockedReason(PlacementHullPoint(snapshot), requireVisual: false);
-        return string.IsNullOrWhiteSpace(reason) ? "安全泊位的落脚处受阻" : reason;
+        return string.IsNullOrWhiteSpace(reason) ? UiText.Label("UI_VOYAGE_BERTH_BLOCKED") : reason;
     }
 
     internal void CancelMenuRecovery()
     {
         if (_pending == null) return;
         bool cancelled = AbortManualRecovery();
-        NotifyPlayer(cancelled ? "已取消返回安全泊位" : "已暂停续航，存档仍在等待落位");
+        NotifyPlayer(UiText.Label(cancelled ? "UI_VOYAGE_BERTH_CANCELLED" : "UI_VOYAGE_RESUME_WAIT"));
     }
 
     private bool AbortManualRecovery()
@@ -329,18 +357,17 @@ internal sealed partial class VoyageRuntime
         _loadingSeconds = 0f;
         ApplyPlayerControl();
         _submersion.CameraRelocated(_player.Lens);
-        NotifyPlayer(placement.Intent switch
+        NotifyPlayer(UiText.Label(placement.Intent switch
         {
-            PlacementIntent.Recovery => "已返回安全泊位",
-            PlacementIntent.ResumeAtBerth => "已在安全泊位继续航程",
-            _ when placement.Source == VoyageSaveSource.Backup => "已读取上一份有效的航程存档",
-            _ => "航程已继续",
-        });
+            PlacementIntent.Recovery => "UI_VOYAGE_BERTH_RETURNED",
+            PlacementIntent.ResumeAtBerth => "UI_VOYAGE_BERTH_RESUMED",
+            _ when placement.Source == VoyageSaveSource.Backup => "UI_VOYAGE_RESUMED_BACKUP",
+            _ => "UI_VOYAGE_RESUMED",
+        }));
     }
 
     private void HandleBlockedPlacement(Placement placement)
     {
-        const string BlockedBerth = "安全泊位的落脚处受阻，请移开障碍后重试";
         switch (placement.Intent)
         {
             case PlacementIntent.Resume:
@@ -352,7 +379,7 @@ internal sealed partial class VoyageRuntime
                 break;
             case PlacementIntent.Recovery:
                 AbortManualRecovery();
-                NotifyPlayer(BlockedBerth);
+                NotifyPlayer(UiText.Label("UI_VOYAGE_BERTH_CLEAR_OBSTRUCTION"));
                 break;
         }
     }

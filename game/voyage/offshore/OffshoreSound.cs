@@ -45,8 +45,9 @@ internal sealed class OffshoreSound
         player.GlobalPosition = at;
         var group = cue is OffshoreCue.Whale or OffshoreCue.Repair ? AcousticVoiceClass.Focus : AcousticVoiceClass.World;
         if (!_audio.Voices.Play(player, group)) return;
-        if (cue == OffshoreCue.Whale) _audio.Caption("［水听器：鲸鸣］", at);
-        else if (cue == OffshoreCue.Blow) _audio.Caption("［远处鲸鱼喷气］", at);
+        if (cue == OffshoreCue.Whale)
+            _audio.CaptionKey("UI_CAPTION_HYDROPHONE_WHALE", at, AcousticCaptionPriority.Interaction);
+        else if (cue == OffshoreCue.Blow) _audio.CaptionKey("UI_CAPTION_WHALE_BLOW", at);
     }
 
     internal void Stop(OffshoreCue cue) => _audio.Voices.Stop(_emitters[(int)cue]);

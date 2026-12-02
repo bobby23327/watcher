@@ -1,109 +1,197 @@
-keys,zh_CN
-UI_PAUSED,暂停巡视
-UI_RESUME,继续巡视
-UI_SETTINGS,设置
-UI_SAVE_VOYAGE,保存航程
-UI_RECOVERY,返回安全泊位
-UI_DEBUG,调试控制台
-UI_CANCEL,取消
-UI_CONFIRM_RETURN,返回
-UI_RECOVERY_EXPLAIN,将你和小艇送回最近确认的安全泊位。
-UI_BOARD,登上甲板
-UI_HELM,驾驶小艇
-UI_STEP_ASHORE,跨回码头
-UI_PUSH_DOOR,推动风门
-UI_OPERATE_BENCH,操作工位
-UI_TAKE_BOAT_HOOK,取下船钩
-UI_RETURN_BOAT_HOOK,放回船钩
-UI_READ_BUOY_LOCKER,查看浮标储物箱
-UI_OPEN_OFFSHORE_CANISTER,打开挂筒
-UI_REPAIR_OFFSHORE_HULL,检查船况
-UI_PRY_RUSTED_BOX,撬开锈箱
-UI_TAKE_BOX_ITEM,取出物品
-UI_TAKE_SALVAGE,拾取物资
-UI_SALVAGE_FULL,双手和胸前挂钩都已占满
-UI_SALVAGE_WATER_FULL,胸前挂钩已满，无法捞取物资
-UI_SALVAGE_DROP_BLOCKED,手边有遮挡，无法放下物资
-UI_LISTEN_RADIO,收听无线电
-UI_RECORD_RADIO,记录呼号
-UI_LOGBOOK,值班簿
-UI_LOGBOOK_BACK_PAUSE,返回暂停
-UI_LOGBOOK_BACK_INDEX,返回目录
-UI_LOGBOOK_EMPTY,暂无值班记录
-UI_STATION_SEVEN,Station No. 7
-UI_STATION_SEVEN_FACT_TITLE,已确认第七海事岸台呼号
-UI_STATION_SEVEN_FACT_BODY,WATCH 04 接收到第七海事岸台的例行通联，在值班室记录来讯呼号。
-UI_FACT_NOTE,[ 04 站记录 · {0} ] {1}
-RADIO_STATION_07_RADIO_CHECK,试音，一、二、三、四。
-UI_SETTINGS_TAB_DISPLAY,显示
-UI_SETTINGS_TAB_QUALITY,画质
-UI_SETTINGS_TAB_AUDIO,声音
-UI_SETTINGS_TAB_ACCESSIBILITY,辅助
-UI_SETTINGS_PREVIEW,画质预览
-UI_SETTINGS_PREVIEW_SITE,岩窗与峰顶灯塔
-UI_SETTINGS_SHORTCUT,Esc / Start / B  保存并返回
-UI_SETTINGS_DONE,完成
-UI_SETTINGS_WINDOW_MODE,窗口模式
-UI_SETTINGS_WINDOW_RESOLUTION,窗口分辨率
-UI_SETTINGS_VSYNC,垂直同步
-UI_SETTINGS_FPS_LIMIT,帧率上限
-UI_SETTINGS_WINDOWED,窗口
-UI_SETTINGS_MAXIMIZED,最大化
-UI_SETTINGS_BORDERLESS,无边框全屏
-UI_SETTINGS_EXCLUSIVE,独占全屏
-UI_SETTINGS_VSYNC_ADAPTIVE,自适应
-UI_SETTINGS_VSYNC_MAILBOX,邮箱
-UI_SETTINGS_UNCAPPED,不限
-UI_SETTINGS_FPS_VALUE,{0} FPS
-UI_SETTINGS_RESOLUTION_VALUE,{0} × {1}
-UI_SETTINGS_WINDOW_FOLLOW_DISPLAY,最大化和全屏时，分辨率跟随显示器。
-UI_SETTINGS_WINDOW_EMBEDDED,编辑器嵌入模式由编辑器控制窗口。独立运行游戏可调整尺寸和全屏。
-UI_SETTINGS_WINDOW_HEADLESS,无头运行时没有可调整的显示窗口。
-UI_SETTINGS_RENDER_SCALE,3D 渲染比例
-UI_SETTINGS_MSAA,多重采样抗锯齿
-UI_SETTINGS_SUN_SHADOWS,日光阴影过滤
-UI_SETTINGS_OCCLUSION,环境光遮蔽
-UI_SETTINGS_FOG,体积雾精度
-UI_SETTINGS_SPRAY,浪花分辨率
-UI_SETTINGS_BEAM,灯塔远光
-UI_SETTINGS_HARD_SHADOWS,硬阴影
-UI_SETTINGS_SHADOW_PERFORMANCE,性能（固定半径）
-UI_SETTINGS_VERY_LOW,极低
-UI_SETTINGS_LOW,低
-UI_SETTINGS_MEDIUM,中
-UI_SETTINGS_HIGH,高
-UI_SETTINGS_VERY_HIGH,极高
-UI_SETTINGS_OFF,关闭
-UI_SETTINGS_ON,开启
-UI_SETTINGS_FULL_RESOLUTION,全分辨率
-UI_SETTINGS_HALF_RESOLUTION,半分辨率
-UI_SETTINGS_ECONOMY,省耗
-UI_SETTINGS_FOG_CUSTOM,自定义（{0} / {1}）
-UI_SETTINGS_PERCENT,{0}%
-UI_SETTINGS_MASTER_GAIN,主音量
-UI_SETTINGS_AMBIENCE_GAIN,环境
-UI_SETTINGS_EFFECTS_GAIN,效果
-UI_SETTINGS_DIALOGUE_GAIN,对白
-UI_SETTINGS_RANGE,动态范围
-UI_SETTINGS_RANGE_NATURAL,自然
-UI_SETTINGS_RANGE_NIGHT,夜间
-UI_SETTINGS_SOUND_CAPTIONS,关键声音字幕
-UI_SETTINGS_MOTION,界面动效
-UI_SETTINGS_STABLE_SUBTITLES,稳定字幕
-UI_SETTINGS_INK_OPACITY,墨幕浓度
-UI_SETTINGS_BUTTON_HINTS,按键提示
-UI_SETTINGS_STEP_PREVIOUS,上一项
-UI_SETTINGS_STEP_NEXT,下一项
-UI_SETTINGS_CHOICE_CONTEXT,{0}，{1}
-UI_SETTINGS_RENDER_SCALE_HELP,调整三维画面的内部像素数量。100% 对应原生分辨率。
-UI_SETTINGS_MSAA_HELP,提高 MSAA 采样数可以让栏杆、灯塔等模型的轮廓更平滑。
-UI_SETTINGS_SUN_SHADOWS_HELP,性能档使用固定半径滤波，减轻太阳移动时的边缘跳动。其他档位调整阴影采样质量。
-UI_SETTINGS_OCCLUSION_HELP,调整岩缝、墙角等接触处的屏幕空间遮蔽采样质量。
-UI_SETTINGS_FOG_HELP,提高雾体网格分辨率可以保留更多灯束和局部雾的细节。
-UI_SETTINGS_SPRAY_HELP,调整岸边浪花和工作艇大水束。半分辨率按场景深度合成，船边接触和细水珠保持清晰。
-UI_SETTINGS_BEAM_HELP,省耗档以四分之一宽高绘制灯塔远光，高档以二分之一宽高绘制。
-UI_SETTINGS_RANGE_HELP,夜间模式减弱突然出现的响声，保留关键操作与对白。
-UI_SETTINGS_SOUND_CAPTIONS_HELP,为重要声音显示提示。能够定位时，标注相对于当前视角的方位。
-UI_SETTINGS_MOTION_HELP,关闭后雾流、升温、过冲和其他装饰动效即时到位。
-UI_SETTINGS_STABLE_SUBTITLES_HELP,保持无线电字幕文字清晰、稳定。
-UI_SETTINGS_BUTTON_HINTS_HELP,显示可用操作的按键提示。
+keys,zh_CN,en
+UI_PAUSED,暂停巡视,Patrol paused
+UI_RESUME,继续巡视,Resume patrol
+UI_SETTINGS,设置,Settings
+UI_SAVE_VOYAGE,保存航程,Save voyage
+UI_RECOVERY,返回安全泊位,Return to safe berth
+UI_DEBUG,调试控制台,Debug console
+UI_CANCEL,取消,Cancel
+UI_CONFIRM_RETURN,返回,Return
+UI_RECOVERY_EXPLAIN,将你和小艇送回最近确认的安全泊位。,Return to the last confirmed safe berth with your launch.
+UI_BOARD,登上甲板,Board the launch
+UI_HELM,驾驶小艇,Take the helm
+UI_STEP_ASHORE,跨回码头,Step ashore
+UI_PUSH_DOOR,推动风门,Push the storm door
+UI_OPERATE_BENCH,操作工位,Operate the workbench
+UI_TAKE_BOAT_HOOK,取下船钩,Take the boat hook
+UI_RETURN_BOAT_HOOK,放回船钩,Return the boat hook
+UI_READ_BUOY_LOCKER,查看浮标储物箱,Inspect the buoy locker
+UI_OPEN_OFFSHORE_CANISTER,打开挂筒,Open the canister
+UI_REPAIR_OFFSHORE_HULL,检查船况,Check the hull
+UI_PRY_RUSTED_BOX,撬开锈箱,Pry open the rusted box
+UI_TAKE_BOX_ITEM,取出物品,Take item
+UI_TAKE_SALVAGE,拾取物资,Pick up salvage
+UI_SALVAGE_FULL,双手和胸前挂钩都已占满,Both hands and chest hooks are full
+UI_SALVAGE_WATER_FULL,胸前挂钩已满，无法捞取物资,Chest hooks are full. Free a hook to retrieve the salvage.
+UI_SALVAGE_DROP_BLOCKED,手边有遮挡，无法放下物资,You cannot put the salvage down here. Something is in the way.
+UI_LISTEN_RADIO,收听无线电,Listen to the radio
+UI_RECORD_RADIO,记录呼号,Record the call sign
+UI_LOGBOOK,值班簿,Logbook
+UI_LOGBOOK_BACK_PAUSE,返回暂停,Back to pause menu
+UI_LOGBOOK_BACK_INDEX,返回目录,Back to entries
+UI_LOGBOOK_EMPTY,暂无值班记录,No log entries yet
+UI_STATION_SEVEN,Station No. 7,Station No. 7
+UI_STATION_SEVEN_FACT_TITLE,已确认第七海事岸台呼号,Station No. 7 call sign confirmed
+UI_STATION_SEVEN_FACT_BODY,WATCH 04 接收到第七海事岸台的例行通联，在值班室记录来讯呼号。,WATCH 04 received a routine transmission from Coast Station No. 7 and recorded its call sign in the watch room.
+UI_FACT_NOTE,[ 04 站记录 · {0} ] {1},[ WATCH 04 · {0} ] {1}
+RADIO_STATION_07_RADIO_CHECK,试音，一、二、三、四。,"Testing, one, two, three, four."
+UI_SETTINGS_TAB_DISPLAY,显示,Display
+UI_SETTINGS_TAB_QUALITY,画质,Graphics
+UI_SETTINGS_TAB_AUDIO,声音,Audio
+UI_SETTINGS_TAB_ACCESSIBILITY,辅助,Accessibility
+UI_SETTINGS_PREVIEW,画质预览,Graphics preview
+UI_SETTINGS_PREVIEW_SITE,岩窗与峰顶灯塔,Rock Window and Summit Lighthouse
+UI_SETTINGS_SHORTCUT,Esc / Start / B  保存并返回,Esc / Start / B  Save and return
+UI_SETTINGS_DONE,完成,Done
+UI_SETTINGS_WINDOW_MODE,窗口模式,Window mode
+UI_SETTINGS_WINDOW_RESOLUTION,窗口分辨率,Window resolution
+UI_SETTINGS_VSYNC,垂直同步,VSync
+UI_SETTINGS_FPS_LIMIT,帧率上限,Frame rate limit
+UI_SETTINGS_WINDOWED,窗口,Windowed
+UI_SETTINGS_MAXIMIZED,最大化,Maximized
+UI_SETTINGS_BORDERLESS,无边框全屏,Borderless
+UI_SETTINGS_EXCLUSIVE,独占全屏,Exclusive fullscreen
+UI_SETTINGS_VSYNC_ADAPTIVE,自适应,Adaptive
+UI_SETTINGS_VSYNC_MAILBOX,邮箱,Mailbox
+UI_SETTINGS_UNCAPPED,不限,Uncapped
+UI_SETTINGS_FPS_VALUE,{0} FPS,{0} FPS
+UI_SETTINGS_RESOLUTION_VALUE,{0} × {1},{0} × {1}
+UI_SETTINGS_WINDOW_FOLLOW_DISPLAY,最大化和全屏时，分辨率跟随显示器。,Maximized and fullscreen modes use the display resolution.
+UI_SETTINGS_WINDOW_EMBEDDED,编辑器嵌入模式由编辑器控制窗口。独立运行游戏可调整尺寸和全屏。,The editor controls the embedded window. Run the game in its own window to change its size or use fullscreen.
+UI_SETTINGS_WINDOW_HEADLESS,无头运行时没有可调整的显示窗口。,Headless mode has no display window to adjust.
+UI_SETTINGS_RENDER_SCALE,3D 渲染比例,3D render scale
+UI_SETTINGS_MSAA,多重采样抗锯齿,Multisample anti-aliasing
+UI_SETTINGS_SUN_SHADOWS,日光阴影过滤,Sun shadow filtering
+UI_SETTINGS_OCCLUSION,环境光遮蔽,Ambient occlusion
+UI_SETTINGS_FOG,体积雾精度,Volumetric fog quality
+UI_SETTINGS_SPRAY,浪花分辨率,Wave spray resolution
+UI_SETTINGS_BEAM,灯塔远光,Distant lighthouse beam
+UI_SETTINGS_HARD_SHADOWS,硬阴影,Hard shadows
+UI_SETTINGS_SHADOW_PERFORMANCE,性能（固定半径）,Performance (fixed radius)
+UI_SETTINGS_VERY_LOW,极低,Very low
+UI_SETTINGS_LOW,低,Low
+UI_SETTINGS_MEDIUM,中,Medium
+UI_SETTINGS_HIGH,高,High
+UI_SETTINGS_VERY_HIGH,极高,Very high
+UI_SETTINGS_OFF,关闭,Off
+UI_SETTINGS_ON,开启,On
+UI_SETTINGS_FULL_RESOLUTION,全分辨率,Full resolution
+UI_SETTINGS_HALF_RESOLUTION,半分辨率,Half resolution
+UI_SETTINGS_ECONOMY,省耗,Economy
+UI_SETTINGS_FOG_CUSTOM,自定义（{0} / {1}）,Custom ({0} / {1})
+UI_SETTINGS_PERCENT,{0}%,{0}%
+UI_SETTINGS_MASTER_GAIN,主音量,Master volume
+UI_SETTINGS_AMBIENCE_GAIN,环境,Ambience
+UI_SETTINGS_EFFECTS_GAIN,效果,Effects
+UI_SETTINGS_DIALOGUE_GAIN,对白,Dialogue
+UI_SETTINGS_RANGE,动态范围,Dynamic range
+UI_SETTINGS_RANGE_NATURAL,自然,Natural
+UI_SETTINGS_RANGE_NIGHT,夜间,Night
+UI_SETTINGS_SOUND_CAPTIONS,关键声音字幕,Sound captions
+UI_SETTINGS_MOTION,界面动效,Interface motion
+UI_SETTINGS_STABLE_SUBTITLES,稳定字幕,Stable subtitles
+UI_SETTINGS_INK_OPACITY,墨幕浓度,Ink backdrop opacity
+UI_SETTINGS_BUTTON_HINTS,按键提示,Button hints
+UI_SETTINGS_STEP_PREVIOUS,上一项,Previous option
+UI_SETTINGS_STEP_NEXT,下一项,Next option
+UI_SETTINGS_CHOICE_CONTEXT,{0}，{1},"{0}, {1}"
+UI_SETTINGS_RENDER_SCALE_HELP,调整三维画面的内部像素数量。100% 对应原生分辨率。,Adjusts the internal resolution of the 3D scene. Use 100% for native resolution.
+UI_SETTINGS_MSAA_HELP,提高 MSAA 采样数可以让栏杆、灯塔等模型的轮廓更平滑。,"More MSAA samples smooth the edges of railings, the lighthouse and other models."
+UI_SETTINGS_SUN_SHADOWS_HELP,性能档使用固定半径滤波，减轻太阳移动时的边缘跳动。其他档位调整阴影采样质量。,Performance mode uses fixed-radius filtering to reduce flicker at shadow edges as the sun moves. Other modes adjust shadow sample quality.
+UI_SETTINGS_OCCLUSION_HELP,调整岩缝、墙角等接触处的屏幕空间遮蔽采样质量。,"Adjusts screen-space shading where surfaces meet, such as rock crevices and wall corners."
+UI_SETTINGS_FOG_HELP,提高雾体网格分辨率可以保留更多灯束和局部雾的细节。,Higher fog resolution shows more detail in light beams and local fog.
+UI_SETTINGS_SPRAY_HELP,调整岸边浪花和工作艇大水束。半分辨率按场景深度合成，船边接触和细水珠保持清晰。,Adjusts spray from the shore and the launch. Half resolution uses scene depth to keep fine spray and edges near the hull clear.
+UI_SETTINGS_BEAM_HELP,省耗档以四分之一宽高绘制灯塔远光，高档以二分之一宽高绘制。,Economy draws the distant beam at quarter width and height. High uses half width and height.
+UI_SETTINGS_RANGE_HELP,夜间模式减弱突然出现的响声，保留关键操作与对白。,Night mode softens sudden loud sounds while keeping key actions and dialogue audible.
+UI_SETTINGS_SOUND_CAPTIONS_HELP,为重要声音显示提示。能够定位时，标注相对于当前视角的方位。,"Shows captions for important sounds, with their direction when available."
+UI_SETTINGS_MOTION_HELP,关闭后雾流、升温、过冲和其他装饰动效即时到位。,"Turn off decorative transitions such as drifting fog, warming effects and overshoot."
+UI_SETTINGS_STABLE_SUBTITLES_HELP,保持无线电字幕文字清晰、稳定。,Keeps radio subtitles clear and steady.
+UI_SETTINGS_BUTTON_HINTS_HELP,显示可用操作的按键提示。,Shows the buttons for available actions.
+UI_STARTUP_TITLE,灯塔守望,Lighthouse Watch
+UI_STARTUP_LOADING,正在载入岛屿…,Loading the island…
+UI_STARTUP_ASSEMBLING,正在准备巡视现场…,Preparing the patrol…
+UI_STARTUP_DRAWING,正在准备巡视画面…,Preparing the patrol view…
+UI_STARTUP_SETUP,首次游玩设置,First-run setup
+UI_STARTUP_SETUP_HELP,这些选项可随时在设置中调整。,You can change these options in Settings.
+UI_STARTUP_SOUND_CAPTIONS,关键声音字幕,Essential sound captions
+UI_STARTUP_SKIP,跳过设置,Skip setup
+UI_STARTUP_CONTINUE,继续,Continue
+UI_STARTUP_SAVE_FAILED,无法保存设置。可以重试或跳过设置继续。,Couldn't save settings. Retry or skip setup to continue.
+UI_LANGUAGE_CHINESE,简体中文,简体中文
+UI_LANGUAGE_ENGLISH,English,English
+UI_SETTINGS_TAB_CONTROLS,操作,Controls
+UI_SETTINGS_UI_LANGUAGE,界面语言,Language
+UI_SETTINGS_TEXT_SIZE,界面文字大小,Interface text size
+UI_SETTINGS_REDUCED_MOTION,减少镜头动态,Reduce camera motion
+UI_SETTINGS_REDUCED_MOTION_HELP,稳定驾驶视线，关闭步态摆动，并减弱镜头水膜与震动。,"Steadies the helm view, removes walking bob and softens lens water and impacts."
+UI_SETTINGS_VERTICAL_FOV,垂直视野,Vertical field of view
+UI_SETTINGS_CENTER_POINT,中心点,Center dot
+UI_SETTINGS_REDUCE_FLASHES,减弱闪光,Reduce flashes
+UI_SETTINGS_CAPTION_SIZE,字幕大小,Caption size
+UI_SETTINGS_CAPTION_BACKGROUND,字幕背景,Caption background
+UI_SETTINGS_CAPTION_SPEAKERS,字幕说话人,Caption speakers
+UI_SETTINGS_CAPTION_DIRECTIONS,声音方位,Sound directions
+UI_SETTINGS_ESSENTIAL_CAPTIONS,仅关键声音,Essential sounds only
+UI_SETTINGS_ESSENTIAL_CAPTIONS_HELP,启用声音字幕后，仅提示警告、交互与对白。,"When sound captions are enabled, show warnings, interactions and dialogue."
+UI_CAPTION_FORWARD,前方,Ahead
+UI_CAPTION_FORWARD_RIGHT,右前方,Ahead right
+UI_CAPTION_RIGHT,右侧,Right
+UI_CAPTION_BACK_RIGHT,右后方,Behind right
+UI_CAPTION_BACK,后方,Behind
+UI_CAPTION_BACK_LEFT,左后方,Behind left
+UI_CAPTION_LEFT,左侧,Left
+UI_CAPTION_FORWARD_LEFT,左前方,Ahead left
+UI_CAPTION_NEAR_THUNDER,［近处雷鸣］,[Nearby thunder]
+UI_CAPTION_NAV_BELL,［航标钟］,[Navigation bell]
+UI_CAPTION_VENT,［礁洞深处传来低鸣］,[Rumble inside the reef vent]
+UI_CAPTION_SHOAL_BELL,［险区雾钟］,[Shoal fog bell]
+UI_CAPTION_HYDROPHONE_WHALE,［水听器：鲸鸣］,[Hydrophone: whale call]
+UI_CAPTION_WHALE_BLOW,［远处鲸鱼喷气］,[Distant whale blow]
+UI_CAPTION_EQUIPMENT_RESPONSE,［设备响应］,[Equipment responds]
+UI_CAPTION_BOX_OPENED,［锈箱撬开］,[Rusted box opens]
+UI_CAPTION_HANDS_FULL,［双手和胸前挂钩都已占满］,[Both hands and chest hooks are full]
+UI_HANDS_HOOKS_FULL,双手和胸前挂钩都已占满,Both hands and chest hooks are full
+UI_CAPTION_SURF_ROCK,礁石拍浪,Waves on rocks
+UI_CAPTION_SURF_HEAVY,大浪拍击礁石,Heavy surf strikes the rocks
+UI_CAPTION_SURF_BEACH,海浪漫过沙砾,Waves wash over the gravel
+UI_CAPTION_SURF_PILE,浪打木桩,Waves strike the pilings
+UI_CAPTION_RADIO_SAMPLE,［无线电］试试这个。,[Radio] Try this.
+UI_CAPTION_RADIO_BROKEN,［断续的无线电试音］,[Broken radio check]
+UI_CAPTION_RADIO_STATIC,［无线电杂音］,[Radio static]
+UI_CAPTION_RADIO_STATIC_RISE,［无线电沙声增强］,[Radio static rises]
+UI_CAPTION_SUPPLY_CRATE_BROKEN,木箱碎裂,Wooden crate splinters
+UI_SAVE_AND_EXIT,保存并退出,Save and exit
+UI_EXIT_WITHOUT_SAVING,不保存并退出,Exit without saving
+UI_RETRY_VOYAGE_SAVE,重试保存,Retry save
+UI_VOYAGE_SAVE_WAIT,航程正在等待落位。重试可在落位后保存。,The voyage is waiting for a safe placement. Retry to finish placement before saving.
+UI_VOYAGE_SAVE_WAITING,正在等待航程落位…,Waiting for the voyage to settle…
+UI_VOYAGE_SAVE_FAILED,无法保存航程。原有存档已保留。,The voyage could not be saved. Your existing save is preserved.
+UI_VOYAGE_SAVE_FUTURE,航程存档来自更高版本，原文件已保留。,This save was created by a newer version. The original file is preserved.
+UI_VOYAGE_SAVE_OVERSIZED,航程存档超过读取上限，原文件已保留。,This save exceeds the read limit. The original file is preserved.
+UI_PUNCH_SAVE_CLOCK,打卡保存,Punch a save card
+UI_SAVE_CARDS_EMPTY,没有可用的存档卡。,No save cards left.
+UI_SAVE_CARDS_REMAINING,存档卡剩余 {0} 张,Save cards remaining: {0}
+UI_SAVE_CARD_PUNCHED,航程已保存，剩余 {0} 张存档卡。,Voyage saved. Cards remaining: {0}.
+UI_TAKE_SUPPLY_DROP,收取补给,Take supply
+UI_VOYAGE_CORRUPT_SAVE,无法读取航程存档，已从主岛开始,Could not read the voyage save. Started at the home island.
+UI_VOYAGE_SAVED,航程已保存,Voyage saved.
+UI_VOYAGE_RETRY_BERTH,{0}  ·  可在菜单重试返回安全泊位,{0}  ·  Retry returning to berth from the menu.
+UI_VOYAGE_LOADING_LANDING,正在载入巡视区域…,Loading the patrol area…
+UI_VOYAGE_BERTH_BLOCKED,安全泊位的落脚处受阻,The landing at the safe berth is blocked.
+UI_VOYAGE_BERTH_CANCELLED,已取消返回安全泊位,Return to berth cancelled.
+UI_VOYAGE_RESUME_WAIT,已暂停续航，存档仍在等待落位,Resuming is paused while the saved position is prepared.
+UI_VOYAGE_BERTH_RETURNED,已返回安全泊位,Returned to the safe berth.
+UI_VOYAGE_BERTH_RESUMED,已在安全泊位继续航程,Voyage resumed at the safe berth.
+UI_VOYAGE_RESUMED_BACKUP,已读取上一份有效的航程存档,Resumed the last readable voyage save.
+UI_VOYAGE_RESUMED,航程已继续,Voyage resumed.
+UI_VOYAGE_BERTH_CLEAR_OBSTRUCTION,安全泊位的落脚处受阻，请移开障碍后重试,The safe berth is blocked. Clear the obstruction and try again.
+UI_VOYAGE_QUAY_BLOCKED,码头落脚处受阻,The landing on the quay is blocked.
+UI_VOYAGE_DECK_BLOCKED,甲板落脚处受阻,The landing on deck is blocked.
+UI_VOYAGE_ANCHOR_LOWERED,已下锚,Anchor lowered.
+UI_VOYAGE_ANCHOR_RAISED,已起锚,Anchor raised.
+UI_VOYAGE_ANCHOR_UNAVAILABLE,无法下锚。请解缆、降速并选择合适水深及回转空间。,Cannot anchor. Untie the boat and slow down where the depth and clearance allow it.
+UI_VOYAGE_UNTIED,已解缆,Moored line released.
+UI_VOYAGE_TIE_UNAVAILABLE,系缆前请起锚并低速驶近泊位,Raise the anchor and approach the berth slowly to tie up.
+UI_VOYAGE_TIED,已系缆  ·  更新安全泊位,Tied up  ·  Safe berth updated.
+UI_VOYAGE_DESTINATION,目标岛 {0},Destination {0}
+UI_VOYAGE_SOUNDING,回声测深  ·  水深 {0:F1} 米,Echo sounder  ·  Depth {0:F1} m

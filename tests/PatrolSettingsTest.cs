@@ -20,9 +20,46 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     {
         if (Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--native-window"))
             await CheckNativeWindow();
+        else if (Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--native-trial"))
+            await CheckDisplayTrial();
         else
             await CheckPatrolSettings();
         Quit();
+    }
+
+    private async Task CheckDisplayTrial()
+    {
+        Require(DisplayServer.GetName() != "headless" && !Engine.IsEmbeddedInEditor(), "Display trials need a native window.");
+        string path = ProjectSettings.GlobalizePath($"user://watcher-display-{Guid.NewGuid():N}.cfg");
+        try
+        {
+            await LoadGame(path, streamRegions: true);
+            OpenPage(SettingsPanel.Page.Display);
+            var original = Root.Size;
+            ChangeWindowSize();
+            var dialog = _panel.GetNode<ConfirmationDialog>("DisplayConfirmation");
+            Require(dialog.Visible && !File.Exists(path), "Unconfirmed display trial was not isolated from disk.");
+            await ToSignal(CreateTimer(16, processAlways: true, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
+            await WaitWindow(() => Root.Size == original, "roll back the unconfirmed resolution");
+            Require(!dialog.Visible && !File.Exists(path), "Display trial timeout created a settings file.");
+            ChangeWindowSize();
+            await WaitWindow(() => Root.Size != original, "apply the trial size");
+            dialog.GetOkButton().EmitSignal(BaseButton.SignalName.Pressed);
+            Require(File.Exists(path), "Confirmed display trial was not persisted.");
+            var confirmed = Root.Size;
+            _panel.Cancel();
+            Require(Root.Size == confirmed, "Cancel discarded independently confirmed display options.");
+            GD.Print("Display trials timed out safely and kept only explicitly accepted sizes.");
+        }
+        finally { File.Delete(path); }
+    }
+
+    private void ChangeWindowSize()
+    {
+        var resolution = _panel.GetPage<DisplaySettingsPage>(SettingsPanel.Page.Display).GetNode<SettingsChoice>("%Resolution");
+        var button = resolution.GetNode<Button>(resolution.SelectedIndex > 0 ? "Previous" : "Next");
+        Require(!button.Disabled, "The resolution has no alternate choice.");
+        button.EmitSignal(BaseButton.SignalName.Pressed);
     }
 
     private async Task CheckPatrolSettings()
@@ -31,6 +68,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         var originalAudio = AudioPreferences.Current;
         try
         {
+            CheckSettingsStorage(configPath + ".recovery");
             await LoadGame(configPath);
             await CheckPreviewAndPersistence(configPath);
         }
@@ -38,8 +76,48 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         {
             AudioPreferences.Apply(originalAudio);
             File.Delete(configPath);
+            File.Delete(configPath + ".bak");
         }
         GD.Print("Patrol settings input, preview budget, cancel and persistence checks passed.");
+    }
+
+    private static void CheckSettingsStorage(string path)
+    {
+        try
+        {
+            using var stored = new ConfigFile();
+            stored.SetValue("other_category", "explicit_value", 1);
+            SettingsStorage.Save(path, stored);
+            stored.SetValue("other_category", "explicit_value", 2);
+            SettingsStorage.Save(path, stored);
+            stored.SetValue("settings", "schema_version", -1);
+            Require(stored.Save(path) == Error.Ok, "Could not seed invalid settings version.");
+            using var recovered = SettingsStorage.Load(path, out bool usedBackup);
+            Require(usedBackup && recovered.GetValue("other_category", "explicit_value").AsInt32() == 1,
+                "Invalid settings did not load the last readable backup.");
+            SettingsStorage.Save(path, recovered, preserveBackup: true);
+            stored.SetValue("settings", "schema_version", int.MaxValue);
+            Require(stored.Save(path) == Error.Ok, "Could not seed future settings version.");
+            RequireFutureVersionProtected(path, recovered);
+        }
+        finally
+        {
+            string directory = Path.GetDirectoryName(path);
+            foreach (var file in Directory.EnumerateFiles(directory, Path.GetFileName(path) + "*")) File.Delete(file);
+        }
+    }
+
+    private static void RequireFutureVersionProtected(string path, ConfigFile candidate)
+    {
+        try { SettingsStorage.Save(path, candidate); }
+        catch (IOException)
+        {
+            using var future = new ConfigFile();
+            Require(future.Load(path) == Error.Ok && future.GetValue("settings", "schema_version").AsInt32() == int.MaxValue,
+                "Saving settings modified a protected future version.");
+            return;
+        }
+        throw new InvalidOperationException("Saving settings accepted a protected future version.");
     }
 
     private async Task CheckPreviewAndPersistence(string configPath)
@@ -52,7 +130,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         CheckSunShadowSaveAndReload(configPath);
         SeedOtherCategory(configPath);
         CheckReload(configPath, original, original, Surf.SprayResolution.Full);
-        float saved = SaveWithEscape(configPath);
+        float saved = SaveAfterReturnPrompt(configPath);
         CheckReload(configPath, original, saved, Surf.SprayResolution.Half);
         float completed = SaveWithDone();
         CheckReload(configPath, saved, completed, Surf.SprayResolution.Full);
@@ -186,12 +264,13 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         Require(condition(), $"Could not {operation}. Window mode {Root.Mode}, size {Root.Size}.");
     }
 
-    private async Task LoadGame(string path)
+    private async Task LoadGame(string path, bool streamRegions = false)
     {
         _game = GD.Load<PackedScene>(PlayerPatrol.GameScene).Instantiate<Main>();
         _game.DebugToolsEnabled = false;
         _game.EnableVoyage = false;
         _game.SuspendOnFocusLoss = false;
+        _game.StreamStationRegions = streamRegions;
         _panel = _game.GetNode<SettingsPanel>("SettingsPanel");
         _panel.ConfigPath = path;
         Root.AddChild(_game);
@@ -259,7 +338,9 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         var next = scale.GetNode<Button>(scale.SelectedIndex == 0 ? "Next" : "Previous");
         next.GrabFocus();
         Press(Key.Enter);
-        Require(!Mathf.IsEqualApprox(Root.Scaling3DScale, previous), "Changing render scale did not update the game.");
+        Require(Mathf.IsEqualApprox(Root.Scaling3DScale, previous), "Editing render scale bypassed the preview button.");
+        TryQuality();
+        Require(!Mathf.IsEqualApprox(Root.Scaling3DScale, previous), "Trying render scale did not update the game.");
         Require(Mathf.IsEqualApprox(_preview.Scaling3DScale, Root.Scaling3DScale),
             "The fixed preview must render at the selected scale.");
         return Root.Scaling3DScale;
@@ -270,6 +351,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         var choice = Quality.GetNode<SettingsChoice>("%ShoreSpray");
         Require(choice.SelectedIndex == (int)_panel.Shore.Resolution, "The quality page shows a stale spray setting.");
         choice.GetNode<Button>($"Choice{(int)resolution}").EmitSignal(BaseButton.SignalName.Pressed);
+        TryQuality();
         Require(_panel.Shore.Resolution == resolution, "Changing spray resolution did not update the patrol view.");
     }
 
@@ -279,8 +361,10 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         var next = shadows.GetNode<Button>("Next");
         int remaining = shadows.OptionCount - 1 - shadows.SelectedIndex;
         for (int step = 0; step < remaining; step++) next.EmitSignal(BaseButton.SignalName.Pressed);
-        Require(shadows.GetNode<Label>("Value").Text == "性能（固定半径）", "The shadow selector lost its localized performance option.");
-        CheckSunShadows(SolarShadowMode.FixedRadius, ShadowFilter.SoftHigh, (0f, 2f));
+        Require(shadows.GetNode<Label>("Value").Text == UiText.Label("UI_SETTINGS_SHADOW_PERFORMANCE"),
+            "The shadow selector lost its localized performance option.");
+        TryQuality();
+        CheckSunShadows(SolarShadowMode.FixedRadius, RenderQuality.FixedRadiusFilter, (0f, 2f));
     }
 
     private (float Angle, float Blur) SunShadowParameters
@@ -332,6 +416,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     {
         var control = Quality.GetNode<SettingsChoice>("%OffshoreBeam");
         control.GetNode<Button>($"Choice{option}").EmitSignal(BaseButton.SignalName.Pressed);
+        TryQuality();
         Require(_panel.Beacon.OffshoreQuality == quality, "The quality preview did not update the beacon.");
     }
 
@@ -376,6 +461,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         var aa = Quality.GetNode<SettingsChoice>("%Msaa");
         int sampling = aa.SelectedIndex == 0 ? 1 : 0;
         aa.GetNode<Button>($"Choice{sampling}").EmitSignal(BaseButton.SignalName.Pressed);
+        TryQuality();
         Require(Engine.MaxFps == cap && (int)Root.Msaa3D == sampling && _preview.Msaa3D == Root.Msaa3D,
             "Switching tabs lost the FPS cap or failed to update preview antialiasing.");
     }
@@ -401,6 +487,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     {
         var page = OpenAudioPage();
         PressJoypad(JoyButton.Start);
+        ConfirmReturn();
         CheckBackAtMenu();
         using var stored = new ConfigFile();
         Require(stored.Load(path) == Error.Ok && stored.GetValue("other_category", "kept", false).AsBool(),
@@ -443,10 +530,11 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     {
         EditAccessibility();
         PressJoypad(JoyButton.B);
+        ConfirmReturn();
         CheckBackAtMenu();
         using var stored = new ConfigFile();
         Require(stored.Load(path) == Error.Ok && UiPreferences.Read(stored) == AccessibleUi,
-            "Closing with B did not save the accessibility preferences.");
+            "Confirming return with the controller did not save accessibility preferences.");
         Require(stored.GetValue("other_category", "kept", false).AsBool(),
             "The accessibility settings overwrote another config section.");
         var fresh = CreateSettings(path);
@@ -502,8 +590,8 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         {
             Engine.MaxFps = externalFps;
             ChoosePointAndClick();
-            Require(_game.Player.HookControlMode == ChestHookControlMode.PointAndClick && Engine.MaxFps == externalFps,
-                "The 操作 page did not preview just the hook mode.");
+            Require(_game.Player.HookControlMode == ChestHookControlMode.HoldToSelect && Engine.MaxFps == externalFps,
+                "Editing draft controls changed the active hook mode or live frame cap.");
             _panel.Cancel();
             CheckBackAtMenu();
             Require(_game.Player.HookControlMode == ChestHookControlMode.HoldToSelect && !File.Exists(path) && Engine.MaxFps == externalFps,
@@ -585,17 +673,27 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         finally { captions.Free(); }
     }
 
-    private float SaveWithEscape(string path)
+    private void TryQuality() => Quality.GetNode<Button>("%TryQuality").EmitSignal(BaseButton.SignalName.Pressed);
+
+    private float SaveAfterReturnPrompt(string path)
     {
         OpenQualityPage();
         ChangeBeam(LighthouseBeacon.BeamQuality.Economy, 1);
         float saved = ChangeRenderScale();
         ChangeShoreSpray(Surf.SprayResolution.Half);
         Escape();
+        ConfirmReturn();
         CheckBackAtMenu();
         Require(File.Exists(path) && Mathf.IsEqualApprox(Root.Scaling3DScale, saved),
-            "Esc must save and retain the edited graphics settings.");
+            "Explicit confirmation did not save and retain the edited graphics settings.");
         return saved;
+    }
+
+    private void ConfirmReturn()
+    {
+        var confirm = _panel.GetNode<ConfirmationDialog>("ReturnConfirmation");
+        Require(confirm.Visible && _panel.Visible, "Returning must ask before saving edited settings.");
+        confirm.GetOkButton().EmitSignal(BaseButton.SignalName.Pressed);
     }
 
     private float SaveWithDone()

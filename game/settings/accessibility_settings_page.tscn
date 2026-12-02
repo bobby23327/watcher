@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://game/settings/AccessibilitySettingsPage.cs" id="page"]
+[ext_resource type="Script" path="res://game/settings/SettingsChoice.cs" id="choice"]
 
 [node name="Accessibility" type="GridContainer"]
 size_flags_horizontal = 3
@@ -9,6 +10,148 @@ theme_override_constants/h_separation = 24
 theme_override_constants/v_separation = 14
 columns = 2
 script = ExtResource("page")
+
+[node name="LanguageLabel" type="Label" parent="."]
+text = "UI_SETTINGS_UI_LANGUAGE"
+
+[node name="Language" type="HBoxContainer" parent="."]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+accessibility_name = "UI_SETTINGS_UI_LANGUAGE"
+script = ExtResource("choice")
+UseStepper = true
+
+[node name="TextScaleLabel" type="Label" parent="."]
+text = "UI_SETTINGS_TEXT_SIZE"
+
+[node name="TextScaleRow" type="HBoxContainer" parent="."]
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="TextScale" type="HSlider" parent="TextScaleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 36)
+size_flags_horizontal = 3
+accessibility_name = "UI_SETTINGS_TEXT_SIZE"
+
+[node name="TextScaleValue" type="Label" parent="TextScaleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(56, 0)
+theme_type_variation = &"SeaInkTelemetry"
+horizontal_alignment = 2
+
+[node name="ReducedMotionLabel" type="Label" parent="."]
+text = "UI_SETTINGS_REDUCED_MOTION"
+
+[node name="ReducedMotion" type="CheckButton" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 36)
+size_flags_horizontal = 8
+accessibility_name = "UI_SETTINGS_REDUCED_MOTION"
+tooltip_text = "UI_SETTINGS_REDUCED_MOTION_HELP"
+
+[node name="VerticalFovLabel" type="Label" parent="."]
+text = "UI_SETTINGS_VERTICAL_FOV"
+
+[node name="VerticalFovRow" type="HBoxContainer" parent="."]
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="VerticalFov" type="HSlider" parent="VerticalFovRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 36)
+size_flags_horizontal = 3
+accessibility_name = "UI_SETTINGS_VERTICAL_FOV"
+
+[node name="VerticalFovValue" type="Label" parent="VerticalFovRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(56, 0)
+theme_type_variation = &"SeaInkTelemetry"
+horizontal_alignment = 2
+
+[node name="CenterPointLabel" type="Label" parent="."]
+text = "UI_SETTINGS_CENTER_POINT"
+
+[node name="CenterPoint" type="CheckButton" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 36)
+size_flags_horizontal = 8
+accessibility_name = "UI_SETTINGS_CENTER_POINT"
+
+[node name="ReduceFlashesLabel" type="Label" parent="."]
+text = "UI_SETTINGS_REDUCE_FLASHES"
+
+[node name="ReduceFlashes" type="CheckButton" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 36)
+size_flags_horizontal = 8
+accessibility_name = "UI_SETTINGS_REDUCE_FLASHES"
+
+[node name="CaptionScaleLabel" type="Label" parent="."]
+text = "UI_SETTINGS_CAPTION_SIZE"
+
+[node name="CaptionScaleRow" type="HBoxContainer" parent="."]
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="CaptionScale" type="HSlider" parent="CaptionScaleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 36)
+size_flags_horizontal = 3
+accessibility_name = "UI_SETTINGS_CAPTION_SIZE"
+
+[node name="CaptionScaleValue" type="Label" parent="CaptionScaleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(56, 0)
+theme_type_variation = &"SeaInkTelemetry"
+horizontal_alignment = 2
+
+[node name="CaptionBackgroundLabel" type="Label" parent="."]
+text = "UI_SETTINGS_CAPTION_BACKGROUND"
+
+[node name="CaptionBackgroundRow" type="HBoxContainer" parent="."]
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="CaptionBackground" type="HSlider" parent="CaptionBackgroundRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 36)
+size_flags_horizontal = 3
+accessibility_name = "UI_SETTINGS_CAPTION_BACKGROUND"
+
+[node name="CaptionBackgroundValue" type="Label" parent="CaptionBackgroundRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(56, 0)
+theme_type_variation = &"SeaInkTelemetry"
+horizontal_alignment = 2
+
+[node name="CaptionSpeakersLabel" type="Label" parent="."]
+text = "UI_SETTINGS_CAPTION_SPEAKERS"
+
+[node name="CaptionSpeakers" type="CheckButton" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 36)
+size_flags_horizontal = 8
+accessibility_name = "UI_SETTINGS_CAPTION_SPEAKERS"
+
+[node name="CaptionDirectionsLabel" type="Label" parent="."]
+text = "UI_SETTINGS_CAPTION_DIRECTIONS"
+
+[node name="CaptionDirections" type="CheckButton" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 36)
+size_flags_horizontal = 8
+accessibility_name = "UI_SETTINGS_CAPTION_DIRECTIONS"
+
+[node name="EssentialCaptionsLabel" type="Label" parent="."]
+text = "UI_SETTINGS_ESSENTIAL_CAPTIONS"
+
+[node name="EssentialCaptions" type="CheckButton" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(48, 36)
+size_flags_horizontal = 8
+accessibility_name = "UI_SETTINGS_ESSENTIAL_CAPTIONS"
+tooltip_text = "UI_SETTINGS_ESSENTIAL_CAPTIONS_HELP"
 
 [node name="MotionLabel" type="Label" parent="."]
 text = "UI_SETTINGS_MOTION"

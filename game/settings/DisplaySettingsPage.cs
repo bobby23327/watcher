@@ -1,16 +1,15 @@
 using Godot;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 
 public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
 {
     public event Action Edited;
 
-    private const string Section = "display";
-    private const string WindowModeKey = "window_mode";
-    private const string WindowSizeKey = "window_size";
+    internal const string Section = "display";
+    internal const string WindowModeKey = "window_mode";
+    internal const string WindowSizeKey = "window_size";
     private const string VsyncKey = "vsync";
     private const string FpsLimitKey = "fps_limit";
     private static readonly Window.ModeEnum[] ModeOptions =
@@ -24,7 +23,15 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
         new(1440, 900), new(1600, 900), new(1920, 1080), new(1920, 1200),
         new(2560, 1440), new(2560, 1600), new(3440, 1440), new(3840, 2160)
     };
-    private static readonly int[] FpsLimits = { 0, 30, 60, 75, 90, 120, 144, 165, 240 };
+    private static readonly int[] FpsLimits = { 0, 30, 40, 60, 75, 90, 120, 144, 165, 240 };
+    private static readonly SettingField<int> WindowMode = new(Section, WindowModeKey, value => value,
+        Integer, value => Array.IndexOf(ModeOptions, (Window.ModeEnum)value) >= 0);
+    private static readonly SettingField<Vector2I> WindowSize = new(Section, WindowSizeKey, value => value,
+        value => value.AsVector2I(), value => value.X > 0 && value.Y > 0);
+    private static readonly SettingField<int> Vsync = new(Section, VsyncKey, value => value,
+        Integer, value => Array.IndexOf(SyncOptions, (DisplayServer.VSyncMode)value) >= 0);
+    private static readonly SettingField<int> FrameLimit = new(Section, FpsLimitKey, value => value,
+        Integer, value => value >= 0);
 
     private SettingsChoice _mode, _resolution, _vsync, _fpsLimit;
     private Label _windowHint;
@@ -34,7 +41,7 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     private int[] _limits;
 
     private bool HasDisplay => DisplayServer.GetName() != "headless";
-    private bool HasNativeWindow => HasDisplay && !Engine.IsEmbeddedInEditor();
+    internal bool HasNativeWindow => HasDisplay && !Engine.IsEmbeddedInEditor();
 
     public override void _EnterTree()
     {
@@ -67,22 +74,15 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     {
         CaptureWindow(state);
         if (HasDisplay)
-            state.SetValue(Section, VsyncKey, (int)DisplayServer.WindowGetVsyncMode(GetWindow().GetWindowId()));
-        state.SetValue(Section, FpsLimitKey, Engine.MaxFps);
+            Vsync.Write(state, (int)DisplayServer.WindowGetVsyncMode(GetWindow().GetWindowId()));
+        FrameLimit.Write(state, Engine.MaxFps);
     }
 
-    private void CaptureWindow(ConfigFile state)
+    internal void CaptureWindow(ConfigFile state)
     {
         if (!HasNativeWindow) return;
-        state.SetValue(Section, WindowModeKey, (int)CurrentMode());
-        state.SetValue(Section, WindowSizeKey, CurrentWindowedSize());
-    }
-
-    internal void Persist(ConfigFile state)
-    {
-        Write(state);
-        // The native window can change while another settings page has focus.
-        CaptureWindow(state);
+        WindowMode.Write(state, (int)CurrentMode());
+        WindowSize.Write(state, CurrentWindowedSize());
     }
 
     public void Edit(ConfigFile state)
@@ -102,30 +102,89 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     {
         if (HasNativeWindow)
         {
-            state.SetValue(Section, WindowModeKey, (int)ModeOptions[_mode.SelectedIndex]);
-            state.SetValue(Section, WindowSizeKey, _resolutions[_resolution.SelectedIndex]);
+            WindowMode.Write(state, (int)ModeOptions[_mode.SelectedIndex]);
+            WindowSize.Write(state, _resolutions[_resolution.SelectedIndex]);
         }
         if (HasDisplay)
-            state.SetValue(Section, VsyncKey, (int)SyncOptions[_vsync.SelectedIndex]);
-        state.SetValue(Section, FpsLimitKey, _limits[_fpsLimit.SelectedIndex]);
+            Vsync.Write(state, (int)SyncOptions[_vsync.SelectedIndex]);
+        FrameLimit.Write(state, _limits[_fpsLimit.SelectedIndex]);
     }
+
+    public void Validate(ConfigFile state) => _ = Read(state);
 
     public void Apply(ConfigFile state)
     {
+        ApplySafeOptions(state);
+        ApplyWindowOptions(state);
+    }
+
+    internal void ApplySafeOptions(ConfigFile state, ConfigFile previous = null)
+    {
         var settings = Read(state);
-        if (HasDisplay && state.HasSectionKey(Section, VsyncKey))
+        if (HasDisplay && HasChange(state, previous, VsyncKey))
         {
             int id = GetWindow().GetWindowId();
             if (DisplayServer.WindowGetVsyncMode(id) != settings.Vsync)
                 DisplayServer.WindowSetVsyncMode(settings.Vsync, id);
         }
-        if (Engine.MaxFps != settings.Fps)
+        if (HasChange(state, previous, FpsLimitKey) && Engine.MaxFps != settings.Fps)
             Engine.MaxFps = settings.Fps;
-        if (HasNativeWindow &&
-            (state.HasSectionKey(Section, WindowModeKey) || state.HasSectionKey(Section, WindowSizeKey)))
+    }
+
+    private static bool HasChange(ConfigFile state, ConfigFile previous, string key) =>
+        state.HasSectionKey(Section, key) && (previous == null || !SettingsValues.MatchesKey(state, previous, Section, key));
+
+    internal bool HasWindowChange(ConfigFile draft, ConfigFile baseline) => HasNativeWindow &&
+        (!SettingsValues.MatchesKey(draft, baseline, Section, WindowModeKey) ||
+         !SettingsValues.MatchesKey(draft, baseline, Section, WindowSizeKey));
+
+    internal static void CopyWindowOptions(ConfigFile source, ConfigFile target)
+    {
+        foreach (var key in new[] { WindowModeKey, WindowSizeKey })
+            if (source.HasSectionKey(Section, key))
+                target.SetValue(Section, key, source.GetValue(Section, key));
+    }
+
+    internal void ApplyWindowOptions(ConfigFile state)
+    {
+        if (!HasNativeWindow ||
+            !(state.HasSectionKey(Section, WindowModeKey) || state.HasSectionKey(Section, WindowSizeKey))) return;
+        var settings = Read(state);
+        ApplyWindow(settings.Mode, settings.WindowSize);
+    }
+
+    internal bool WindowMatches(ConfigFile state)
+    {
+        var settings = Read(state);
+        return _nativeWindow.Mode == settings.Mode && (settings.Mode != Window.ModeEnum.Windowed ||
+            _nativeWindow.Size == ConstrainWindowSize(settings.WindowSize));
+    }
+
+    internal Rect2I ScreenBounds
+    {
+        get
         {
-            ApplyWindow(settings.Mode, settings.WindowSize);
+            int screen = _nativeWindow.CurrentScreen;
+            return new(DisplayServer.ScreenGetPosition(screen), DisplayServer.ScreenGetSize(screen));
         }
+    }
+    internal Vector2I WindowPosition => _nativeWindow.Position;
+
+    internal void RestoreWindow(ConfigFile baseline, Rect2I screenBounds, Vector2I position)
+    {
+        if (ScreenBounds == screenBounds)
+        {
+            ApplyWindowOptions(baseline);
+            if (_nativeWindow.Mode == Window.ModeEnum.Windowed)
+            {
+                _nativeWindow.Position = position;
+                ResizeWindowedClient(_nativeWindow, _nativeWindow.Size);
+            }
+            return;
+        }
+        _nativeWindow.Mode = Window.ModeEnum.Windowed;
+        _nativeWindow.CurrentScreen = DisplayServer.GetPrimaryScreen();
+        ResizeWindowedClient(_nativeWindow, new Vector2I(ProjectWindowDimension("width"), ProjectWindowDimension("height")));
     }
 
     private void UpdateWindowControls()
@@ -217,7 +276,7 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
 
     private void ResizeWindowedClient(Window window, Vector2I size)
     {
-        window.Size = size.Min(UsableClientSize()).Max(Vector2I.One);
+        window.Size = ConstrainWindowSize(size);
         var workArea = DisplayServer.ScreenGetUsableRect(window.CurrentScreen);
         var frameOffset = window.Position - window.GetPositionWithDecorations();
         var lastCorner = workArea.End - window.GetSizeWithDecorations();
@@ -229,26 +288,15 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     private readonly record struct DisplayOptions(Window.ModeEnum Mode, Vector2I WindowSize,
         DisplayServer.VSyncMode Vsync, int Fps);
 
+    private Vector2I ConstrainWindowSize(Vector2I size) => size.Min(UsableClientSize()).Max(Vector2I.One);
+
     private DisplayOptions Read(ConfigFile state)
     {
-        var mode = (Window.ModeEnum)ReadInteger(state, WindowModeKey, (int)CurrentMode());
-        if (!Enum.IsDefined(mode) || mode == Window.ModeEnum.Minimized)
-            throw new InvalidDataException($"Invalid display/{WindowModeKey}: {mode}.");
-        Variant size = state.GetValue(Section, WindowSizeKey, CurrentWindowedSize());
-        if (size.VariantType != Variant.Type.Vector2I || size.AsVector2I().X < 1 || size.AsVector2I().Y < 1)
-            throw new InvalidDataException($"Invalid display/{WindowSizeKey}: {size}.");
         var currentSync = HasDisplay ? DisplayServer.WindowGetVsyncMode(GetWindow().GetWindowId()) : DisplayServer.VSyncMode.Disabled;
-        var sync = (DisplayServer.VSyncMode)ReadInteger(state, VsyncKey, (int)currentSync);
-        if (!Enum.IsDefined(sync))
-            throw new InvalidDataException($"Invalid display/{VsyncKey}: {sync}.");
-        return new(mode, size.AsVector2I(), sync, ReadInteger(state, FpsLimitKey, Engine.MaxFps));
+        return new((Window.ModeEnum)WindowMode.Read(state, (int)CurrentMode()),
+            WindowSize.Read(state, CurrentWindowedSize()), (DisplayServer.VSyncMode)Vsync.Read(state, (int)currentSync),
+            FrameLimit.Read(state, Engine.MaxFps));
     }
 
-    private static int ReadInteger(ConfigFile state, string key, int fallback)
-    {
-        Variant value = state.GetValue(Section, key, fallback);
-        if (value.VariantType != Variant.Type.Int || value.AsInt64() is < 0 or > int.MaxValue)
-            throw new InvalidDataException($"Invalid display/{key}: {value}.");
-        return value.AsInt32();
-    }
+    private static int Integer(Variant value) => value.AsInt64() is >= 0 and <= int.MaxValue ? value.AsInt32() : -1;
 }

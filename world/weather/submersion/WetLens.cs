@@ -5,6 +5,7 @@ public partial class WetLens : CanvasLayer
 {
     internal const float MeniscusMarginMeters = 0.012f;
     private const float GrazingPlungeSeconds = 0.28f, FullPlungeSeconds = 0.82f;
+    private const float ReducedWaterDistortion = 0.20f;
     private ShaderMaterial _glass;
     private LensHistory _history;
     private Vector4 _depths;
@@ -15,6 +16,9 @@ public partial class WetLens : CanvasLayer
     private bool _hasPose, _freshPlunge, _pendingSplash;
     private float _rate = 1;
     internal void SetDrivingRain(float rain) => _history.DrivingRain = rain;
+    internal void SetReducedMotion(bool reduced) =>
+        _glass.SetShaderParameter("water_distortion", reduced ? ReducedWaterDistortion : 1f);
+
     internal void Splash(Vector2 centre, float strength)
     {
         if (strength <= 0f) return;

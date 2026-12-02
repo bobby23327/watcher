@@ -17,6 +17,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
     protected override async Task RunTest()
     {
         await OpenFromStartup();
+        TranslationServer.SetLocale("zh_CN");
         try
         {
             Require(Station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Cannot stage calm weather.");
@@ -212,10 +213,10 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         using var motion = new InputEventMouseMotion { Position = Screen(R), AltPressed = true };
         Root.PushInput(motion, true);
         await Frames(50);
-        Require(Hint.Text.Contains("松键取下钥匙环"), "Moving a held left mouse did not select the far right hook.");
+        Require(Hint.Text.Contains("松开 鼠标左键 取下钥匙环"), "Moving a held left mouse did not select the far right hook.");
         Button(Right, true, R);
         await Frames(50);
-        Require(Hint.Text.Contains("右手") && Hint.Text.Contains("松键挂上对讲机，取下钥匙环"),
+        Require(Hint.Text.Contains("右手") && Hint.Text.Contains("松开 鼠标右键 挂上对讲机，取下钥匙环"),
             "Last pressed right hand did not take over the pointer.");
         KeyInput(Key.Escape, true);
         Require(!Player.InspectingHooks && !Hint.Visible, "Pause left a pending chest interaction.");
@@ -252,13 +253,13 @@ public partial class KeeperChestHooksTest : WatchStartupTest
             previous = card.Anchor.X;
             if (card.Targeted) targeted++;
         }
-        Require(targeted <= 1 && Hint.Text == "长按左键或右键伸手", $"Idle hook prompt is wrong: {targeted} targeted, '{Hint.Text}'.");
+        Require(targeted <= 1 && Hint.Text == "按住 鼠标左键 / 鼠标右键 伸手", $"Idle hook prompt is wrong: {targeted} targeted, '{Hint.Text}'.");
         Player.ShowButtonHints = false;
         await Frames(2);
         Require(Hint.Text == "" && Prompts.Showing, $"Hidden button hints still read '{Hint.Text}'.");
         Player.ShowButtonHints = true;
         await Frames(2);
-        Require(Hint.Text == "长按左键或右键伸手", "Button hints did not return.");
+        Require(Hint.Text == "按住 鼠标左键 / 鼠标右键 伸手", "Button hints did not return.");
     }
 
     private async Task CheckHungSwing()
@@ -344,7 +345,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         Player.HookControlMode = ChestHookControlMode.PointAndClick;
         KeyInput(Key.Alt, true);
         await Frames(30);
-        Require(Hint.Text == "单击左键或右键让对应的手去取放", $"Point-and-click hint reads '{Hint.Text}'.");
+        Require(Hint.Text == "按 鼠标左键 / 鼠标右键 取放", $"Point-and-click hint reads '{Hint.Text}'.");
         await Click(Left, R, () => Hands.GetHeld(Left) == _keys && Hands.OnHook(R) == null, "take");
         await Click(Left, M, () => Hands.OnHook(M) == _keys && Hands.GetHeld(Left) == null, "hang");
         await Click(Right, L, () => Hands.GetHeld(Right) == _lamp && Hands.OnHook(L) == _radio, "exchange");
@@ -411,17 +412,17 @@ public partial class KeeperChestHooksTest : WatchStartupTest
     {
         await OpenInspectionAcrossSources();
         await CheckStickHysteresis();
-        await PadReach(Left, -.25f, M, "松扳机取下钥匙环");
+        await PadReach(Left, -.25f, M, "松开 LT 取下钥匙环");
         ReleaseOverlappingUseSources();
         Require(Hands.GetHeld(Left) == _keys && Hands.OnHook(M) == null, "LT release did not take the keys.");
-        await PadReach(Right, 1, R, "松扳机挂上对讲机");
+        await PadReach(Right, 1, R, "松开 RT 挂上对讲机");
         Trigger(Right, false);
         Require(Hands.OnHook(R) == _radio && Hands.GetHeld(Right) == null, "RT release did not hang the radio.");
         await Frames(30);
-        await PadReach(Right, 1, R, "松扳机取下对讲机");
+        await PadReach(Right, 1, R, "松开 RT 取下对讲机");
         Trigger(Right, false);
         await Frames(30);
-        await PadReach(Left, -.25f, M, "松扳机挂上钥匙环");
+        await PadReach(Left, -.25f, M, "松开 LT 挂上钥匙环");
         Trigger(Left, false);
         Require(Hands.GetHeld(Right) == _radio && Hands.OnHook(M) == _keys && Hands.GetHeld(Left) == null, "Gamepad hook round trip lost gear.");
         PadButton(JoyButton.Back, false, device: 2);
@@ -436,7 +437,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         PadButton(JoyButton.Back, true, device: 2);
         KeyInput(Key.Alt, false);
         await Frames(30);
-        Require(Player.InspectingHooks && Hint.Text == "右摇杆选择挂钩，按住 LT / RT 伸手", $"Back did not retain the hooks: '{Hint.Text}'.");
+        Require(Player.InspectingHooks && Hint.Text == "用右摇杆选择挂钩 · 按住 LT / RT 伸手", $"Back did not retain the hooks: '{Hint.Text}'.");
         Stick(-.25f);
         SendTrigger(Left, .82f, device: 1);
         await Frames(54);
@@ -513,7 +514,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         await Frames(54);
         var target = Hands.HookContact(hand, hook).WorldPalm.Origin;
         float gap = Hands.PalmTransform(hand).Origin.DistanceTo(target);
-        Require(Hint.Text.Contains("松键") && gap <= .038f, $"{hand}/{hook}: {Hint.Text}; actual palm gap {gap:F3} m.");
+        Require(Hint.Text.Contains("松开") && gap <= .038f, $"{hand}/{hook}: {Hint.Text}; actual palm gap {gap:F3} m.");
         var card = Prompts.Shown(hook);
         Require(card.Targeted && card.Progress >= .999f, $"The {hook} prompt did not track the reach: {card}.");
     }

@@ -147,9 +147,8 @@ internal sealed partial class PatrolBoxSalvage : IDisposable
 
     private void Report(string key)
     {
-        string message = UiText.Label(key);
-        if (_voyage != null) _voyage.ShowSalvageNotice(message);
-        else _station.Audio.Caption(message, _player.GlobalPosition, AcousticCaptionPriority.Interaction);
+        if (_voyage != null) _voyage.ShowSalvageNotice(UiText.Label(key));
+        else _station.Audio.CaptionKey(key, _player.GlobalPosition, AcousticCaptionPriority.Interaction);
     }
 
     private RustedBox OwnerOf(HandheldItem item)

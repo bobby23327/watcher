@@ -178,7 +178,7 @@ internal sealed partial class ShoreAcoustics : Node3D, IEnvironmentPlayback
         (slot.Assigned, slot.Cell, slot.Next, slot.Strength) = (true, hit.Cell, _time + ClusterCooldown, hit.Strength);
         slot.BackwashAt = hit.Material == CoastalImpactKind.Rock ? _time + 0.43 : 0;
         Play(slot.Impact, cue, hit.Strength, point, hit.Material == CoastalImpactKind.Pile ? 1.42f : 1);
-        if (hit.Strength >= 0.60f) _audio.Caption(cue.Caption, point);
+        if (hit.Strength >= 0.60f && cue.CaptionKey.Length > 0) _audio.CaptionKey(cue.CaptionKey, point);
     }
 
     private void UpdateBackwash(Cluster slot)

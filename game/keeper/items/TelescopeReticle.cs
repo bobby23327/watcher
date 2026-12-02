@@ -3,7 +3,7 @@ using System;
 using System.Globalization;
 
 internal readonly record struct TelescopeMarks(Vector2 Center, float PixelsPerMil, float FieldRadius, float Raise,
-    TelescopeFilter Filter, TelescopeTide? Tide);
+    TelescopeFilter Filter, TelescopeTide? Tide, string RingControls);
 
 // Etched graticule of the draw telescope: a milliradian cross and a tide staff, drawn in screen pixels.
 public partial class TelescopeReticle : Control
@@ -41,9 +41,11 @@ public partial class TelescopeReticle : Control
         DrawCross();
         if (_marks.Tide is { } tide) DrawStaff(tide);
         var font = GetThemeDefaultFont();
-        string glass = _marks.Filter == TelescopeFilter.Polarized ? "偏振镜" : "清镜";
+        string glass = _marks.Filter == TelescopeFilter.Polarized ? ControlText.Local("偏振镜", "Polarized")
+            : ControlText.Local("清镜", "Clear");
+        string caption = _marks.RingControls.Length > 0 ? $"{glass}  ·  {_marks.RingControls}" : glass;
         var at = _marks.Center + new Vector2(-_marks.FieldRadius * .5f, _marks.FieldRadius * .82f);
-        DrawString(font, at, glass, HorizontalAlignment.Center, _marks.FieldRadius, LabelSize, Etching);
+        DrawString(font, at, caption, HorizontalAlignment.Center, _marks.FieldRadius, LabelSize, Etching);
     }
 
     private void DrawCross()

@@ -6,10 +6,10 @@ uid="uid://b7grjudsigdmb"
 
 [deps]
 
-files=["res://game/ui/ui_text.zh_CN.translation"]
+files=["res://game/ui/ui_text.zh_CN.translation", "res://game/ui/ui_text.en.translation"]
 
 source_file="res://game/ui/ui_text.csv"
-dest_files=["res://game/ui/ui_text.zh_CN.translation"]
+dest_files=["res://game/ui/ui_text.zh_CN.translation", "res://game/ui/ui_text.en.translation"]
 
 [params]
 

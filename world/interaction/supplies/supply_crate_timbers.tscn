@@ -1,0 +1,13 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/interaction/supplies/SupplyCrateTimbers.cs" id="timbers"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/crate.png" id="wood"]
+
+[sub_resource type="StandardMaterial3D" id="Wood"]
+albedo_color = Color(0.86, 0.73, 0.56, 1)
+albedo_texture = ExtResource("wood")
+roughness = 0.9
+
+[node name="SupplyCrateTimbers" type="Node3D"]
+script = ExtResource("timbers")
+TimberMaterial = SubResource("Wood")

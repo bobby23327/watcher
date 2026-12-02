@@ -113,11 +113,12 @@ public partial class ImmersionAudio
 
     internal void AttachCaptions(AcousticCaptions captions) => _captions = captions;
 
-    internal void Caption(string text, Vector3 source, AcousticCaptionPriority priority = AcousticCaptionPriority.Environment)
+    internal void CaptionKey(string key, Vector3 source, AcousticCaptionPriority priority = AcousticCaptionPriority.Environment)
     {
-        if (string.IsNullOrEmpty(text) || !IsInstanceValid(_captions)) return;
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        if (!AudioPreferences.Current.Captions || !IsInstanceValid(_captions)) return;
         var eye = GetViewport().GetCamera3D();
-        if (eye != null) _captions.ShowCue(text, eye, source, priority: priority);
+        if (eye != null) _captions.ShowCue(UiText.Label(key), eye, source, priority: priority);
     }
 
     internal void PlayRadioSample(Node3D source)
@@ -200,13 +201,18 @@ public partial class ImmersionAudio
         if (_radioCuesShown == 0 && heard >= 0)
         {
             _radioCuesShown = 1;
-            string staticCue = _radioInterference >= RadioStaticCaptionThreshold ? "［无线电沙声增强］" : "［无线电杂音］";
-            _captions?.ShowCue(staticCue, seconds: 0.6f, priority: AcousticCaptionPriority.Dialogue);
+            string staticCue = _radioInterference >= RadioStaticCaptionThreshold ? "UI_CAPTION_RADIO_STATIC_RISE" : "UI_CAPTION_RADIO_STATIC";
+            ShowRadioCaption(staticCue, 0.6f);
         }
         if (_radioCuesShown != 1 || heard < CodecLeadSeconds) return;
         _radioCuesShown = 2;
-        _captions?.ShowCue(_radioDecoded ? _radioCue.Caption : "［断续的无线电试音］",
-            seconds: VoiceNoteSeconds, priority: AcousticCaptionPriority.Dialogue);
+        ShowRadioCaption(_radioDecoded ? _radioCue.CaptionKey : "UI_CAPTION_RADIO_BROKEN", VoiceNoteSeconds);
         _radioDecoded = true;
+    }
+
+    private void ShowRadioCaption(string key, float seconds)
+    {
+        if (AudioPreferences.Current.Captions && IsInstanceValid(_captions))
+            _captions.ShowCue(UiText.Label(key), seconds: seconds, priority: AcousticCaptionPriority.Dialogue);
     }
 }

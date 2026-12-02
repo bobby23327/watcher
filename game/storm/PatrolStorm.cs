@@ -29,7 +29,7 @@ public partial class PatrolStorm : Node
     private StormThunder _thunder;
     private bool _controlled;
     private bool _inOvertoppingWave;
-    private float _restFov, _waveRefractory;
+    private float _waveRefractory;
     private float? _previousMeasuredGale;
     private float _stumble;
     private StormWaterPressure _pressure;
@@ -51,9 +51,9 @@ public partial class PatrolStorm : Node
         _thunder = Require<StormThunder>(station, "Soundscape/Thunder");
         BindPlayerAudio(player, station);
         _interaction.Bind(player, station);
-        _restFov = player.Lens.Fov;
         _player = player;
         _station = station;
+        _wetLens.SetReducedMotion(player.Comfort.ReducedMotion);
         _interaction.DoorSlam += DoorSlam;
         _player.Planted += OnFootfall;
         _player.LeavingWorld += Unbind;
@@ -91,7 +91,15 @@ public partial class PatrolStorm : Node
         _inOvertoppingWave = false;
         _stumble = 0;
         _pressure?.Clear();
-        _player.Lens.Fov = _restFov;
+        _player.Lens.Fov = _player.BaseVerticalFov;
+    }
+
+    internal void ApplyCameraComfort()
+    {
+        _head.Reset();
+        _optics.Reset();
+        _pressure?.Clear();
+        _wetLens.SetReducedMotion(_player.Comfort.ReducedMotion);
     }
 
     internal void SamplePhysics(float delta)
@@ -134,28 +142,40 @@ public partial class PatrolStorm : Node
 
     internal void Present(float delta, Vector3 origin, Vector3 aim, float movementFov)
     {
-        var lens = _player.Lens;
         if (_water.IsSubmerged)
         {
-            _wetLens.SetDrivingRain(0);
-            _head.Reset();
-            _optics.Reset();
-            _breath.Reset();
-            _pad.Stop();
-            lens.Fov = _restFov;
-            lens.Rotation = aim;
-            lens.Position = origin;
+            PresentSubmerged(origin, aim);
             return;
         }
         var basis = Basis.FromEuler(aim);
-        if (!lens.TopLevel) basis = _player.GlobalBasis * basis;
+        if (!_player.Lens.TopLevel) basis = _player.GlobalBasis * basis;
         var wind = _exposure.Downwind;
         float side = wind.Dot(basis.X);
-        _head.Advance(delta, _exposure, side, _player.TelescopeRaise);
-        lens.Rotation = aim + _head.Angle;
-        lens.Position = origin - Vector3.Up * _head.Drop;
-        lens.Fov = Mathf.Clamp(_restFov + movementFov + _head.FovOffset, 1, 179);
+        PresentHead(delta, origin, aim, movementFov, side);
         PresentEnvironment(delta, new Vector2(side, -wind.Dot(basis.Y)));
+    }
+
+    private void PresentSubmerged(Vector3 origin, Vector3 aim)
+    {
+        _wetLens.SetDrivingRain(0);
+        _head.Reset();
+        _optics.Reset();
+        _breath.Reset();
+        _pad.Stop();
+        var lens = _player.Lens;
+        lens.Fov = _player.BaseVerticalFov;
+        lens.Rotation = aim;
+        lens.Position = origin;
+    }
+
+    private void PresentHead(float delta, Vector3 origin, Vector3 aim, float movementFov, float side)
+    {
+        bool moving = !_player.Comfort.ReducedMotion;
+        if (moving) _head.Advance(delta, _exposure, side, _player.TelescopeRaise);
+        var lens = _player.Lens;
+        lens.Rotation = moving ? aim + _head.Angle : aim;
+        lens.Position = moving ? origin - Vector3.Up * _head.Drop : origin;
+        lens.Fov = _player.BaseVerticalFov + (moving ? movementFov + _head.FovOffset : 0f);
     }
 
     private void PresentEnvironment(float delta, Vector2 projectedWind)
@@ -172,7 +192,7 @@ public partial class PatrolStorm : Node
         float storm = Mathf.SmoothStep(9, 17, _exposure.WindSpeed);
         _wetLens.SetDrivingRain(_exposure.Rain * facing * storm);
         float beadRain = _exposure.Rain * Mathf.Lerp(1f, GaleRainBeadFraction, storm);
-        _optics.Advance(delta, beadRain, projectedWind * localFlow);
+        if (!_player.Comfort.ReducedMotion) _optics.Advance(delta, beadRain, projectedWind * localFlow);
         _breath.Advance(delta, _player.Lens, _exposure.Breath, _exposure.Downwind * localFlow);
     }
 
@@ -238,7 +258,7 @@ public partial class PatrolStorm : Node
 
     private void Ripple(float load)
     {
-        if (RenderingServer.GetRenderingDevice() == null) return;
+        if (_player.Comfort.ReducedMotion || RenderingServer.GetRenderingDevice() == null) return;
         _pressure ??= new StormWaterPressure(_station.Ocean.Sea);
         _pressure.Strike(load);
     }

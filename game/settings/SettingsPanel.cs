@@ -1,6 +1,5 @@
 using Godot;
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
@@ -19,7 +18,7 @@ public partial class SettingsPanel : CanvasLayer
     internal event Action<ControlPreferences> ControlPreferencesChanged;
     internal ControlPreferences ControlPreferences => _controls?.Preferences ?? ControlPreferences.Defaults;
 
-    private const int NarrowWindowPixels = 1100;
+    private const int NarrowWindowPixels = 1350;
     private const float NarrowAspectRatio = 1.4f;
     private const float PreviewAspectRatio = 16f / 9f;
     private const float WidePreviewShare = 0.58f;
@@ -34,17 +33,21 @@ public partial class SettingsPanel : CanvasLayer
     private Button[] _tabs;
     private Control[] _pageControls;
     private ISettingsPage[] _pages;
-    private Action[] _previewEdits;
+    private Action[] _pageEdits;
+    private static readonly string[] Sections = [DisplaySettingsPage.Section, "quality", "audio", "ui", "controls"];
+    private const string FirstRunCompletedKey = "first_run_completed";
+    private DisplaySettingsPage _display;
     private QualitySettingsPage _quality;
     private AccessibilitySettingsPage _accessibility;
     private ControlsSettingsPage _controls;
     private LighthousePreview _preview;
     private SettingsEtching[] _etchings = [];
     private ConfigFile _baseline;
-    private ConfigFile _selection;
-    private readonly Dictionary<ISettingsPage, HashSet<SettingField>> _editedPages = new();
+    private ConfigFile _draft;
+    private ConfigFile _applied;
+    private ConfigFile _defaults;
     private Page _activePage;
-    private bool _sessionBackdrop;
+    private bool _sessionBackdrop, _recoveredConfig;
     private readonly Viewport3DSuspension _sceneDrawSuspension = new();
 
     public override void _Ready()
@@ -62,9 +65,9 @@ public partial class SettingsPanel : CanvasLayer
     {
         DisconnectStationReady();
         BindLighting();
-        using var saved = LoadConfig();
-        if (saved.GetSections().Length > 0)
-            Apply(saved);
+        _defaults = CaptureSettings();
+        _quality.WriteDefaultPreset(_defaults);
+        RestoreSavedOptions();
     }
 
     private void DisconnectStationReady()
@@ -87,6 +90,9 @@ public partial class SettingsPanel : CanvasLayer
         _window.DpiChanged += FitLayout;
         GetNode<Button>("%Done").Pressed += SaveAndClose;
         GetNode<Button>("%Cancel").Pressed += Cancel;
+        GetNode<Button>("%ResetPage").Pressed += ResetPage;
+        GetNode<Button>("%ResetAll").Pressed += PromptResetAll;
+        BindDialogs();
         FitLayout();
     }
 
@@ -96,19 +102,21 @@ public partial class SettingsPanel : CanvasLayer
         _pageControls = GetNode<VBoxContainer>("%Pages").GetChildren().Cast<Control>().ToArray();
         _pages = _pageControls.Cast<ISettingsPage>().ToArray();
         var pages = Enum.GetValues<Page>();
-        if (_tabs.Length != pages.Length || _pages.Length != pages.Length)
+        if (_tabs.Length != pages.Length || _pages.Length != pages.Length || Sections.Length != pages.Length)
             throw new InvalidOperationException("Each settings page needs one navigation button.");
+        _display = GetPage<DisplaySettingsPage>(Page.Display);
         _quality = GetPage<QualitySettingsPage>(Page.Quality);
         _accessibility = GetPage<AccessibilitySettingsPage>(Page.Accessibility);
         _accessibility.PreferencesChanged += OnPresentationPreferences;
         _controls = GetPage<ControlsSettingsPage>(Page.Controls);
         _controls.PreferencesChanged += OnControlPreferences;
-        _previewEdits = _pages.Select(page => (Action)(() => PreviewChanges(page))).ToArray();
+        _quality.TrialRequested += TryQuality;
+        _pageEdits = new Action[pages.Length];
         foreach (var page in pages)
         {
-            int index = (int)page;
-            _pages[index].Edited += _previewEdits[index];
-            _tabs[index].Pressed += () => SelectPage(page);
+            _pageEdits[(int)page] = () => EditPage(page);
+            _pages[(int)page].Edited += _pageEdits[(int)page];
+            _tabs[(int)page].Pressed += () => SelectPage(page);
         }
         SelectPage(_activePage);
     }
@@ -143,7 +151,7 @@ public partial class SettingsPanel : CanvasLayer
         if (etchedBrass != null)
             _etchings = _interface.FindChildren("*", "Control", owned: false)
                 .OfType<Control>().Where(control => control is HSlider or CheckButton or SettingsChoice { UseStepper: false })
-                .Select(control => SettingsEtching.Attach(control, etchedBrass, PresentationPreferences.Motion)).ToArray();
+                .Select(control => SettingsEtching.Attach(control, etchedBrass, PresentationPreferences.AnimateInterface)).ToArray();
     }
 
     public void BindPreview(ObservationPoint point, Camera3D player, Compositor compositor)
@@ -170,7 +178,7 @@ public partial class SettingsPanel : CanvasLayer
     private void OnPresentationPreferences(UiPreferences preferences)
     {
         GetNode<Label>("%ShortcutHint").Visible = preferences.ShowButtonHints;
-        foreach (var etching in _etchings) etching.SetMotion(preferences.Motion);
+        foreach (var etching in _etchings) etching.SetMotion(preferences.AnimateInterface);
         PresentationPreferencesChanged?.Invoke(preferences);
     }
 
@@ -206,112 +214,162 @@ public partial class SettingsPanel : CanvasLayer
         }
         if (IsInstanceValid(_accessibility)) _accessibility.PreferencesChanged -= OnPresentationPreferences;
         if (IsInstanceValid(_controls)) _controls.PreferencesChanged -= OnControlPreferences;
-        if (_previewEdits != null)
-            for (int index = 0; index < _previewEdits.Length; index++)
-                _pages[index].Edited -= _previewEdits[index];
-        ClearEdits();
+        if (IsInstanceValid(_quality)) _quality.TrialRequested -= TryQuality;
+        for (int index = 0; index < (_pageEdits?.Length ?? 0); index++)
+            _pages[index].Edited -= _pageEdits[index];
+        _defaults?.Dispose();
+        DisposeDraft();
     }
 
     public void Open()
     {
         if (Visible) throw new InvalidOperationException("The settings panel is already open.");
-        _baseline = new ConfigFile();
-        _selection = new ConfigFile();
-        using var live = new ConfigFile();
-        foreach (var page in _pages)
-        {
-            page.Capture(live);
-            page.Edit(live);
-            page.Write(_selection);
-        }
+        _baseline = CaptureSettings();
+        _draft = new ConfigFile();
+        _applied = new ConfigFile();
+        SettingsValues.Copy(_baseline, _draft);
+        SettingsValues.Copy(_baseline, _applied);
+        foreach (var page in _pages) page.Edit(_draft);
+        _locale = TranslationServer.GetLocale();
+        _status.Hide();
+        RefreshActionText();
         _scroll.ScrollVertical = 0;
         Show();
         foreach (var etching in _etchings) etching.Refresh();
         _preview.StartPreview();
         if (!_sessionBackdrop) _sceneDrawSuspension.Suspend(GetViewport());
         _tabs[(int)_activePage].GrabFocus();
+        if (_recoveredConfig) ShowStatus(ReleaseLabel("设置已从可用副本或默认值恢复。", "Settings recovered from a backup or defaults."));
     }
 
-    private readonly record struct SettingField(string Section, string Key)
+    private ConfigFile CaptureSettings()
     {
-        internal Variant Read(ConfigFile state) => state.GetValue(Section, Key);
-        internal void Copy(ConfigFile source, ConfigFile target) => target.SetValue(Section, Key, Read(source));
+        var state = new ConfigFile();
+        foreach (var page in _pages) page.Capture(state);
+        return state;
     }
 
-    private void PreviewChanges(ISettingsPage page)
+    private void EditPage(Page page)
+    {
+        if (!Visible || _baseline == null) return;
+        _pages[(int)page].Write(_draft);
+        PreviewPage(page);
+    }
+
+    private void PreviewPage(Page page)
+    {
+        try
+        {
+            if (page is Page.Display or Page.Audio or Page.Accessibility)
+            {
+                _pages[(int)page].Validate(_draft);
+                ApplyPage(page, _draft);
+            }
+            if (page == Page.Display && _display.HasWindowChange(_draft, _baseline)) StartDisplayTrial();
+            if (page == Page.Accessibility) RefreshPageLabels(page);
+            RefreshActionText();
+        }
+        catch (Exception failure) when (IsSettingFailure(failure))
+        {
+            if (_windowTrial != null) RevertDisplayTrial();
+            ShowFailure(failure);
+        }
+    }
+
+    private void RefreshPageLabels(Page edited)
+    {
+        string locale = TranslationServer.GetLocale();
+        if (_locale == locale) return;
+        _locale = locale;
+        for (int index = 0; index < _pages.Length; index++)
+            if (index != (int)edited) _pages[index].Edit(_draft);
+    }
+
+    private void TryQuality()
+    {
+        RequireOpen();
+        try
+        {
+            _quality.Validate(_draft);
+            ApplyPage(Page.Quality, _draft);
+        }
+        catch (Exception failure) when (IsSettingFailure(failure)) { ShowFailure(failure); }
+    }
+
+    private void ApplyPage(Page page, ConfigFile state)
+    {
+        string section = Sections[(int)page];
+        if (SettingsValues.Matches(state, _applied, section)) return;
+        var previousQuality = page == Page.Quality ? _quality.Current() : default;
+        try { ApplyRuntime(page, state, _applied); }
+        catch (Exception failure) when (IsSettingFailure(failure))
+        {
+            ApplyRuntime(page, _applied, state);
+            throw;
+        }
+        SettingsValues.CopySection(state, _applied, section);
+        if (page == Page.Quality) _preview.RefreshQuality(_quality.Current() != previousQuality);
+    }
+
+    private void ApplyRuntime(Page page, ConfigFile state, ConfigFile previous)
+    {
+        if (page == Page.Display) _display.ApplySafeOptions(state, previous);
+        else _pages[(int)page].Apply(state);
+    }
+
+    private bool HasEdits() => Sections.Any(section => !SettingsValues.Matches(_draft, _baseline, section));
+
+    internal void HandleBack()
     {
         if (!Visible) return;
-        using var selected = new ConfigFile();
-        page.Write(selected);
-        var changed = Fields(selected)
-            .Where(field => !Equals(field.Read(selected).Obj, field.Read(_selection).Obj)).ToArray();
-        if (changed.Length == 0) return;
-        using var live = new ConfigFile();
-        page.Capture(live);
-        ApplyEdits(page, selected, live, changed);
-        if (!_editedPages.TryGetValue(page, out var edits)) _editedPages.Add(page, edits = []);
-        foreach (var field in changed)
-        {
-            if (edits.Add(field)) field.Copy(live, _baseline);
-            field.Copy(selected, _selection);
-        }
+        if (_windowTrial != null) RevertDisplayTrial();
+        else if (_backPrompt.Visible) ClosePrompt(_backPrompt);
+        else if (_resetPrompt.Visible) ClosePrompt(_resetPrompt);
+        else if (CancelPageInput()) return;
+        else if (HasEdits()) ShowBackPrompt();
+        else ClosePanel();
     }
 
-    private static IEnumerable<SettingField> Fields(ConfigFile state) =>
-        state.GetSections().SelectMany(section => state.GetSectionKeys(section).Select(key => new SettingField(section, key)));
-
-    private void ApplyEdits(ISettingsPage page, ConfigFile edits, ConfigFile live, IEnumerable<SettingField> changed)
+    private void ClosePrompt(Window prompt)
     {
-        // The display page applies sparse fields directly, so FPS or VSync cannot write the window mode or size.
-        using var patch = new ConfigFile();
-        if (page is not DisplaySettingsPage)
-            foreach (var field in Fields(live)) field.Copy(live, patch);
-        foreach (var field in changed) field.Copy(edits, patch);
-        ApplyPage(page, patch);
-    }
-
-    private void Apply(ConfigFile state)
-    {
-        foreach (var page in _pages)
-            ApplyPage(page, state);
-    }
-
-    private void ApplyPage(ISettingsPage page, ConfigFile state)
-    {
-        if (page != _quality)
-        {
-            page.Apply(state);
-            return;
-        }
-        var before = _quality.Current();
-        page.Apply(state);
-        _preview.RefreshQuality(_quality.Current() != before);
+        prompt.Hide();
+        FocusActiveTab();
     }
 
     public void Cancel()
     {
         RequireOpen();
-        foreach (var (page, fields) in _editedPages)
-        {
-            using var live = new ConfigFile();
-            page.Capture(live);
-            ApplyEdits(page, _baseline, live, fields);
-        }
+        RestoreSession();
         ClosePanel();
     }
 
     public void SaveAndClose()
     {
         RequireOpen();
-        if (_editedPages.Count > 0)
-        {
-            using var saved = LoadConfig();
-            foreach (var page in _pages)
-                if (page is DisplaySettingsPage display) display.Persist(saved);
-                else page.Write(saved);
-            SaveConfig(saved);
-        }
+        if (_windowTrial != null) return;
+        if (HasEdits() && !CommitSettings()) return;
         ClosePanel();
+    }
+
+    private bool CommitSettings()
+    {
+        try
+        {
+            foreach (var page in _pages) page.Validate(_draft);
+            foreach (var page in Enum.GetValues<Page>()) ApplyPage(page, _draft);
+            using var saved = SettingsStorage.Load(ConfigPath);
+            SettingsValues.Copy(_draft, saved);
+            _display.CaptureWindow(saved);
+            SettingsStorage.Save(ConfigPath, saved, _recoveredConfig);
+            _recoveredConfig = false;
+            return true;
+        }
+        catch (Exception failure) when (IsSettingFailure(failure))
+        {
+            RestoreSession();
+            ShowFailure(failure);
+            return false;
+        }
     }
 
     private void RequireOpen()
@@ -319,28 +377,61 @@ public partial class SettingsPanel : CanvasLayer
         if (!Visible) throw new InvalidOperationException("The settings panel is already closed.");
     }
 
-    private ConfigFile LoadConfig()
+    private void RestoreSavedOptions()
     {
-        var config = new ConfigFile();
-        var error = config.Load(ConfigPath);
-        if (error != Error.Ok && error != Error.FileNotFound)
-            throw new IOException($"Cannot read {ConfigPath}: {error}.");
-        return config;
+        using var saved = SettingsStorage.Load(ConfigPath, out _recoveredConfig);
+        if (TryApplyStoredOptions(saved)) return;
+        _recoveredConfig = true;
+        using var backup = SettingsStorage.LoadBackup(ConfigPath);
+        if (!TryApplyStoredOptions(backup)) TryApplyStoredOptions(_defaults);
     }
 
-    private void SaveConfig(ConfigFile config)
+    private bool TryApplyStoredOptions(ConfigFile config)
     {
-        var path = ProjectSettings.GlobalizePath(ConfigPath);
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temporary, config.EncodeToText());
-            File.Move(temporary, path, true);
+            if (config.GetSections().Length == 0) return true;
+            ApplyInitialQualityDefault(config);
+            foreach (var page in _pages) page.Validate(config);
+            foreach (var page in _pages) page.Apply(config);
+            return true;
         }
-        finally
+        catch (Exception failure) when (IsSettingFailure(failure))
         {
-            File.Delete(temporary);
+            GD.PushWarning(failure.Message);
+            return false;
         }
+    }
+
+    private void ApplyInitialQualityDefault(ConfigFile config)
+    {
+        var firstRun = config.GetValue("ui", FirstRunCompletedKey, false);
+        if (!config.HasSection("quality") && firstRun.VariantType == Variant.Type.Bool && firstRun.AsBool())
+            _quality.WriteDefaultPreset(config);
+    }
+
+    private static bool IsSettingFailure(Exception failure) =>
+        failure is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException;
+
+    private void RestoreSession()
+    {
+        if (_windowTrial != null) RevertDisplayTrial();
+        foreach (var page in Enum.GetValues<Page>()) ApplyPage(page, _baseline);
+    }
+
+    private void ResetPage()
+    {
+        string section = Sections[(int)_activePage];
+        SettingsValues.CopySection(_defaults, _draft, section);
+        _pages[(int)_activePage].Edit(_draft);
+        PreviewPage(_activePage);
+    }
+
+    private void ResetAll()
+    {
+        SettingsValues.Copy(_defaults, _draft);
+        foreach (var page in _pages) page.Edit(_draft);
+        foreach (var page in Enum.GetValues<Page>()) PreviewPage(page);
     }
 
     private void ClosePanel()
@@ -348,15 +439,15 @@ public partial class SettingsPanel : CanvasLayer
         _preview.StopPreview();
         Hide();
         _sceneDrawSuspension.Resume();
-        ClearEdits();
+        DisposeDraft();
         Closed?.Invoke();
     }
 
-    private void ClearEdits()
+    private void DisposeDraft()
     {
-        _selection?.Dispose();
+        _draft?.Dispose();
+        _applied?.Dispose();
         _baseline?.Dispose();
-        _selection = _baseline = null;
-        _editedPages.Clear();
+        _draft = _applied = _baseline = null;
     }
 }

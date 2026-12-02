@@ -1,0 +1,80 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/interaction/supplies/SupplyPickup.cs" id="pickup"]
+
+[sub_resource type="StandardMaterial3D" id="CardStock"]
+albedo_color = Color(0.82, 0.79, 0.64, 1)
+roughness = 0.76
+emission_enabled = true
+emission = Color(0.38, 0.35, 0.19, 1)
+emission_energy_multiplier = 0.13
+
+[sub_resource type="StandardMaterial3D" id="BandInk"]
+albedo_color = Color(0.14, 0.35, 0.31, 1)
+roughness = 0.8
+
+[sub_resource type="StandardMaterial3D" id="MarkInk"]
+albedo_color = Color(0.15, 0.20, 0.15, 1)
+roughness = 0.87
+
+[sub_resource type="BoxMesh" id="Card"]
+material = SubResource("CardStock")
+size = Vector3(0.16, 0.006, 0.098)
+
+[sub_resource type="BoxMesh" id="Header"]
+material = SubResource("BandInk")
+size = Vector3(0.16, 0.0009, 0.023)
+
+[sub_resource type="BoxMesh" id="Mark"]
+material = SubResource("MarkInk")
+size = Vector3(0.016, 0.0009, 0.004)
+
+[sub_resource type="BoxShape3D" id="AimTarget"]
+size = Vector3(0.24, 0.09, 0.18)
+
+[node name="SaveCard" type="StaticBody3D"]
+script = ExtResource("pickup")
+collision_layer = 0
+collision_mask = 0
+
+[node name="CardStock" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.005, 0)
+mesh = SubResource("Card")
+
+[node name="WatchHeader" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.008, -0.037)
+mesh = SubResource("Header")
+
+[node name="Stamp" type="Label3D" parent="."]
+position = Vector3(0, 0.0095, -0.036)
+rotation = Vector3(-1.5707963, 0, 0)
+pixel_size = 0.00052
+font_size = 28
+outline_size = 0
+modulate = Color(0.9, 0.88, 0.72, 1)
+text = "WATCH"
+
+[node name="Type" type="Label3D" parent="."]
+position = Vector3(0, 0.009, 0.001)
+rotation = Vector3(-1.5707963, 0, 0)
+pixel_size = 0.00056
+font_size = 24
+outline_size = 0
+modulate = Color(0.18, 0.25, 0.18, 1)
+text = "PUNCH CARD"
+
+[node name="StampRow1" type="MeshInstance3D" parent="."]
+position = Vector3(-0.044, 0.008, 0.034)
+mesh = SubResource("Mark")
+
+[node name="StampRow2" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.008, 0.034)
+mesh = SubResource("Mark")
+
+[node name="StampRow3" type="MeshInstance3D" parent="."]
+position = Vector3(0.044, 0.008, 0.034)
+mesh = SubResource("Mark")
+
+[node name="AimTarget" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.033, 0)
+shape = SubResource("AimTarget")

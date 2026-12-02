@@ -3,17 +3,23 @@ using Godot;
 internal partial class UiPresentationHub : CanvasLayer
 {
     private const int WorldPresentationLayer = 5;
+    private const float CenterPointRadius = 2f;
+    private const float CenterPointOutline = 1f;
+    private static readonly Color CenterPointInk = new("#111b20");
+    private static readonly Color CenterPointPaper = new("#d9d3c7");
     private static readonly StringName EnvironmentState = "u_ui_env_state";
     private static readonly StringName PaperWhite = "u_ui_paper_white";
     private static readonly StringName MenuFocusVariant = "SeaInkOption";
     private FocusAffordance _focusView;
+    private Control _centerPoint;
     private PauseBackdrop _backdrop;
     private NarrativeOverlay _story;
-    private UiPreferences _preferences = new(true, true, 1f, true);
+    private UiPreferences _preferences = UiPreferences.Defaults;
     private PatrolFocus _focus;
     private Vector2 _wind;
     private float _gale, _sag;
-    private bool _presenting, _pad, _hasPublishedEnvironment, _hasBackdrop, _hasKeyboardLayout;
+    private bool _presenting, _hasPublishedEnvironment, _hasBackdrop;
+    private BindingDevice _hintDevice;
 
     internal Theme InkTheme { get; private set; }
     internal NarrativeOverlay Story => _story;
@@ -23,8 +29,8 @@ internal partial class UiPresentationHub : CanvasLayer
     {
         ProcessMode = ProcessModeEnum.Always;
         Layer = WorldPresentationLayer;
-        _hasKeyboardLayout = DisplayServer.GetName() != "headless";
-        InkTheme = SeaInkAssets.Theme;
+        InkTheme = (Theme)SeaInkAssets.Theme.Duplicate();
+        AddCenterPoint();
         _focusView = new() { Name = "InteractionFocus", Theme = InkTheme };
         AddChild(_focusView);
         _backdrop = new() { Name = "FrozenWorld" };
@@ -36,6 +42,18 @@ internal partial class UiPresentationHub : CanvasLayer
         SetProcess(false);
     }
 
+    private void AddCenterPoint()
+    {
+        _centerPoint = new Control { Name = "CenterPoint", MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        AddChild(_centerPoint);
+        _centerPoint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center);
+        _centerPoint.Draw += () =>
+        {
+            _centerPoint.DrawCircle(Vector2.Zero, CenterPointRadius + CenterPointOutline, CenterPointInk, antialiased: true);
+            _centerPoint.DrawCircle(Vector2.Zero, CenterPointRadius, CenterPointPaper, antialiased: true);
+        };
+    }
+
     internal void StyleMenu(Control menu)
     {
         menu.Theme = InkTheme;
@@ -45,19 +63,34 @@ internal partial class UiPresentationHub : CanvasLayer
 
     internal void Apply(UiPreferences preferences)
     {
+        if (preferences.TextScale != _preferences.TextScale) ApplyTextSize(preferences);
         _preferences = preferences;
-        _focusView.SetMotion(preferences.Motion);
-        _backdrop.ApplyAppearance(preferences.Motion, preferences.InkOpacity);
-        _story.ApplyAppearance(preferences.Motion, preferences.StableSubtitles, preferences.InkOpacity);
+        _focusView.SetMotion(preferences.AnimateInterface);
+        _backdrop.ApplyAppearance(preferences.AnimateInterface, preferences.InkOpacity);
+        _story.ApplyAppearance(preferences);
+        RefreshCenterPoint();
         RefreshFocus();
-        SetProcess(_backdrop.Visible && preferences.Motion);
+        SetProcess(_backdrop.Visible && preferences.AnimateInterface);
     }
+
+    private void ApplyTextSize(UiPreferences preferences)
+    {
+        var source = SeaInkAssets.Theme;
+        InkTheme.DefaultFontSize = preferences.ScaleFontSize(source.DefaultFontSize);
+        foreach (string type in source.GetTypeList())
+        foreach (string item in source.GetFontSizeList(type))
+            InkTheme.SetFontSize(item, type, preferences.ScaleFontSize(source.GetFontSize(item, type)));
+        _focusView.ApplyTextSize(preferences);
+    }
+
+    private void RefreshCenterPoint() => _centerPoint.Visible = _presenting && _preferences.CenterPoint;
 
     internal void SetPresenting(bool presenting)
     {
         _presenting = presenting;
         if (!presenting) _focus = default;
         _story.SetPresenting(presenting);
+        RefreshCenterPoint();
         RefreshFocus();
     }
 
@@ -81,15 +114,9 @@ internal partial class UiPresentationHub : CanvasLayer
 
     internal void ObserveDevice(InputEvent input)
     {
-        bool pad = input switch
-        {
-            InputEventJoypadButton { Pressed: true } => true,
-            InputEventJoypadMotion motion when Mathf.Abs(motion.AxisValue) > 0.3f => true,
-            InputEventKey { Pressed: true } or InputEventMouseButton { Pressed: true } => false,
-            _ => _pad,
-        };
-        if (_pad == pad) return;
-        _pad = pad;
+        var device = ControlPrompt.Observe(input, _hintDevice);
+        if (_hintDevice == device) return;
+        _hintDevice = device;
         RefreshFocus();
     }
 
@@ -112,21 +139,12 @@ internal partial class UiPresentationHub : CanvasLayer
             PatrolInteractionKind.PryRustedBox => "UI_PRY_RUSTED_BOX",
             PatrolInteractionKind.TakeBoxItem => "UI_TAKE_BOX_ITEM",
             PatrolInteractionKind.TakeLooseItem => "UI_TAKE_SALVAGE",
+            PatrolInteractionKind.PunchSaveClock => "UI_PUNCH_SAVE_CLOCK",
+            PatrolInteractionKind.TakeSupplyDrop => "UI_TAKE_SUPPLY_DROP",
             _ => throw new System.InvalidOperationException($"Unhandled UI focus kind {focus.Kind}."),
         });
-        foreach (var input in InputMap.ActionGetEvents(focus.Action))
-        {
-            if (_pad && input is InputEventJoypadButton button) return $"{button.ButtonIndex}  {action}";
-            if (!_pad && input is InputEventKey key) return $"{KeyName(key)}  {action}";
-        }
-        return action;
-    }
-
-    private string KeyName(InputEventKey key)
-    {
-        if (key.PhysicalKeycode == Key.None) return OS.GetKeycodeString(key.Keycode);
-        return OS.GetKeycodeString(_hasKeyboardLayout
-            ? DisplayServer.KeyboardGetKeycodeFromPhysical(key.PhysicalKeycode) : key.PhysicalKeycode);
+        string binding = ControlPrompt.For(focus.Action, _hintDevice);
+        return binding == null ? action : $"{binding}  {action}";
     }
 
     private static int MarkFor(PatrolInteractionKind kind) => kind switch
@@ -159,9 +177,9 @@ internal partial class UiPresentationHub : CanvasLayer
     internal void ShowBackdrop(PauseFrame frame)
     {
         _hasBackdrop = true;
-        _backdrop.Present(frame, _preferences.Motion, _preferences.InkOpacity);
+        _backdrop.Present(frame, _preferences.AnimateInterface, _preferences.InkOpacity);
         PublishEnvironment();
-        SetProcess(_preferences.Motion);
+        SetProcess(_preferences.AnimateInterface);
     }
 
     internal void SetReading(bool reading) => _backdrop.SetReading(reading);
@@ -169,7 +187,7 @@ internal partial class UiPresentationHub : CanvasLayer
     internal void ClearBackdrop(bool retreat = false)
     {
         _hasBackdrop = false;
-        _backdrop.Clear(retreat && _preferences.Motion);
+        _backdrop.Clear(retreat && _preferences.AnimateInterface);
         SetProcess(_backdrop.Visible);
     }
 

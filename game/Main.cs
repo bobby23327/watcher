@@ -83,6 +83,7 @@ public partial class Main : IslandVisit
     private void BindWindow()
     {
         _window = GetWindow();
+        if (EnableVoyage) BindVoyageExitWindow();
         if (!SuspendOnFocusLoss) return;
         _window.FocusExited += SuspendForFocusLoss;
         _window.FocusEntered += ResumeOnFocus;
@@ -130,11 +131,11 @@ public partial class Main : IslandVisit
     private void BindVoyageMenu()
     {
         _confirmRecovery.ProcessMode = ProcessModeEnum.Always;
-        var save = GetNode<Button>("%SaveVoyage");
+        var save = GetNode<Button>("%SaveAndExit");
         var recover = GetNode<Button>("%RecoverVoyage");
         save.Show();
         recover.Show();
-        save.Pressed += () => _voyage.SaveNow();
+        BindVoyageExitMenu(save);
         recover.Pressed += () => _confirmRecovery.PopupCentered();
         _confirmRecovery.Confirmed += ReturnToBerth;
         _confirmRecovery.WindowInput += OnRecoveryWindowInput;
@@ -157,13 +158,15 @@ public partial class Main : IslandVisit
 
     public override void _PhysicsProcess(double delta)
     {
-        if (_voyage.TryFinishMenuRecovery()) SetSession(Session.PauseMenu);
+        if (_session == Session.ReturningToBerth && _voyage.TryFinishMenuRecovery()) SetSession(Session.PauseMenu);
+        AdvanceVoyageExit(delta);
     }
 
     private void OnSettingsClosed() => SetSession(Session.PauseMenu);
 
     public override void _ExitTree()
     {
+        ReleaseVoyageExitWindow();
         ReleasePresentation();
         if (IsInstanceValid(Player))
         {
@@ -203,7 +206,7 @@ public partial class Main : IslandVisit
     private void ApplySession(Session next, Session previous)
     {
         _session = next;
-        SetPhysicsProcess(next == Session.ReturningToBerth);
+        SetPhysicsProcess(next == Session.ReturningToBerth || WaitingForExitSettlement);
         _breakPanel.Visible = next == Session.PauseMenu;
         if (previous != Session.CapturingPause || next != Session.PauseMenu) ApplyPatrolActivity();
         SyncWorldPause();
@@ -212,7 +215,10 @@ public partial class Main : IslandVisit
         if (next == Session.Settings)
             _settings.Open();
         if (next == Session.PauseMenu)
+        {
+            RefreshSaveCardPack();
             FocusPauseMenu(previous);
+        }
     }
 
     private static bool UsesPauseBackdrop(Session session) =>
@@ -220,15 +226,16 @@ public partial class Main : IslandVisit
 
     private void ApplyPatrolActivity()
     {
-        bool active = _session == Session.Patrol || HasDebugControl;
-        Station.Ocean.Sea.SetPatrolWaves(active || _session == Session.Opening, Station.Ocean.WeatherSeed, Player.Lens);
+        bool active = !VoyageExitOpen && (_session == Session.Patrol || HasDebugControl);
+        bool waves = !VoyageExitOpen && (active || _session == Session.Opening);
+        Station.Ocean.Sea.SetPatrolWaves(waves, Station.Ocean.WeatherSeed, Player.Lens);
         if (_voyage != null) _voyage.SetPlayerActive(active);
         else Player.SetControlled(active);
     }
 
     private void SyncWorldPause()
     {
-        bool freeze = !HasDebugControl &&
+        bool freeze = VoyageExitOpen ? !WaitingForExitSettlement : !HasDebugControl &&
             (UsesPauseBackdrop(_session) || _session == Session.WindowUnfocused || _mouseCaptureSuspended);
         if (!freeze) ReleaseWorldPause();
         else if (!GetTree().Paused)
@@ -248,6 +255,7 @@ public partial class Main : IslandVisit
     private void SuspendForFocusLoss()
     {
         _mouseCaptureSuspended = true;
+        if (VoyageExitOpen) return;
         if (_session == Session.CapturingPause)
             FailPauseCapture("The window lost focus while waiting for the pause frame.");
         else if (DebugFlightActive && !_debugPanelOpen)
@@ -261,6 +269,7 @@ public partial class Main : IslandVisit
     {
         Player.ReconcileInteractionInput();
         _mouseCaptureSuspended = false;
+        if (VoyageExitOpen) return;
         if (_session == Session.WindowUnfocused) SetSession(Session.Patrol);
         else SyncDebugInput();
     }
@@ -269,7 +278,8 @@ public partial class Main : IslandVisit
     {
         bool patrol = _session == Session.Patrol && !HasDebugControl;
         bool fly = DebugFlightActive && !_debugPanelOpen;
-        bool captured = !_mouseCaptureSuspended && ((patrol && !Player.UsingHelmPanel && !Player.InspectingHooks) || fly);
+        bool captured = !VoyageExitOpen && !_mouseCaptureSuspended &&
+            ((patrol && !Player.UsingHelmPanel && !Player.InspectingHooks) || fly);
         Input.MouseMode = captured ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
     }
 
@@ -277,7 +287,12 @@ public partial class Main : IslandVisit
     {
         if (!IsNodeReady() || !OpeningComplete) return;
         _presentation.ObserveDevice(input);
-        bool available = !_confirmRecovery.Visible && !_mouseCaptureSuspended;
+        bool available = !VoyageExitOpen && !_confirmRecovery.Visible && !_mouseCaptureSuspended;
+        if (available && _session == Session.Settings && _settings.HandleControlInput(input))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         bool sessionHandled = available && input switch
         {
             InputEventKey { Pressed: true, Echo: false } key => HandleSessionKey(key.PhysicalKeycode, key),
@@ -309,7 +324,7 @@ public partial class Main : IslandVisit
         if (_session == Session.Settings)
         {
             if (key != Key.Escape) return false;
-            _settings.SaveAndClose();
+            _settings.HandleBack();
             return true;
         }
         if (CanUseDebugTools && HandleDebugKey(key, keyboard)) return true;

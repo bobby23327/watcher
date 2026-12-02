@@ -247,7 +247,9 @@ public partial class VoyageRouteReplay : Node
         if (HasOption("native-1440")) Root.ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         _game = GD.Load<PackedScene>(GamePath).Instantiate<Main>();
         _game.VoyageSavePath = ReplayOutputPath($"voyage-replay-{Guid.NewGuid():N}.json");
-        if (HasOption("audio-probe") || HasOption("cloud-wall") || HasOption("sea-visibility") || HasOption("enforce-launch-budget") || HasOption("cost-decisions"))
+        if (HasOption("audio-probe") || HasOption("cloud-wall") || HasOption("sea-visibility") ||
+            HasOption("enforce-launch-budget") || HasOption("cost-decisions") ||
+            HasOption("release-balanced"))
             _game.GetNode<SettingsPanel>("SettingsPanel").ConfigPath = ReplayOutputPath($"voyage-replay-settings-{Guid.NewGuid():N}.cfg");
         _game.SuspendOnFocusLoss = false;
         if (HasOption("obstacle-route")) OpenObstaclePatrol();
@@ -308,20 +310,19 @@ public partial class VoyageRouteReplay : Node
     {
         if (_game.Station.Clock.SetHour(BudgetReplayHour) != Error.Ok)
             throw new InvalidOperationException("Cannot set the frame-budget replay daylight.");
+        bool quick = HasOption("quick-75"), balanced = HasOption("release-balanced");
         if (HasOption("scale-75-only"))
         {
-            if (HasOption("quick-75")) throw new ArgumentException("Choose one frame-budget quality variant.");
+            if (quick || balanced) throw new ArgumentException("Choose one frame-budget quality variant.");
             Root.Scaling3DScale = BudgetRenderScale;
             return;
         }
-        if (!HasOption("quick-75")) return;
+        if (quick && balanced) throw new ArgumentException("Choose one frame-budget quality variant.");
+        if (!quick && !balanced) return;
         var surf = _game.Station.Ocean.Sea.GetNode<Surf>("Surf");
         var beacon = _game.Station.BeaconSignal;
-        var quality = RenderQuality.Current(Root, surf, beacon) with
-        {
-            Scale = BudgetRenderScale, Msaa = Viewport.Msaa.Disabled, Fog = new(32, 32),
-            SunShadows = RenderingServer.ShadowQuality.SoftLow, ShoreSpray = Surf.SprayResolution.Half,
-        };
+        var quality = RenderQuality.Current(Root, surf, beacon)
+            .WithPreset(balanced ? RenderQualityPreset.Balanced : RenderQualityPreset.Performance);
         quality.Apply(Root, surf, beacon);
     }
 
@@ -329,7 +330,8 @@ public partial class VoyageRouteReplay : Node
     {
         if (DisplayServer.GetName() != "headless" && Root.GetTexture().GetSize() != ReplayTargetSize)
             throw new InvalidOperationException($"Expected a {ReplayTargetSize} render target, got {Root.GetTexture().GetSize()}.");
-        string quality = HasOption("quick-75") ? "quick-75" : HasOption("scale-75-only") ? "scale-75-only" : "native";
+        string quality = HasOption("release-balanced") ? "release-balanced" :
+            HasOption("quick-75") ? "quick-75" : HasOption("scale-75-only") ? "scale-75-only" : "native";
         Report($"Frame budget: {Root.GetTexture().GetSize()}, scale={Root.Scaling3DScale}, {Root.Msaa3D}, " +
             $"HDR2D={Root.UseHdr2D}, debug={OS.IsDebugBuild()}, quality={quality}.");
     }

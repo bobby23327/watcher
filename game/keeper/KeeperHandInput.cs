@@ -22,7 +22,7 @@ internal sealed class KeeperHandInput
             InputKind.Key => Input.IsKeyPressed((Key)Code),
             InputKind.Mouse => Input.IsMouseButtonPressed((MouseButton)Code),
             InputKind.Button => Input.IsJoyButtonPressed(Device, (JoyButton)Code),
-            InputKind.Axis => Input.GetJoyAxis(Device, (JoyAxis)Code) >= InputMap.ActionGetDeadzone(Actions[(int)Command]),
+            InputKind.Axis => Input.GetJoyAxis(Device, (JoyAxis)Code) >= ControlBinding.TriggerPress,
             InputKind.Action => Input.IsActionPressed(Actions[(int)Command]),
             _ => throw new ArgumentOutOfRangeException(nameof(Kind)),
         };
@@ -35,7 +35,8 @@ internal sealed class KeeperHandInput
                 new(command, InputKind.Key, key.Device, (long)key.Keycode, key.Location),
             InputEventMouseButton button => new(command, InputKind.Mouse, button.Device, (long)button.ButtonIndex),
             InputEventJoypadButton button => new(command, InputKind.Button, button.Device, (long)button.ButtonIndex),
-            InputEventJoypadMotion motion => new(command, InputKind.Axis, motion.Device, (long)motion.Axis),
+            InputEventJoypadMotion { Axis: JoyAxis.TriggerLeft or JoyAxis.TriggerRight } motion =>
+                new(command, InputKind.Axis, motion.Device, (long)motion.Axis),
             InputEventAction action => new(command, InputKind.Action, action.Device),
             _ => null,
         };
@@ -58,11 +59,23 @@ internal sealed class KeeperHandInput
             var action = Actions[i];
             if (!input.IsAction(action) || Source.From(input, (Command)i) is not { } source) continue;
             var owner = SelectOwner(source.Command, route, player);
-            if (input.IsActionPressed(action) && !input.IsEcho()) PressFrom(source, owner, player);
-            else if (!input.IsEcho() && input.IsActionReleased(action)) ReleaseFrom(source, route, player);
+            if (!input.IsEcho()) ReceiveSource(input, action, source, owner, route, player);
             return owner != Owner.None;
         }
         return false;
+    }
+
+    private void ReceiveSource(InputEvent input, StringName action, Source source, Owner owner, Route route, PatrolPlayer player)
+    {
+        if (!ControlBinding.IsHeld(input, action))
+        {
+            ReleaseFrom(source, route, player);
+            return;
+        }
+        PressFrom(source, owner, player);
+        // Wheel steps have no physical hold for the source owner to wait on.
+        if (ControlBinding.TryReadEvent(input, out var binding) && binding.IsWheel)
+            ReleaseFrom(source, route, player);
     }
 
     private static Owner SelectOwner(Command command, Route route, PatrolPlayer player)

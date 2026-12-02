@@ -196,7 +196,7 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         _bell.VolumeDb = BellDb[(int)_state] + _wallLoss + Mathf.Lerp(-11, 0, impact);
         if (_immersion.Voices.Play(_bell, AcousticVoiceClass.World) && GetViewport().GetCamera3D() is Camera3D eye &&
             eye.GlobalPosition.DistanceSquaredTo(_bell.GlobalPosition) < _bell.MaxDistance * _bell.MaxDistance)
-            _immersion.Caption("［航标钟］", _bell.GlobalPosition);
+            _immersion.CaptionKey("UI_CAPTION_NAV_BELL", _bell.GlobalPosition, AcousticCaptionPriority.Essential);
     }
 
     public override void _ExitTree()

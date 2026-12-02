@@ -48,7 +48,9 @@ flowchart TD
 
 ## 画质设置
 
-正式巡视释放鼠标后打开设置。画质项包括 3D 渲染比例、抗锯齿、太阳软阴影、SSAO、雾网格、拍岸飞沫分辨率和灯塔远光。雾网格横向尺寸及深度层分别有 32、64、96、128 档，环境的雾视距独立配置。窗口模式、VSync 和帧率上限也写入 `user://settings.cfg`。[画质设置](../game/settings/QualitySettingsPage.cs) · [窗口设置](../game/settings/DisplaySettingsPage.cs) · [持久化](../game/settings/SettingsPanel.cs)
+正式巡视释放鼠标后打开设置。画质项包括 3D 渲染比例、抗锯齿、太阳软阴影、SSAO、雾网格、拍岸飞沫分辨率和灯塔远光。选择预设或单项参数后，点击「试用画质」整批刷新。保存提交草稿，放弃回退已试用的画质。窗口模式与窗口尺寸切换后需在 15 秒内确认，确认值独立保存。VSync 和帧率上限随普通设置保存。[画质设置](../game/settings/QualitySettingsPage.cs) · [窗口设置](../game/settings/DisplaySettingsPage.cs) · [持久化](../game/settings/SettingsStorage.cs)
+
+性能档使用 75% 内部比例、关闭 MSAA、低太阳软阴影、32×32 雾网格和半分辨率飞沫。平衡档使用 85% 内部比例、2× MSAA、64×64 雾网格和半分辨率飞沫。品质档恢复原生比例及场景基线，三个档位都保留高档航标远光。单项组合不匹配任一档位时显示「自定义」。预设定义同时用于[发行回放](guides/voyage.md#release-性能复测与回放参数)。[预设定义](../game/settings/RenderQuality.cs)
 
 「画质 → 日光阴影过滤 → 性能（固定半径）」让太阳用固定半径 PCF，采用「高」档方向阴影采样和 4096² 图集，以减轻太阳转动时的边缘跳动。远离遮挡物的投影会更硬，潮洞的局部日光亮斑也会改变。选择其他档位或取消预览时，设置重新应用对应的太阳角径和模糊参数。旧配置沿用保存的阴影档位。[太阳阴影](guides/lighting.md#灯源与光学职责) · [设置回归](../tests/PatrolSettingsTest.cs)
 

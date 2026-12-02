@@ -41,7 +41,7 @@ internal sealed class VoyageObstacleAudio(Node3D parent, ImmersionAudio audio)
     {
         _warning ??= MakePlayer("CompressedAir", VoyageBlowhole.WarningRange, Sound.Vent);
         _warning.GlobalPosition = point;
-        audio.Caption("［礁洞深处传来低鸣］", point);
+        audio.CaptionKey("UI_CAPTION_VENT", point, AcousticCaptionPriority.Essential);
         audio.Voices.Play(_warning, AcousticVoiceClass.Focus);
     }
 
@@ -49,7 +49,7 @@ internal sealed class VoyageObstacleAudio(Node3D parent, ImmersionAudio audio)
     {
         _bell ??= MakePlayer("ShoalBell", 120f, Sound.Bell);
         _bell.GlobalPosition = point;
-        audio.Caption("［险区雾钟］", point);
+        audio.CaptionKey("UI_CAPTION_SHOAL_BELL", point, AcousticCaptionPriority.Essential);
         audio.Voices.Play(_bell, AcousticVoiceClass.World);
     }
 

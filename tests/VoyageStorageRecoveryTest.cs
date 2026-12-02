@@ -13,7 +13,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
 {
     private const int CurrentVersion = (int)VoyageCoastRevision.WindowWatch;
     private const int FutureVersion = CurrentVersion + 1;
-    private const int FutureSchema = VoyageStorage.HillWeatherStrengthSchemaVersion + 1;
+    private const int FutureSchema = VoyageStorage.SupplySchemaVersion + 1;
     private const int UnsupportedVersion = 0;
     private const int OversizedTextLength = 65 * 1024;
     private const string Truncated = "{{\"version\":{0},\"snapshot\":{{";
@@ -61,6 +61,52 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
         CheckOffshoreStorage();
         CheckPropulsionStorage();
         CheckKeeperStorage();
+        CheckSupplyStorage();
+        CheckCombinedSupplySchema();
+    }
+
+    private void CheckCombinedSupplySchema()
+    {
+        RestoreFiles();
+        var offshore = OffshoreFixture();
+        var hills = offshore.Environment.OceanHills with { Swell = null, WeatherStrength = 0.625f };
+        var saved = offshore with
+        {
+            Keeper = ClosedKeeperFixture(),
+            Environment = offshore.Environment with { OceanHills = hills },
+            Supplies = VoyageSupplyState.Start(17),
+        };
+        _storage.Save(saved);
+        string payload = File.ReadAllText(_path);
+        var header = JsonNode.Parse(payload).AsObject();
+        var loaded = _storage.Load().Snapshot;
+        Require(payload.Length > OversizedTextLength &&
+            (int)header["schemaVersion"] == VoyageStorage.SupplySchemaVersion &&
+            (int)header["supplyBaseSchemaVersion"] == VoyageStorage.HillWeatherStrengthSchemaVersion &&
+            (int)header["wrappedSchemaVersion"] == VoyageStorage.KeeperSchemaVersion &&
+            (int)header["keeperBaseSchemaVersion"] == VoyageStorage.OffshoreSchemaVersion &&
+            loaded.Keeper.Items.SequenceEqual(saved.Keeper.Items) && loaded.Environment == saved.Environment &&
+            loaded.Offshore.CollectedIds.SequenceEqual(saved.Offshore.CollectedIds) &&
+            loaded.Supplies.RunSeed == saved.Supplies.RunSeed,
+            "The supply wrapper lost a coexisting keeper, offshore, or hill weather schema.");
+        RejectSupplies(payload, wire => wire["schemaVersion"] = VoyageStorage.LegacySupplySchemaVersion);
+        CheckLegacySupplySchema(saved with { Keeper = null });
+        RestoreFiles();
+    }
+
+    private void CheckLegacySupplySchema(VoyageSnapshot saved)
+    {
+        _storage.Save(saved);
+        var header = JsonNode.Parse(File.ReadAllText(_path)).AsObject();
+        header["schemaVersion"] = VoyageStorage.LegacySupplySchemaVersion;
+        header["supplyBaseSchemaVersion"] = VoyageStorage.LegacyHillWeatherStrengthSchemaVersion;
+        File.WriteAllText(_path, header.ToJsonString());
+        var loaded = _storage.Load();
+        Require(loaded.Status == VoyageLoadStatus.Loaded && loaded.Snapshot.Keeper == null &&
+            loaded.Snapshot.Environment == saved.Environment &&
+            loaded.Snapshot.Supplies.RunSeed == saved.Supplies.RunSeed &&
+            loaded.Snapshot.Supplies.Items.SequenceEqual(saved.Supplies.Items),
+            "The standalone supply snapshot and its earlier weather header did not load.");
     }
 
     private void CheckStorageFiles()
