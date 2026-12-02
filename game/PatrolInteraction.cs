@@ -7,7 +7,7 @@ internal enum PatrolInteractionKind
     None, LeaveHelm, RetryPlacement, RetryGeometry, TakeHelm, Board, StepAshore,
     PushDoor, Observe, Anchor, Tie, TuneBearing, OperateBench,
     TakeBoatHook, ReturnBoatHook, ReadBuoyLocker, ListenRadio, RecordRadio,
-    OpenOffshoreCanister, RepairOffshoreHull, PryRustedBox, TakeBoxItem,
+    OpenOffshoreCanister, RepairOffshoreHull, PryRustedBox, TakeBoxItem, PunchSaveClock, TakeSupplyDrop,
 }
 
 internal readonly record struct PatrolFocus(PatrolInteractionKind Kind, ulong TargetId, StringName Action, bool Engaged);
@@ -31,7 +31,8 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
         PatrolInteractionKind.PushDoor or PatrolInteractionKind.OperateBench or
             PatrolInteractionKind.TakeBoatHook or PatrolInteractionKind.ReturnBoatHook or PatrolInteractionKind.ReadBuoyLocker or
             PatrolInteractionKind.ListenRadio or PatrolInteractionKind.RecordRadio or
-            PatrolInteractionKind.PryRustedBox or PatrolInteractionKind.TakeBoxItem => HasLiveTarget,
+            PatrolInteractionKind.PryRustedBox or PatrolInteractionKind.TakeBoxItem or
+            PatrolInteractionKind.PunchSaveClock or PatrolInteractionKind.TakeSupplyDrop => HasLiveTarget,
         _ => false,
     };
 
@@ -281,7 +282,7 @@ internal sealed class PatrolInteraction : IDisposable
         else if (PatrolBoxSalvage.Handles(choice)) _boxes.Execute(choice);
         else
         {
-            _voyage.ExecuteInteraction(choice.Kind);
+            _voyage.ExecuteInteraction(choice.Kind, choice.Target);
             if (choice.Kind == PatrolInteractionKind.TuneBearing) _tuningTime = ContactSeconds;
         }
     }
@@ -343,6 +344,7 @@ internal sealed class PatrolInteraction : IDisposable
     {
         contact = default;
         if (_voyage?.TryBoatHookContact(hand, out contact) == true) return true;
+        if (_voyage?.TryPunchContact(hand, out contact) == true) return true;
         if (_player.Observation > 0) return _storm.ObservationContact(hand, out contact);
         if (_storm.PushingDoor && hand == _doorHand) return _storm.DoorContact(hand, out contact);
         if (_tuningTime > 0 && _player.Piloting && hand == KeeperHand.Right && _voyage != null)

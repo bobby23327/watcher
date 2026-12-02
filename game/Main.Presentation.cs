@@ -61,7 +61,7 @@ public partial class Main
         _confirmRecovery.CancelButtonText = UiText.Label("UI_CANCEL");
         GetNode<Label>("%PauseTitle").Text = UiText.Label("UI_PAUSED");
         foreach (var (button, key) in new[] { ("%Resume", "UI_RESUME"), ("%Settings", "UI_SETTINGS"),
-            ("%SaveVoyage", "UI_SAVE_VOYAGE"), ("%RecoverVoyage", "UI_RECOVERY"), ("%Tools", "UI_DEBUG"),
+            ("%SaveAndExit", "UI_SAVE_AND_EXIT"), ("%RecoverVoyage", "UI_RECOVERY"), ("%Tools", "UI_DEBUG"),
             ("%Logbook", "UI_LOGBOOK") })
             GetNode<Button>(button).Text = UiText.Label(key);
         var observation = GetNode<ObservationPoint>("SettingsView");
@@ -170,7 +170,7 @@ public partial class Main
 
     private void SyncPresentation()
     {
-        bool patrol = _session == Session.Patrol && !HasDebugControl && !_mouseCaptureSuspended;
+        bool patrol = !VoyageExitOpen && _session == Session.Patrol && !HasDebugControl && !_mouseCaptureSuspended;
         _presentation.SetPresenting(patrol);
         _presentation.SetReading(_session == Session.Logbook);
         _environmentCaptions.SetPresenting(patrol && !(_receiver?.IsListening ?? false));

@@ -144,6 +144,8 @@ internal partial class UiPresentationHub : CanvasLayer
             PatrolInteractionKind.RecordRadio => "UI_RECORD_RADIO",
             PatrolInteractionKind.PryRustedBox => "UI_PRY_RUSTED_BOX",
             PatrolInteractionKind.TakeBoxItem => "UI_TAKE_BOX_ITEM",
+            PatrolInteractionKind.PunchSaveClock => "UI_PUNCH_SAVE_CLOCK",
+            PatrolInteractionKind.TakeSupplyDrop => "UI_TAKE_SUPPLY_DROP",
             _ => throw new System.InvalidOperationException($"Unhandled UI focus kind {focus.Kind}."),
         });
         foreach (var input in InputMap.ActionGetEvents(focus.Action))

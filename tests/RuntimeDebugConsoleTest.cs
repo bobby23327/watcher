@@ -667,7 +667,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         PreviewMidnight();
         Press(Key.Escape);
         Press(Key.Escape);
-        Click(_game.GetNode<Button>("%SaveVoyage"));
+        Require(Voyage.SaveNow(), "The debug patrol could not save its current state.");
         CheckSnapshot(ManualSaveTime, WeatherPreset.Squall);
         var log = CheckBoundedLogger();
         await UnloadPatrol();

@@ -29,11 +29,9 @@ internal sealed partial class VoyageRuntime : Node3D
     private PatrolPlayer _player;
     private WatchStation _station;
     private CoastalSubmersion _submersion;
-    private Window _window;
     private CanvasLayer _promptLayer;
     private Label _hint;
     private bool? _promptVisibilityBeforeCapture;
-    private bool _savedAutoAcceptQuit;
     private bool _harbourFirst;
     private OffshoreVoyageOpening _offshoreOpening;
     private bool _playerActive;
@@ -65,24 +63,31 @@ internal sealed partial class VoyageRuntime : Node3D
         ProcessPhysicsPriority = BeforePlayerPhysics;
         ProcessPriority = AfterCameraAndOcean;
         _chart = VoyageChart.Load();
-        _storage = new(SavePathForLayout(main.VoyageSavePath, _chart.BuoyLayout, _chart.ObstacleRevision), _chart);
         _harbourFirst = main.StreamStationRegions;
-        var saved = _storage.Load();
+        var saved = LoadVoyage(main.VoyageSavePath);
         PrepareWorld(saved);
         PrepareBoat();
         PrepareBuoys();
         PrepareBuoyMooring();
         PrepareOffshore(saved);
-        _station.Audio.TrackSpaces(this);
-        _station.Coast.Soundscape.TrackSources(this);
-        _station.Coast.Soundscape.TrackRemoteShore(_stream);
-        _station.GetNode<RainSoundscape>("RainSoundscape").TrackScope(this);
+        PrepareSupplySources();
+        PrepareSaveClock();
+        TrackVoyageAudio();
         PrepareInterface();
         _lastBerth = _chart.HomeBerth;
         _tiedBerth = _lastBerth.Id;
         _player.ConfigureWater(PlayerWaterHeight);
         _player.AttachVoyage(this);
         OpenSavedVoyage(saved);
+    }
+
+    private void TrackVoyageAudio()
+    {
+        _station.Audio.TrackSpaces(this);
+        var coast = _station.Coast.Soundscape;
+        coast.TrackSources(this);
+        coast.TrackRemoteShore(_stream);
+        _station.GetNode<RainSoundscape>("RainSoundscape").TrackScope(this);
     }
 
     private void PrepareWorld(VoyageLoadResult saved)
@@ -128,10 +133,6 @@ internal sealed partial class VoyageRuntime : Node3D
 
     private void PrepareInterface()
     {
-        _window = GetWindow();
-        _savedAutoAcceptQuit = GetTree().AutoAcceptQuit;
-        GetTree().AutoAcceptQuit = false;
-        _window.CloseRequested += CloseWithSave;
         _promptLayer = new CanvasLayer { Name = "VoyagePrompts", Layer = 3 };
         _hint = new Label { HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
         _hint.AddThemeColorOverride("font_outline_color", new Color(0.024f, 0.04f, 0.055f));
@@ -166,12 +167,11 @@ internal sealed partial class VoyageRuntime : Node3D
         ReleaseOffshorePresentation();
         ReleaseObstacles();
         ReleaseBoatEffects();
-        if (!IsInstanceValid(_window)) return;
-        _window.CloseRequested -= CloseWithSave;
+        ReleaseSupplySources();
+        ReleaseSaveClock();
         _stationDetail?.SetNear(true);
         _stationDetail?.SetHelm(false);
         _stationDetail?.Dispose();
-        GetTree().AutoAcceptQuit = _savedAutoAcceptQuit;
     }
 
     internal void SetPlayerActive(bool active)
@@ -209,6 +209,7 @@ internal sealed partial class VoyageRuntime : Node3D
             _boundary.RecordContact(playerGlobal, _player.GlobalPosition.Y + RiderContactHeight, BoundaryRiderContact, -Xz(_player.GetWallNormal()));
         var velocity = _player.Piloting ? _boat.VelocityXZ : Xz(_player.Velocity);
         StreamUnderWay(playerGlobal, playerGlobal + velocity * ForecastSeconds, delta);
+        FlushSupplySources();
         var block = FindApproachBlock(velocity, delta);
         SetApproachBlock(block);
         _buoys.Step(delta, _player.Lens.GlobalPosition, _boat, TiedBuoyId, BuoyMooringTension);
@@ -263,6 +264,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _station.Ocean.SetVoyageOrigin(_frame.Origin);
         _buoys.SetOrigin(_frame.Origin);
         RebaseOffshore(shift);
+        RebaseSupplyTimbers(shift);
         ResetBuoyMooringInterpolation();
         _voyageGulls.Rebase(shift);
     }

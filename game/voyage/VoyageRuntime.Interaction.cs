@@ -36,8 +36,19 @@ internal sealed partial class VoyageRuntime
         if (!_player.HasControlInput || !IsInstanceValid(_boat) || !_boat.IsInsideTree() || _boat.IsQueuedForDeletion()) return default;
         if (_player.BoardingBoat) return (new(Kind.TakeHelm, _boat.Seat), default, default, default);
         bool aboard = IsAboard();
-        return (BoatUseChoice(aboard), BearingChoice(), aboard ? new(Kind.Anchor, _boat) : default,
+        var choice = BoatUseChoice(aboard);
+        if (!aboard && _player.CurrentMedium == SurveyWalker.Medium.Land && !_player.PresentingBoatTransfer)
+            choice = ShoreUseChoice(choice);
+        return (choice, BearingChoice(), aboard ? new(Kind.Anchor, _boat) : default,
             aboard ? new(Kind.Tie, _boat) : default);
+    }
+
+    private PatrolInteractionChoice ShoreUseChoice(PatrolInteractionChoice choice)
+    {
+        var clock = PunchClockChoice();
+        if (clock.Outranks(choice)) choice = clock;
+        var drop = SupplyDropChoice();
+        return drop.Outranks(choice) ? drop : choice;
     }
 
     private PatrolInteractionChoice PlacementChoice()
@@ -117,7 +128,7 @@ internal sealed partial class VoyageRuntime
         _submersion.CameraRelocated(_player.Lens);
     }
 
-    internal void ExecuteInteraction(Kind kind)
+    internal void ExecuteInteraction(Kind kind, Node3D target = null)
     {
         switch (kind)
         {
@@ -132,6 +143,8 @@ internal sealed partial class VoyageRuntime
             case Kind.ReadBuoyLocker: InspectOffshoreBuoyLocker(); break;
             case Kind.OpenOffshoreCanister: OpenOffshoreCanister(); break;
             case Kind.RepairOffshoreHull: RepairOffshoreHull(); break;
+            case Kind.PunchSaveClock: PunchSaveClock(target); break;
+            case Kind.TakeSupplyDrop: TakeSupplyDrop(target); break;
             case Kind.TuneBearing: TuneBeacon(); break;
             case Kind.RetryPlacement:
                 _loadingSeconds = 0f;

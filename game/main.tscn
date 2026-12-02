@@ -79,12 +79,12 @@ custom_minimum_size = Vector2(285, 45)
 alignment = 0
 text = "调试控制台"
 
-[node name="SaveVoyage" type="Button" parent="PatrolBreak/Menu/Actions"]
+[node name="SaveAndExit" type="Button" parent="PatrolBreak/Menu/Actions"]
 unique_name_in_owner = true
 visible = false
 custom_minimum_size = Vector2(285, 45)
 alignment = 0
-text = "保存航程"
+text = "保存并退出"
 
 [node name="RecoverVoyage" type="Button" parent="PatrolBreak/Menu/Actions"]
 unique_name_in_owner = true
@@ -93,12 +93,25 @@ custom_minimum_size = Vector2(285, 45)
 alignment = 0
 text = "返回安全泊位"
 
+[node name="SaveCardPack" type="Label" parent="PatrolBreak/Menu/Actions"]
+unique_name_in_owner = true
+visible = false
+mouse_filter = 2
+
 [node name="ConfirmRecovery" type="ConfirmationDialog" parent="."]
 unique_name_in_owner = true
 title = "返回安全泊位"
 ok_button_text = "返回"
 dialog_text = "将你和小艇送回最近确认的安全泊位。"
 cancel_button_text = "取消"
+
+[node name="VoyageExitBlocked" type="ConfirmationDialog" parent="."]
+unique_name_in_owner = true
+process_mode = 3
+initial_position = 1
+visible = false
+dialog_hide_on_ok = false
+dialog_autowrap = true
 
 [node name="SettingsPanel" parent="." node_paths=PackedStringArray("Shore", "Station") instance=ExtResource("settings")]
 Shore = NodePath("../WatchStation/Weather/Sea/Surf")

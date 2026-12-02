@@ -128,7 +128,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
         Require(Root.Disable3D, "The pause scene retained an active root 3D pass.");
         await CheckFrozen(coast, "Free launch menu");
         var frozen = ReadSample();
-        await Click(FindButton("%SaveVoyage"));
+        Require(Voyage.SaveNow(), "The paused voyage could not save its current state.");
         CheckSavedVoyage(frozen);
         PressJoypad(JoyButton.Start);
         Require(!MenuVisible && !Paused && !Root.Disable3D && Root.GetCamera3D() == Player.Lens && Player.Piloting,

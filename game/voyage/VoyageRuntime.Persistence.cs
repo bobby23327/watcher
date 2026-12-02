@@ -10,7 +10,8 @@ internal sealed partial class VoyageRuntime
     private VoyageStorage _storage;
     private InvestigationJournal _investigation;
     private enum PlacementIntent { Resume, ResumeAtBerth, Recovery }
-    private enum SaveOutcome { Saved, AwaitingPlacement, ProtectedSave, Failed }
+    private enum SavePayment { Free, Card }
+    internal enum SaveOutcome { Saved, AwaitingPlacement, NoCards, FutureVersion, Oversized, Failed }
     private sealed record Placement(VoyageSnapshot Snapshot, PlacementIntent Intent, VoyageSaveSource? Source = null);
     private readonly record struct HullMotion(Vector3 Linear, Vector3 Angular, bool Frozen);
     private Placement _pending;
@@ -18,6 +19,16 @@ internal sealed partial class VoyageRuntime
     private float _loadingSeconds;
     private VoyageBerth _lastBerth;
     private string _tiedBerth;
+    internal SupplyInventory Supplies { get; private set; }
+    internal bool IsSavePending => _pending != null || _player.PresentingBoatTransfer;
+
+    private VoyageLoadResult LoadVoyage(string path)
+    {
+        _storage = new(SavePathForLayout(path, _chart.BuoyLayout, _chart.ObstacleRevision), _chart);
+        var saved = _storage.Load();
+        Supplies = new(saved.HasSnapshot ? saved.Snapshot.Supplies : null, saved.LegacySupplySeed);
+        return saved;
+    }
 
     private bool CanResumeAtSea(VoyageLoadResult saved)
     {
@@ -62,51 +73,67 @@ internal sealed partial class VoyageRuntime
         _investigation = investigation;
     }
 
-    internal bool SaveNow() => SaveVoyage() == SaveOutcome.Saved;
-
-    private SaveOutcome SaveVoyage()
+    internal bool SaveNow()
     {
-        if (_pending != null)
-        {
-            NotifyPlayer("航程恢复后可保存");
-            return SaveOutcome.AwaitingPlacement;
-        }
+        var outcome = SaveForExit();
+        NotifyPlayer(outcome == SaveOutcome.Saved ? "航程已保存" : SaveNotice(outcome));
+        return outcome == SaveOutcome.Saved;
+    }
+
+    internal SaveOutcome SaveForExit() => SaveVoyage(SavePayment.Free);
+
+    private SaveOutcome SaveVoyage(SavePayment payment)
+    {
+        if (IsSavePending) return SaveOutcome.AwaitingPlacement;
+        void Write(VoyageSupplyState supplies) => _storage.Save(CreateSnapshot(supplies));
         try
         {
-            _storage.Save(CreateSnapshot());
-            NotifyPlayer("航程已保存");
+            if (payment == SavePayment.Card)
+                return Supplies.TrySaveWithCard(Write) ? SaveOutcome.Saved : SaveOutcome.NoCards;
+            Supplies.SaveWithoutCard(Write);
             return SaveOutcome.Saved;
         }
         catch (VoyageProtectedSaveException failure)
         {
             GD.PushWarning($"Voyage save was preserved: {failure.Message}");
-            NotifyPlayer(ProtectedSaveNotice(failure.Status));
-            return SaveOutcome.ProtectedSave;
+            return ProtectedSaveOutcome(failure.Status);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             GD.PushWarning($"Cannot save the voyage: {failure.Message}");
-            NotifyPlayer("航程保存失败");
             return SaveOutcome.Failed;
         }
     }
 
-    private void CloseWithSave()
+    internal void RetrySavePlacement()
     {
-        if (_pending != null || SaveVoyage() is SaveOutcome.Saved or SaveOutcome.ProtectedSave)
-            GetTree().Quit();
+        if (_pending == null) return;
+        _loadingSeconds = 0f;
+        RetryVoyageGeometry();
     }
 
-    private static string ProtectedSaveNotice(VoyageLoadStatus status) => status switch
+    private static SaveOutcome ProtectedSaveOutcome(VoyageLoadStatus status) => status switch
     {
-        VoyageLoadStatus.FutureVersion => "航程存档来自更高版本，原文件已保留",
-        VoyageLoadStatus.OversizedUnknownVersion => "航程存档超过读取上限，原文件已保留",
+        VoyageLoadStatus.FutureVersion => SaveOutcome.FutureVersion,
+        VoyageLoadStatus.OversizedUnknownVersion => SaveOutcome.Oversized,
         _ => throw new ArgumentOutOfRangeException(nameof(status)),
     };
 
-    private VoyageSnapshot CreateSnapshot() =>
+    private static string ProtectedSaveNotice(VoyageLoadStatus status) => SaveNotice(ProtectedSaveOutcome(status));
+
+    internal static string SaveNotice(SaveOutcome outcome) => UiText.Label(outcome switch
+    {
+        SaveOutcome.AwaitingPlacement => "UI_VOYAGE_SAVE_WAIT",
+        SaveOutcome.NoCards => "UI_SAVE_CARDS_EMPTY",
+        SaveOutcome.FutureVersion => "UI_VOYAGE_SAVE_FUTURE",
+        SaveOutcome.Oversized => "UI_VOYAGE_SAVE_OVERSIZED",
+        SaveOutcome.Failed => "UI_VOYAGE_SAVE_FAILED",
+        _ => throw new ArgumentOutOfRangeException(nameof(outcome)),
+    });
+
+    private VoyageSnapshot CreateSnapshot(VoyageSupplyState supplies = null) =>
         new(CapturePlayer(), CaptureBoat(), _lastBerth.Id, CaptureEnvironment(),
-            VoyageJournalState.Capture(_investigation), CaptureOffshore());
+            VoyageJournalState.Capture(_investigation), CaptureOffshore(), supplies ?? Supplies.Capture());
 
     private VoyagePlayerState CapturePlayer()
     {
