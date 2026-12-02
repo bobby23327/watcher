@@ -6,19 +6,29 @@ using System.Threading.Tasks;
 
 public partial class CloudStartupWarmup : Node
 {
+    private enum Preparation { CloudOnly, PatrolOpening }
+
     private static readonly object Gate = new();
     private static CloudStartupWarmup _active;
-    private readonly List<Preparation> _preparations = new();
+    private readonly List<CloudPreparation> _preparations = new();
     private readonly CancellationTokenSource _closing = new();
     private RenderingDevice _device;
+    private OpeningWeatherWarmup _weather;
+    private Preparation _preparation;
     private string _fingerprint;
     private Error _status = Error.Busy;
 
-    private sealed class Preparation(StringName version, Task<CloudTracePipeline> job)
+    private sealed class CloudPreparation(StringName version, Task<CloudTracePipeline> job)
     {
         internal readonly StringName Version = version;
         internal readonly Task<CloudTracePipeline> Job = job;
         internal bool Taken;
+    }
+
+    public void EnableOpeningWeatherPreparation()
+    {
+        if (IsInsideTree()) throw new InvalidOperationException("Select opening weather preparation before entering the scene tree.");
+        _preparation = Preparation.PatrolOpening;
     }
 
     public override void _Ready()
@@ -35,7 +45,7 @@ public partial class CloudStartupWarmup : Node
     public Error GetStatus()
     {
         if (_status != Error.Ok) return _status;
-        bool pending = false;
+        bool pending = _weather is { Complete: false };
         foreach (var preparation in _preparations)
         {
             if (!preparation.Job.IsCompleted) pending = true;
@@ -59,6 +69,9 @@ public partial class CloudStartupWarmup : Node
             BeginVariant(programs, msaa: false, compact);
             _active = this;
         }
+        if (_preparation != Preparation.PatrolOpening || RenderingServer.GetCurrentRenderingDriverName() != "d3d12") return;
+        _weather = OpeningWeatherWarmup.Create();
+        AddChild(_weather);
     }
 
     private void BeginVariant(CloudShaderPrograms programs, bool msaa, bool compact)
@@ -96,7 +109,7 @@ public partial class CloudStartupWarmup : Node
         _closing.Dispose();
     }
 
-    private void Finish(Preparation preparation)
+    private void Finish(CloudPreparation preparation)
     {
         try
         {
@@ -113,7 +126,7 @@ public partial class CloudStartupWarmup : Node
 
     private Error ReportFailure(Exception failure)
     {
-        GD.PushError($"Cloud startup warmup failed: {failure}");
+        GD.PushError($"Opening render preparation failed: {failure}");
         return _status = Error.CantCreate;
     }
 }
