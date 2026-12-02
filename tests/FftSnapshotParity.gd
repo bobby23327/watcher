@@ -17,6 +17,7 @@ var checks := 0
 var compared := 0
 var sea: Node
 var water := ShaderMaterial.new()
+var atlas: Texture2D
 
 func _initialize() -> void: run.call_deferred()
 
@@ -29,9 +30,15 @@ func run() -> void:
 	if not await capture("setup", 0.0): return
 	if not await verify_instance_isolation(): return
 	if not await schedule(): return
+	if not await batched_publications(): return
 	if not await wind_and_reset(): return
+	var rd_texture: RID = atlas.texture_rd_rid if atlas is Texture2DRD else RID()
 	root.remove_child(sea)
 	sea.free()
+	await RenderingServer.frame_post_draw
+	if rd_texture.is_valid() and RenderingServer.get_rendering_device().texture_is_valid(rd_texture):
+		reject("The FFT atlas remained valid after its sea was freed.")
+		return
 	print("FFT_PARITY ", Mode.keys()[mode], " captures=", checks, " bytes=", compared,
 		" atlas=", ATLAS_SIZE, " format=RGBAF Hz=", SNAPSHOT_HZ)
 	quit()
@@ -56,6 +63,17 @@ func schedule() -> bool:
 		previous = clock
 	return true
 
+func batched_publications() -> bool:
+	var previous := 2.25 / SNAPSHOT_HZ
+	for batch in [[3.125, 4.5, 5.25], [9.0, 10.25, 3.75, 4.125], [5.5, 7.875, 8.25]]:
+		for fraction: float in batch:
+			var clock := fraction / SNAPSHOT_HZ
+			sea.AdvanceField(clock, maxf(0.0, clock - previous), Vector2.RIGHT, STORM_SCALE, CALM_SCALE)
+			sea.BindTo(water)
+			previous = clock
+		if not await capture("batched", previous): return false
+	return true
+
 func wind_and_reset() -> bool:
 	sea.SetAirVelocity(Vector2(-11.0, 19.0))
 	var clock := 4.0
@@ -74,7 +92,8 @@ func verify_instance_isolation() -> bool:
 	var other: Node = SEA.new()
 	root.add_child(other)
 	var texture: Texture2D = water.get_shader_parameter("fft_sea_field")
-	var original_atlas := texture.get_image().get_data()
+	var frozen := ImageTexture.create_from_image(texture.get_image())
+	var original_atlas := frozen.get_image().get_data()
 	var original_phase := sample_phase()
 	other.Setup(WIND.rotated(1.1))
 	for tick: int in [1, 2, 14, 20, 5, 8, 2]:
@@ -103,8 +122,12 @@ func sample_phase() -> PackedByteArray:
 func capture(label: String, clock: float) -> bool:
 	sea.BindTo(water)
 	await RenderingServer.frame_post_draw
-	var image: Image = water.get_shader_parameter("fft_sea_field").get_image()
-	if image.get_size() != ATLAS_SIZE or image.get_format() != Image.FORMAT_RGBAF: return reject("Atlas layout mismatch.")
+	var texture: Texture2D = water.get_shader_parameter("fft_sea_field")
+	if atlas != null and texture != atlas: return reject("The material atlas changed identity.")
+	atlas = texture
+	var image := atlas.get_image()
+	if atlas.get_size() != Vector2(ATLAS_SIZE) or image == null or image.get_size() != ATLAS_SIZE or image.get_format() != Image.FORMAT_RGBAF:
+		return reject("Atlas layout or texture readback mismatch.")
 	var timing: Vector2 = water.get_shader_parameter("fft_snapshot_timing")
 	var tick := clock * SNAPSHOT_HZ
 	if not is_equal_approx(timing.x, tick - floorf(tick)) or not is_equal_approx(timing.y, 1.0 / SNAPSHOT_HZ):

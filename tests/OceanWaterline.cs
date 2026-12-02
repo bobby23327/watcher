@@ -262,9 +262,9 @@ public partial class OceanWaterline : AsyncSceneTest
         const float tolerance = 0.0001f;
         _probe.SetShaderParameter("probe_mode", (int)ProbeMode.ResolvedParity);
         float maximum = 0f;
-        foreach (float advance in new[] { 0.015f, 0.033f, 0.078f, 0.19f })
+        foreach (float[] advances in new float[][] { [0.015f], [0.033f], [0.078f], [0.19f], [0.085f, 0.087f, 0.09f] })
         {
-            _sea._Process(advance);
+            foreach (float advance in advances) _sea._Process(advance);
             BindSurfaceInputs();
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var image = _field.GetTexture().GetImage();

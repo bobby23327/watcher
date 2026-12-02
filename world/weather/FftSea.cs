@@ -119,14 +119,10 @@ public partial class FftSea : Node
         internal static readonly StringName SwellShelterField = "swell_shelter_field";
     }
 
-    private const int AtlasTiles = 2 * CascadeCount;
     private const int InterpolationAndForecastSlots = 3;
     private const int MaximumLowerTick = int.MaxValue - (InterpolationAndForecastSlots - 1);
-    private const int AtlasRows = FftSeaSpectrum.LayerRows * FftSeaSpectrum.LayersPerTile * AtlasTiles;
     private enum SnapshotTiming { Eager, OnPublication }
-    private readonly byte[] _uploadPixels = new byte[Side * AtlasRows * sizeof(float) * 4];
     private readonly Frame[] _slots = new Frame[InterpolationAndForecastSlots];
-    private Image _uploadImage;
     private FftSeaSpectrum[] _spectra;
     private OffshoreSwellHistory _swell;
     private OffshoreSwellState _initialSwell;
@@ -240,9 +236,6 @@ public partial class FftSea : Node
     private bool _hasPublishedPair;
     private bool _skippedForecastLastAdvance;
     internal ulong ShoreSamplingVersion { get; private set; }
-    private ImageTexture _atlas;
-    internal ImageTexture PublishedAtlas => _atlas
-        ?? throw new InvalidOperationException("The FFT sea has no published atlas.");
     internal Vector2 PublishedTiming
     {
         get
@@ -323,7 +316,7 @@ public partial class FftSea : Node
         _lower = Request(default);
         _upper = Request(_snapshotClock.Next(default));
         _skippedForecastLastAdvance = false;
-        Publish(SnapshotTiming.Eager);
+        Publish(SnapshotTiming.Eager, AtlasChange.ReplacePair);
         _mix = 0.0f;
         _gains = new(initialSwell.RmsMeters, FairRmsM.Y);
         UpdateShortSwell(0f, 0f);
@@ -383,7 +376,9 @@ public partial class FftSea : Node
 
     public override void _Notification(int what)
     {
-        if (what == NotificationPredelete) Events?.Dispose();
+        if (what != NotificationPredelete) return;
+        _gpuAtlas?.Dispose();
+        Events?.Dispose();
     }
 
     internal void SetAirVelocity(Vector2 velocity)
@@ -558,8 +553,8 @@ public partial class FftSea : Node
         try
         {
             var timing = ForecastTiming(tick, resetFrames);
-            SelectPair(tick, resetFrames);
-            Publish(timing);
+            var change = SelectPair(tick, resetFrames);
+            Publish(timing, change);
         }
         finally
         {
@@ -576,56 +571,36 @@ public partial class FftSea : Node
         return timing;
     }
 
-    private void SelectPair(SnapshotTick tick, bool resetFrames)
+    private AtlasChange SelectPair(SnapshotTick tick, bool resetFrames)
     {
         if (!resetFrames && tick == _upper.Tick)
         {
             _lower = _upper;
             _upper = _future;
+            return AtlasChange.AdvanceEndpoint;
         }
-        else if (!resetFrames && tick == _future.Tick)
-        {
+        if (!resetFrames && tick == _future.Tick)
             _lower = _future;
-            _upper = Request(_snapshotClock.Next(tick));
-        }
         else
         {
             // A seek or hitch goes directly to absolute spectral phase, without replaying missed transforms.
             _future.Join();
             _lower = Request(tick);
-            _upper = Request(_snapshotClock.Next(tick));
         }
+        _upper = Request(_snapshotClock.Next(tick));
+        return AtlasChange.ReplacePair;
     }
 
-    private void Publish(SnapshotTiming forecast)
+    private void Publish(SnapshotTiming forecast, AtlasChange change)
     {
         _lower.StartPreparedBands();
         _upper.StartPreparedBands();
         _lower.Join();
         _upper.Join();
-        int offset = 0;
-        foreach (var tile in _lower.Tiles) CopyTile(tile, ref offset);
-        foreach (var tile in _upper.Tiles) CopyTile(tile, ref offset);
-        if (_atlas == null)
-        {
-            _uploadImage = Image.CreateFromData(Side, AtlasRows, false, Image.Format.Rgbaf, _uploadPixels);
-            _atlas = ImageTexture.CreateFromImage(_uploadImage);
-        }
-        else
-        {
-            _uploadImage.SetData(Side, AtlasRows, false, Image.Format.Rgbaf, _uploadPixels);
-            _atlas.Update(_uploadImage);
-        }
+        PublishAtlas(change);
         _future = Request(_snapshotClock.Next(_upper.Tick), forecast);
         _hasPublishedPair = true;
         AtlasRevision++;
-    }
-
-    private void CopyTile(Tile tile, ref int offset)
-    {
-        var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(tile.Samples.AsSpan());
-        bytes.CopyTo(_uploadPixels.AsSpan(offset));
-        offset += bytes.Length;
     }
 
     private Frame Request(SnapshotTick tick, SnapshotTiming timing = SnapshotTiming.Eager)

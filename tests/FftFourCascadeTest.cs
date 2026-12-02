@@ -136,6 +136,11 @@ public partial class FftFourCascadeTest : AsyncSceneTest
 
     private static byte[] PublishedAtlasHash(FftSea sea)
     {
+        if (RenderingServer.GetRenderingDevice() != null)
+        {
+            using var image = sea.PublishedAtlas.GetImage();
+            return SHA256.HashData(image.GetData());
+        }
         // The headless renderer accepts the upload but does not support texture readback.
         var field = typeof(FftSea).GetField("_uploadPixels", BindingFlags.Instance | BindingFlags.NonPublic);
         var upload = field?.GetValue(sea) as byte[] ?? throw new MissingFieldException(nameof(FftSea), "_uploadPixels");

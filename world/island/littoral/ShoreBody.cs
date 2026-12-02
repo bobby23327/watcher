@@ -6,11 +6,21 @@ public partial class ShoreBody : RigidBody3D
     public enum MaterialKind { Pebble, Shell, Driftwood, Plank }
     [Export] public MaterialKind Kind { get; set; }
     [Export] public FlotationProfile Response { get; set; }
-    [Export] public Vector3 HalfSize { get; set; }
+    [Export]
+    public Vector3 HalfSize
+    {
+        get => _halfSize;
+        set
+        {
+            _halfSize = value;
+            _waterProbeRadius = value.Length();
+        }
+    }
     [Export] public ConvexPolygonShape3D BakedHull { get; set; }
 
     private const float MaxSwashSpeed = 3.8f;
-    private float _gravity;
+    private Vector3 _halfSize;
+    private float _gravity, _waterProbeRadius;
     private Vector2 _sampleAt, _gradient, _current;
     private double _lastSample;
     private float _height, _rise;
@@ -48,7 +58,7 @@ public partial class ShoreBody : RigidBody3D
     internal ShoreWaterProbe CaptureWaterProbe()
     {
         var position = GlobalPosition;
-        return new(SiteLayout.Horizontal(position), position.Y - HalfSize.Length(), Response.DistributedLift);
+        return new(SiteLayout.Horizontal(position), position.Y - _waterProbeRadius, Response.DistributedLift);
     }
 
     internal void AcceptObservation(double clock, in ShoreWaterObservation sample)

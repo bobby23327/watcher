@@ -26,12 +26,13 @@ internal readonly record struct ShoreWaterProbe(Vector2 Site, float WetAbove, bo
 internal sealed class ShoreWaterSampler
 {
     internal enum SlopeProbe { East, South }
-    private const int HullsPerLane = 128, MaxLanes = 3;
+    private const int HullsPerLane = 128, MinParallelLanes = 2, MaxLanes = 3;
     private readonly IDriftSea _sea;
     private readonly IShoreWaterField _field;
     private readonly Hull[] _hulls;
     private readonly QueuedProbe[] _pending;
     private readonly QueryCounts[] _laneCounts;
+    private readonly Action<int>[] _parallelLaneWork;
     private ulong _version;
     private QueryCounts _counts;
     private long _steps;
@@ -87,6 +88,18 @@ internal sealed class ShoreWaterSampler
         int lanes = _field?.SupportsParallelReads == true ? Math.Min(MaxLanes, System.Environment.ProcessorCount) : 1;
         _laneCounts = new QueryCounts[lanes];
         _pending = CanBatch(count) ? new QueuedProbe[count] : [];
+        _parallelLaneWork = _pending.Length == 0 ? [] : CreateParallelLaneWork(Math.Min(count / HullsPerLane, lanes));
+    }
+
+    private Action<int>[] CreateParallelLaneWork(int maxLanes)
+    {
+        var work = new Action<int>[maxLanes - MinParallelLanes + 1];
+        for (int i = 0; i < work.Length; i++)
+        {
+            int stepLanes = i + MinParallelLanes;
+            work[i] = lane => ResolveLane(lane, stepLanes);
+        }
+        return work;
     }
 
     public void BeginPhysicsStep()
@@ -99,7 +112,7 @@ internal sealed class ShoreWaterSampler
     public long[] Totals() => [_counts.Centers, _counts.Sides, _counts.Inverses, _counts.Flows,
         _counts.CenterHits, _counts.SideHits, _counts.Isolated, _counts.Moved, _steps];
 
-    internal bool CanBatch(int count) => _laneCounts.Length > 1 && count >= 2 * HullsPerLane;
+    internal bool CanBatch(int count) => _laneCounts.Length >= MinParallelLanes && count >= MinParallelLanes * HullsPerLane;
 
     internal void Queue(int index, in ShoreWaterProbe probe)
     {
@@ -116,7 +129,7 @@ internal sealed class ShoreWaterSampler
     {
         int lanes = Math.Clamp(QueuedCount / HullsPerLane, 1, _laneCounts.Length);
         if (lanes == 1) ResolveLane(0, 1);
-        else Parallel.For(0, lanes, lane => ResolveLane(lane, lanes));
+        else Parallel.For(0, lanes, _parallelLaneWork[lanes - MinParallelLanes]);
         for (int lane = 0; lane < lanes; lane++) _counts.Include(in _laneCounts[lane]);
     }
 
