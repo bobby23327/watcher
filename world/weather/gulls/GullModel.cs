@@ -77,10 +77,12 @@ internal sealed class GullModel
     private float _distantPoseTime;
     private bool _visible, _needsSync = true, _castsShadow = true, _trimActive, _usesDistantGeometry;
 
+    internal static string NodeName(int index) => $"Gull{index:D2}";
+
     internal GullModel(Node3D parent, int index)
     {
         _root = Scene.Instantiate<Node3D>();
-        _root.Name = $"Gull{index:D2}";
+        _root.Name = NodeName(index);
         _root.Visible = false;
         parent.AddChild(_root);
         _player = _root.GetNode<AnimationPlayer>("AnimationPlayer");

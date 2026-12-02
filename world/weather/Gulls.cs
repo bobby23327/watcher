@@ -6,7 +6,7 @@ using static Watcher.Domain.Environment.GullFlightDecisions;
 using static GullHabitat;
 
 [Tool]
-public partial class Gulls : Node3D, IEnvironmentPlayback
+public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListener
 {
     public const int FlockSize = 32;
     private const ulong FlockSeed = 42179;
@@ -79,7 +79,9 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
             perched, perched && bird.Perch.Support == GullSupport.Rail, bird.Mode);
     }
 
-    public override void _Ready()
+    public override void _Ready() => InitializeFlock();
+
+    private void InitializeFlock()
     {
         _weather = GetParent() as Weather;
         _flightSweep = new PhysicsShapeQueryParameters3D { Shape = new SphereShape3D { Radius = GullModel.HalfSpan } };
@@ -93,6 +95,25 @@ public partial class Gulls : Node3D, IEnvironmentPlayback
         for (int i = 0; i < FlockSize; i++) _models[i] = new GullModel(this, i);
         _calls = new GullCalls(this);
         PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off;
+    }
+
+    void ISerializationListener.OnBeforeSerialize() { }
+
+    void ISerializationListener.OnAfterDeserialize()
+    {
+        if (!Engine.IsEditorHint() || !HasNode(GullModel.NodeName(0))) return;
+        SetPhysicsProcess(false);
+        CallDeferred(MethodName.RebuildEditorPreview);
+    }
+
+    private void RebuildEditorPreview()
+    {
+        // Script reload restores the spawn flag and keeps the rig nodes, but loses the managed bird and model state.
+        for (int i = 0; i < FlockSize; i++) GetNodeOrNull<Node3D>(GullModel.NodeName(i))?.Free();
+        _spawned = false;
+        _simulatedSeconds = 0;
+        InitializeFlock();
+        SetPhysicsProcess(true);
     }
 
     internal void BindCoast(Image heights, Node3D coast, float cellMeters)
