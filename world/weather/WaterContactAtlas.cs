@@ -1,16 +1,14 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 internal sealed class WaterContactAtlas
 {
     internal const int TileSide = 64;
     private const int TilePadding = 2;
-    private readonly List<MeshInstance3D> _proxies = [];
-    private readonly ShaderMaterial _height;
-    private readonly Camera3D _down, _up;
+    private readonly HeightDraw _top, _bottom;
     private Image _domains;
-    private int _drawn;
     internal int Columns { get; private set; }
     internal SubViewport Upper { get; }
     internal SubViewport Lower { get; }
@@ -20,46 +18,36 @@ internal sealed class WaterContactAtlas
     {
         var shader = GD.Load<Shader>("res://world/weather/water_contact_height.gdshader")
             ?? throw new InvalidOperationException("The water contact height shader is missing.");
-        _height = new ShaderMaterial { Shader = shader };
-        // The two cameras see only these private mesh instances. Live render layers and materials stay with the game.
-        var world = new World3D { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color,
-            BackgroundColor = Colors.Black, TonemapMode = Godot.Environment.ToneMapper.Linear } };
-        (Upper, _down) = MakeView(owner, world, "UpperContact", 1);
-        (Lower, _up) = MakeView(owner, world, "LowerContact", -1);
+        var material = new ShaderMaterial { Shader = shader };
+        Upper = MakeView(owner, "UpperContact");
+        Lower = MakeView(owner, "LowerContact");
+        _top = new(Upper, material, mirrorVertically: false);
+        _bottom = new(Lower, material, mirrorVertically: true);
     }
 
-    private static (SubViewport, Camera3D) MakeView(Node owner, World3D world, string name, int sign)
+    private static SubViewport MakeView(Node owner, string name)
     {
-        var view = new SubViewport { Name = name, World3D = world, UseHdr2D = true, TransparentBg = true,
-            GuiDisableInput = true, PositionalShadowAtlasSize = 0, UseDebanding = false,
+        var view = new SubViewport { Name = name, Disable3D = true, UseHdr2D = true, TransparentBg = true,
+            GuiDisableInput = true,
             RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
-        var camera = new Camera3D { Position = Vector3.Up * (2f * sign),
-            Rotation = Vector3.Right * (-Mathf.Pi * 0.5f * sign), PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
-        camera.SetOrthogonal(1f, 0.1f, 4f);
-        view.AddChild(camera);
         owner.AddChild(view);
-        return (view, camera);
+        return view;
     }
 
     internal void Draw(List<WaterContactCapture.ContactBody> bodies)
     {
-        for (int i = bodies.Count; i < _drawn; i++) _proxies[i].Mesh = null;
-        _drawn = bodies.Count;
-        if (_drawn == 0)
+        if (bodies.Count == 0)
         {
             Upper.RenderTargetUpdateMode = Lower.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
             return;
         }
-        int columns = Mathf.CeilToInt(Mathf.Sqrt(_drawn));
+        int columns = Mathf.CeilToInt(Mathf.Sqrt(bodies.Count));
         if (columns != Columns) Resize(columns);
-        while (_proxies.Count < _drawn)
-        {
-            var proxy = new MeshInstance3D { MaterialOverride = _height, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
-            Upper.AddChild(proxy);
-            _proxies.Add(proxy);
-        }
-        for (int i = 0; i < _drawn; i++) Place(bodies[i], i);
+        _top.Reset();
+        _bottom.Reset();
+        for (int i = 0; i < bodies.Count; i++) ProjectBody(bodies[i], i);
+        _top.QueueRedraw();
+        _bottom.QueueRedraw();
         BodyDomains.Update(_domains);
         Upper.RenderTargetUpdateMode = Lower.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
@@ -68,21 +56,87 @@ internal sealed class WaterContactAtlas
     {
         Columns = columns;
         Upper.Size = Lower.Size = Vector2I.One * (TileSide * columns);
-        _down.Size = _up.Size = columns;
+        _domains?.Dispose();
         _domains = Image.CreateEmpty(columns, columns, false, Image.Format.Rgbaf);
         BodyDomains = ImageTexture.CreateFromImage(_domains);
     }
 
-    private void Place(WaterContactCapture.ContactBody body, int index)
+    private void ProjectBody(WaterContactCapture.ContactBody body, int index)
     {
         var center = body.Bounds.GetCenter();
         var size = body.Bounds.Size;
         float width = Mathf.Max(size.X, Mathf.Max(size.Y, size.Z)) * TileSide / (TileSide - 2 * TilePadding);
         int column = index % Columns, row = index / Columns;
         _domains.SetPixel(column, row, new Color(center.X, center.Y, center.Z, width));
-        var tile = new Vector3(column + 0.5f - Columns * 0.5f, 0f, row + 0.5f - Columns * 0.5f);
-        var proxy = _proxies[index];
-        proxy.Mesh = body.Mesh;
-        proxy.Transform = new Transform3D(body.Pose.Basis.Scaled(Vector3.One / width), tile + (body.Pose.Origin - center) / width);
+        var tile = new Vector2(column + 0.5f, row + 0.5f) * TileSide;
+        var normalized = new Transform3D(body.Pose.Basis.Scaled(Vector3.One / width), (body.Pose.Origin - center) / width);
+        float determinant = body.Pose.Basis.Determinant();
+        if (!float.IsFinite(determinant) || determinant == 0f)
+            throw new InvalidOperationException("A water contact solid needs an invertible transform.");
+        bool positiveWinding = body.Surface.PositiveWinding == (determinant > 0f);
+        var faces = body.Surface.Faces;
+        for (int i = 0; i < faces.Length; i += 3)
+            ProjectFace(tile, normalized * faces[i], normalized * faces[i + 1], normalized * faces[i + 2], positiveWinding);
+    }
+
+    private void ProjectFace(Vector2 tile, Vector3 a, Vector3 b, Vector3 c, bool positiveWinding)
+    {
+        float area = (b.X - a.X) * (c.Z - a.Z) - (b.Z - a.Z) * (c.X - a.X);
+        if (area == 0f) return;
+        // A single occupied interval per vertical ray makes the outward-facing top and bottom projections disjoint on each map.
+        var draw = (area > 0f) != positiveWinding ? _top : _bottom;
+        draw.Add(tile, a);
+        draw.Add(tile, b);
+        draw.Add(tile, c);
+    }
+
+    private sealed class HeightDraw
+    {
+        private readonly SubViewport _view;
+        private readonly bool _mirrorVertically;
+        private readonly Node2D _canvas;
+        private readonly List<Vector2> _pixels = [];
+        private readonly List<Vector2> _heights = [];
+        private int[] _indices = [];
+
+        internal HeightDraw(SubViewport view, ShaderMaterial material, bool mirrorVertically)
+        {
+            _view = view;
+            _mirrorVertically = mirrorVertically;
+            _canvas = new Node2D { Material = material };
+            _canvas.Draw += Submit;
+            view.AddChild(_canvas);
+        }
+
+        internal void Reset()
+        {
+            _pixels.Clear();
+            _heights.Clear();
+        }
+
+        internal void QueueRedraw() => _canvas.QueueRedraw();
+
+        internal void Add(Vector2 tile, Vector3 vertex)
+        {
+            var pixel = tile + new Vector2(vertex.X, vertex.Z) * TileSide;
+            if (_mirrorVertically) pixel.Y = _view.Size.Y - pixel.Y;
+            _pixels.Add(pixel);
+            _heights.Add(new(0.5f + vertex.Y, 0f));
+        }
+
+        private void Submit()
+        {
+            if (_pixels.Count == 0) return;
+            int count = _pixels.Count;
+            if (_indices.Length < count)
+            {
+                int previous = _indices.Length;
+                Array.Resize(ref _indices, Math.Max(count, previous * 2));
+                for (int i = previous; i < _indices.Length; i++) _indices[i] = i;
+            }
+            RenderingServer.CanvasItemAddTriangleArray(_canvas.GetCanvasItem(), _indices.AsSpan(0, count), CollectionsMarshal.AsSpan(_pixels),
+                ReadOnlySpan<Color>.Empty, CollectionsMarshal.AsSpan(_heights), ReadOnlySpan<int>.Empty, ReadOnlySpan<float>.Empty,
+                default, count / 3);
+        }
     }
 }

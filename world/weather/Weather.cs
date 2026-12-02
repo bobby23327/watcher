@@ -337,7 +337,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         var daylight = Clock.Daylight;
         RefreshDaylightCaches();
         UpdateLight(daylight, delta, rainRate, (float)deltaSeconds);
-        if (_directionalSky != null)
+        if (_directionalSky != null && !DeferStartupSkyCapture)
         {
             _directionalSky.SetAnchor(GlobalPosition);
             _directionalSky.Update((float)deltaSeconds);

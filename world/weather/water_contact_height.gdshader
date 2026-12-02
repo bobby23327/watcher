@@ -1,11 +1,7 @@
-shader_type spatial;
-render_mode unshaded, fog_disabled, cull_disabled;
-varying float height;
-
-void vertex() {
-	height = 0.5 + (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
-}
+shader_type canvas_item;
+render_mode unshaded, blend_disabled;
 
 void fragment() {
-	ALBEDO = vec3(height, 1.0, 0.0);
+	// UV carries the linear height without the HDR canvas's vertex color conversion.
+	COLOR = vec4(UV.x, 1.0, 0.0, 1.0);
 }

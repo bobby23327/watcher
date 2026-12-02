@@ -16,7 +16,7 @@ public partial class WaterContactCapture : Node
     private Transform3D? _lastSeaPose;
     private ulong _rebasePhysicsFrame = ulong.MaxValue;
 
-    internal readonly record struct ContactBody(Mesh Mesh, Transform3D Pose, Aabb Bounds);
+    internal readonly record struct ContactBody(WaterContactVolume.ContactSurface Surface, Transform3D Pose, Aabb Bounds);
 
     public override void _EnterTree()
     {
@@ -80,8 +80,8 @@ public partial class WaterContactCapture : Node
         if (source is CollisionShape3D { Disabled: true }) return;
         // An interpolated child can still be in the preceding world frame until the next physics step.
         var pose = toCoast * marker.CapturePose(rebased);
-        var shape = marker.SurfaceMesh();
-        var bounds = pose * shape.GetAabb();
+        var shape = marker.CaptureSurface();
+        var bounds = pose * shape.Bounds;
         var footprint = new Rect2(bounds.Position.X, bounds.Position.Z, bounds.Size.X, bounds.Size.Z);
         if (!footprint.Intersects(window)) return;
         if (!bounds.HasVolume() || !bounds.IsFinite()) throw new InvalidOperationException("Water contact geometry must enclose finite volume.");
