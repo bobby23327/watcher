@@ -375,7 +375,7 @@ public partial class VoyageRouteReplay : Node
         await RunLeg("home_approach", new(-3.75f, 41f), HarbourArrival);
     }
 
-    private async Task RunLeg(string label, Vector2 target, float arrival, float timeout = SecondsPerLegLimit)
+    private async Task RunLeg(string label, Vector2 target, float arrival, float timeout = SecondsPerLegLimit, float? steeringArrival = null)
     {
         StartSampling();
         var elapsed = 0f;
@@ -386,7 +386,7 @@ public partial class VoyageRouteReplay : Node
                 PrintLeg(label + "_timeout", elapsed);
                 throw new TimeoutException($"{label}: {BoatPoint()} could not approach {target}.");
             }
-            DriveInput(ControlToward(target, arrival));
+            DriveInput(ControlToward(target, steeringArrival ?? arrival));
             await NextFrame();
             elapsed += (float)_game.GetProcessDeltaTime();
             RecordFrame();

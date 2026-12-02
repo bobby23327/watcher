@@ -112,7 +112,7 @@ try {
     $index = Read-PackIndex $inputPack
     $entries = @(Find-NewContainers $cache $index.Paths)
     if ($entries.Count -eq 0) {
-        throw [IO.InvalidDataException]::new('The opening run produced no missing D3D12 shader containers.')
+        throw [IO.InvalidDataException]::new('The supplied cache contains no additional D3D12 shader containers.')
     }
     $staging = "$destination.partial-$([guid]::NewGuid().ToString('N'))"
     [void] [IO.Directory]::CreateDirectory($staging)
@@ -120,7 +120,7 @@ try {
     Get-ChildItem -LiteralPath $build -Force | Where-Object Name -ne $packName |
         Copy-Item -Destination $staging -Recurse
     [IO.Directory]::Move($staging, $destination)
-    "Packed $($entries.Count) opening ShaderRD containers into $destination"
+    "Packed $($entries.Count) D3D12 ShaderRD containers into $destination"
 } finally {
     $inputPack.Dispose()
 }

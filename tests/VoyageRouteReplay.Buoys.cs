@@ -13,6 +13,8 @@ public partial class VoyageRouteReplay
     private const float BerthApproach = 10f;
     private const float BuoyReplayMooringRadius = 2.9f;
     private const float BuoyReplayMooringSpeed = 0.72f;
+    private const float LegacyHandoffStartFromGate = 1_024f;
+    private const float LegacyHandoffEndFromGate = 400f;
 
     private async Task RunBakedBuoyRoute()
     {
@@ -21,6 +23,12 @@ public partial class VoyageRouteReplay
         var target = legacy ? "legacy_watch" : "kittiwake";
         var route = Runtime.Chart.BuoyLayout.Routes.Single(item => item.DestinationId == target);
         var berth = Runtime.Chart.Berths.Single(item => item.Id == target);
+        if (HasOption("legacy-handoff"))
+        {
+            if (!legacy) throw new ArgumentException("The legacy handoff requires the legacy buoy route.");
+            await RunLegacyHandoff(route);
+            return;
+        }
         if (HasOption("buoy-dock-probe"))
         {
             await ApproachFromOutboard(route, berth);
@@ -41,15 +49,57 @@ public partial class VoyageRouteReplay
     private async Task ApproachFromOutboard(VoyageBuoyRoute route, VoyageBerth berth)
     {
         const float TurningRunIn = 42f;
+        PlaceOutboardOfGate(route, TurningRunIn);
+        await RunLeg(route.Id + "_gate", route.Centerline[^1], GateArrival);
+        await DockBakedRoute(berth);
+    }
+
+    private async Task RunLegacyHandoff(VoyageBuoyRoute route)
+    {
+        var coast = Runtime.Chart.Coasts.Single(item => item.Id == route.DestinationId);
+        PlaceOutboardOfGate(route, LegacyHandoffStartFromGate);
+        var proxy = _streaming.GetChildren().OfType<Node3D>().Single(node => node.SceneFilePath == coast.Proxy);
+        if (!proxy.IsVisibleInTree() || _streaming.GetChildren().OfType<Node3D>().Any(node => node.SceneFilePath == coast.CollisionAndTerrain))
+            throw new InvalidOperationException("Legacy handoff must begin at the offshore proxy.");
+        void ObserveTerrain(Node node)
+        {
+            if (node.SceneFilePath == coast.CollisionAndTerrain)
+                GD.Print($"Legacy terrain entered after {_frameMs.Count} samples at {BoatPoint()}.");
+        }
+        void ObserveProxy() => GD.Print($"Legacy proxy visible={proxy.Visible} after {_frameMs.Count} samples at {BoatPoint()}.");
+        _streaming.ChildEnteredTree += ObserveTerrain;
+        proxy.VisibilityChanged += ObserveProxy;
+        try
+        {
+            // Keep steering toward the gate so a headwind cannot stall the boat at the sampling boundary.
+            await RunLeg(route.Id + "_handoff", route.Centerline[^1], LegacyHandoffEndFromGate, steeringArrival: GateArrival);
+        }
+        finally
+        {
+            _streaming.ChildEnteredTree -= ObserveTerrain;
+            proxy.VisibilityChanged -= ObserveProxy;
+        }
+        RequireLegacyTakeover(coast, proxy);
+    }
+
+    private void RequireLegacyTakeover(VoyageCoastDefinition coast, Node3D proxy)
+    {
+        var scenes = _streaming.GetChildren().OfType<Node3D>();
+        if (!scenes.Single(node => node.SceneFilePath == coast.CollisionAndTerrain).IsVisibleInTree()
+            || !scenes.Single(node => node.SceneFilePath == coast.Facilities).IsVisibleInTree()
+            || proxy.IsVisibleInTree() || !_streaming.RequiredReady(BoatPoint()))
+            throw new InvalidOperationException("Legacy terrain, facilities and collision must take over from the proxy.");
+    }
+
+    private void PlaceOutboardOfGate(VoyageBuoyRoute route, float distance)
+    {
         var gate = route.Centerline[^1];
         var heading = (gate - route.Centerline[^2]).Normalized();
-        var start = gate - heading * TurningRunIn - Runtime.Origin;
+        var start = gate - heading * distance - Runtime.Origin;
         float height = _game.Station.SeaHeightAt(start);
         float yaw = Mathf.Atan2(-heading.X, -heading.Y);
         Boat.Place(new(start.X, height, start.Y), yaw, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);
         _game.Player.TakeHelm(Boat.Seat, yaw, -0.10f);
-        await RunLeg(route.Id + "_gate", gate, GateArrival);
-        await DockBakedRoute(berth);
     }
 
     private Vector2 WatchPierApproach()

@@ -199,6 +199,8 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 旧双岛岩体保留外露岩柱的原顶点和材质记录，烘焙时裁去已被接缝封住的面。阴影网格保留外缘和堵住光线的岩柱高差，在封闭接缝处接合相邻冠顶。海床按屏幕尺寸选择网格层级。草甸保留原草皮顶面，远处省去薄泥炭边。草叶、海藻和岸生小物件按区块与镜头距离剔除，远处松树使用同一枝干和低面数针叶。泊位刚体直接登记原形状及局部变换。远景代理的固定设施按原材质合批。[地形烘焙](../../world/voyage/legacy_watch/terrain/bake_render_sections.gd) · [生态烘焙](../../world/voyage/legacy_watch/terrain/bake_detail_rendering.gd) · [航区与落位回归](../../world/voyage/authoring/VoyageContentTest.cs)
 
+旧双岛的岩壁和海床使用航行场景实际提供的雨湿、生态贴图与日照参数。岩壁保留测深遮蔽和背光，海床随岛屿坐标重定位。WATCH 主岛单独驱动的浪膜、泡沫反射、潮池、焦散及脚印使用主岛材质。[旧岛岩壁](../../world/voyage/legacy_watch/materials/basalt.gdshader) · [旧岛海床](../../world/voyage/legacy_watch/materials/sediment.gdshader)
+
 遮挡网格取自外露岩壁和不透明塔身的原三角形，跟随各自分支的装配、显示和原点迁移。值班室补光使用室内和塔身投影，岩体阴影由其他有覆盖的光源投射。[遮挡网格烘焙](../../world/voyage/legacy_watch/terrain/legacy_occluder.gd)
 
 ```powershell
@@ -219,8 +221,10 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 ```powershell
 node world/voyage/authoring/bake_kittiwake.mjs
 New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
-& .\tools\godot.ps1 --headless --export-release 'Windows Voyage' .godot/voyage-export/watcher.exe
+& .\tools\godot.ps1 --rendering-driver d3d12 --export-release 'Windows Voyage' .godot/voyage-export/watcher.exe
 ```
+
+发放 Windows 包时，用同一构建采集旧岛接近航段并补齐 D3D12 着色器。图形导出、缓存补齐、空用户目录复查的命令见[发布版性能复测](performance.md#旧岛接近的发行缓存)。
 
 ## 回归
 
@@ -283,6 +287,8 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --fixed-fps 24 res://tests/voyage_route_replay.tscn '--' buoys-legacy round-trip
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1920x1080 res://tests/voyage_route_replay.tscn '--' buoy-probe buoys-kittiwake buoy-pair buoy-capture
 ```
+
+旧岛交接专项 `buoys-legacy legacy-handoff` 从最后一道航门前 1,024 m 驶至门前 400 m。回放从仅显示远景代理开始，记录地形入树和代理隐藏时的采样帧数，到段末断言地形与设施可见且流送已就绪。Windows Voyage 发布包可用 `run_playthrough_audit.ps1 -Id release-legacy-handoff` 采集整帧和绘制耗时。[回放实现](../../tests/VoyageRouteReplay.Buoys.cs) · [发布包采样入口](../../tests/run_playthrough_audit.ps1)
 
 用 Windows Release 和 Forward+ D3D12 原生 1080p 测整段航程，关闭限帧和垂直同步，区分冷、热缓存；分别记录主岛出港、外海、Kittiwake 进港和折返的帧时分位数、流送耗时与驻留数量，并注明显卡、画质、天气、缓存与窗口设置。预计门槛为 **P95 ≤ 16.7 ms、P99 ≤ 22.2 ms，启用与首次绘制阻塞峰值 ≤ 33.3 ms**。
 

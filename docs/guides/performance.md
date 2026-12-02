@@ -81,6 +81,20 @@ Shader Baker 扫描导出资源。WATCH 正式开场还会生成一些运行时�
     -OutputDirectory .godot/voyage-export-ready
 ```
 
+### 旧岛接近的发行缓存
+
+在开启 Shader Baker 的图形发布包上运行 `release-legacy-handoff`，让真实舵位经过旧岛地形和设施的首次交接。将同一包产生的 D3D12 缓存合入发行目录。已有开场补齐包时，下面的 `$release` 指向该包。每次构建选择新的采样、输出及复查目录，避免混入旧版本缓存。[旧岛复测与成本](../tasks/approach-hitches-2026-12-02.md#main-发布包的旧岛修复)
+
+```powershell
+$release = '.godot/voyage-export'
+$audit = '.godot/legacy-release-audit'
+$ready = '.godot/voyage-legacy-ready'
+& .\tests\run_playthrough_audit.ps1 -Id release-legacy-handoff -OutputDirectory $audit -ReleaseExecutable (Resolve-Path "$release/watcher.exe") -ObserveHost
+if ($LASTEXITCODE -ne 0) { throw 'Legacy handoff did not complete.' }
+& .\tools\bundle_opening_shader_cache.ps1 -ReleaseDirectory $release -ShaderCacheDirectory "$audit/release-profile/APPDATA/Godot/app_userdata/watcher/shader_cache" -OutputDirectory $ready
+& .\tests\run_playthrough_audit.ps1 -Id release-legacy-handoff -OutputDirectory .godot/legacy-release-verify -ReleaseExecutable (Resolve-Path "$ready/watcher.exe") -ObserveHost
+```
+
 ### 复测必记口径
 
 每次对外报告或入档性能对照，须并列记录以下环境与采样信息：
