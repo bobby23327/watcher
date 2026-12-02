@@ -21,7 +21,7 @@
 | 低照度补光 | 灯塔用 56 m 柔和点光照亮附近岩面、海面和雾，随供电、滤片和灯塔位置的有效日照变化。工作艇远光开关同时控制 18 m 船首补光，让两侧的湿面和水雾在云墙下仍可辨认。两路补光均使用现有 Forward+ 照明和雾网格，无独立阴影图。[灯塔](../../world/lighthouse/lighthouse.tscn) · [工作艇](../../game/voyage/boat/survey_boat.tscn) |
 | 灯口与玻璃 | 方向性发光面模拟菲涅耳瞳孔，亮度随观察方向、太阳高度和滤色变化。玻璃透射随转子相对窗格的位置变化。自发光灯丝、晶体及窗格共同给出可见发光主体与高亮边缘。[灯口模型](../../world/lighthouse/lens_aperture.gdshader) · [窗格透射](../../world/lighthouse/LanternWindowTransmission.cs) · [灯室玻璃](../../world/lighthouse/lantern_glass.gdshader) |
 | 远距灯标 | 灯口投影直径从 1.7 缩至 0.6 像素时，油画写回在色调映射前平滑加入锚定灯室的 HDR 灯芯和柔光晕。灯束扫到镜头时短促增亮，颜色和亮度随滤镜、日照、窗框透射及雨雾变化。高档和省耗档均以主视口内部渲染分辨率绘制，并检查灯室前方的场景深度。[灯标投影](../../world/lighthouse/OffshoreBeamGpu.cs) · [HDR 合成](../../world/materials/oil_paint/oil_paint.glsl) |
-| 日月与闪电方向光 | 太阳（角径 0.53°）、月亮和片状闪电各有方向光与阴影（Soft Ultra），最大阴影距离分别约为 **170 / 100 / 135 m**；日月近级联约 6 m 且关闭级联混合。[天空环境](../../world/weather/sky.tscn) · [昼夜与色层](../../world/weather/MaritimeLight.cs) |
+| 日月与闪电方向光 | 默认方向光阴影采样为 Soft Ultra。太阳角径默认 0.53°，日光阴影性能档将其设为 0°，使用固定半径 PCF、模糊系数 2 和 Soft High 方向光采样。太阳、月亮和片状闪电的最大阴影距离分别约为 **170 / 100 / 135 m**，日月近级联约 6 m 且关闭级联混合。[天空环境](../../world/weather/sky.tscn) · [昼夜与色层](../../world/weather/MaritimeLight.cs) · [画质设置](../rendering.md#画质设置) |
 | 常驻辅助灯 | 门廊、书房窗、值班桌、炉火、前室与机房门使用各自的点光或补光。港口作业灯、针塔信号灯、气象掩体荧光与浮标自发光提供局部视觉锚点。[灯塔](../../world/lighthouse/lighthouse.tscn) · [值班室](../../world/quarters/watch_room.tscn) · [前室](../../world/quarters/service_room.tscn) · [港口](../../world/harbour/harbour.tscn) · [针塔](../../world/instruments/calibration_needle.tscn) |
 
 ## 四类空气与散射效果

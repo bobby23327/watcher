@@ -40,6 +40,8 @@ flowchart TD
 
 正式巡视释放鼠标后打开设置。画质项包括 3D 渲染比例、抗锯齿、太阳软阴影、SSAO、雾网格、拍岸飞沫分辨率和灯塔远光。雾网格横向尺寸及深度层分别有 32、64、96、128 档，环境的雾视距独立配置。窗口模式、VSync 和帧率上限也写入 `user://settings.cfg`。[画质设置](../game/settings/QualitySettingsPage.cs) · [窗口设置](../game/settings/DisplaySettingsPage.cs) · [持久化](../game/settings/SettingsPanel.cs)
 
+「画质 → 日光阴影过滤 → 性能（固定半径）」让太阳用固定半径 PCF，采用「高」档方向阴影采样和 4096² 图集，以减轻太阳转动时的边缘跳动。远离遮挡物的投影会更硬，潮洞的局部日光亮斑也会改变。选择其他档位或取消预览时，设置重新应用对应的太阳角径和模糊参数。旧配置沿用保存的阴影档位。[太阳阴影](guides/lighting.md#灯源与光学职责) · [设置回归](../tests/PatrolSettingsTest.cs)
+
 ### 海墨界面与画质预览
 
 按下暂停键立即冻结模拟。等待一次无提示的完整世界帧，在 GPU 将其锁存为线性颜色并运行两趟雾化，再由会话挂起主视口 3D。抓帧失败时回收本次分配并用海墨背景打开暂停菜单。设置与值班簿沿用暂停背景。主视口和水线共享挂起所有权，进入调试或恢复巡视时释放会话的请求。[GPU 锁存](../game/ui/PauseFrameCapture.cs) · [3D 绘制暂停](../world/Viewport3DSuspension.cs)

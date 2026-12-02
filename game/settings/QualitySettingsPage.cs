@@ -4,10 +4,15 @@ using System.Collections.Generic;
 using System.Linq;
 using ShadowFilter = Godot.RenderingServer.ShadowQuality;
 using OcclusionQuality = Godot.RenderingServer.EnvironmentSsaoQuality;
+using SolarShadowMode = MaritimeLight.SolarShadowMode;
 
 public partial class QualitySettingsPage : GridContainer, ISettingsPage
 {
     public event Action Edited;
+    private const int FixedRadiusOption = (int)ShadowFilter.Max;
+    private static readonly string[] AuthoredSunShadowOptions = ["UI_SETTINGS_HARD_SHADOWS",
+        "UI_SETTINGS_VERY_LOW", "UI_SETTINGS_LOW", "UI_SETTINGS_MEDIUM", "UI_SETTINGS_HIGH", "UI_SETTINGS_VERY_HIGH"];
+    private static readonly string[] StationSunShadowOptions = [..AuthoredSunShadowOptions, "UI_SETTINGS_SHADOW_PERFORMANCE"];
     private static readonly LighthouseBeacon.BeamQuality[] BeamOptions =
         [LighthouseBeacon.BeamQuality.Off, LighthouseBeacon.BeamQuality.Economy, LighthouseBeacon.BeamQuality.High];
     private readonly List<float> _scales = [0.5f, 0.67f, 0.75f, 0.85f, 1f, 1.25f];
@@ -15,6 +20,7 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
     private SettingsChoice _scale, _msaa, _shadows, _occlusion, _fog, _spray, _offshore;
     private Surf _surf;
     private LighthouseSignal _beacon;
+    private MaritimeLight _solarLight;
 
     public override void _Ready()
     {
@@ -31,8 +37,11 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
 
     internal void BindBeacon(LighthouseSignal beacon) => _beacon = beacon ?? throw new ArgumentNullException(nameof(beacon));
 
+    internal void BindSolarLight(MaritimeLight lighting) =>
+        _solarLight = lighting ?? throw new ArgumentNullException(nameof(lighting));
+
     internal RenderQuality Current() =>
-        RenderQuality.Current(GetViewport(), _surf, _beacon);
+        RenderQuality.Current(GetViewport(), _surf, _beacon, _solarLight);
 
     private SettingsChoice Bind(string path)
     {
@@ -51,8 +60,8 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
         _scale.SetOptions(_scales.Select(Percent), scale);
         _fog.SetOptions(_fogLevels.Select(FogLabel), fog);
         _msaa.SetOptions([UiText.Label("UI_SETTINGS_OFF"), "2×", "4×", "8×"], (int)quality.Msaa);
-        _shadows.SetLocalizedOptions((int)quality.SunShadows, "UI_SETTINGS_HARD_SHADOWS",
-            "UI_SETTINGS_VERY_LOW", "UI_SETTINGS_LOW", "UI_SETTINGS_MEDIUM", "UI_SETTINGS_HIGH", "UI_SETTINGS_VERY_HIGH");
+        int shadow = quality.SunShadowMode == SolarShadowMode.FixedRadius ? FixedRadiusOption : (int)quality.SunShadows;
+        _shadows.SetLocalizedOptions(shadow, _solarLight != null ? StationSunShadowOptions : AuthoredSunShadowOptions);
         _occlusion.SetLocalizedOptions((int)quality.Occlusion, "UI_SETTINGS_VERY_LOW", "UI_SETTINGS_LOW",
             "UI_SETTINGS_MEDIUM", "UI_SETTINGS_HIGH", "UI_SETTINGS_VERY_HIGH");
         _spray.SetLocalizedOptions((int)quality.ShoreSpray, "UI_SETTINGS_FULL_RESOLUTION", "UI_SETTINGS_HALF_RESOLUTION");
@@ -79,14 +88,19 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
         _ => UiText.Format("UI_SETTINGS_FOG_CUSTOM", fog.X, fog.Y),
     };
 
-    public void Write(ConfigFile state) => new RenderQuality(
-        _scales[_scale.SelectedIndex], (Viewport.Msaa)_msaa.SelectedIndex, (ShadowFilter)_shadows.SelectedIndex,
-        (OcclusionQuality)_occlusion.SelectedIndex, _fogLevels[_fog.SelectedIndex], (Surf.SprayResolution)_spray.SelectedIndex,
-        BeamOptions[_offshore.SelectedIndex]).Write(state);
+    public void Write(ConfigFile state)
+    {
+        bool fixedRadius = _shadows.SelectedIndex == FixedRadiusOption;
+        var filter = fixedRadius ? RenderQuality.FixedRadiusFilter : (ShadowFilter)_shadows.SelectedIndex;
+        var mode = fixedRadius ? SolarShadowMode.FixedRadius : SolarShadowMode.Authored;
+        new RenderQuality(_scales[_scale.SelectedIndex], (Viewport.Msaa)_msaa.SelectedIndex, filter,
+            (OcclusionQuality)_occlusion.SelectedIndex, _fogLevels[_fog.SelectedIndex], (Surf.SprayResolution)_spray.SelectedIndex,
+            BeamOptions[_offshore.SelectedIndex], mode).Write(state);
+    }
 
     public void Apply(ConfigFile state)
     {
         var quality = Current().Read(state);
-        quality.Apply(GetViewport(), _surf, _beacon);
+        quality.Apply(GetViewport(), _surf, _beacon, _solarLight);
     }
 }

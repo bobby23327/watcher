@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 public partial class MaritimeLight : WorldEnvironment, ISerializationListener
 {
     public enum FlashShadowMode { Authored, SingleCascade, Disabled }
+    internal enum SolarShadowMode { Authored = 0, FixedRadius = 1 }
 
     [ExportGroup("Directional Shadows")]
     [Export] public FlashShadowMode SheetLightningShadows { get; set; } = FlashShadowMode.Authored;
@@ -33,6 +34,10 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     private const float CloudDiffuseFraction = 0.14f;
     private const float SquallSunFogFraction = 0.12f;
     private const float MoonriseFadeAltitude = 0.012f;
+    private const float PcfShadowAngularDistance = 0f;
+    private const float FixedRadiusShadowBlur = 2f;
+    private (float AngularDistance, float Blur) _authoredSolarShadow;
+    internal SolarShadowMode SunShadowMode { get; private set; }
     public DirectionalLight3D Sun { get; private set; }
     public DirectionalLight3D Moon { get; private set; }
     public DirectionalLight3D Flash { get; private set; }
@@ -65,6 +70,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     public override void _Ready()
     {
         Sun = GetNode<DirectionalLight3D>("Sun");
+        _authoredSolarShadow = (Sun.LightAngularDistance, Sun.ShadowBlur);
         Moon = GetNode<DirectionalLight3D>("Moon");
         Flash = GetNode<DirectionalLight3D>("SheetLightning");
         _cloudSpill = GetNode<SpotLight3D>("CloudDischargeSpill");
@@ -81,6 +87,21 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         _displayCurve = new MaritimeDisplayCurve(Environment, DisplayMode);
         RefreshDisplayCurve();
         if (RenderingServer.GetRenderingDevice() != null) InstallCloudRenderer();
+    }
+
+    internal void SetSolarShadowMode(SolarShadowMode mode)
+    {
+        var parameters = mode switch
+        {
+            SolarShadowMode.Authored => _authoredSolarShadow,
+            SolarShadowMode.FixedRadius => (AngularDistance: PcfShadowAngularDistance, Blur: FixedRadiusShadowBlur),
+            _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null)
+        };
+        if (!IsInstanceValid(Sun)) throw new InvalidOperationException("Solar shadow settings require a ready sun.");
+        if (mode == SunShadowMode) return;
+        Sun.LightAngularDistance = parameters.AngularDistance;
+        Sun.ShadowBlur = parameters.Blur;
+        SunShadowMode = mode;
     }
 
     private void ConfigureDirectionalShadows()
