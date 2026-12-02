@@ -1,0 +1,85 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/interaction/supplies/BreakableSupplyCrate.cs" id="crate"]
+[ext_resource type="PackedScene" path="res://world/harbour/models/freight_case.gltf" id="freight"]
+[ext_resource type="Resource" path="res://world/interaction/wood.tres" id="wood"]
+[ext_resource type="Shader" path="res://world/interaction/supplies/crate_split.gdshader" id="split"]
+[ext_resource type="AudioStream" path="res://game/voyage/offshore/audio/timber_tap.wav" id="tap"]
+[ext_resource type="AudioStream" path="res://game/footsteps/recordings/wood_02.wav" id="break"]
+
+[sub_resource type="BoxShape3D" id="Shell"]
+size = Vector3(1.16, 0.72, 0.86)
+
+[sub_resource type="ShaderMaterial" id="Hairline"]
+shader = ExtResource("split")
+shader_parameter/split_width = 0.026
+
+[sub_resource type="ShaderMaterial" id="OpenSplit"]
+shader = ExtResource("split")
+shader_parameter/split_width = 0.079
+
+[sub_resource type="PlaneMesh" id="LidCrack"]
+material = SubResource("Hairline")
+size = Vector2(0.65, 0.65)
+
+[sub_resource type="PlaneMesh" id="LidSplit"]
+material = SubResource("OpenSplit")
+size = Vector2(0.65, 0.7)
+
+[sub_resource type="PlaneMesh" id="SideSplit"]
+material = SubResource("OpenSplit")
+size = Vector2(0.66, 0.39)
+
+[node name="BreakableSupplyCrate" type="StaticBody3D"]
+script = ExtResource("crate")
+metadata/ground_surface = ExtResource("wood")
+
+[node name="Model" type="Node3D" parent="."]
+
+[node name="FreightCase" parent="Model" instance=ExtResource("freight")]
+
+[node name="LidCrack" type="MeshInstance3D" parent="Model"]
+position = Vector3(0, 0.692, 0)
+visible = false
+cast_shadow = 0
+mesh = SubResource("LidCrack")
+
+[node name="SplitLid" type="Node3D" parent="Model"]
+visible = false
+
+[node name="TopSplit" type="MeshInstance3D" parent="Model/SplitLid"]
+position = Vector3(0, 0.693, 0)
+cast_shadow = 0
+mesh = SubResource("LidSplit")
+
+[node name="FrontSplit" type="MeshInstance3D" parent="Model/SplitLid"]
+position = Vector3(0, 0.36, 0.424)
+rotation = Vector3(1.5707963, 0, 0)
+cast_shadow = 0
+mesh = SubResource("SideSplit")
+
+[node name="BackSplit" type="MeshInstance3D" parent="Model/SplitLid"]
+position = Vector3(0, 0.36, -0.424)
+rotation = Vector3(-1.5707963, 0, 0)
+cast_shadow = 0
+mesh = SubResource("SideSplit")
+
+[node name="Shell" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.36, 0)
+shape = SubResource("Shell")
+
+[node name="DropPoint" type="Marker3D" parent="."]
+position = Vector3(0, 0.023, 0)
+rotation = Vector3(0, 0.31, 0)
+
+[node name="Impact" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("tap")
+unit_size = 0.75
+max_distance = 9.0
+volume_db = -4.0
+
+[node name="Collapse" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("break")
+unit_size = 0.9
+max_distance = 12.0
+volume_db = -1.0
