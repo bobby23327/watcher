@@ -3,6 +3,8 @@ using System.IO;
 using ShadowFilter = Godot.RenderingServer.ShadowQuality;
 using OcclusionQuality = Godot.RenderingServer.EnvironmentSsaoQuality;
 
+internal enum RenderQualityPreset { Performance, Balanced, Quality, Custom }
+
 internal readonly record struct RenderQuality(
     float Scale, Viewport.Msaa Msaa, ShadowFilter SunShadows, OcclusionQuality Occlusion, Vector2I Fog,
     Surf.SprayResolution ShoreSpray, LighthouseBeacon.BeamQuality Offshore)
@@ -13,6 +15,8 @@ internal readonly record struct RenderQuality(
     private const string FogSettings = "rendering/environment/volumetric_fog/";
     private const float MinRenderScale = 0.1f, MaxRenderScale = 2f;
     private const int MinFogDimension = 16, MaxFogDimension = 512;
+    private const float PerformanceScale = 0.75f, BalancedScale = 0.85f, NativeScale = 1f;
+    private static readonly Vector2I PerformanceFog = new(32, 32), BalancedFog = new(64, 64);
     // RenderingServer exposes setters only for these process-wide quality levels.
     private static ShadowFilter _sun = (ShadowFilter)(int)Setting("rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality");
     private static OcclusionQuality _occlusion = (OcclusionQuality)(int)Setting(SsaoSettings + "quality");
@@ -20,6 +24,16 @@ internal readonly record struct RenderQuality(
 
     internal static RenderQuality Current(Viewport view, Surf surf, LighthouseSignal beacon) =>
         new(view.Scaling3DScale, view.Msaa3D, _sun, _occlusion, _fog, surf.Resolution, beacon.Quality);
+
+    internal RenderQuality WithPreset(RenderQualityPreset preset) => preset switch
+    {
+        RenderQualityPreset.Performance => this with { Scale = PerformanceScale, Msaa = Viewport.Msaa.Disabled,
+            SunShadows = ShadowFilter.SoftLow, Fog = PerformanceFog, ShoreSpray = Surf.SprayResolution.Half },
+        RenderQualityPreset.Balanced => this with { Scale = BalancedScale, Msaa = Viewport.Msaa.Msaa2X,
+            Fog = BalancedFog, ShoreSpray = Surf.SprayResolution.Half },
+        RenderQualityPreset.Quality => this with { Scale = NativeScale },
+        _ => throw new System.ArgumentOutOfRangeException(nameof(preset)),
+    };
 
     internal RenderQuality Read(ConfigFile state)
     {

@@ -210,6 +210,22 @@ horizontal_alignment = 1
 
 [node name="FooterRule" type="HSeparator" parent="Interface/Margins/Layout"]
 
+[node name="Status" type="Label" parent="Interface/Margins/Layout"]
+unique_name_in_owner = true
+visible = false
+autowrap_mode = 2
+
+[node name="ResetControls" type="HBoxContainer" parent="Interface/Margins/Layout"]
+theme_override_constants/separation = 12
+
+[node name="ResetPage" type="Button" parent="Interface/Margins/Layout/ResetControls"]
+unique_name_in_owner = true
+theme_type_variation = &"SeaInkTab"
+
+[node name="ResetAll" type="Button" parent="Interface/Margins/Layout/ResetControls"]
+unique_name_in_owner = true
+theme_type_variation = &"SeaInkTab"
+
 [node name="Footer" type="HBoxContainer" parent="Interface/Margins/Layout"]
 theme_override_constants/separation = 16
 

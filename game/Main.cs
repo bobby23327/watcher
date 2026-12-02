@@ -271,6 +271,11 @@ public partial class Main : IslandVisit
     {
         if (!IsNodeReady()) return;
         _presentation.ObserveDevice(input);
+        if (_session == Session.Settings && _settings.HandleControlInput(input))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         bool available = !_confirmRecovery.Visible && !_mouseCaptureSuspended;
         bool sessionHandled = available && input switch
         {
@@ -304,7 +309,7 @@ public partial class Main : IslandVisit
         if (_session == Session.Settings)
         {
             if (key != Key.Escape) return false;
-            _settings.SaveAndClose();
+            _settings.HandleBack();
             return true;
         }
         if (CanUseDebugTools && HandleDebugKey(key, keyboard)) return true;

@@ -276,6 +276,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 | --- | --- |
 | `round-trip` / `squall` / `night` | 切换往返航线、暴雨或夜间工况 |
 | `probe` / `look-ashore` | 采样出港、深水与新岛岸外固定机位；追加 `look-ashore` 增测港外回望主岛 |
+| `release-balanced` | 与 `budget-10ms` 同用，加载设置页定义的平衡档并为回放隔离本地配置 |
 | `walk` | 从正式巡视出生点横向往返步行 |
 | `audit` | 逐帧记录模拟耗时、各回调的主线程分配、进程托管分配、CLR 暂停时间、物理步数和反射遮挡图重建次数 |
 | `audio-probe` | 在同一泊位记录 1×、20× 与 0× 运行时混音。可与 `audit` 和 `squall` 组合，输出 32 位浮点 WAV 与声部数据。见[音频回归](audio.md#回归) |
