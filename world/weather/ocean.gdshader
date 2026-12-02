@@ -105,6 +105,7 @@ const vec4 CREST_CURVATURE_BAND_WEIGHT = vec4(1.0, 1.0, 0.50, 0.12);
 
 #include "res://world/weather/ocean_refraction.gdshaderinc"
 #include "res://world/weather/offshore_foam_film.gdshaderinc"
+uniform sampler2D whitecap_breakup : repeat_enable, filter_linear_mipmap_anisotropic;
 #include "res://world/voyage/obstacles/surface/voyage_structure_contact.gdshaderinc"
 
 struct RetainedFoam {
@@ -339,6 +340,29 @@ float fresh_foam_weight(float breaker) {
 	return smoothstep(FRESH_FOAM_BREAKING_RANGE.x, FRESH_FOAM_BREAKING_RANGE.y, breaker);
 }
 
+float offshore_whitecap_gain(vec2 parcel, mat2 gradient, float breaker, float depth_m, float view_range) {
+	const vec2 DEPTH_M = vec2(12.0, 22.0);
+	const vec2 VIEW_RANGE_M = vec2(24.0, 46.0);
+	const vec2 PATCH_UV_PER_M = vec2(0.036, 0.021);
+	const float GROUP_SCALE = 0.36;
+	float offshore = smoothstep(DEPTH_M.x, DEPTH_M.y, depth_m) * smoothstep(VIEW_RANGE_M.x, VIEW_RANGE_M.y, view_range);
+	if (breaker <= 0.0 || offshore <= 0.0) return 1.0;
+
+	// Filter the patch envelope independently of the microscopic foam walls so grazing rays retain lateral gaps.
+	mat2 axes = transpose(wind_frame(normalize(ocean_wind)));
+	vec2 uv = (axes * parcel) * PATCH_UV_PER_M;
+	vec2 dx = (axes * gradient[0]) * PATCH_UV_PER_M;
+	vec2 dy = (axes * gradient[1]) * PATCH_UV_PER_M;
+	float patch = textureGrad(whitecap_breakup, uv, dx, dy).r;
+	float gain = mix(0.035, 1.65, smoothstep(0.38, 0.61, patch));
+	float strong = squall * smoothstep(0.69, 0.96, breaker);
+	if (strong > 0.0 && gain < 1.0) {
+		float group = textureGrad(whitecap_breakup, uv * GROUP_SCALE + vec2(0.31, 0.73), dx * GROUP_SCALE, dy * GROUP_SCALE).r;
+		gain = mix(gain, 1.0, strong * smoothstep(0.53, 0.69, group));
+	}
+	return mix(1.0, gain, offshore);
+}
+
 vec2 mean_whitecap_coverage(float breaker) {
 	float fresh = fresh_foam_weight(breaker);
 	vec3 powers = vec3(1.0, fresh, fresh * fresh);
@@ -458,6 +482,8 @@ Whitewater breaking_water(vec2 p, vec2 depths, WaterContact contact, float view_
 	float breaker_width = fwidth(footprint_breaker);
 	vec2 distant = filter_weight > 0.0 ? filtered_whitecap_coverage(breaker, breaker_width) : vec2(0.0);
 	float fresh = fresh_foam_weight(breaker);
+	float cap_gain = spill > 0.0 ? 1.0 : offshore_whitecap_gain(parcel, parcel_grad, fresh, depths.x / shoreline_extent, view_range);
+	distant = min(vec2(1.0), distant * cap_gain);
 	float air = dot(vec3(breaker, history.rg), vec3(0.17, 0.54, 0.52));
 	bool retained = max(max(history.r, history.g), history.b) > MIN_VISIBLE_FOAM_FILM;
 	bool needs_pattern = retained || (fresh > 0.0 && filter_weight < 1.0);
@@ -469,7 +495,7 @@ Whitewater breaking_water(vec2 p, vec2 depths, WaterContact contact, float view_
 	// Evaluate derivatives on the converged quad, before testing the per-pixel history.
 	float width = clamp(0.5 * fwidth(wall), 0.035, 0.16);
 	if (!needs_pattern) return finish_foam(air, distant * filter_weight, 0.0, 0.0, 0.0);
-	vec2 crest = mix(fresh_coverage(pat, fresh), distant, filter_weight);
+	vec2 crest = mix(min(vec2(1.0), fresh_coverage(pat, fresh) * cap_gain), distant, filter_weight);
 	crest = max(crest, beach_foam_coverage(pat, breaker, spill, 1.0 - filter_weight));
 	Whitewater water = resolved_foam(pat, history, crest, air, vec3(wall, width, max(length(parcel_grad[0]), length(parcel_grad[1]))), 1.0 - filter_weight, depths.y);
 	add_contact_foam(water, contact, p, pat, history.b);
@@ -922,7 +948,7 @@ float voyage_far_surface_weight(float view_range, float column, bool front) {
 }
 
 float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float macro_variance, float film, mat2 gradient, mat3 world_to_view, float capillary_gain,
-		vec3 transmission_tint, out vec3 normal, out vec3 pigment, out vec3 emission, out float roughness) {
+		vec3 transmission_tint, float column_m, out vec3 normal, out vec3 pigment, out vec3 emission, out float roughness) {
 	float resolved = voyage_wind_detail_weight(view_range);
 	vec2 parcel = water_position.xz - orbital_sweep;
 	vec4 grain = sample_voyage_wind_grain(parcel, ocean_wind, wave_clock, gradient);
@@ -933,7 +959,9 @@ float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float ma
 	float whitecap = smoothstep(0.065, 0.17, crest_compression / hill_foam_threshold(parcel)) * smoothstep(0.09, 0.44, shaded_crest_height);
 	whitecap = min(1.0, whitecap * hill_foam_gain(hill_face, normalize(ocean_wind)));
 	float local_crest = resolved > 0.0 ? crest_front_breaking(parcel, whitecap) : whitecap;
-	float fresh = mix(whitecap, local_crest, resolved) * mix(0.42, smoothstep(0.33, 0.73, grain.b), resolved) * (1.0 - anomaly);
+	float breaker = mix(whitecap, local_crest, resolved);
+	float fresh = breaker * mix(0.42, smoothstep(0.33, 0.73, grain.b), resolved) * (1.0 - anomaly);
+	fresh = min(1.0, fresh * offshore_whitecap_gain(parcel, gradient, breaker, column_m / shoreline_extent, view_range));
 	float foam = max(fresh, film);
 	roughness = mix(wind_face_roughness(face, macro_variance), THICK_FOAM_ROUGHNESS, foam);
 	float fresnel = sea_rough_fresnel(dot(world_normal, -ray), roughness, sea_reference_optics * (1.0 - anomaly));
@@ -1139,7 +1167,7 @@ void fragment() {
 	// Keeping one call site avoids compiling the same deep-water shading into both LOD branches.
 	if (!macro_surface && far_weight > 0.0) {
 		deep.foam_core = shade_voyage_depth(sightline, voyage_normal, view_range, macro_variance, offshore_film_coverage,
-				foam_grad, mat3(VIEW_MATRIX), capillary_gain, transmission_tint, deep.normal, deep.pigment, deep.emission, deep.roughness);
+				foam_grad, mat3(VIEW_MATRIX), capillary_gain, transmission_tint, column_m, deep.normal, deep.pigment, deep.emission, deep.roughness);
 	}
 	float surface_coverage;
 	if (macro_surface) {

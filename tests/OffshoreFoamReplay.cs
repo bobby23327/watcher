@@ -26,26 +26,30 @@ public partial class OffshoreFoamReplay : AsyncSceneTest
     protected override async Task RunTest()
     {
         var args = OS.GetCmdlineUserArgs();
-        if (args.Length != 3 || args[0] is not ("timing" or "timing-baseline" or "timing-contact" or "material-timing" or "contact" or "capture" or "patches" or "shelf" or "lifecycle" or "hills")
+        if (args.Length != 3 || args[0] is not ("timing" or "timing-baseline" or "timing-contact" or "material-timing" or "contact" or "capture" or "patches" or "shelf" or "lifecycle" or "hills" or "whitecap-freeze" or "whitecap-motion" or "whitecap-timing")
                 || args[1] is not ("breeze" or "squall"))
-            throw new ArgumentException("Use -- timing|timing-baseline|timing-contact|material-timing|contact|capture|patches|shelf|lifecycle|hills breeze|squall OUTPUT_DIRECTORY.");
-        bool timing = args[0] is "timing" or "timing-baseline" or "timing-contact" or "material-timing";
+            throw new ArgumentException("Use -- timing|timing-baseline|timing-contact|material-timing|contact|capture|patches|shelf|lifecycle|hills|whitecap-freeze|whitecap-motion|whitecap-timing breeze|squall OUTPUT_DIRECTORY.");
+        bool timing = args[0] is "timing" or "timing-baseline" or "timing-contact" or "material-timing" or "whitecap-timing";
         bool withBuoy = args[0] is "contact" or "timing-contact";
         CheckClock(timing);
         _output = Directory.CreateDirectory(ProjectSettings.GlobalizePath(args[2])).FullName;
         _storm = args[1] == "squall";
         SetUpScene();
+        if (args[0].StartsWith("whitecap-", StringComparison.Ordinal)) SetWhitecapPose();
         if (withBuoy) PlaceWarningBuoy();
         await Advance(WarmupFrames);
         WriteJson("conditions", Conditions(args[0]));
         if (withBuoy) CheckBuoyFilm();
-        if (args[0] == "material-timing") await MeasureMaterial();
+        if (args[0] == "whitecap-timing") await MeasureWhitecaps();
+        else if (args[0] == "material-timing") await MeasureMaterial();
         else if (timing) await Measure(args[0] == "timing-baseline", withBuoy);
         else if (args[0] == "capture") await Capture();
         else if (args[0] == "patches") await CapturePatches();
         else if (args[0] == "shelf") await CheckShelfFade();
         else if (args[0] == "lifecycle") await CheckLifecycle();
         else if (args[0] == "hills") await CheckHillFoam();
+        else if (args[0] == "whitecap-freeze") await CaptureWhitecapFreeze();
+        else if (args[0] == "whitecap-motion") await CaptureWhitecapMotion();
         _station.QueueFree();
         await ToSignal(_station, Node.SignalName.TreeExited);
         Quit();

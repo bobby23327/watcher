@@ -61,6 +61,10 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 普通风浪的凸脊按四带尖峰度、高度、风速和像素覆盖渐显薄泡丝，与残泡共用一遍泡壁纹理采样。最短频带的权重较低，让细风纹保留清水质感。清水风纹加强了交叉的细短法线，并用已过滤的风纹坡度调节阴天的表面明暗。白沫处和静海会减弱这层明暗变化。[曲率与白沫覆盖](../../world/weather/ocean.gdshader) · [风纹着色](../../world/weather/wind_sea_face.gdshaderinc)
 
+外海的新生白冠在原有破浪范围内形成长短不一的泡团。详细和简化深水着色都从随水体运动的坐标采样同一米制分布，用两个像素梯度做各向异性过滤。暴雨中的高强度浪峰在少部分浪群中仍可形成长段。分段强度随水深 12–22 米和视距 24–46 米渐入。诊断回放 `OffshoreFoamReplay whitecap-freeze` 在冻结的同机位分别记录起沫强度、新生覆盖和深水混合权重。[外海白冠覆盖](../../world/weather/ocean.gdshader) · [冻结帧诊断](../../tests/OffshoreFoamReplay.Whitecap.cs)
+
+转头和前进复测使用 `OffshoreFoamReplay whitecap-motion` 与 `--fixed-fps 60`，从同一批海图点比较白冠覆盖的帧间变化。`whitecap-timing` 使用真实时钟按 A1/B1/B2/A2 测根视口 GPU 和整帧间隔。两项对照都从 `.godot/whitecap-qa/baseline.gdshader` 读取基线版本的 `world/weather/ocean.gdshader`。[白冠运动与计时回放](../../tests/OffshoreFoamReplay.WhitecapMotion.cs)
+
 实体卷尖和它的起沫遮罩共用同一条浪脊。常速推进时，复测的位置、朝向和强度修正分摊到下一次调查前的 0.10 波秒。浪冠沿脊错开翻滚相位，白沫团、水丝和泡粒在卷尖自身的米制坐标中随浪龄卷动和排水。细水丝与泡粒小于像素可辨范围时，逐渐过渡到平均覆盖率。[浪脊追踪](../../world/weather/CrestFrontTracker.cs) · [卷尖材质](../../world/weather/crest_lip.gdshader) · [同波时复测回归](../../tests/CrestFrontTest.cs)
 
 主海面按观察射线在近裁面处所处的介质选择可见界面。全干镜头显示水面上侧，全湿镜头显示水下侧，半浸没按四角水深逐像素选择。近裁面水深只用于同一眼点。[介质与相机绑定](../../world/weather/submersion/WaterlineView.cs) · [半浸没回归](../../tests/SeaViewMediumRenderTest.cs)

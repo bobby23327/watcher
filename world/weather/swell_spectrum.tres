@@ -10,6 +10,7 @@
 resource_local_to_scene = true
 shader = ExtResource("2")
 shader_parameter/breakup = ExtResource("1")
+shader_parameter/whitecap_breakup = ExtResource("1")
 shader_parameter/wind_sea_detail = ExtResource("3")
 shader_parameter/offshore_foam_density = ExtResource("foam")
 shader_parameter/wavelet_ink_atlas = ExtResource("ink")
