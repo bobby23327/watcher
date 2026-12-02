@@ -42,7 +42,9 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
     {
         var bed = CoastTestSurvey.LoadSouthBay();
         CheckSurvey(bed);
-        CheckWindowCoast(CoastTestSurvey.Load());
+        var watchSurvey = CoastTestSurvey.Definition;
+        var watch = new CoastalBathymetry(watchSurvey);
+        CheckWindowCoast(watch);
         CheckOffsetSurvey();
         CheckWavePath(bed);
         CheckRaisedWave(bed);
@@ -51,9 +53,41 @@ public partial class CoastalBathymetryTest : AsyncSceneTest
         CheckShoreBreakerTravel(bed);
         CheckFetch(bed);
         if (RenderingServer.GetRenderingDevice() != null)
+        {
+            CheckOffshoreElevationTexture(watchSurvey, watch);
             await CompareGpu(bed);
+        }
         GD.Print("Surveyed coastal bathymetry and finite-depth packets passed.");
         Quit();
+    }
+
+    private static void CheckOffshoreElevationTexture(CoastSurveyDefinition survey, CoastalBathymetry bed)
+    {
+        using var rendered = bed.Texture.GetImage();
+        var source = survey.Soundings;
+        var size = source.GetSize();
+        if (rendered.GetSize() != size || rendered.GetFormat() != source.GetFormat() || rendered.HasMipmaps()
+            || survey.OffshoreElevationBlendMeters <= 0f)
+            throw new InvalidOperationException("WATCH offshore shading requires the existing sounding texture layout and an elevation blend.");
+
+        for (int z = 0; z < size.Y; z++)
+        for (int x = 0; x < size.X; x++)
+        {
+            var margins = new Vector2I(x, z).Min(size - new Vector2I(x, z) - Vector2I.One);
+            float distance = Mathf.Min(margins.X, margins.Y) * bed.CellMeters;
+            var raw = source.GetPixel(x, z);
+            var point = bed.Bounds.Position + (new Vector2(x, z) + Vector2.One * 0.5f) * bed.CellMeters;
+            if (bed.ShoreProfile(point, 0f).Depth != -raw.A)
+                throw new InvalidOperationException($"The rendered blend changed raw elevation at {point}.");
+            if (distance < survey.OffshoreElevationBlendMeters)
+            {
+                float weight = Mathf.SmoothStep(0f, survey.OffshoreElevationBlendMeters, distance);
+                raw.A = (float)(Half)Mathf.Lerp(-CoastalBathymetry.OffshoreDepthM, raw.A, weight);
+            }
+            if (rendered.GetPixel(x, z) != raw)
+                throw new InvalidOperationException($"WATCH sounding texture has an invalid offshore elevation blend at {point}.");
+        }
+        GD.Print("WATCH rendered elevation joins the offshore fallback on all four edges while CPU soundings and RGB channels retain the survey.");
     }
 
     private static void CheckWindowCoast(CoastalBathymetry bed)

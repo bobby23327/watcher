@@ -19,6 +19,7 @@ TidalGrid = ExtResource("tidal_grid")
 ShoreDistance = ExtResource("shore")
 RockWaterlines = ExtResource("rock_lap")
 Grid = ExtResource("grid")
+OffshoreElevationBlendMeters = 14.0
 ShoalRadiiMeters = Vector2(80, 59)
 EddyCenterMeters = Vector2(19, -21)
 FairStormCurrentMps = Vector2(0.96, 2.05)

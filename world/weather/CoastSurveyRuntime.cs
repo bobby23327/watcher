@@ -11,11 +11,11 @@ internal sealed class CoastSurveyRuntime(CoastSurveyDefinition source)
     }
 
     private readonly record struct Stamp(Image Soundings, Image Shore, Image Barriers, Image Terrain,
-        Image RockAtlas, GridStamp SoundingGrid, GridStamp TidalGrid)
+        Image RockAtlas, GridStamp SoundingGrid, GridStamp TidalGrid, float OffshoreElevationBlendMeters)
     {
         internal static Stamp From(CoastSurveyDefinition definition) => new(definition.Soundings, definition.ShoreDistance,
             definition.TidalBarriers, definition.TidalTerrain, definition.RockWaterlines,
-            GridStamp.From(definition.Grid), GridStamp.From(definition.TidalGrid));
+            GridStamp.From(definition.Grid), GridStamp.From(definition.TidalGrid), definition.OffshoreElevationBlendMeters);
     }
 
     private readonly Stamp _stamp = Stamp.From(source);
