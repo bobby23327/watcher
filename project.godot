@@ -19,6 +19,10 @@ config/icon="res://icon.svg"
 
 ModelPaint="*res://world/materials/model_paint/ModelPaint.cs"
 
+[debug]
+
+settings/profiler/max_timestamp_query_elements=2048
+
 [display]
 
 window/size/viewport_width=1440
