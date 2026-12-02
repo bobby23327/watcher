@@ -7,7 +7,7 @@ public partial class Ocean
 {
     private const float SurfaceEdgeTolerance = -0.00001f;
     private const int AdjacentSurfaceWalkSteps = 2;
-    private const int NominalSurfaceWalkSteps = 3;
+    private const int SurfaceTriangleWalkSteps = 15;
     private Vector2I? _playerSurfaceCell;
     private SurfaceTriangle _playerSurfaceTriangle;
     private ulong _playerSurfaceVersion;

@@ -144,9 +144,9 @@ float sample_mesh_hill_orbits(vec2 source, float span, float clock,
 	return attenuation;
 }
 
-float sample_hill_swell_orbits_at_offset(vec2 source, float span, float clock, float offset_s,
+float sample_unlimited_hill_swell_orbits(vec2 source, float span, float clock, float offset_s,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form,
-		out vec4 hill, out mat2 unrestricted_mapping) {
+		out vec4 hill) {
 	HillWaveFrame frame;
 	vec4 curvature;
 	VoyageObstacleMotion shelter;
@@ -155,6 +155,14 @@ float sample_hill_swell_orbits_at_offset(vec2 source, float span, float clock, f
 	add_sea_surface_ring(source, span, attenuation, displacement, gradient);
 	displacement.y += shelter.lift.x;
 	gradient += shelter.lift.yz;
+	return attenuation;
+}
+
+float sample_hill_swell_orbits_at_offset(vec2 source, float span, float clock, float offset_s,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form,
+		out vec4 hill, out mat2 unrestricted_mapping) {
+	float attenuation = sample_unlimited_hill_swell_orbits(source, span, clock, offset_s,
+			displacement, gradient, mapping, compression, short_form, hill);
 	unrestricted_mapping = mapping;
 	limit_surface_orbit(source, displacement, mapping);
 	return attenuation;

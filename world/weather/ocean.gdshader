@@ -185,7 +185,7 @@ vec3 vertex_height_and_mean_slope(vec3 displaced, float attenuation) {
 }
 
 void vertex() {
-	vec2 source = swell_grid_point(VERTEX.xz) + voyage_grid_center;
+	vec2 source = swell_grid_source(VERTEX.xz);
 	hill_face = vec4(0.0);
 	if (ocean_grid_outside_view(VERTEX.xz, source, PROJECTION_MATRIX * MODELVIEW_MATRIX)) {
 		VERTEX = vec3(source.x, u_TideLevel, source.y);

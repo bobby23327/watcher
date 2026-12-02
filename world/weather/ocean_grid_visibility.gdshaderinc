@@ -20,7 +20,9 @@ bool ocean_grid_outside_view(vec2 grid_uv, vec2 source, mat4 local_to_clip) {
 	// The grid derivative is monotone. This upper bound also contains the inward edge at the last vertex.
 	float outer = min(1.0, max(abs(grid_uv.x), abs(grid_uv.y)) + 1.0 / swell_grid_half_intervals);
 	float numerical_pad = max(0.02, 0.000002 * max(abs(source.x), abs(source.y)));
-	vec2 reach = vec2(swell_grid_span(outer) + numerical_pad + hill_displacement_bound.y) + fft_displacement_bound.xz * orbital_steepness;
+	// The tapered anchor can move adjacent vertices by different fractions of half a cell.
+	float lattice_pad = 0.5 * swell_grid_cell_m;
+	vec2 reach = vec2(swell_grid_span(outer) + numerical_pad + lattice_pad + hill_displacement_bound.y) + fft_displacement_bound.xz * orbital_steepness;
 	if (ocean_grid_overlaps_shore(source, reach)) return false;
 	float bottom = min(u_TideLevel, u_WaveEnvelope);
 	float top = max(u_TideLevel + offshore_rise_m, u_WaveEnvelope);

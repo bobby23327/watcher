@@ -20,7 +20,6 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         Require(WaveGain(grid.SpanAtRadius(5f), RippleLength) == 1f, "The four-layer grid filtered out the near ripple.");
         Require(WaveGain(grid.SpanAtRadius(20f), ChopLength) > 0.85f, "The short chop cannot occupy the boat's approach.");
         Require(WaveGain(grid.SpanAtRadius(120f), ChopLength) == 0f, "The far grid aliases the short chop.");
-        await CheckProjection();
         CheckSharedWaterline();
         await CheckFlightContinuity();
         GD.Print("Shore and voyage waterline queries follow the current observer at deck and aerial heights.");
@@ -80,27 +79,6 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         Require(grid.Radius(1f) == OceanSurfaceGrid.ExtentMeters, "The sea horizon changed with the camera footprint.");
     }
 
-    private async Task CheckProjection()
-    {
-        var view = new SubViewport { Size = new(960, 540), OwnWorld3D = true };
-        Root.AddChild(view);
-        var eye = new Camera3D { Fov = 58f };
-        view.AddChild(eye);
-        eye.MakeCurrent();
-        await ToSignal(this, SceneTree.SignalName.ProcessFrame);
-        float low = OceanSurfaceGrid.ProjectedCellMeters(eye, 3f, VoyageHalfIntervals);
-        float high = OceanSurfaceGrid.ProjectedCellMeters(eye, 35f, VoyageHalfIntervals);
-        view.Size = new(1920, 1080);
-        float highRes = OceanSurfaceGrid.ProjectedCellMeters(eye, 35f, VoyageHalfIntervals);
-        eye.Projection = Camera3D.ProjectionType.Orthogonal;
-        eye.Size = 45f;
-        float ortho = OceanSurfaceGrid.ProjectedCellMeters(eye, 12f, VoyageHalfIntervals);
-        Require(low == OceanSurfaceGrid.MinimumCellMeters && high > highRes && highRes > low, "The projected geometric LOD ignored height or resolution.");
-        Require(ortho == OceanSurfaceGrid.ProjectedCellMeters(eye, 140f, VoyageHalfIntervals), "An orthographic view changed LOD with eye altitude.");
-        GD.Print($"Grid near edge at 3 m / 35 m (540p) / 35 m (1080p): {low:F4} / {high:F4} / {highRes:F4} m.");
-        view.Free();
-    }
-
     private void CheckSharedWaterline()
     {
         var sea = GD.Load<PackedScene>("res://world/weather/ocean.tscn").Instantiate<Ocean>();
@@ -133,7 +111,7 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         var material = (ShaderMaterial)sea.MaterialOverride;
         var center = material.GetShaderParameter("voyage_grid_center").AsVector2();
         float spacing = material.GetShaderParameter("swell_grid_cell_m").AsSingle();
-        Require(spacing >= OceanSurfaceGrid.MinimumCellMeters && center == chart,
+        Require(spacing == OceanSurfaceGrid.MinimumCellMeters && center == chart,
             "The sea mesh did not follow the shoreline or voyage observer.");
         float reference = sea.SampleRenderedHeight(chart);
         Span<Vector3> points = stackalloc Vector3[] { new(chart.X, height, chart.Y) };
@@ -160,6 +138,7 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         sea._Process(120);
         sea.RestoreVoyageWaveTime(FrozenWaveSeconds);
         sea._Process(0);
+        CheckFrozenObserver(sea, eye, position);
         var probes = new List<Vector2>();
         for (int range = 58; range <= 106; range++)
         foreach (float lateral in new[] { -5.15f, -2.36f, -0.44f, 1.81f, 4.37f })
@@ -172,6 +151,33 @@ public partial class OceanSurfaceGridTest : AsyncSceneTest
         Require(Mathf.Max(level, pitched) < MaximumHeightStepM,
             $"The frozen wave mesh jumped {level:F4} m in level flight and {pitched:F4} m in pitched flight.");
         GD.Print($"Frozen wave mesh maximum height step, level / pitched: {level:F4} / {pitched:F4} m.");
+    }
+
+    private static void CheckFrozenObserver(Ocean sea, Camera3D eye, Vector3 start)
+    {
+        const float RenderToleranceM = 0.0005f;
+        const float MotionStepM = 0.15f;
+        const int TravelFrames = 24;
+        var origin = new Vector2(start.X, start.Z);
+        var near = origin + new Vector2(-2.17f, -4.79f);
+        Vector2[] sites = [near, origin + new Vector2(8.10f, -20.89f), origin + new Vector2(-30.83f, -92.74f)];
+        float rendered = sea.SampleRenderedHeight(near);
+        DriftWater[] physical = Array.ConvertAll(sites, sea.SampleVoyageDrift);
+        float largestHeightChange = 0f;
+        for (int frame = 1; frame <= TravelFrames; frame++)
+        {
+            eye.Position = start + new Vector3(0.6f, 1f, -0.8f) * (frame * MotionStepM);
+            eye.Fov = 58f - frame;
+            sea.UpdateSurfaceObserver(eye);
+            largestHeightChange = Mathf.Max(largestHeightChange, Mathf.Abs(rendered - sea.SampleRenderedHeight(near)));
+            for (int index = 0; index < sites.Length; index++)
+                Require(sea.SampleVoyageDrift(sites[index]) == physical[index], "Moving the observer changed a frozen physical wave.");
+        }
+        Require(largestHeightChange < RenderToleranceM, $"The anchored frozen sea changed by {largestHeightChange:F6} m.");
+        GD.Print($"Frozen near sea changed by {largestHeightChange:F6} m. Physical height and drift stayed identical.");
+        eye.Position = start;
+        eye.Fov = 58f;
+        sea.UpdateSurfaceObserver(eye);
     }
 
     private static float MaximumFlightHeightStep(Ocean sea, Camera3D eye, Vector3 start, Vector3 heading, List<Vector2> probes)

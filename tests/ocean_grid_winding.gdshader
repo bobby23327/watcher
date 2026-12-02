@@ -8,7 +8,7 @@ uniform bool unrestricted;
 
 void fragment() {
 	vec2 uv = floor(UV * vertex_side) / swell_grid_half_intervals - vec2(1.0);
-	vec2 source = swell_grid_point(uv) + voyage_grid_center;
+	vec2 source = swell_grid_source(uv);
 	float span = swell_grid_span(max(abs(uv.x), abs(uv.y)));
 	vec3 displacement, short_form, projection;
 	vec2 slope, raw_orbit;
