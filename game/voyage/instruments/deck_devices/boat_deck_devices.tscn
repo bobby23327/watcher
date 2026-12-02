@@ -237,11 +237,11 @@ mesh = SubResource("aim_grip")
 [node name="Lamp" type="Node3D" parent="."]
 
 [node name="Pedestal" type="MeshInstance3D" parent="Lamp"]
-position = Vector3(0, 3.102, -1.15)
+position = Vector3(0, 3.422, -1.15)
 mesh = SubResource("lamp_pedestal")
 
 [node name="Head" type="Node3D" parent="Lamp"]
-position = Vector3(0, 3.22, -1.20)
+position = Vector3(0, 3.54, -1.20)
 
 [node name="Drum" type="MeshInstance3D" parent="Lamp/Head"]
 position = Vector3(0, 0, 0.105)
@@ -263,7 +263,7 @@ material_override = SubResource("lens")
 mesh = SubResource("lamp_lens")
 
 [node name="Horn" type="Node3D" parent="."]
-position = Vector3(-0.61, 3.142, -0.91)
+position = Vector3(-0.61, 3.462, -0.91)
 
 [node name="Pedestal" type="MeshInstance3D" parent="Horn"]
 position = Vector3(0, -0.102, 0.025)
@@ -306,8 +306,8 @@ draw_pass_1 = SubResource("puff_quad")
 cast_shadow = 0
 
 [node name="StrungCord" type="MeshInstance3D" parent="."]
-position = Vector3(-0.54, 2.55, -0.08)
-scale = Vector3(1, 0.76, 1)
+position = Vector3(-0.54, 2.71, -0.08)
+scale = Vector3(1, 1.08, 1)
 mesh = SubResource("rope_length")
 
 [node name="HornPull" type="Node3D" parent="."]

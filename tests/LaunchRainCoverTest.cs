@@ -74,6 +74,9 @@ public partial class LaunchRainCoverTest : AsyncSceneTest
         Require(!probe.FrontGlass(actualGlass * new Vector3(0f, 0f, -0.25f), -glassRay),
             "Rain in front of the glass stays visible.");
         Require(probe.Roof(new(0.3f, 1.8f, 0.45f), Vector3.Up), "Vertical rain hits the hardtop above the cabin.");
+        const float RaisedCabinProbeHeight = 3.12f;
+        Require(probe.Roof(new(0f, RaisedCabinProbeHeight, 0.45f), Vector3.Up),
+            "The upper cabin is sheltered below the raised hardtop.");
         Require(!probe.Roof(new(0.94f, 1.8f, -1.26f), Vector3.Up), "The tapered roof bow leaves rain outside its footprint.");
         Require(!probe.Roof(new(0f, 1.8f, 1.7f), Vector3.Up), "The open aft deck gets vertical rain.");
         Require(!probe.Roof(new(1.05f, 1.8f, 0.30f), new(1f, 0.55f, 0f)), "Oblique rain enters through the open side.");

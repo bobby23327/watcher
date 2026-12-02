@@ -25,11 +25,7 @@ public partial class PatrolPlayer
     internal float VoyageYaw => Piloting ? _helm.GlobalRotation.Y + _boatLookYaw : LookYaw;
     internal float VoyagePitch => _pitch;
 
-    internal float KeeperSeatFloorAt(float localDepth)
-    {
-        var seat = _helm.Position;
-        return _helmBoat.DeckProfile.FloorAt(seat.Z + localDepth).Y - seat.Y;
-    }
+    internal float KeeperSeatFootrest => _helmBoat.HelmFootrestHeight - _helm.Position.Y;
 
     internal void FeelBowImpact(float strength)
     {

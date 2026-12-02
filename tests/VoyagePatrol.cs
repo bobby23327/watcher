@@ -81,8 +81,8 @@ public partial class VoyagePatrol : AsyncSceneTest
         Require(!Voyage.Boat.ContinuousCd, "The rising deck must carry the walking player.");
         await Tap(Use);
         await WaitFor(() => Player.Piloting, "Second interaction should take the helm after boarding.");
-        Require(Voyage.Boat.ContinuousCd, "Taking the helm must restore continuous hull collision detection.");
         await WaitFor(() => !Player.PresentingBoatTransfer, "Taking the helm did not settle.");
+        Require(Voyage.Boat.ContinuousCd, "Taking the helm must restore continuous hull collision detection.");
         CheckHelmSightline();
         await CheckWheelTravel();
         await Tap(Tie);
@@ -160,7 +160,7 @@ public partial class VoyagePatrol : AsyncSceneTest
 
     private void CheckHelmSightline()
     {
-        const float HelmEyeAboveWaterlineMeters = 1.80f;
+        const float HelmEyeAboveWaterlineMeters = 1.98f;
         const float EyeHeightToleranceMeters = 0.015f;
         const float MaximumEyeToReceiverMeters = 0.70f;
         const float MinimumHorizonGap = 0.06f;
@@ -170,7 +170,8 @@ public partial class VoyagePatrol : AsyncSceneTest
         var eye = Player.Lens;
         float eyeHeight = Voyage.Boat.ToLocal(eye.GlobalPosition).Y;
         Require(Mathf.Abs(eyeHeight - HelmEyeAboveWaterlineMeters) < EyeHeightToleranceMeters,
-            $"The pilot's eye should be 1.80m above the launch waterline, got {eyeHeight:F3}m.");
+            $"The pilot's eye should be {HelmEyeAboveWaterlineMeters:F2}m above the launch waterline, got {eyeHeight:F3}m.");
+        CheckForwardWindowClearance(eye.GlobalPosition);
         Require(eye.GlobalPosition.DistanceTo(receiver.GlobalPosition) < MaximumEyeToReceiverMeters,
             "The bearing receiver must remain within arm's reach.");
         var ahead = eye.GlobalPosition - Voyage.Boat.GlobalBasis.Z * 100f;
@@ -183,6 +184,23 @@ public partial class VoyagePatrol : AsyncSceneTest
         }
         var wheel = Voyage.Boat.GetNode<MeshInstance3D>("Deck/Launch/SteeringWheel");
         Require(eye.IsPositionInFrustum(wheel.GlobalPosition), "The wheel hub is outside the seated pilot's view.");
+    }
+
+    private void CheckForwardWindowClearance(Vector3 eye)
+    {
+        const float MinimumSillClearanceMeters = 0.08f;
+        const float NearWaterDepressionDegrees = 17f;
+        var boat = Voyage.Boat;
+        var pane = boat.GetNode<BoatWindscreen>("Deck/Windshield");
+        var fromWorld = pane.GlobalTransform.AffineInverse();
+        var localEye = fromWorld * eye;
+        var towardWater = Vector3.Forward.Rotated(Vector3.Right, -Mathf.DegToRad(NearWaterDepressionDegrees));
+        var ray = fromWorld.Basis * (boat.GlobalBasis * towardWater);
+        Require(localEye.Z > 0f && ray.Z < 0f, "The forward sightline must approach the windscreen from inside the cabin.");
+        var hit = localEye - ray * (localEye.Z / ray.Z);
+        var halfPane = BoatWindscreen.PaneSize * 0.5f;
+        Require(Mathf.Abs(hit.X) < halfPane.X && hit.Y < halfPane.Y && hit.Y + halfPane.Y >= MinimumSillClearanceMeters,
+            "The seated pilot's near-water sightline should clear the lower window frame.");
     }
 
     private async Task CheckIslandBearings()

@@ -7,7 +7,7 @@ internal sealed partial class VoyageRuntime
     private const float LadderReach = 2.1f;
     private const float QuayReach = 1.8f;
     private const float HelmReach = 2.3f;
-    private static readonly float HelmBoardingPitch = Mathf.DegToRad(-13f);
+    private static readonly float HelmBoardingPitch = Mathf.DegToRad(-17f);
     private const float DeckArrivalTolerance = 0.24f;
     private const float TieReach = 3.5f;
     private const float TieSpeed = 0.80f;

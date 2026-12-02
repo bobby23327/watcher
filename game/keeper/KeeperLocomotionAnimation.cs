@@ -118,8 +118,7 @@ internal sealed class KeeperLocomotionAnimation(PatrolPlayer player, KeeperMotio
     {
         float side = hand == Left ? -1 : 1;
         float z = -SeatFootReach + SeatFootStagger * side;
-        float floor = player.KeeperSeatFloorAt(rig.StandPoint(hand).Z + z);
-        return new(new(side * SeatFootWidth, floor, z), 0);
+        return new(new(side * SeatFootWidth, player.KeeperSeatFootrest, z), 0);
     }
 
     private KeeperBodySample Swim(KeeperMotionFrame idle, KeeperHandMotion motion)

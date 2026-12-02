@@ -98,18 +98,26 @@ internal struct KeeperBoatTransfer
         var from = _start.Eye.Origin - _start.Body.Origin;
         var to = _finish.Eye.Origin - _finish.Body.Origin;
         var eye = body.Origin + from.Lerp(to, PoseBlend(progress));
-        var aim = _start.Eye.Basis.Slerp(_finish.Eye.Basis, Mathf.SmoothStep(0f, 1f, progress));
+        var aim = BlendRotation(_start.Eye.Basis, _finish.Eye.Basis, Mathf.SmoothStep(0f, 1f, progress));
         return new(body, new(aim, eye));
     }
 
     private Transform3D BodyAt(float progress)
     {
         float ease = Mathf.SmoothStep(0f, 1f, progress);
-        var basis = _start.Body.Basis.Slerp(_finish.Body.Basis, ease);
+        var basis = BlendRotation(_start.Body.Basis, _finish.Body.Basis, ease);
         var point = progress <= _split
             ? _start.Body.Origin.Lerp(_via, Mathf.SmoothStep(0f, _split, progress))
             : _via.Lerp(_finish.Body.Origin, Mathf.SmoothStep(_split, 1f, progress));
         return new(basis, point);
+    }
+
+    private static Basis BlendRotation(Basis start, Basis finish, float weight)
+    {
+        // Composing interpolated transforms can introduce scale drift that a rotation blend cannot use.
+        var from = start.GetRotationQuaternion().Normalized();
+        var to = finish.GetRotationQuaternion().Normalized();
+        return new(from.Slerp(to, weight));
     }
 
     internal KeeperFootPose Foot(KeeperHand hand, float progress, KeeperFootPose start, KeeperFootPose finish,

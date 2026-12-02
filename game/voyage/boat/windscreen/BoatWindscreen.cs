@@ -4,8 +4,9 @@ using System.Collections.Generic;
 
 public partial class BoatWindscreen : Node3D
 {
-    internal static readonly Vector2 PaneSize = new(1.62f, 1.515f);
-    internal static readonly WiperSector BladeSector = new(new(-0.44f, -0.745f), 0.32f, 1.18f,
+    private const float WiperPivotAboveSill = 0.0125f;
+    internal static readonly Vector2 PaneSize = new(1.62f, 1.8433045f);
+    internal static readonly WiperSector BladeSector = new(new(-0.44f, WiperPivotAboveSill - PaneSize.Y * 0.5f), 0.32f, 1.18f,
         Mathf.DegToRad(18f), Mathf.DegToRad(107f));
     private const float BladeStandOff = 0.012f;
 
