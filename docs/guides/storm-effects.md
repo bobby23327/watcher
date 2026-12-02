@@ -17,6 +17,8 @@
 | 落地雨与湿材质 | `SurfaceRain` 按受雨区域与站点遮蔽采样，驱动岩面、砖、金属、木、帆布等外表含水状态；材质按表面朝向、纹理、吸水性和湿度调颜色与粗糙度。雨溅实例与固定水洼环纹分开绘制，屋顶、檐口、墙面和脚边有不同响应。[雨面响应](../../world/weather/rain_surfaces/SurfaceRain.cs) · [半干湿材质](../../world/weather/rain_surfaces/rain_surface.gdshaderinc) · [雨溅](../../world/weather/rain_surfaces/RainSplashes.cs) |
 | 可见风与环境动作 | `WindEffects` 绘制近处干刷状风线、远处风雾、草屑及羽片，受 5 × 5 局部风网格、地形障碍高度图、塔身和实时海面约束；近远默认 8–32 m 与 20–52 m，依当前镜头裁剪发射范围。草叶、树冠、绳索和布带通过各自的风接收器或着色器变形。[风线与风场](../../world/weather/wind/WindEffects.cs) · [地物风响应](../../world/weather/wind/SceneWind.cs) · [风线实景验证](../tasks/wind-ribbon-full-validation.md) |
 
+默认体积雨帘在近处保留低密度底层，随视距在 12–48 米间渐浓，在 90–111 米间淡出。阵风在这个底层上增加密度，峰值降低，已有风带噪声调制阵风内部的疏密。局地零雨率及屋檐遮挡继续控制体积密度。用固定雨相的灯塔侧视比较扫入、扫中和扫出，并单独读回强雨中的近物轮廓。[体积雨帘](../../world/weather/rain_curtain.gdshader) · [图形回归](../../tests/LayeredRainTest.cs) · [灯塔扫光配对](../../tests/RainCurtainSweep.cs)
+
 补给栈桥的锈箱盖以 `rain_moving_occluder` 标记登记到移动雨深。打开或落回时，即使观察点和风向固定，也会刷新盖板的遮蔽；箱身继续使用静态雨深。[箱盖标记](../../world/interaction/rusted_box/rusted_box.tscn) · [雨深注册](../../world/weather/RainDepthLayers.cs) · [定机位回归](../../tests/LayeredRainTest.cs)
 
 ### 降雨实验开关

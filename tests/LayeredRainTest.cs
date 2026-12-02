@@ -261,30 +261,56 @@ public partial class LayeredRainTest : AsyncSceneTest
 
     private async Task VerifySquallAdvection()
     {
-        var screen = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * 12 },
-            MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = Colors.Black },
-            Position = _eye.Position + Vector3.Forward * 10 };
+        var screen = ContrastTarget(Vector3.Forward * 10f, Vector2.One * 12f, Colors.Black);
+        var marking = ContrastTarget(Vector3.Forward * 9.99f + Vector3.Right * 1.2f, Vector2.One, Colors.White);
         _stage.AddChild(screen);
+        _stage.AddChild(marking);
         _rain.SetRainRate(100);
         _rain.SetWind(Vector2.Right * 24);
-        float dark = 1, bright = 0;
+        var mark = (Vector2I)_eye.UnprojectPosition(marking.GlobalPosition);
+        using var clear = await ReadLayer(Layer.Off);
+        var center = clear.GetSize() / 2;
+        float reference = MeanGreen(clear, mark) - MeanGreen(clear, center);
+        var (dark, bright, retained) = await ReadSquallContrast(center, mark, reference);
+        GD.Print($"Squall on a fixed 10 m target: {dark:F3} to {bright:F3}, minimum retained contrast {retained:P1}.");
+        Require(bright - dark > 0.05f, "Sweeping sheets failed to obscure and reveal the same close target.");
+        Require(retained >= 0.55f, "A close marking vanished in the strongest part of the rain curtain.");
+        screen.QueueFree();
+        marking.QueueFree();
+        _rain.SetWind(Vector2.Right * 13);
+        _rain.SetRainRate(40);
+        await Frames(2);
+    }
+
+    private MeshInstance3D ContrastTarget(Vector3 offset, Vector2 size, Color color) => new()
+    {
+        Mesh = new QuadMesh { Size = size }, Position = _eye.Position + offset,
+        MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = color }
+    };
+
+    private async Task<(float Dark, float Bright, float Retained)> ReadSquallContrast(Vector2I center, Vector2I mark, float reference)
+    {
+        Require(reference > 0.5f, "The close target needs a visible clear-weather marking.");
+        float dark = 1f, bright = 0f, retained = 1f;
         for (int i = 0; i < 24; i++)
         {
             _rain.Follow(_eye.GlobalPosition, 0.45f);
             using var view = await ReadLayer(Layer.Far);
-            float sum = 0;
-            for (int x = -12; x <= 12; x += 4)
-            for (int y = -12; y <= 12; y += 4)
-                sum += view.GetPixelv(view.GetSize() / 2 + new Vector2I(x, y)).G;
-            dark = Mathf.Min(dark, sum / 49);
-            bright = Mathf.Max(bright, sum / 49);
+            float black = MeanGreen(view, center);
+            dark = Mathf.Min(dark, black);
+            bright = Mathf.Max(bright, black);
+            retained = Mathf.Min(retained, (MeanGreen(view, mark) - black) / reference);
         }
-        GD.Print($"Squall on a fixed 10 m target: {dark:F3} to {bright:F3}.");
-        Require(bright - dark > 0.05f, "Sweeping sheets failed to obscure and reveal the same close target.");
-        screen.QueueFree();
-        _rain.SetWind(Vector2.Right * 13);
-        _rain.SetRainRate(40);
-        await Frames(2);
+        return (dark, bright, retained);
+    }
+
+    private static float MeanGreen(Image image, Vector2I center)
+    {
+        float sum = 0;
+        for (int x = -8; x <= 8; x += 4)
+        for (int y = -8; y <= 8; y += 4)
+            sum += image.GetPixelv(center + new Vector2I(x, y)).G;
+        return sum / 25;
     }
 
     private async Task VerifyShelter()
