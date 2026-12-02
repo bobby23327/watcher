@@ -32,16 +32,12 @@ internal sealed class CloudRenderGpu
     internal CloudRenderGpu(CloudShaderSource source, bool msaa, int cameraFloats, int weatherFloats)
     {
         _msaa = msaa;
-        _compactHistory = SupportsHistoryFormat(RenderingDevice.DataFormat.R32Uint)
-            && SupportsHistoryFormat(RenderingDevice.DataFormat.R16Sfloat);
-        string header = "#version 450\n";
-        if (msaa) header += "#define CLOUD_MSAA\n";
-        if (_compactHistory) header += "#define CLOUD_COMPACT_HISTORY\n";
-        using var traceSource = new RDShaderSource { SourceCompute = header + source.Trace };
+        _compactHistory = SupportsCompactHistory(_device);
+        string header = Header(msaa, _compactHistory);
+        (_trace, _tracePipeline) = StartupComputePreparation.TryTakeCloud(msaa, out var prepared)
+            ? prepared : CompileTrace(_device, source, msaa);
         using var resolveSource = new RDShaderSource { SourceVertex = header + source.Vertex, SourceFragment = header + source.Resolve };
-        _trace = Compile(traceSource, RenderingDevice.ShaderStage.Compute);
         _resolve = Compile(resolveSource, RenderingDevice.ShaderStage.Vertex, RenderingDevice.ShaderStage.Fragment);
-        _tracePipeline = Require(_device.ComputePipelineCreate(_trace), "trace pipeline");
         _camera = Require(_device.UniformBufferCreate((uint)(sizeof(float) * cameraFloats)), "camera buffer");
         _weather = Require(_device.UniformBufferCreate((uint)(sizeof(float) * weatherFloats)), "weather buffer");
         _nearest = Sampler(false, false, false);
@@ -50,6 +46,21 @@ internal sealed class CloudRenderGpu
         _mipRepeat = Sampler(true, true, true);
         _weatherSamplers = WeatherSamplers(source);
         _boundWeatherTextures = new Rid[source.TextureCount];
+    }
+
+    internal static (Rid Shader, Rid Pipeline) CompileTrace(RenderingDevice device, CloudShaderSource source, bool msaa)
+    {
+        using var shader = new RDShaderSource { SourceCompute = Header(msaa, SupportsCompactHistory(device)) + source.Trace };
+        using var spirv = device.ShaderCompileSpirVFromSource(shader);
+        return StartupComputePreparation.CompileKernel(device, spirv, "volumetric cloud trace");
+    }
+
+    private static string Header(bool msaa, bool compactHistory)
+    {
+        string header = "#version 450\n";
+        if (msaa) header += "#define CLOUD_MSAA\n";
+        if (compactHistory) header += "#define CLOUD_COMPACT_HISTORY\n";
+        return header;
     }
 
     private Rid Compile(RDShaderSource source, params RenderingDevice.ShaderStage[] stages)
@@ -73,7 +84,9 @@ internal sealed class CloudRenderGpu
         return Require(_device.SamplerCreate(state), "sampler");
     }
 
-    private bool SupportsHistoryFormat(RenderingDevice.DataFormat format) => _device.TextureIsFormatSupportedForUsage(format, (RenderingDevice.TextureUsageBits)Usage);
+    private static bool SupportsCompactHistory(RenderingDevice device) =>
+        device.TextureIsFormatSupportedForUsage(RenderingDevice.DataFormat.R32Uint, (RenderingDevice.TextureUsageBits)Usage)
+        && device.TextureIsFormatSupportedForUsage(RenderingDevice.DataFormat.R16Sfloat, (RenderingDevice.TextureUsageBits)Usage);
 
     private HistoryTextures Textures(RenderSceneBuffersRD buffers, Vector2I size, uint view, int index, bool reflection)
     {

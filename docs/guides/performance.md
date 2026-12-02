@@ -34,7 +34,7 @@
 
 | 排查范围 | 当前工具和证据 |
 | --- | --- |
-| 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测正式玩家入口。用 `-- --render-stages` 记录各合成阶段、交出首帧后的两次绘制间隔及管线计数。[启动编译优化与复测](../tasks/startup-shader-compilation-2026-11-28.md) |
+| 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测正式玩家入口，标记辅助视口及主视口的首次绘制。用 `-- --render-stages` 记录 D3D12 后台计算管线耗时、各合成阶段、交接后的两次绘制间隔及管线计数。[启动编译优化与复测](../tasks/startup-shader-compilation-2026-11-28.md) |
 | 开场实际可操作和出生岛流送 | [StartupControlTiming.cs](../../tests/StartupControlTiming.cs) 在港湾完成绘制后发送移动和登船输入。用 `-- --idle-harbour` 验证停留港内时的输入和帧间隔。用 `-- --stream-check` 测请求远区时的接入。[港湾开场复测](../tasks/harbour-first-startup-2026-11-28.md) |
 | 海上读档到油门响应 | [WatchOffshoreResumeTest.cs](../../tests/WatchOffshoreResumeTest.cs) 经正式入口恢复外海驾驶存档，记录落位、首次提交、首个可操作画面和实际 W 油门响应。用 `-- --render-stages --observe-stream` 查看首帧渲染阶段和随后十秒的分批流送，`--quay` 用相同画质采港湾对照。[海上读档实测](../tasks/open-water-startup-2026-11-28.md) |
 | 常态走路、静海、暴雨整帧与尾部 | [PatrolFrameAudit.gd](../../tests/PatrolFrameAudit.gd) 保存帧和事件；用 [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) 做 A1/B1/B2/A2 对照，或用 [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1) 重算样本。[帧时审计](../tasks/performance-audit-2026-11-25.md) · [1× 行走尾部](../tasks/walk-tail-summary-2026-11-25.md) |
@@ -47,6 +47,8 @@
 | 飞沫、油画与其他局部 GPU 成本 | [粒子与多视口](../tasks/particle-render-parity-2026-11-25.md) · [4K 油画统计核](../tasks/oil-paint-tile-10.md) · [飞沫专项](../tasks/index/coast.md#飞沫) |
 
 ## 回归
+
+正式 D3D12 开场在读取主场景期间，由单个工作线程创建岸浪冲击、浪涌对齐、浪峰筛选及两种采样的云追踪计算管线。等工作项完成后，场景及合成器各自接管对应管线。直接打开场景和其他渲染后端沿用按需创建。进树后先绘初始辅助视口，随后分帧开放海面天空反射与干燥镜头的水线预绘，再交给主视口。水下镜头需要的水线绘制随环境照常执行。Godot 内部的图形管线首用编译仍可能阻塞单帧。[后台准备](../../game/StartupComputePreparation.cs) · [加载交接](../../game/startup.gd)
 
 正式开场先装配港湾、工作艇、岸线地形与共用环境。码头和护舷碰撞随开场就绪。灯塔塔身、宿舍、观测设施、沿岸植被各有独立区块。进场后优先预读镜头附近的资源，玩家接近或请求指定区域时才接入场景。跨入区块和恢复该处的存档前会等待碰撞注册。远岛的地平线代理在离开港湾或登上高地后读取。[出生岛区块](../../world/island/window_station/WindowStationRegions.cs) · [正式入口流送回归](../../tests/StationDetailStreamingTest.cs)
 

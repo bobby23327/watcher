@@ -5,6 +5,7 @@ const LoadingScreen := preload("res://game/startup.gd")
 const LOADING_SCREEN := ^"LoadingScreen"
 const RENDER_TRACE_ARGUMENT := "--render-stages"
 const POST_HANDOFF_DRAWS := 2
+const MINIMUM_AUXILIARY_DRAWS := 3
 const RENDER_STAGES := [
 	CompositorEffect.EFFECT_CALLBACK_TYPE_PRE_OPAQUE,
 	CompositorEffect.EFFECT_CALLBACK_TYPE_POST_OPAQUE,
@@ -16,8 +17,10 @@ var entry: String
 var trace_render := false
 var loading_drawn := false
 var assembly_drawn := false
+var assembly_draws := 0
 var first_frame_stage_drawn := false
 var first_patrol_draw_covered := false
+var auxiliary_draws := 0
 var patrol_process_seen := false
 var patrol_render_seen := false
 
@@ -73,6 +76,9 @@ func report_first_patrol_draw() -> bool:
 	if entry != PATROL and not (loading_drawn and assembly_drawn and first_frame_stage_drawn and first_patrol_draw_covered):
 		fail("The loading stages must draw before the patrol and cover its first draw.")
 		return false
+	if entry != PATROL and auxiliary_draws < MINIMUM_AUXILIARY_DRAWS:
+		fail("Auxiliary views must draw before the primary player view.")
+		return false
 	if patrol_camera() == null:
 		fail("The completed patrol frame requires the player's camera.")
 		return false
@@ -88,7 +94,7 @@ func verify_loading_handoff() -> bool:
 	else:
 		await RenderingServer.frame_post_draw
 	if current_scene.has_node(LOADING_SCREEN):
-		fail("The loading screen must close after the first patrol draw.")
+		fail("The loading screen must close after the first primary patrol frame.")
 		return false
 	return true
 
@@ -110,6 +116,13 @@ func wait_for_patrol_draw() -> void:
 			continue
 		var screen := current_scene.get_node_or_null(LOADING_SCREEN) as LoadingScreen
 		if is_patrol_current():
+			if is_drawing_auxiliary(screen):
+				if not root.disable_3d:
+					fail("The root 3D pass must wait for the auxiliary startup draws.")
+					return
+				auxiliary_draws += 1
+				print("Startup auxiliary_draw=", auxiliary_draws, " engine_ms=", Time.get_ticks_msec())
+				continue
 			first_patrol_draw_covered = showing_first_frame_stage(screen)
 			return
 		record_loading_draw(screen)
@@ -120,15 +133,20 @@ func record_loading_draw(screen: LoadingScreen) -> void:
 	if not loading_drawn:
 		print("Startup loading_draw_ms=", Time.get_ticks_msec())
 		loading_drawn = true
-	if screen.stage == LoadingScreen.Stage.ASSEMBLING_SCENE and not assembly_drawn:
-		print("Startup assembly_draw_ms=", Time.get_ticks_msec())
-		assembly_drawn = true
+	if screen.stage == LoadingScreen.Stage.ASSEMBLING_SCENE:
+		assembly_draws += 1
+		if not assembly_drawn:
+			print("Startup assembly_draw_ms=", Time.get_ticks_msec())
+			assembly_drawn = true
 	if showing_first_frame_stage(screen) and not first_frame_stage_drawn:
-		print("Startup first_frame_stage_draw_ms=", Time.get_ticks_msec())
+		print("Startup first_frame_stage_draw_ms=", Time.get_ticks_msec(), " assembly_draws=", assembly_draws)
 		first_frame_stage_drawn = true
 
 func showing_first_frame_stage(screen: LoadingScreen) -> bool:
 	return screen != null and screen.visible and screen.stage == LoadingScreen.Stage.PREPARING_FIRST_FRAME
+
+func is_drawing_auxiliary(screen: LoadingScreen) -> bool:
+	return screen != null and screen.stage == LoadingScreen.Stage.DRAWING_AUXILIARY_VIEWS
 
 func scene_ready() -> void:
 	if not is_patrol_current():
@@ -177,6 +195,8 @@ func patrol_process() -> void:
 
 func patrol_render() -> void:
 	if patrol_render_seen or not is_patrol_current():
+		return
+	if is_drawing_auxiliary(current_scene.get_node_or_null(LOADING_SCREEN) as LoadingScreen):
 		return
 	patrol_render_seen = true
 	print("Startup patrol_pre_draw_ms=", Time.get_ticks_msec())

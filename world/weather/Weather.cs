@@ -74,6 +74,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     internal MaritimeLight Atmosphere => _air;
     private SeaCloudShadows _cloudShadows;
     private SeaSkyReflection _skyReflection;
+    internal bool DeferStartupSkyCapture { get; set; }
     private SkyDiffuseIrradiance _directionalSky;
     private ulong _daylightRevision;
     public LayeredRain Rain { get; private set; }
@@ -349,7 +350,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     {
         var position = eye.GetCameraTransform().Origin;
         UpdateCloudWallMistView(position);
-        _skyReflection.Update(position, daylight.SunDirection, Preset, (float)_cloudClock, frameSeconds);
+        if (!DeferStartupSkyCapture)
+            _skyReflection.Update(position, daylight.SunDirection, Preset, (float)_cloudClock, frameSeconds);
         Rain.Follow(eye.GlobalPosition, delta);
     }
 

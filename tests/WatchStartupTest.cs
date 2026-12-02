@@ -9,6 +9,7 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
 {
     private const string StartupPath = "res://game/startup.tscn";
     private const string PatrolPath = "res://game/main.tscn";
+    private static readonly NodePath LoadingScreen = new("LoadingScreen");
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromMinutes(3);
     protected readonly string SavePath = $"user://watch-patrol-review-{Guid.NewGuid():N}.json";
     protected Main Game { get; private set; }
@@ -33,9 +34,19 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
             Game = (Main)CurrentScene;
             Require(Game.SceneFilePath == PatrolPath && Game.IsNodeReady() && Game.EnableVoyage && Game.Voyage != null,
                 "F5 did not assemble the official patrol and voyage.");
+            await WaitForDrawHandoff(timer);
             if (waitForHome) await WaitForHome();
         }
         finally { NodeAdded -= IsolateVoyage; }
+    }
+
+    private async Task WaitForDrawHandoff(Stopwatch timer)
+    {
+        while (Game.HasNode(LoadingScreen))
+        {
+            if (timer.Elapsed > StartupTimeout) throw new TimeoutException("The patrol never left its startup render stages.");
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
     }
 
     private void IsolateVoyage(Node node)

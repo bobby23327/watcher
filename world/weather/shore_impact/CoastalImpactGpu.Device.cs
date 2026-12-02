@@ -5,10 +5,7 @@ using System.Runtime.InteropServices;
 internal sealed partial class CoastalImpactGpu
 {
     private readonly RenderingDevice _device;
-    private readonly RDShaderFile _source;
     private Rid _shader, _pipeline, _eventImage, _spentImage, _sprayImage, _clamp, _wrap, _cellBuffer, _cellSet, _seaSet;
-    private readonly RDShaderFile _alignment = GD.Load<RDShaderFile>("res://world/weather/shore_impact/align_coastal_surge.glsl")
-        ?? throw new InvalidOperationException("The coastal surge alignment shader is missing.");
     private Rid _alignShader, _alignPipeline, _alignSet;
     private Fields _bound;
     private Rid _backwashBuffer;
@@ -16,19 +13,10 @@ internal sealed partial class CoastalImpactGpu
     private Rid _wetImage;
     private int _wetHeight;
 
-    private (Rid, Rid) CreateKernel(RDShaderFile source)
-    {
-        using var spirv = source.GetSpirV();
-        string error = spirv.GetStageCompileError(RenderingDevice.ShaderStage.Compute);
-        if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException(error);
-        var shader = Require(_device.ShaderCreateFromSpirV(spirv), source.ResourcePath);
-        return (shader, Require(_device.ComputePipelineCreate(shader), source.ResourcePath));
-    }
-
     private void Initialize()
     {
-        (_shader, _pipeline) = CreateKernel(_source);
-        (_alignShader, _alignPipeline) = CreateKernel(_alignment);
+        (_shader, _pipeline) = StartupComputePreparation.TakeOrCompile(_device, ImpactShaderPath);
+        (_alignShader, _alignPipeline) = StartupComputePreparation.TakeOrCompile(_device, AlignmentShaderPath);
         _clamp = Sampler(RenderingDevice.SamplerRepeatMode.ClampToEdge);
         _wrap = Sampler(RenderingDevice.SamplerRepeatMode.Repeat);
         var initialBackwash = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref _uploadedBackwash, 1));

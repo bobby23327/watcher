@@ -24,6 +24,7 @@ public partial class CoastalSubmersion : Node3D
     public GeometryInstance3D[] AtmosphericGeometry { get; set; } = [];
     public bool IsSubmerged { get; private set; }
     public float DepthBelowSurface => _depth;
+    internal bool DeferDryStartupCapture { get; set; }
 
     private float _depth = 0.0f;
     private Godot.Environment _airSource;
@@ -127,7 +128,7 @@ public partial class CoastalSubmersion : Node3D
     {
         bool prepare = _split.DrawAir(camera, immersion, seconds);
         RestoreAirborneGeometry();
-        if (!prepare) return;
+        if (!prepare || DeferDryStartupCapture) return;
         var lighting = WaterLighting(camera);
         _split.Prepare(camera, lighting.Environment, lighting.Medium, immersion);
     }

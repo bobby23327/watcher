@@ -21,6 +21,8 @@ public partial class Main : IslandVisit
     private Window _window;
     private bool _mouseCaptureSuspended;
     private bool _ownsTreePause;
+    private bool _finishingStartupDraw;
+    private readonly Viewport3DSuspension _startupDraw = new();
     public PatrolPlayer Player { get; private set; }
     public Marker3D Start { get; private set; }
     private CanvasLayer _breakPanel;
@@ -159,6 +161,9 @@ public partial class Main : IslandVisit
 
     public override void _ExitTree()
     {
+        _startupDraw.Resume();
+        if (IsInstanceValid(_submersion)) _submersion.DeferDryStartupCapture = false;
+        if (IsInstanceValid(Station?.Ocean)) Station.Ocean.DeferStartupSkyCapture = false;
         ReleasePresentation();
         if (IsInstanceValid(Player))
         {
@@ -219,7 +224,31 @@ public partial class Main : IslandVisit
         bool active = _session == Session.Patrol || HasDebugControl;
         Station.Ocean.Sea.SetPatrolWaves(active, Station.Ocean.WeatherSeed, Player.Lens);
         if (_voyage != null) _voyage.SetPlayerActive(active);
-        else Player.SetControlled(active);
+        else Player.SetControlled(active && !_finishingStartupDraw);
+    }
+
+    public void BeginStartupAuxiliaryDraw()
+    {
+        _finishingStartupDraw = true;
+        _submersion.DeferDryStartupCapture = true;
+        Station.Ocean.DeferStartupSkyCapture = true;
+        _startupDraw.Suspend(GetViewport());
+        _voyage?.SetStartupInputBlocked(true);
+        ApplyPatrolActivity();
+    }
+
+    public void BeginStartupSkyDraw() => Station.Ocean.DeferStartupSkyCapture = false;
+
+    public void BeginStartupWaterlineDraw() => _submersion.DeferDryStartupCapture = false;
+
+    public void BeginStartupPatrolDraw() => _startupDraw.Resume();
+
+    public void FinishStartupDraw()
+    {
+        _finishingStartupDraw = false;
+        _voyage?.SetStartupInputBlocked(false);
+        Player.ReconcileInteractionInput();
+        ApplyPatrolActivity();
     }
 
     private void SyncWorldPause()
@@ -269,7 +298,7 @@ public partial class Main : IslandVisit
 
     internal void RoutePatrolInput(InputEvent input)
     {
-        if (!IsNodeReady()) return;
+        if (!IsNodeReady() || _finishingStartupDraw) return;
         _presentation.ObserveDevice(input);
         bool available = !_confirmRecovery.Visible && !_mouseCaptureSuspended;
         bool sessionHandled = available && input switch

@@ -37,6 +37,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private bool _harbourFirst;
     private OffshoreVoyageOpening _offshoreOpening;
     private bool _playerActive;
+    private bool _startupInputBlocked;
     private ApproachBlock _approachBlock;
     private string _notice = "";
     private float _noticeTime;
@@ -50,7 +51,7 @@ internal sealed partial class VoyageRuntime : Node3D
     internal Vector2 Origin => _frame.Origin;
     internal VoyagePosition GlobalPlayerPosition => ChartPosition(_player.GlobalPosition);
     internal bool IsPlacing => _pending != null;
-    private bool HasPatrolInput => _playerActive && !_player.DebugInputBlocked;
+    private bool HasPatrolInput => _playerActive && !_startupInputBlocked && !_player.DebugInputBlocked;
     private PatrolPlayer OnFootPlayer => _player.Piloting || _player.IsDebugFlying ? null : _player;
 
     internal VoyagePosition ChartPosition(Vector3 local) => _frame.ChartPosition(local);
@@ -186,7 +187,14 @@ internal sealed partial class VoyageRuntime : Node3D
         ApplyPlayerControl();
     }
 
-    private void ApplyPlayerControl() => _player.SetControlled(_playerActive && _pending == null && !_approachBlock.IsBlocked);
+    internal void SetStartupInputBlocked(bool blocked)
+    {
+        _startupInputBlocked = blocked;
+        ApplyPlayerControl();
+    }
+
+    private void ApplyPlayerControl() =>
+        _player.SetControlled(_playerActive && !_startupInputBlocked && _pending == null && !_approachBlock.IsBlocked);
 
     public override void _Process(double seconds)
     {
