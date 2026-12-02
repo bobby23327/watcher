@@ -42,7 +42,7 @@
 
 ## Worktree 和验证
 
-从主工作区给并行写入任务创建独立分支和 worktree，使用派工中的明确提交。下面的例子使用当前 `HEAD` 快照，路径在仓库旁。
+默认使用现有工作区。确需隔离并行写入或独立验证时，先检查现有 worktree 的分支、基线、状态和负责人，再决定是否新建。必须新建时，使用派工中明确的基线提交。下面的例子使用当前 `HEAD` 快照，路径在仓库旁。
 
 ```powershell
 & .\tools\worktree_status.ps1
@@ -58,7 +58,7 @@ git -C ../watcher-settings-menu rev-parse HEAD
 
 ## 集成与收尾
 
-协调者在集成目标干净时按依赖顺序合并。审阅每个交付分支时，先看文件范围和关键接口。
+协调者审阅每个交付分支的文件范围和关键接口，按依赖顺序将验证通过的改动纳入本地 `main`，并确认 `main` 已包含本次交付。先定位已检出 `main` 的工作区，再检查分支和工作区状态，保留在途改动。以下命令在 `main` 所在工作区运行。
 
 ```powershell
 git status --short --branch
@@ -66,7 +66,7 @@ git log --oneline main..codex/settings-menu
 git diff --stat main...codex/settings-menu
 git diff main...codex/settings-menu -- game/settings
 git merge codex/settings-menu
-git rev-parse HEAD
+git merge-base --is-ancestor codex/settings-menu main
 ```
 
 合并冲突时与文件负责人核对意图。合并后复查跨任务的场景引用、接口和受影响回归，改动文档时运行文档校验。只有在确认交付已集成、工作区干净、证据已保存且负责人已停用后，才释放 worktree。`git worktree remove` 与 `git branch -d` 保留 Git 的安全检查。使用挑拣或压缩合并时，先核对交付提交的等价改动和待保留证据。
