@@ -360,18 +360,15 @@ public partial class WetLensRender : AsyncSceneTest
     {
         var split = _water.GetNode<WaterlineView>("WaterlineView");
         var capture = split.GetNode<SubViewport>("Capture");
-        var full = split.GetNode<SubViewport>("FullCapture");
         var size = capture.Size;
         for (int frame = 0; frame < 8; frame++)
         {
             _water._Process(1.0 / 60);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         }
-        var expected = (Vector2I)(Root.GetTexture().GetSize() * Root.Scaling3DScale).Floor();
-        if (!split.RendersFullResolution || !split.Visible || Root.GetCamera3D() != _eye || full.Size != expected
-            || full.RenderTargetUpdateMode != SubViewport.UpdateMode.Always
+        if (!split.RendersFullResolution || split.Visible || Root.GetCamera3D() != _eye || Root.Disable3D
             || capture.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled || capture.Size != size)
-            throw new InvalidOperationException("A stable dive must render at the configured 3D resolution with the capped target parked.");
+            throw new InvalidOperationException("A stable dive must draw on the root viewport with the capped target parked.");
     }
 
     private async Task CheckCaptureReclamation()
@@ -383,14 +380,12 @@ public partial class WetLensRender : AsyncSceneTest
         var original = _eye.GlobalTransform;
         var split = _water.GetNode<WaterlineView>("WaterlineView");
         var capped = split.GetNode<SubViewport>("Capture");
-        var native = split.GetNode<SubViewport>("FullCapture");
         PlaceAtDepth(DiveDepth);
         _water._Process(Step);
         await CheckNativeDive();
         PlaceAtDepth(-DryHeight);
         _water._Process(IdleSeconds);
         RequireReleased(capped);
-        RequireReleased(native);
         _water._Process(Step);
         RequireReleased(capped);
         PlaceAtDepth(DiveDepth);

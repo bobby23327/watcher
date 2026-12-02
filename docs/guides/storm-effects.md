@@ -72,7 +72,7 @@ FLIP 水柱、主水帘、侧帘与浪冠飞沫分别绕自己的水体锚点朝
 
 | 系统 | 触发、分辨率与相机交互 |
 | --- | --- |
-| 半浸没与水下镜头 | 船上和游泳时都由 `CoastalSubmersion` 查询海面水深，水线附近用渲染波形采样近裁面四角。半浸没捕获随源视口 3D 比例变化，线性尺寸最多为源的 0.75，像素上限为 921,600。眼点在水面下至少 0.85 m 并持续完整覆盖 0.10 秒后，切到与玩家内部 3D 尺寸一致的独立水下目标。上浮到距水面 0.60 m 时恢复半浸没目标。始终只更新当前水下目标，完整覆盖时主视口按需更新空气雾，以便快速出水。两条水下路径都排除空气粒子与海雾。[浸没条件](../../world/weather/submersion/CoastalSubmersion.cs) · [相机与水线捕获](../../world/weather/submersion/WaterlineView.cs) · [雾历史](../../world/weather/submersion/FogHistoryCamera.cs) |
+| 半浸没与水下镜头 | 船上和游泳时都由 `CoastalSubmersion` 查询海面水深，水线附近用渲染波形采样近裁面四角。半浸没捕获随源视口 3D 比例变化，线性尺寸最多为源的 0.75，像素上限为 921,600。眼点在水面下至少 0.85 m 并持续完整覆盖 0.10 秒后，由水下相机直接使用主视口的 3D 缩放、MSAA、颜色与深度缓冲。主视口的当前游戏相机继续负责输入与监听。上浮到距水面 0.60 m 时恢复半浸没目标，主视口恢复空气雾。两条水下路径都排除空气粒子与海雾，画面完全被水覆盖时停绘空气飞沫视口。[浸没条件](../../world/weather/submersion/CoastalSubmersion.cs) · [相机与水线捕获](../../world/weather/submersion/WaterlineView.cs) · [雾历史](../../world/weather/submersion/FogHistoryCamera.cs) |
 | 水下吸收与散射 | Forward+ 在 HDR 油画合成前原位处理颜色和反向 Z 深度。垂直入射光按水柱深度衰减，让近处的深礁也会变暗。RGB Beer–Lambert 吸收沿视线消除远物反差，远处景物平滑融入受仰角和折射太阳影响的散射背景。常态绿通道的 10% 反差距离从近水面的 24 m 收到深处的 13 m，暴雨乘 0.72，最远可见距离是该反差距离的 1.7 倍。灯塔空气远光仅在空气视图合成。浪底在斯涅尔窗内按折射方向复用海面天空 HDR 缓存，临界角外呈现全内反射。[水下光学](../../world/weather/submersion/CoastalWaterOptics.cs) · [HDR 合成](../../world/weather/submersion/underwater_optics.glsl) · [浪底界面](../../world/weather/submersion/coastal_optics.gdshaderinc) |
 | 浅层天光与悬浮微粒 | 浅层散射随照亮海面的环境天光变色，浪底的全内反射复用海表的海水散射模型。光柱在现有水下合成内按折射太阳方向投影到镜头附近的水面，并随浪钟移动和明灭。水下视图用同一批 256 个微粒提供近处视差，微粒随浪钟缓慢漂移并与海床一样经过深度消光。[光柱与深度衰减](../../world/weather/submersion/underwater_optics.glsl) · [悬浮微粒](../../world/weather/submersion/WaterMotes.cs) |
 | 入水、出水湿膜 | `WetLens` 按近裁面四角深度绘制弯月和局部退水痕迹，入水速度控制卷入的气泡。160 × 90 历史图保存水膜、拖尾、珠头和入水扫线，局部厚度决定模糊半径。微风下连续水膜最多保留约 1.45 秒，沿重力缓慢退去，薄处先恢复清晰，珠头和水痕继续滑落。风速影响排干时间，切换相机清除残膜。[湿膜](../../world/weather/submersion/WetLens.cs) · [湿膜着色器](../../world/weather/submersion/wet_lens.gdshader) |
@@ -84,7 +84,7 @@ FLIP 水柱、主水帘、侧帘与浪冠飞沫分别绕自己的水体锚点朝
 
 中大雨滴撞上镜头后，柔焦在头 0.035 秒渐入，中心最强，向四周平滑减弱。单滴的柔焦直径为画面高度的 5%–14%，高斯取样的标准差约为画面高度的 0.9%，恢复时间为 0.18–0.55 秒。柔焦采样包含湿膜、水痕与珠面反光的当帧画面，多个落点重合时共同增加模糊的权重。局部有效雨量越大，撞击越频繁，平均直径和持续时间也略有增加。GPU 在命中时确定范围和时长，水珠滑走或合并后，柔焦仍在原处消退。[撞击记录](../../game/storm_optics/glass_dynamics.glsl) · [局部柔焦](../../game/storm_optics/impact_blur.gdshader)
 
-半浸没目标在眼点距水面 1.25 m 内预绘。两个水下视口各自保留 1 秒的空闲缓冲，供短时出入水复用。超时后把目标缩回 2 × 2 并释放其局部阴影图集。持续深潜时，半浸没目标也按此规则回收。[水下视口生命周期](../../world/weather/submersion/WaterlineView.cs) · [重入画面验证](../../tests/WetLensRender.cs)
+半浸没目标在眼点距水面 1.25 m 内预绘。深潜或离开预绘带后，目标保留 1 秒的空闲缓冲以供短时出入水复用。超时后把目标缩回 2 × 2 并释放其局部阴影图集。全潜时主视口保留空的体积雾网格，出水首帧即可使用空气雾。[水下视口生命周期](../../world/weather/submersion/WaterlineView.cs) · [重入画面验证](../../tests/WetLensRender.cs)
 
 ## 回归
 
@@ -100,7 +100,7 @@ FLIP 水柱、主水帘、侧帘与浪冠飞沫分别绕自己的水体锚点朝
 | 雨镜、呼气白雾、贴水与快速进出水 | [PatrolStormOpticsRender](../../tests/PatrolStormOpticsRender.cs) · [BreathVaporRender](../../tests/BreathVaporRender.cs) · [WetLensRender](../../tests/WetLensRender.cs) |
 | 水下方向性散射、RGB 消光、等距离景物深度与帧时间 | [UnderwaterOpticsRender](../../tests/UnderwaterOpticsRender.cs) · [WaterlinePerformance](../../tests/WaterlinePerformance.gd) |
 
-`WaterlinePerformance` 加 `--cold-entry` 时从正式加载页进入空档港湾。在干燥机位确认两张水线目标处于待机，再分别记录首次进入离水 1 m 的预绘带、眼点浸入 0.25 m 的首次水线画面和稳定下潜后的首次原分辨率画面。输出逐帧墙钟、管线新增和目标绘制调用。发行包配对使用相同视口设置和独立应用缓存。默认回放继续测量既有稳态及重复出入水工况。[水线计时](../../tests/WaterlinePerformance.gd)
+`WaterlinePerformance` 加 `--cold-entry` 时从正式加载页进入空档港湾。在干燥机位确认半浸没目标处于待机，再分别记录首次进入离水 1 m 的预绘带、眼点浸入 0.25 m 的首次水线画面和稳定下潜后主视口的首次水下画面。输出逐帧墙钟、管线新增和绘制调用。发行包配对使用相同视口设置和独立应用缓存。默认回放测量稳态及重复出入水工况。[水线计时](../../tests/WaterlinePerformance.gd)
 
 图像用例需要 Forward+。复测雨层时保留原机位、风向和雨率，复测水线时对照进出水及相机切换。[构建与验证](../validation.md) · [天气任务索引](../tasks/index/weather.md)
 

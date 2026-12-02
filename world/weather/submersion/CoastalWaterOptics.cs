@@ -50,6 +50,8 @@ public partial class CoastalWaterOptics : Resource
         water.FogSunScatter = 0.0f;
         water.FogHeightDensity = 0.0f;
         water.VolumetricFogEnabled = false;
+        water.VolumetricFogDensity = 0f;
+        water.VolumetricFogEmission = Colors.Black;
         return water;
     }
 

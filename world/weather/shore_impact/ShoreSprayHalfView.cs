@@ -120,7 +120,7 @@ internal partial class ShoreSprayHalfView : SubViewport
     private bool TryPlanCapture(Camera3D eye, out ShoreSprayViewLayers.VisibleSources visible)
     {
         visible = default;
-        if (eye == null || _source.Disable3D) return false;
+        if (eye == null || !CanDrawAir()) return false;
         // Each source has one private layer pair per world. Use native layers if the routes cannot share it.
         foreach (var emitter in _emitters)
             if (!visible.TryInclude(emitter.Source, emitter.PublicLayersFor(eye))) return false;
@@ -133,13 +133,15 @@ internal partial class ShoreSprayHalfView : SubViewport
 
     private bool HasVisibleEmitters(World3D world)
     {
-        if (_source.Disable3D) return false;
+        if (!CanDrawAir()) return false;
         var observer = _source.GetCamera3D();
         if (observer == null || observer.GetWorld3D() != world) return false;
         foreach (var emitter in _emitters)
             if (emitter.PublicLayersFor(observer) != 0) return true;
         return false;
     }
+
+    private bool CanDrawAir() => !_source.Disable3D && !CoastalSubmersion.CoversAirView(_source);
 
     private CoastalMistVolume.Capture UpdateEmitters(Camera3D eye, bool useCapture)
     {

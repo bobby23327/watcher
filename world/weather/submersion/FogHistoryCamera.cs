@@ -9,8 +9,10 @@ public partial class FogHistoryCamera : Camera3D
     private readonly CaptureLighting _lighting = new();
     private readonly HashSet<VisualInstance3D> _sources = new();
     private readonly HashSet<VisualInstance3D> _marked = new();
+    private readonly HashSet<FogVolume> _worldFog = new();
     private Node _station;
     private Viewport _target;
+    private bool _excludeAirFog;
 
     internal void Bind(Node station)
     {
@@ -20,7 +22,7 @@ public partial class FogHistoryCamera : Camera3D
         _station = station;
         CullMask = HistoryLayer;
         foreach (var light in station.FindChildren("*", "Light3D", true, false)) Register(light);
-        foreach (var fog in station.FindChildren("*", "FogVolume", true, false)) Register(fog);
+        foreach (var fog in GetTree().Root.FindChildren("*", "FogVolume", true, false)) Register(fog);
         GetTree().NodeAdded += Register;
         GetTree().NodeRemoved += Unregister;
     }
@@ -61,9 +63,24 @@ public partial class FogHistoryCamera : Camera3D
         _marked.Clear();
     }
 
+    internal void ExcludeAirFog(bool exclude)
+    {
+        if (_excludeAirFog == exclude) return;
+        _excludeAirFog = exclude;
+        foreach (var fog in _worldFog) SetFogLayers(fog);
+    }
+
+    private void SetFogLayers(FogVolume fog) => RenderingServer.InstanceSetLayerMask(fog.GetInstance(),
+        _excludeAirFog ? (uint)CoastalSubmersion.AirborneMask : fog.Layers);
+
     private void Register(Node node)
     {
         if (node is not VisualInstance3D source || node is not (Light3D or FogVolume)) return;
+        if (node is FogVolume fog && fog.GetWorld3D() == _station.GetViewport().FindWorld3D())
+        {
+            _worldFog.Add(fog);
+            if (_excludeAirFog) SetFogLayers(fog);
+        }
         for (var parent = node.GetParent(); parent != _station; parent = parent.GetParent())
             if (parent == null || parent is WatchStation) return;
         _sources.Add(source);
@@ -72,6 +89,8 @@ public partial class FogHistoryCamera : Camera3D
     private void Unregister(Node node)
     {
         if (node is VisualInstance3D source && _sources.Remove(source)) Unmark(source);
+        if (node is FogVolume fog && _worldFog.Remove(fog) && _excludeAirFog)
+            RenderingServer.InstanceSetLayerMask(fog.GetInstance(), fog.Layers);
     }
 
     private void Unmark(VisualInstance3D source)
@@ -86,10 +105,12 @@ public partial class FogHistoryCamera : Camera3D
 
     private void Disconnect()
     {
+        ExcludeAirFog(false);
         Restore();
         GetTree().NodeAdded -= Register;
         GetTree().NodeRemoved -= Unregister;
         _sources.Clear();
+        _worldFog.Clear();
         _station = null;
     }
 }

@@ -34,6 +34,10 @@ public partial class CoastalSubmersion : Node3D
     private Camera3D _observer;
     private Viewport _listenerViewport;
     private static readonly StringName ListenerOwner = "_watcher_submersion_listener";
+    internal static bool CoversAirView(Viewport viewport) =>
+        viewport.HasMeta(ListenerOwner) && viewport.GetMeta(ListenerOwner).AsGodotObject() is CoastalSubmersion listener
+        && listener._split.AirViewCovered;
+
     private float _underwaterSeconds;
     private float _maximumDepth;
     private float _previousImmersion;
@@ -237,7 +241,7 @@ public partial class CoastalSubmersion : Node3D
         _originalLayers.Clear();
     }
 
-    private static Godot.Environment ResolveAtmosphere(Camera3D camera)
+    internal static Godot.Environment ResolveAtmosphere(Camera3D camera)
     {
         if (camera.Environment != null)
             return camera.Environment;

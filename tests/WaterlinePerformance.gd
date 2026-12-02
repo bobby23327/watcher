@@ -20,8 +20,8 @@ enum Motion { STILL, TURN, CROSSINGS }
 var game: Node
 var eye: Camera3D
 var water: Node
+var waterline: CanvasLayer
 var capture: SubViewport
-var full_capture: SubViewport
 var sea: Node
 var live_sea: bool
 var samples: FileAccess
@@ -54,8 +54,8 @@ func run() -> void:
 
 func settle(cold_entry: bool) -> bool:
 	if cold_entry:
-		if full_capture == null or not parked(capture) or not parked(full_capture):
-			return fail("A cold entry must start from a dry landing with both waterline targets parked.")
+		if not parked(capture):
+			return fail("A cold entry must start from a dry landing with the split target parked.")
 		pose(DRY_DEPTH_METERS, 0.0)
 	for frame in DRY_SETTLE_FRAMES: await RenderingServer.frame_post_draw
 	var size := Vector2i(root.get_texture().get_size())
@@ -115,15 +115,13 @@ func set_up() -> void:
 	eye.make_current()
 	water = game.get_node("WatchStation/Submersion")
 	sea = game.get_node("WatchStation/Weather/Sea")
-	capture = water.get_node("WaterlineView/Capture")
-	full_capture = water.get_node_or_null("WaterlineView/FullCapture")
-	if direct: configure_target()
+	waterline = water.get_node("WaterlineView")
+	capture = waterline.get_node("Capture")
+	configure_target()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
 	for target: Viewport in [root, capture]:
 		RenderingServer.viewport_set_measure_render_time(target.get_viewport_rid(), true)
-	if full_capture != null:
-		RenderingServer.viewport_set_measure_render_time(full_capture.get_viewport_rid(), true)
 
 func configure_target() -> void:
 	if OS.get_cmdline_user_args().has("--reference") or native_1440():
@@ -145,29 +143,27 @@ func pose(depth: float, angle: float) -> void:
 		water._process(STEP)
 
 func measure_cold_entry() -> bool:
-	var waterline := capture.get_parent() as CanvasLayer
 	await record_entry_frame("dry", DRY_DEPTH_METERS)
-	if waterline.visible or water.IsSubmerged or not parked(capture) or not parked(full_capture):
-		return fail("The initial dry frame must leave both waterline targets parked.")
+	if waterline.visible or water.IsSubmerged or not parked(capture):
+		return fail("The initial dry frame must leave the split target parked.")
 	await record_entry_frame("first dry band", PREPARE_DEPTH_METERS)
-	if waterline.visible or water.IsSubmerged or capture.size == STANDBY_SIZE or draw_calls(capture) == 0 or not parked(full_capture):
+	if waterline.visible or water.IsSubmerged or capture.size == STANDBY_SIZE or draw_calls(capture) == 0:
 		return fail("The first dry band must draw the capped target while the lens stays dry.")
 	var prepared_size := capture.size
 	await record_entry_frame("first wet", WET_DEPTH_METERS)
 	if not waterline.visible or not water.IsSubmerged or capture.size != prepared_size or draw_calls(capture) == 0:
 		return fail("The first wet frame must show the prepared capped target.")
-	if capture.render_target_update_mode != SubViewport.UPDATE_ALWAYS or not parked(full_capture):
-		return fail("The first wet frame must keep the native target parked.")
-	return await measure_first_native(waterline)
+	if capture.render_target_update_mode != SubViewport.UPDATE_ALWAYS:
+		return fail("The first wet frame must update the split target.")
+	return await measure_first_native()
 
-func measure_first_native(waterline: CanvasLayer) -> bool:
+func measure_first_native() -> bool:
 	for frame in NATIVE_TRANSITION_FRAME_LIMIT:
 		if not await record_entry_frame(NATIVE_TRANSITION, DIVE_DEPTH_METERS, frame): continue
-		var expected := Vector2i((root.get_texture().get_size() * root.scaling_3d_scale).floor())
-		if not waterline.visible or not water.IsSubmerged or full_capture.size != expected or draw_calls(full_capture) == 0:
-			return fail("The first native frame must render the submerged view at the root's 3D size.")
-		if full_capture.msaa_3d != root.msaa_3d or capture.render_target_update_mode != SubViewport.UPDATE_DISABLED:
-			return fail("The first native frame must inherit MSAA and park the capped view.")
+		if root.get_camera_3d() != eye or root.disable_3d or draw_calls(root) == 0:
+			return fail("The first native water frame must draw in the root with the player camera still current.")
+		if capture.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+			return fail("The first native water frame must park the split target.")
 		return true
 	return fail("The stable dive did not produce a native waterline frame.")
 
@@ -177,16 +173,19 @@ func record_entry_frame(stage: String, depth: float, frame: int = 0) -> bool:
 	pose(depth, 0.0)
 	await RenderingServer.frame_post_draw
 	var wall_ms := (Time.get_ticks_usec() - started) / 1000.0
-	var native := full_capture.render_target_update_mode == SubViewport.UPDATE_ALWAYS
+	var native := native_water()
 	var label := "first native" if stage == NATIVE_TRANSITION and native else stage
 	var pipelines := pipeline_counts() - before
 	print("Waterline cold stage=", label, " frame=", frame, " wall_ms=", snappedf(wall_ms, 0.01),
 		" new_canvas=", pipelines.x, " new_surface=", pipelines.y, " new_draw=", pipelines.z, " new_specialization=", pipelines.w,
-		" split_draws=", draw_calls(capture), " native_draws=", draw_calls(full_capture))
+		" split_draws=", draw_calls(capture), " root_draws=", draw_calls(root))
 	if samples != null:
 		var split := capture.render_target_update_mode != SubViewport.UPDATE_DISABLED
-		store_sample(label, frame, depth, 0.0, Vector4(wall_ms, gpu_ms(root), gpu_ms(capture) if split else 0, gpu_ms(full_capture) if native else 0))
+		store_sample(label, frame, depth, 0.0, Vector4(wall_ms, gpu_ms(root), gpu_ms(capture) if split else 0, gpu_ms(root) if native else 0))
 	return native
+
+func native_water() -> bool:
+	return water.IsSubmerged and not waterline.visible and not root.disable_3d
 
 func parked(view: SubViewport) -> bool:
 	return view.size == STANDBY_SIZE and view.render_target_update_mode == SubViewport.UPDATE_DISABLED
@@ -225,8 +224,7 @@ func measure(stage: String, depth: float, count: int, warmup: int, motion: Motio
 			air_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
 			var active := capture.render_target_update_mode != SubViewport.UPDATE_DISABLED
 			water_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(capture.get_viewport_rid()) if active else 0.0)
-			var full := full_capture != null and full_capture.render_target_update_mode != SubViewport.UPDATE_DISABLED
-			full_gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(full_capture.get_viewport_rid()) if full else 0.0)
+			full_gpu.append(air_gpu.back() if native_water() else 0.0)
 			if samples != null:
 				store_sample(stage, frame - warmup, immersion, angle,
 						Vector4(wall.back(), air_gpu.back(), water_gpu.back(), full_gpu.back()))
@@ -234,7 +232,7 @@ func measure(stage: String, depth: float, count: int, warmup: int, motion: Motio
 	var first := wall[0]
 	print(stage, ": first ", snappedf(first, 0.01), " ms, median/P95/max ms ", percentiles(wall),
 			", main GPU ", percentiles(air_gpu), ", split GPU ", percentiles(water_gpu), ", full GPU ", percentiles(full_gpu),
-			", split target ", capture.size, ", full target ", full_capture.size if full_capture != null else Vector2i.ZERO)
+			", split target ", capture.size)
 
 func store_sample(stage: String, frame: int, depth: float, angle: float, timing: Vector4) -> void:
 	var unix_ms := int(Time.get_unix_time_from_system() * 1000.0)
