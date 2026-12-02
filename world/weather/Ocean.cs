@@ -13,6 +13,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     public const float WaterlinePrecisionM = 0.00028f;
     public const float GridHalfIntervals = 191.5f;
     private OceanSurfaceGrid _grid;
+    private const float SimulationWavePitchMeters = 0.22f;
     internal float UniformGridRadius => _grid.CoreRadius;
     public const float CalmClockRate = 0.1f;
     public const float MaxOffshoreRiseM = 60f;
@@ -638,7 +639,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         if (_pools.TryGetIsolatedLevel(local, out float level)) return new(_pose.Origin.Y + level, local, local, true);
         var parcel = FindWaveSource(local);
         float height = AttenuatedParcelHeight(local, parcel.Height, parcel.Attenuation);
-        return new(_pose.Origin.Y + height, local, parcel.Source, false, parcel.Attenuation, parcel.GridSpan);
+        return new(_pose.Origin.Y + height, local, parcel.Source, false, parcel.Attenuation);
     }
 
     private Vector2 ShoreVelocity(in ShoreWaterPoint point)
@@ -661,13 +662,13 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     private Vector2 LocalShoreVelocity(in ShoreWaterPoint point)
     {
         if (point.Isolated) return Vector2.Zero;
-        var orbital = SurfaceOrbitalVelocity(point.Source, point.GridSpan) * Mathf.Lerp(1, CalmClockRate, _weatherBlend.Y);
+        var orbital = SimulationOrbitalVelocity(point.Source) * Mathf.Lerp(1, CalmClockRate, _weatherBlend.Y);
         var current = _current.VelocityAt(new CoastXZ(new(point.Local.X, point.Local.Y)), new(_foamDriftHeading.X, _foamDriftHeading.Y), WaveClock, _weatherBlend.X);
         var velocity = orbital + new Vector2(current.X, current.Y) * (1 - _weatherBlend.Y);
         return velocity * point.Attenuation;
     }
 
-    private readonly record struct WaveParcel(Vector2 Source, float Height, float Attenuation, float GridSpan);
+    private readonly record struct WaveParcel(Vector2 Source, float Height, float Attenuation);
 
     private WaveParcel FindWaveSource(Vector2 coastXz)
     {
@@ -678,13 +679,13 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         // The buoy supplies a displaced position. Solve the horizontal orbital motion before reading elevation.
         for (int step = 0; step < MaxInverseSteps; step++)
         {
-            var wave = SampleFft(source, out float attenuation, out float span);
+            var wave = SampleSimulationDisplacement(source, out float attenuation);
             var orbit = Xz(wave);
             var residual = source + orbit - coastXz;
             var error = residual.LengthSquared();
             if (error < bestError)
             {
-                best = new(source, wave.Y, attenuation, span);
+                best = new(source, wave.Y, attenuation);
                 bestError = error;
             }
             if (error <= WaterlinePrecisionM * WaterlinePrecisionM)
@@ -716,8 +717,8 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
 
     private Vector2I SurfaceCellAt(Vector2 source)
     {
-        var relative = source - _surfaceGridCenter;
-        var grid = new Vector2(SignedGridParameter(relative.X), SignedGridParameter(relative.Y));
+        var grid = new Vector2(_grid.SourceParameter(source.X, _surfaceGridCenter.X),
+            _grid.SourceParameter(source.Y, _surfaceGridCenter.Y));
         var cell = (Vector2I)((grid + Vector2.One) * _grid.HalfIntervals).Floor();
         int last = (int)(2f * _grid.HalfIntervals) - 1;
         return cell.Clamp(Vector2I.Zero, new Vector2I(last, last));
@@ -727,9 +728,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     {
         // The bounded horizontal orbit keeps the rendered cell at or next to the original lattice position.
         cell = SurfaceCellAt(local);
-        if (TryLocateSurfaceTriangle(local, ref cell, NominalSurfaceWalkSteps, out var triangle, out weights)) return triangle;
-        cell = SurfaceCellAt(FindWaveSource(local).Source);
-        if (TryLocateSurfaceTriangle(local, ref cell, MaxInverseSteps, out triangle, out weights)) return triangle;
+        if (TryLocateSurfaceTriangle(local, ref cell, SurfaceTriangleWalkSteps, out var triangle, out weights)) return triangle;
         throw new InvalidOperationException($"Cannot locate ocean grid triangle at {local}.");
     }
 
@@ -761,7 +760,7 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
     {
         float attenuation = _pools.Attenuation(source);
         var wave = UnrestrictedSurfaceDisplacement(source, span, attenuation, out var hill);
-        var point = source + Xz(LimitSurfaceOrbit(source, wave));
+        var point = source + Xz(LimitMeshOrbit(source, wave));
         float mean = ParcelMeanHeight(point, attenuation);
         float incident = mean + wave.Y + LocalParcelWave(point, attenuation);
         float height = _backwash.ResolveHeight(point, incident) - mean - hill.X;
@@ -770,43 +769,33 @@ public partial class Ocean : MeshInstance3D, IEnvironmentPlayback, IDriftSea, IS
         return new Vector3(orbit.X, height, orbit.Y);
     }
 
-    private float SignedGridParameter(float position) => Mathf.Sign(position) * _grid.Parameter(Mathf.Abs(position));
-
     internal Vector3 GridVertex(Vector2I index)
     {
-        Vector2 uv = (Vector2)index / _grid.HalfIntervals - Vector2.One;
-        var relative = new Vector2(Mathf.Sign(uv.X) * _grid.Radius(Mathf.Abs(uv.X)),
-            Mathf.Sign(uv.Y) * _grid.Radius(Mathf.Abs(uv.Y)));
-        var source = _surfaceGridCenter + relative;
-        float span = _grid.SpanAtRadius(Mathf.Max(Mathf.Abs(relative.X), Mathf.Abs(relative.Y)));
+        var rings = (Vector2)index - Vector2.One * _grid.HalfIntervals;
+        var source = new Vector2(_grid.SourceAxis(rings.X, _surfaceGridCenter.X), _grid.SourceAxis(rings.Y, _surfaceGridCenter.Y));
+        float radius = _grid.Radius(Mathf.Max(Mathf.Abs(rings.X), Mathf.Abs(rings.Y)) / _grid.HalfIntervals);
+        float span = _grid.SpanAtRadius(radius);
         float attenuation = _pools.Attenuation(source);
-        var wave = SurfaceDisplacement(source, span, attenuation, out _);
+        var wave = MeshDisplacement(source, span, attenuation);
         var xz = source + Xz(wave);
         return new Vector3(xz.X, AttenuatedParcelHeight(xz, wave.Y, attenuation), xz.Y);
     }
 
-    private Vector3 SampleFft(Vector2 source, out float attenuation, out float span)
+    private Vector3 SampleSimulationDisplacement(Vector2 source, out float attenuation)
     {
-        span = FftGridInterval(source);
         attenuation = _pools.Attenuation(source);
-        return SurfaceDisplacement(source, span, attenuation, out _);
+        return SimulationDisplacement(source, SimulationWavePitchMeters, attenuation);
     }
 
     private Vector2 InverseStep(Vector2 source, Vector2 orbit, Vector2 residual)
     {
-        var along = SampleFft(source + Vector2.Right * OrbitDifferenceM, out _, out _);
-        var across = SampleFft(source + Vector2.Down * OrbitDifferenceM, out _, out _);
+        var along = SampleSimulationDisplacement(source + Vector2.Right * OrbitDifferenceM, out _);
+        var across = SampleSimulationDisplacement(source + Vector2.Down * OrbitDifferenceM, out _);
         var dx = Vector2.Right + (Xz(along) - orbit) / OrbitDifferenceM;
         var dz = Vector2.Down + (Xz(across) - orbit) / OrbitDifferenceM;
         var area = dx.Cross(dz);
         if (area < MinResolvableJacobian)
             return residual * 0.65f;
         return (new Vector2(residual.Cross(dz), dx.Cross(residual)) / area).LimitLength(MaxNewtonStepM);
-    }
-
-    private float FftGridInterval(Vector2 source)
-    {
-        var relative = (source - _surfaceGridCenter).Abs();
-        return _grid.SpanAtRadius(Mathf.Max(relative.X, relative.Y));
     }
 }

@@ -3,7 +3,7 @@ using Godot;
 public readonly record struct DriftWater(float Height, Vector2 Velocity);
 
 internal readonly record struct ShoreWaterPoint(float Height, Vector2 Local, Vector2 Source, bool Isolated,
-    float Attenuation = 1f, float GridSpan = 0f);
+    float Attenuation = 1f);
 
 internal interface IShoreWaterField
 {

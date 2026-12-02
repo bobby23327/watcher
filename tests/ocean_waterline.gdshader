@@ -43,11 +43,17 @@ vec4 boundary_probe(vec2 source) {
 }
 
 vec4 waterline_probe(vec2 source) {
-	float span = swell_grid_span_at(source);
+	// Match Ocean.SampleHeight, which uses a fixed sampling pitch even far from the observer.
+	const float SIMULATION_PITCH_M = 0.22;
 	vec3 displacement;
 	vec2 gradient;
 	mat2 mapping;
-	float attenuation = sample_swell_surface(source, span, displacement, gradient, mapping);
+	vec4 compression, hill;
+	vec3 short_form;
+	float attenuation = sample_unlimited_hill_swell_orbits(source, SIMULATION_PITCH_M, wave_clock, 0.0,
+			displacement, gradient, mapping, compression, short_form, hill);
+	apply_ocean_orbit_limit(ocean_orbit_limit_at_pitch(displacement.xz, vec2(SIMULATION_PITCH_M), vec2(0.0)), displacement, mapping);
+	apply_local_surface(source, attenuation, wave_clock, mapping, displacement, gradient);
 	vec2 displaced_xz = source + displacement.xz;
 	displacement.y += tide_mean_surface(displaced_xz, attenuation).x;
 	displacement.y += attenuation * rock_climb(displaced_xz, rock_section(displaced_xz, displacement.y).x, wave_clock);

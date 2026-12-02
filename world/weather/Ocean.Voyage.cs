@@ -237,13 +237,8 @@ public partial class Ocean
     {
         if (!GodotObject.IsInstanceValid(observer)) return;
         if (_voyageEnabled && _grid.HillRings != (HillConfig != null)) SetVoyageMesh(HillConfig != null);
-        // A teleported or rebased observer already owns its new physical grid before the next draw.
-        var cameraPosition = observer.GlobalPosition;
-        var eye = ToCoastXZ(Xz(cameraPosition));
-        float height = cameraPosition.Y - ObserverSeaLevel(eye);
-        float nearIntervals = _grid.HillRings ? OceanSurfaceGrid.VoyageHalfIntervals : _grid.HalfIntervals;
-        float cell = OceanSurfaceGrid.ProjectedCellMeters(observer, height, nearIntervals);
-        if (_grid.CellMeters != cell) SetGridShape(_grid.HalfIntervals, cell, _grid.HillRings);
+        // Use the current pose so the render grid moves with a teleport or rebase before the next draw.
+        var eye = ToCoastXZ(Xz(observer.GlobalPosition));
         UpdateSurfaceGrid(eye);
         if (!_voyageEnabled) return;
         float margin = _voyageCoastActive ? CoastSuspendMeters : CoastResumeMeters;

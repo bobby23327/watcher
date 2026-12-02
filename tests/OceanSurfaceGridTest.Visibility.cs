@@ -107,6 +107,7 @@ public partial class OceanSurfaceGridTest
         probe.SetShaderParameter("swell_grid_half_intervals", VoyageHalfIntervals);
         probe.SetShaderParameter("fft_displacement_bound", new Vector3(9, 12, 8));
         probe.SetShaderParameter("orbital_steepness", 1f);
+        probe.SetShaderParameter("voyage_grid_center", new Vector2(0.083f, -0.067f));
         var mesh = new PlaneMesh { Size = new(2, 2), SubdivideWidth = 254, SubdivideDepth = 254 };
         view.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = probe, CustomAabb = new(new(-8400, -100, -8400), new(16800, 200, 16800)) });
         var eye = new Camera3D { Fov = 70, Near = 0.1f, Far = 8000f, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
@@ -204,7 +205,7 @@ public partial class OceanSurfaceGridTest
         uniform bool probe_cull = false;
         varying vec3 marker;
         void vertex() {
-            vec2 source = swell_grid_point(VERTEX.xz);
+            vec2 source = swell_grid_source(VERTEX.xz);
             bool outside = ocean_grid_outside_view(VERTEX.xz, source, PROJECTION_MATRIX * MODELVIEW_MATRIX);
             if (probe_cull && outside) {
                 VERTEX = vec3(source.x, u_TideLevel, source.y);

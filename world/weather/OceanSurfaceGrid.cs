@@ -11,9 +11,9 @@ internal readonly struct OceanSurfaceGrid
     private const float CoreEnd = 0.25f, ShelfStart = 0.65f, HorizonStart = 0.76f;
     private const float ShelfSlope = 240f;
     private const float HillRampIntervals = 16f, HillHorizonIntervals = 9f, HillCellMeters = 22f;
-    private const float TargetEdgePixels = 8f;
-    // In triangle edge units each column changes by less than twice this budget. Below one,
-    // the straight path from the original to the displaced triangle cannot cross zero determinant.
+    private const float AnchorFadeEnd = 2f;
+    private const int AnchorInverseSteps = 3;
+    // Twice the budget stays below one even after the small shortening of edges in the anchor transition.
     private const float OrbitEdgeBudget = 0.45f, OrbitEdgeKnee = 0.30f;
     private const float OrbitLoadSmoothing = 0.01f;
     private readonly float _coreEnd, _shelfStart, _hillStart, _horizonStart;
@@ -51,17 +51,6 @@ internal readonly struct OceanSurfaceGrid
         _tailCurve = (1f - Mathf.Sqrt(_hillStep * tail / (ExtentMeters - _horizonRadius))) / tail;
     }
 
-    internal static float ProjectedCellMeters(Camera3D camera, float heightAboveWater, float halfIntervals)
-    {
-        var viewport = camera.GetViewport();
-        float pixels = viewport.GetVisibleRect().Size.Y * viewport.Scaling3DScale;
-        // A newly attached viewport can still have no drawable pixels while water queries are already live.
-        if (pixels <= 0f) return MinimumCellMeters;
-        float depth = camera.Projection == Camera3D.ProjectionType.Orthogonal ? 1f : Mathf.Max(camera.Near, Mathf.Abs(heightAboveWater));
-        float metersPerPixel = 2f * depth / (camera.GetCameraProjection().Y.Y * pixels);
-        return Mathf.Clamp(TargetEdgePixels * metersPerPixel, MinimumCellMeters, MaximumInnerScale / halfIntervals);
-    }
-
     internal float Radius(float u)
     {
         if (u >= 1f) return ExtentMeters;
@@ -75,6 +64,31 @@ internal readonly struct OceanSurfaceGrid
     }
 
     internal float Parameter(float r) => RingAtRadius(r) / HalfIntervals;
+
+    internal float SourceAxis(float ring, float center)
+    {
+        float anchor = AnchorIndex(center);
+        if (Mathf.Abs(ring) <= _coreEnd)
+            return (anchor + Mathf.Floor(ring) + 0.5f) * CellMeters;
+        float radius = Radius(Mathf.Abs(ring) / HalfIntervals);
+        float offset = (anchor * CellMeters - center) * AnchorWeight(radius);
+        return center + Mathf.Sign(ring) * radius + offset;
+    }
+
+    internal float SourceParameter(float source, float center)
+    {
+        float relative = source - center;
+        if (Mathf.Abs(relative) >= AnchorFadeEnd * CoreRadius) return Mathf.Sign(relative) * Parameter(Mathf.Abs(relative));
+        float offset = AnchorIndex(center) * CellMeters - center;
+        float nominal = relative;
+        // The correction is at most half a cell and the transition spans the full core radius.
+        for (int step = 0; step < AnchorInverseSteps; step++) nominal = relative - offset * AnchorWeight(Mathf.Abs(nominal));
+        return Mathf.Sign(nominal) * Parameter(Mathf.Abs(nominal));
+    }
+
+    private float AnchorIndex(float center) => Mathf.Floor(center / CellMeters + 0.5f);
+
+    private float AnchorWeight(float radius) => 1f - Mathf.SmoothStep(CoreRadius, AnchorFadeEnd * CoreRadius, radius);
 
     private float RingAtRadius(float r)
     {
@@ -101,10 +115,20 @@ internal readonly struct OceanSurfaceGrid
 
     internal Vector2 LimitOrbit(Vector2 relative, Vector2 orbit)
     {
-        var travel = orbit.Abs();
-        if (travel.X + travel.Y <= (OrbitEdgeKnee - 2f * OrbitLoadSmoothing) * CellMeters) return orbit;
+        if (IsUnrestricted(orbit, CellMeters)) return orbit;
         var edges = new Vector2(InwardEdgeMeters(relative.X), InwardEdgeMeters(relative.Y));
-        var cells = travel / edges;
+        return LimitOrbitAtEdges(orbit, edges);
+    }
+
+    internal static Vector2 LimitUniformOrbit(Vector2 orbit, float pitch) => IsUnrestricted(orbit, pitch)
+        ? orbit : LimitOrbitAtEdges(orbit, new Vector2(pitch, pitch));
+
+    private static bool IsUnrestricted(Vector2 orbit, float pitch) =>
+        Mathf.Abs(orbit.X) + Mathf.Abs(orbit.Y) <= (OrbitEdgeKnee - 2f * OrbitLoadSmoothing) * pitch;
+
+    private static Vector2 LimitOrbitAtEdges(Vector2 orbit, Vector2 edges)
+    {
+        var cells = orbit / edges;
         const float smoothingSquared = OrbitLoadSmoothing * OrbitLoadSmoothing;
         float load = Mathf.Sqrt(cells.X * cells.X + smoothingSquared) + Mathf.Sqrt(cells.Y * cells.Y + smoothingSquared);
         if (load <= OrbitEdgeKnee) return orbit;
