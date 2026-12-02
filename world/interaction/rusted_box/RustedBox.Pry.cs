@@ -151,7 +151,7 @@ public partial class RustedBox
         (_lidVelocity, LidSettled) = (PopVelocity, false);
         Play(_snap, 1);
         Play(_creak, .92f);
-        _audio?.Caption("［锈箱撬开］", LipPoint, AcousticCaptionPriority.Interaction);
+        _audio?.CaptionKey("UI_CAPTION_BOX_OPENED", LipPoint, AcousticCaptionPriority.Interaction);
     }
 
     private void Finish()

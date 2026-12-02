@@ -4,11 +4,21 @@ using System;
 public partial class PatrolPlayer
 {
     private const float HookHintDrop = 26;
+    private const int HookHintFontSize = 16;
     private ChestHookPrompts _hookPrompts;
     private bool _hookPadInput;
+    private float _hookTextScale = UiPreferences.DefaultTextScale;
     private readonly ChestHookCard[] _hookCards = new ChestHookCard[ChestHooks.Count];
     // _Ready binds the Hint caption; the card layer is resolved on first use so the core player script stays untouched.
     private ChestHookPrompts HookPromptLayer => _hookPrompts ??= GetNode<ChestHookPrompts>("HookPrompts");
+
+    internal void ApplyInterfaceTextSize(UiPreferences preferences)
+    {
+        if (_hookTextScale == preferences.TextScale) return;
+        _hookTextScale = preferences.TextScale;
+        _hookHint.AddThemeFontSizeOverride("font_size", preferences.ScaleFontSize(HookHintFontSize));
+        HookPromptLayer.ApplyTextSize(preferences);
+    }
 
     private void HideHookPrompts()
     {

@@ -3,12 +3,24 @@ using System;
 
 public partial class Weather
 {
+    private const float ReducedStormFlashGain = 0.18f;
     private StormDischarges _wallDischarges, _visibleDischarge, _announcedDischarge;
     private readonly StormDischarges[] _newStrikes = new StormDischarges[MaxEventStorms + 2];
     private readonly Vector4[] _secondaryFlashes = new Vector4[MaxEventStorms + 1];
     private readonly float[] _secondaryEnergy = new float[MaxEventStorms + 1];
     private int _stationStrikeNumber, _startedStrikes, _publishedFlashCount;
     private object _lightningWall;
+    private bool _reduceFlashes;
+    internal float StormFlashGain => _reduceFlashes ? ReducedStormFlashGain : 1f;
+
+    internal void SetReducedFlashes(bool reduced)
+    {
+        if (_reduceFlashes == reduced) return;
+        _reduceFlashes = reduced;
+        PresentDischarges();
+        _air.InvalidateCloudHistory();
+        _skyReflection.Invalidate();
+    }
 
     private StormDischarges CreateDischarges() =>
         new(() => GlobalTransform, _sea.MeanDepthAt, _sea.SampleHeight, () => ++_stationStrikeNumber);
@@ -68,7 +80,7 @@ public partial class Weather
         foreach (var storm in _stormEvents) ConsiderDischarge(storm.Discharges, eye, ref selected, ref strongest);
         ConsiderDischarge(_wallDischarges, eye, ref selected, ref strongest);
         _visibleDischarge = selected;
-        _air.IlluminateDischarge(selected.Strike, selected.Pulse);
+        _air.IlluminateDischarge(selected.Strike, selected.Pulse.Fade(StormFlashGain));
         PublishConcurrentFlashes(selected);
     }
 
@@ -110,9 +122,10 @@ public partial class Weather
         var strike = source.Strike;
         Vector3 light = strike.Cloud.Lerp(strike.End, source.Pulse.CloudTravel) * WeatherKilometresPerMetre;
         var location = new Vector4(light.X, light.Y, light.Z, strike.CloudRadiusKm);
-        bool changed = _secondaryFlashes[count] != location || _secondaryEnergy[count] != source.Pulse.Cloud;
+        float energy = source.Pulse.Cloud * StormFlashGain;
+        bool changed = _secondaryFlashes[count] != location || _secondaryEnergy[count] != energy;
         _secondaryFlashes[count] = location;
-        _secondaryEnergy[count++] = source.Pulse.Cloud;
+        _secondaryEnergy[count++] = energy;
         return changed;
     }
 }

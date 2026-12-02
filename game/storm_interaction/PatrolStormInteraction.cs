@@ -18,7 +18,6 @@ public partial class PatrolStormInteraction : Node
     private MeshInstance3D[] _glassParts;
     private readonly Godot.Collections.Array<Rid> _playerExclusion = new();
     private Kind _held;
-    private float _restFov;
     private float _previousObservation;
     internal float ObservationAmount { get; private set; }
     internal bool PushingDoor => _held == Kind.PushDoor;
@@ -44,7 +43,6 @@ public partial class PatrolStormInteraction : Node
         if (_glasses == null) CreateGlasses();
         _player = player;
         _station = station;
-        _restFov = player.Lens.Fov;
         _station.SummitLoaded += BindDoor;
         if (_station.Beacon != null) BindDoor();
     }
@@ -136,7 +134,7 @@ public partial class PatrolStormInteraction : Node
     internal void CancelInteraction()
     {
         PresentInteraction(Kind.None, false);
-        if (ObservationAmount > 0f && IsInstanceValid(_player)) _player.Lens.Fov = _restFov;
+        if (ObservationAmount > 0f && IsInstanceValid(_player)) _player.Lens.Fov = _player.BaseVerticalFov;
         _previousObservation = 0;
         SetObservation(0f);
     }

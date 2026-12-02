@@ -3,13 +3,18 @@ using Godot;
 internal partial class UiPresentationHub : CanvasLayer
 {
     private const int WorldPresentationLayer = 5;
+    private const float CenterPointRadius = 2f;
+    private const float CenterPointOutline = 1f;
+    private static readonly Color CenterPointInk = new("#111b20");
+    private static readonly Color CenterPointPaper = new("#d9d3c7");
     private static readonly StringName EnvironmentState = "u_ui_env_state";
     private static readonly StringName PaperWhite = "u_ui_paper_white";
     private static readonly StringName MenuFocusVariant = "SeaInkOption";
     private FocusAffordance _focusView;
+    private Control _centerPoint;
     private PauseBackdrop _backdrop;
     private NarrativeOverlay _story;
-    private UiPreferences _preferences = new(true, true, 1f, true);
+    private UiPreferences _preferences = UiPreferences.Defaults;
     private PatrolFocus _focus;
     private Vector2 _wind;
     private float _gale, _sag;
@@ -24,7 +29,8 @@ internal partial class UiPresentationHub : CanvasLayer
         ProcessMode = ProcessModeEnum.Always;
         Layer = WorldPresentationLayer;
         _hasKeyboardLayout = DisplayServer.GetName() != "headless";
-        InkTheme = SeaInkAssets.Theme;
+        InkTheme = (Theme)SeaInkAssets.Theme.Duplicate();
+        AddCenterPoint();
         _focusView = new() { Name = "InteractionFocus", Theme = InkTheme };
         AddChild(_focusView);
         _backdrop = new() { Name = "FrozenWorld" };
@@ -36,6 +42,18 @@ internal partial class UiPresentationHub : CanvasLayer
         SetProcess(false);
     }
 
+    private void AddCenterPoint()
+    {
+        _centerPoint = new Control { Name = "CenterPoint", MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        AddChild(_centerPoint);
+        _centerPoint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center);
+        _centerPoint.Draw += () =>
+        {
+            _centerPoint.DrawCircle(Vector2.Zero, CenterPointRadius + CenterPointOutline, CenterPointInk, antialiased: true);
+            _centerPoint.DrawCircle(Vector2.Zero, CenterPointRadius, CenterPointPaper, antialiased: true);
+        };
+    }
+
     internal void StyleMenu(Control menu)
     {
         menu.Theme = InkTheme;
@@ -45,19 +63,34 @@ internal partial class UiPresentationHub : CanvasLayer
 
     internal void Apply(UiPreferences preferences)
     {
+        if (preferences.TextScale != _preferences.TextScale) ApplyTextSize(preferences);
         _preferences = preferences;
-        _focusView.SetMotion(preferences.Motion);
-        _backdrop.ApplyAppearance(preferences.Motion, preferences.InkOpacity);
-        _story.ApplyAppearance(preferences.Motion, preferences.StableSubtitles, preferences.InkOpacity);
+        _focusView.SetMotion(preferences.AnimateInterface);
+        _backdrop.ApplyAppearance(preferences.AnimateInterface, preferences.InkOpacity);
+        _story.ApplyAppearance(preferences);
+        RefreshCenterPoint();
         RefreshFocus();
-        SetProcess(_backdrop.Visible && preferences.Motion);
+        SetProcess(_backdrop.Visible && preferences.AnimateInterface);
     }
+
+    private void ApplyTextSize(UiPreferences preferences)
+    {
+        var source = SeaInkAssets.Theme;
+        InkTheme.DefaultFontSize = preferences.ScaleFontSize(source.DefaultFontSize);
+        foreach (string type in source.GetTypeList())
+        foreach (string item in source.GetFontSizeList(type))
+            InkTheme.SetFontSize(item, type, preferences.ScaleFontSize(source.GetFontSize(item, type)));
+        _focusView.ApplyTextSize(preferences);
+    }
+
+    private void RefreshCenterPoint() => _centerPoint.Visible = _presenting && _preferences.CenterPoint;
 
     internal void SetPresenting(bool presenting)
     {
         _presenting = presenting;
         if (!presenting) _focus = default;
         _story.SetPresenting(presenting);
+        RefreshCenterPoint();
         RefreshFocus();
     }
 
@@ -158,9 +191,9 @@ internal partial class UiPresentationHub : CanvasLayer
     internal void ShowBackdrop(PauseFrame frame)
     {
         _hasBackdrop = true;
-        _backdrop.Present(frame, _preferences.Motion, _preferences.InkOpacity);
+        _backdrop.Present(frame, _preferences.AnimateInterface, _preferences.InkOpacity);
         PublishEnvironment();
-        SetProcess(_preferences.Motion);
+        SetProcess(_preferences.AnimateInterface);
     }
 
     internal void SetReading(bool reading) => _backdrop.SetReading(reading);
@@ -168,7 +201,7 @@ internal partial class UiPresentationHub : CanvasLayer
     internal void ClearBackdrop(bool retreat = false)
     {
         _hasBackdrop = false;
-        _backdrop.Clear(retreat && _preferences.Motion);
+        _backdrop.Clear(retreat && _preferences.AnimateInterface);
         SetProcess(_backdrop.Visible);
     }
 

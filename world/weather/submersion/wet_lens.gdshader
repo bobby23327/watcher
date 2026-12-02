@@ -3,6 +3,7 @@ render_mode unshaded, blend_disabled;
 
 uniform sampler2D scene : hint_screen_texture, repeat_disable, filter_linear;
 uniform float film_age = 0.0;
+uniform float water_distortion : hint_range(0.0, 1.0) = 1.0;
 uniform float dry_fraction : hint_range(0.0, 1.0) = 0.0;
 uniform float coverage : hint_range(0.0, 1.0) = 1.0;
 uniform float pattern_seed = 0.0;
@@ -154,5 +155,8 @@ void fragment() {
 	} else {
 		light = refract_film(SCREEN_UV, SCREEN_PIXEL_SIZE, aspect, offset, beads, blur_step, wet.a);
 	}
-	COLOR = vec4(light * (1.0 - line.z * MENISCUS_ABSORPTION), 1.0);
+	vec3 filtered = light * (1.0 - line.z * MENISCUS_ABSORPTION);
+	if (water_distortion < 1.0)
+		filtered = mix(textureLod(scene, SCREEN_UV, 0.0).rgb, filtered, water_distortion);
+	COLOR = vec4(filtered, 1.0);
 }

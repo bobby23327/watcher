@@ -70,7 +70,7 @@ public partial class PatrolPlayer
         UpdateMovementProcessing();
         _collider.SetDeferred(CollisionShape3D.PropertyName.Disabled, true);
         Lens.Transform = SeatedView();
-        Lens.Fov = _restFov;
+        Lens.Fov = BaseVerticalFov;
         ResetPhysicsInterpolation();
     }
 
@@ -150,7 +150,7 @@ public partial class PatrolPlayer
         var attitude = _helm.GlobalBasis.Orthonormalized().GetEuler();
         _slowRoll.Step(_slowRoll.Position + Mathf.AngleDifference(_slowRoll.Position, attitude.Z), HorizonFrequencyHz, 1f, delta);
         _slowPitch.Step(_slowPitch.Position + Mathf.AngleDifference(_slowPitch.Position, attitude.X), HorizonFrequencyHz, 1f, delta);
-        if (!HasControlInput || UsingHelmPanel || Mathf.Abs(_boatLookYaw) > BowLookRange) return;
+        if (Comfort.ReducedMotion || !HasControlInput || UsingHelmPanel || Mathf.Abs(_boatLookYaw) > BowLookRange) return;
         _helmLookIdle += delta;
         if (_helmLookIdle < BowLookIdleSeconds) return;
         _returnLook.Step(0f, .16f, 1f, delta);
@@ -160,12 +160,7 @@ public partial class PatrolPlayer
     private Transform3D SeatedView()
     {
         var deck = _helm.GlobalBasis.Orthonormalized();
-        var attitude = deck.GetEuler();
-        float roll = Mathf.AngleDifference(_slowRoll.Position, attitude.Z);
-        float pitch = Mathf.AngleDifference(_slowPitch.Position, attitude.X);
-        var horizon = Basis.FromEuler(new(_slowPitch.Position * (1f - SlowPitchCompensation)
-            + Mathf.Clamp(pitch, -HelmPitchPulseLimit, HelmPitchPulseLimit), attitude.Y,
-            _slowRoll.Position * (1f - SlowRollCompensation) + Mathf.Clamp(roll, -HelmRollPulseLimit, HelmRollPulseLimit)));
+        var horizon = HelmHorizon(deck.GetEuler());
         var localAim = deck.Transposed() * horizon * Basis.FromEuler(new Vector3(_pitch, _boatLookYaw, 0));
         if (_panelViewWeight > 0)
         {
@@ -175,5 +170,15 @@ public partial class PatrolPlayer
             localAim = localAim.Slerp(Basis.LookingAt(toPanel.Normalized()), Mathf.SmoothStep(0, 1, _panelViewWeight));
         }
         return new(localAim, Vector3.Up * HelmEyeHeight);
+    }
+
+    private Basis HelmHorizon(Vector3 attitude)
+    {
+        if (Comfort.ReducedMotion) return new Basis(Vector3.Up, attitude.Y);
+        float roll = Mathf.AngleDifference(_slowRoll.Position, attitude.Z);
+        float pitch = Mathf.AngleDifference(_slowPitch.Position, attitude.X);
+        return Basis.FromEuler(new(_slowPitch.Position * (1f - SlowPitchCompensation)
+            + Mathf.Clamp(pitch, -HelmPitchPulseLimit, HelmPitchPulseLimit), attitude.Y,
+            _slowRoll.Position * (1f - SlowRollCompensation) + Mathf.Clamp(roll, -HelmRollPulseLimit, HelmRollPulseLimit)));
     }
 }

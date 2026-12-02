@@ -35,9 +35,11 @@ public partial class PatrolPlayer : SurveyWalker
     private PatrolStorm _storm;
     private PatrolInteraction _interaction;
     private Node3D _interactionFocusTarget;
+    internal CameraComfort Comfort { get; private set; } = CameraComfort.Defaults;
+    internal float BaseVerticalFov => Comfort.VerticalFov;
     private bool _controlsEnabled = true;
     private DebugInput _debugInput;
-    private float _pitch, _pendingYaw, _restFov;
+    private float _pitch, _pendingYaw;
     private float LookYaw => GlobalRotation.Y + _pendingYaw;
     private readonly record struct EyeSample(float RootHeight, Vector3 Offset, float Ceiling)
     {
@@ -59,7 +61,8 @@ public partial class PatrolPlayer : SurveyWalker
         _collider = GetNode<CollisionShape3D>("Shape");
         _capsule = _collider.Shape as CapsuleShape3D
             ?? throw new InvalidOperationException("Patrol eye clearance requires a capsule.");
-        _restFov = Lens.Fov;
+        Lens.KeepAspect = Camera3D.KeepAspectEnum.Height;
+        Lens.Fov = BaseVerticalFov;
         _ground = new(this, _collider, GroundProfile);
         _controls = new(ViewProfile);
         _climb = new(this);
@@ -151,7 +154,7 @@ public partial class PatrolPlayer : SurveyWalker
         _climb?.Reset();
         _ground?.Reset();
         _ground?.Dispose();
-        if (IsInstanceValid(Lens)) Lens.Fov = _restFov;
+        if (IsInstanceValid(Lens)) Lens.Fov = BaseVerticalFov;
         base._ExitTree();
         RequestReady();
     }
@@ -364,7 +367,17 @@ public partial class PatrolPlayer : SurveyWalker
     {
         Lens.GlobalPosition = RenderEye(GlobalTransform, 1, default);
         Lens.GlobalRotation = new Vector3(_pitch, LookYaw, 0);
-        Lens.Fov = _restFov;
+        Lens.Fov = BaseVerticalFov;
+    }
+
+    internal void ApplyCameraComfort(CameraComfort comfort)
+    {
+        comfort.Validate();
+        if (Comfort == comfort) return;
+        bool motionChanged = Comfort.ReducedMotion != comfort.ReducedMotion;
+        Comfort = comfort;
+        if (motionChanged) _storm?.ApplyCameraComfort();
+        if (!IsDebugFlying) Lens.Fov = BaseVerticalFov;
     }
 
     private void SampleEye(float delta)
@@ -376,7 +389,8 @@ public partial class PatrolPlayer : SurveyWalker
         {
             var lag = (_lastEye.Height - rootHeight - offset.Y) * Mathf.Exp(-ViewProfile.StairResponse * delta);
             offset.Y += Mathf.Clamp(lag, -ViewProfile.MaxStairLag, ViewProfile.MaxStairLag);
-            offset += Velocity.Slide(Vector3.Up).Normalized() * (_ground.UphillGrade * ViewProfile.UphillLean);
+            if (!Comfort.ReducedMotion)
+                offset += Velocity.Slide(Vector3.Up).Normalized() * (_ground.UphillGrade * ViewProfile.UphillLean);
         }
         float ceiling = EyeCeiling(offset.Y);
         offset.Y = Mathf.Min(offset.Y, ceiling);
@@ -388,6 +402,7 @@ public partial class PatrolPlayer : SurveyWalker
         var offset = _lastEye.Offset.Lerp(_currentEye.Offset, fraction);
         offset.Y = Mathf.Min(offset.Y + stride.Bob, Mathf.Lerp(_lastEye.Ceiling, _currentEye.Ceiling, fraction));
         var eye = body.Origin + offset;
+        if (Comfort.ReducedMotion) stride = default;
         return CurrentMedium == Medium.Land && !_climb.Active
             ? PatrolView.FitEye(eye, body * _collider.Position, _capsule, -body.Basis.Z, stride, OrbitClearance.LensRadius(Lens))
             : eye;
@@ -399,6 +414,7 @@ public partial class PatrolPlayer : SurveyWalker
         if (HasControlInput && !InspectingHooks) Turn(_controls.LookDelta((float)delta));
         float fraction = (float)Engine.GetPhysicsInterpolationFraction();
         var offset = _view.OffsetAt(fraction);
+        if (Comfort.ReducedMotion) offset = offset with { Bob = 0f, Roll = 0f, Fov = 0f };
         var body = GetGlobalTransformInterpolated();
         var eye = RenderEye(body, fraction, offset);
         var aim = PatrolView.FitAim(_pitch, LookYaw, PitchLimit, body.Basis, offset);
@@ -408,7 +424,7 @@ public partial class PatrolPlayer : SurveyWalker
         {
             Lens.GlobalPosition = eye;
             Lens.GlobalRotation = aim;
-            Lens.Fov = _restFov + offset.Fov;
+            Lens.Fov = BaseVerticalFov + offset.Fov;
         }
         if (_hookView > 0) Lens.Fov -= 10 * Mathf.SmoothStep(0, 1, _hookView);
         Lens.Fov = MagnifiedFov(Lens.Fov);

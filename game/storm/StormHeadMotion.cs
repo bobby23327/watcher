@@ -7,13 +7,15 @@ internal sealed class StormHeadMotion
     private const float WindSlamAttackSeconds = 0.12f;
     private const float WindSlamDecayPerSecond = 10f;
     private const float WindSlamDegreesPerSecond = 36f;
+    private const float PressureMotionGain = 0.65f;
+    private const float RecoilDegreesAtFullLoad = 1.95f;
     private float _stepAge, _stepDepth;
     private float _roll, _gustFov, _tremorTime;
     private float _pressure, _pressureAge, _recoil;
     private Vector3 _slamAngle, _slamStart, _slamPeak;
     private float _slamAge;
-    internal void Pressure(float load) { _pressure = load; _pressureAge = 0; }
-    internal void Recoil(float load) => _recoil = Mathf.Max(_recoil, 3f * load);
+    internal void Pressure(float load) { _pressure = load * PressureMotionGain; _pressureAge = 0; }
+    internal void Recoil(float load) => _recoil = Mathf.Max(_recoil, RecoilDegreesAtFullLoad * load);
     internal Vector3 Angle { get; private set; }
     internal float Drop { get; private set; }
     internal float FovOffset => _gustFov;

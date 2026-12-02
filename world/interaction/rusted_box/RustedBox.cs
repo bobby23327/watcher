@@ -23,7 +23,6 @@ public partial class RustedBox : StaticBody3D, IKeeperHandAction
     private const float LidGravity = 34f, LidFriction = 1.6f, LidStop = 1.78f, StopRestitution = .28f;
     private const float PopVelocity = 10.8f, SettledVelocity = .3f;
     private const float HintSeconds = 1.8f;
-    private const string HoldingFull = "双手和胸前挂钩都已占满";
 
     [Export] public AudioStream Creak { get; set; }
     [Export] public AudioStream Snap { get; set; }
@@ -131,13 +130,14 @@ public partial class RustedBox : StaticBody3D, IKeeperHandAction
         if (_contents.Count == 0) ShowLabel(null);
     }
 
-    internal void Refuse(string reason = HoldingFull)
+    internal void Refuse()
     {
+        string reason = UiText.Label("UI_HANDS_HOOKS_FULL");
         LastHint = reason;
         _hintTime = HintSeconds;
         _readout.Text = reason;
         _readout.Visible = true;
-        _audio?.Caption($"［{reason}］", LipPoint, AcousticCaptionPriority.Interaction);
+        _audio?.CaptionKey("UI_CAPTION_HANDS_FULL", LipPoint, AcousticCaptionPriority.Interaction);
     }
 
     internal void ShowLabel(HandheldItem item)

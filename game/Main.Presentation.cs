@@ -17,6 +17,7 @@ public partial class Main
 
     private void BindPresentation()
     {
+        UiText.ApplyLanguage(_settings.PresentationPreferences.Language);
         _presentation = new() { Name = "PatrolPresentation" };
         AddChild(_presentation);
         _environmentCaptions = new() { Name = "AudioCaptions" };
@@ -25,6 +26,7 @@ public partial class Main
         Station.Audio.AttachCaptions(_environmentCaptions);
         BindPresentationInputs();
         StylePauseMenu();
+        UiText.LanguageChanged += RefreshPresentationLanguage;
         if (DisplayServer.GetName() != "headless") _pauseCapture = new();
         if (EnableVoyage) BindStationReceiver();
     }
@@ -48,6 +50,11 @@ public partial class Main
         var menu = _breakPanel.GetNode<Control>("Menu");
         _presentation.StyleMenu(menu);
         _confirmRecovery.Theme = _presentation.InkTheme;
+        RefreshPresentationLanguage();
+    }
+
+    private void RefreshPresentationLanguage()
+    {
         _confirmRecovery.Title = UiText.Label("UI_RECOVERY");
         _confirmRecovery.DialogText = UiText.Label("UI_RECOVERY_EXPLAIN");
         _confirmRecovery.OkButtonText = UiText.Label("UI_CONFIRM_RETURN");
@@ -57,13 +64,20 @@ public partial class Main
             ("%SaveVoyage", "UI_SAVE_VOYAGE"), ("%RecoverVoyage", "UI_RECOVERY"), ("%Tools", "UI_DEBUG"),
             ("%Logbook", "UI_LOGBOOK") })
             GetNode<Button>(button).Text = UiText.Label(key);
+        var observation = GetNode<ObservationPoint>("SettingsView");
+        observation.Title = UiText.Label("UI_SETTINGS_PREVIEW_SITE");
+        _settings.GetNode<Label>("%PreviewTitle").Text = observation.Title;
+        if (_receiver != null) OnRadioCaption(_receiver.Caption);
     }
 
     private void ApplyInterfacePreferences(UiPreferences preferences)
     {
         _presentation.Apply(preferences);
-        _environmentCaptions.ApplyAppearance(preferences.Motion, preferences.InkOpacity);
+        _environmentCaptions.ApplyAppearance(preferences);
         Player.ShowButtonHints = preferences.ShowButtonHints;
+        Player.ApplyInterfaceTextSize(preferences);
+        Player.ApplyCameraComfort(preferences.Camera);
+        Station.Ocean.SetReducedFlashes(preferences.ReduceFlashes);
     }
 
     private void ApplyControlPreferences(ControlPreferences preferences) => Player.HookControlMode = preferences.HookMode;
@@ -168,6 +182,7 @@ public partial class Main
     {
         if (!IsInstanceValid(_presentation)) return;
         Player.InteractionFocusChanged -= _presentation.ChangeFocus;
+        UiText.LanguageChanged -= RefreshPresentationLanguage;
         _settings.PresentationPreferencesChanged -= ApplyInterfacePreferences;
         _settings.ControlPreferencesChanged -= ApplyControlPreferences;
         _stormPresentation.InterfaceWindSampled -= _presentation.SetWind;

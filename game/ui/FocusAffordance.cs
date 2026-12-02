@@ -5,6 +5,7 @@ internal partial class FocusAffordance : Control
     private const float GlyphPixels = 40f;
     private const float SpringFrequency = 26f;
     private const float SpringDamping = 0.83f;
+    private const int HintFontSize = 16;
     private static readonly StringName Mark = "mark";
     private static readonly StringName PreviousMark = "previous_mark";
     private static readonly StringName Morph = "morph";
@@ -32,7 +33,7 @@ internal partial class FocusAffordance : Control
             HorizontalAlignment = HorizontalAlignment.Center,
             Modulate = new Color(1f, 1f, 1f, 0.64f),
         };
-        _hint.AddThemeFontSizeOverride("font_size", 16);
+        _hint.AddThemeFontSizeOverride("font_size", HintFontSize);
         AddChild(_hint);
         _hint.SetAnchorsAndOffsetsPreset(LayoutPreset.Center);
         _hint.OffsetLeft = -180;
@@ -62,6 +63,9 @@ internal partial class FocusAffordance : Control
         _motion = motion;
         if (!motion) FinishMorph();
     }
+
+    internal void ApplyTextSize(UiPreferences preferences) =>
+        _hint.AddThemeFontSizeOverride("font_size", preferences.ScaleFontSize(HintFontSize));
 
     internal void Present(int mark, bool engaged, string hint, float sag)
     {
