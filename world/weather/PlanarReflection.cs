@@ -7,12 +7,12 @@ public partial class PlanarReflection : SubViewport
     private const float MinimumReflection = 0.02f;
     private const float MinimumEyeHeight = 0.05f;
     private const uint ReflectingSurfaces = 1u << 19;
+    private static readonly Vector2I IdleTargetSize = new(2, 2);
     private readonly CaptureLighting _radiance = new();
     private bool _hasCapture;
     private Camera3D _mirror;
     private CloudRenderEffect _cloudRenderer;
     private Rid _cloudEnvironment;
-    internal bool RetainInactiveAttachments { get; set; }
 
     public override void _Ready()
     {
@@ -40,7 +40,7 @@ public partial class PlanarReflection : SubViewport
         if (!_hasCapture) return;
         RenderTargetUpdateMode = UpdateMode.Disabled;
         surface.SetShaderParameter("mirror_visibility", 0.0f);
-        if (!RetainInactiveAttachments) Size = Vector2I.One * 2;
+        Size = IdleTargetSize;
         _hasCapture = false;
     }
 
@@ -56,7 +56,7 @@ public partial class PlanarReflection : SubViewport
     {
         if (!(float.IsFinite(depth) && depth > 0)) throw new ArgumentOutOfRangeException(nameof(depth));
         if (target.X < 1 || target.Y < 1) throw new ArgumentOutOfRangeException(nameof(target));
-        var size = target.Max(Vector2I.One * 2);
+        var size = target.Max(IdleTargetSize);
         if (Size != size) Size = size;
         var world = observer.GetWorld3D();
         if (World3D != world)

@@ -50,7 +50,7 @@
 
 ## 回归
 
-正式开场在一个后台请求中读取巡视场景、工作艇、航标、WATCH 塔区场景及细节模型，同时准备两种体积云追踪管线。港湾开场在遮罩下绘制塔外、门廊镜面和玩家机位，再开放输入。塔区落点增加室内预绘。外海恢复可从实际舵位预绘。塔区和碰撞随站点装配，沿岸植被按距离读取和接入。远处航标的锚链进入原有可见距离后生成，值班簿界面在打开时装配。远岛的地平线代理在离开港湾或登上高地后读取。[开场资源](../../game/opening_assets.tscn) · [云管线准备](../../world/weather/cloud_rendering/CloudStartupWarmup.cs) · [开场预绘](../../game/Main.Opening.cs) · [正式入口回归](../../tests/StationDetailStreamingTest.cs)
+正式开场在一个后台请求中读取巡视场景、工作艇、航标、WATCH 塔区场景及细节模型，同时准备两种体积云追踪管线。港湾开场在遮罩下绘制塔外和玩家机位，再开放输入。塔区落点增加室内预绘。外海恢复可从实际舵位预绘。塔区和碰撞随站点装配，沿岸植被按距离读取和接入。远处航标的锚链进入原有可见距离后生成，值班簿界面在打开时装配。远岛的地平线代理在离开港湾或登上高地后读取。[开场资源](../../game/opening_assets.tscn) · [云管线准备](../../world/weather/cloud_rendering/CloudStartupWarmup.cs) · [开场预绘](../../game/Main.Opening.cs) · [正式入口回归](../../tests/StationDetailStreamingTest.cs)
 
 海上存档在舵位、未系缆且玩家和艇均处于海岸碰撞预警范围之外时，首帧前恢复航位、艇况和环境时钟。从海上开场可延后本港护舷的区块装配。离主岛较远时，主岛岩体和本地地平线在开船后分批显示，岸景细节到近岸时生成和接入。远岛代理在首帧后分区读取，近岸碰撞可优先触发流送。陆地存档、系泊存档及需要海岸碰撞的存档按落位条件等待。[海上开场](../../game/voyage/OffshoreVoyageOpening.cs) · [航程落位](../../game/voyage/VoyageRuntime.Persistence.cs)
 
@@ -67,9 +67,9 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --rendering-driver d3d12 --export-release 'Windows Voyage' .godot/voyage-export/watcher.exe
 ```
 
-从发行包目录运行以下命令。每个版本第一次使用独立的 `APPDATA` 和 `LOCALAPPDATA`，重启时复用同一目录。保留系统驱动缓存并记录显卡、驱动版本及同时运行的图形工作负载。`playable_ms` 取首张玩家画面后，输入实际使角色在地面移动的时刻。`exterior_draw_ms` 覆盖塔外和门廊反射首帧，`playable_longest_draw_gap_ms` 覆盖输入响应及随后的灯塔和湿水洼机位。水洼机位验证 256 × 256 实时镜面。[Release 计时探针](../../tests/StartupTimingProbe.gd)
+从发行包目录运行以下命令。每个版本第一次使用独立的 `APPDATA` 和 `LOCALAPPDATA`，重启时复用同一目录。保留系统驱动缓存并记录显卡、驱动版本及同时运行的图形工作负载。`playable_ms` 取首张玩家画面后，输入实际使角色在地面移动的时刻。`exterior_draw_ms` 覆盖塔外预绘。`playable_longest_draw_gap_ms` 覆盖输入响应及随后的灯塔和门廊地面机位。门廊机位采集原水洼所在的地面，并要求塔区无水洼节点。[Release 计时探针](../../tests/StartupTimingProbe.gd)
 
-追加 `--observe-harbour` 可在首次查看灯塔和水洼前，让真实玩家视角连续绘制 15 秒并记录最长帧间隔和新增即时绘制管线数。
+追加 `--observe-harbour` 可在首次查看灯塔和门廊地面前，让真实玩家视角连续绘制 15 秒并记录最长帧间隔和新增即时绘制管线数。
 
 ```powershell
 & .\watcher.exe --rendering-driver d3d12 --resolution 1280x720 --audio-driver Dummy --disable-vsync --log-file watch-opening.log -- --watch-opening-audit --render-stages --check-control --first-lighthouse-looks | Out-Null

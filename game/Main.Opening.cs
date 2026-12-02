@@ -3,6 +3,8 @@ using System.Threading.Tasks;
 
 public partial class Main
 {
+    private static readonly Vector3 LighthouseExteriorEye = new(0, 7, 25);
+    private static readonly Vector3 LighthouseExteriorTarget = new(0, 12, 0);
     private CanvasLayer _openingCover;
     public bool OpeningComplete => _openingCover == null;
 
@@ -38,7 +40,7 @@ public partial class Main
         {
             // Attach only the rendered view so the temporary position cannot drive streaming or controls.
             RenderingServer.ViewportAttachCamera(viewport, camera.GetCameraRid());
-            await DrawOpeningExterior(camera, tower);
+            await DrawOpeningView(camera, tower, LighthouseExteriorEye, LighthouseExteriorTarget);
             if (prepareInteriors)
                 foreach (var (eye, target) in LighthouseInteriorViews(tower)) await DrawOpeningView(camera, tower, eye, target);
         }
@@ -47,16 +49,6 @@ public partial class Main
             RenderingServer.ViewportAttachCamera(viewport, GetViewport().GetCamera3D().GetCameraRid());
             camera.QueueFree();
         }
-    }
-
-    private async Task DrawOpeningExterior(Camera3D camera, WindowTowerSite tower)
-    {
-        var puddle = tower.GetNode<PorchPuddle>("PorchPuddle");
-        var center = puddle.GlobalPosition;
-        camera.LookAtFromPosition(center + new Vector3(0, 1.6f, 2.5f), center);
-        puddle.BeginOpeningDraw(camera);
-        try { await DrawOpeningView(camera, tower, new(0, 7, 25), new(0, 12, 0)); }
-        finally { puddle.EndOpeningDraw(); }
     }
 
     private async Task DrawOpeningView(Camera3D camera, WindowTowerSite tower, Vector3 eye, Vector3 target)

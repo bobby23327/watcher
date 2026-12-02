@@ -10,7 +10,6 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
     private const int CapturePixels = 256;
     private ShaderMaterial _surface;
     private PlanarReflection _capture;
-    private bool _openingDraw;
     private float _fill = 1f;
     private const int RingCapacity = 64;
     private const float RingLifetime = 0.64f;
@@ -74,7 +73,6 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
 
     public override void _Process(double delta)
     {
-        if (_openingDraw) return;
         if (_pressureAge < PressureSeconds && _rate > 0)
         {
             _pressureAge = Mathf.Min(PressureSeconds, _pressureAge + (float)delta);
@@ -90,7 +88,7 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
     private void DrawReflection()
     {
         // The gameplay camera can turn after this node processes. Cull against the rendered pose.
-        if (_openingDraw || !IsProcessing() || !CanProcess()) return;
+        if (!IsProcessing() || !CanProcess()) return;
         var observer = GetViewport().GetCamera3D();
         float weight = ReflectionWeight(observer);
         if (weight > 0)
@@ -110,19 +108,6 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
         if (_fill <= 0 || !IsVisibleInTree() || !GodotObject.IsInstanceValid(observer)) return 0f;
         float distance = observer.GlobalPosition.DistanceTo(GlobalPosition);
         return 1.0f - Mathf.SmoothStep(FadeStartMeters, MaximumViewDistanceMeters, distance);
-    }
-
-    internal void BeginOpeningDraw(Camera3D observer)
-    {
-        _capture.RetainInactiveAttachments = true;
-        _capture.UpdatePool(observer, _surface, GlobalPosition, CaptureWidthMeters, CapturePixels);
-        _openingDraw = true;
-    }
-
-    internal void EndOpeningDraw()
-    {
-        _openingDraw = false;
-        _capture.Disable(_surface);
     }
 
     public bool Covers(Vector3 world)

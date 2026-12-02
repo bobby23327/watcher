@@ -51,8 +51,6 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
         surfaces.SetProcess(false);
         surfaces.Advance(_game.Station.Ocean.StormWeather.Read(), 60f);
         surfaces.Advance(_game.Station.Ocean.CalmWeather.Read(), 0.125f);
-        var porch = _game.Station.GetNode<Node3D>("LighthouseSite/PorchPuddle");
-        await InspectPuddle("LighthouseSite/PorchPuddle", ReflectionEye(porch, _beacon.GlobalPosition), "SummitPorch-DeadCalm");
         await InspectTerrace();
         await ReleasePatrol();
         Quit();
@@ -96,16 +94,6 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
         }
     }
 
-    private async Task InspectPuddle(string path, Vector3 eyePosition, string label)
-    {
-        var puddle = _game.Station.GetNode<MeshInstance3D>(path);
-        _eye.LookAtFromPosition(eyePosition, puddle.GlobalPosition, Vector3.Up);
-        await SettleAndCapture(label);
-        var mirror = puddle.GetNode<SubViewport>("PlanarReflection");
-        if (mirror.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled)
-            throw new InvalidOperationException($"{path} did not capture the offscreen lantern.");
-    }
-
     private async Task InspectNightSignal()
     {
         var clock = _game.Station.Clock;
@@ -140,7 +128,10 @@ public partial class BeaconLightingPatrol : AsyncSceneTest
         var mast = _game.Station.GetNode<Node3D>("Instruments/CalibrationNeedle");
         var head = mast.GetNode<Node3D>("CalibrationHead").GlobalPosition;
         _eye.Fov = TerraceFov;
-        await InspectPuddle("OuterLandingPuddle", ReflectionEye(pool, head), "ObservationTerrace-DeadCalm");
+        _eye.LookAtFromPosition(ReflectionEye(pool, head), pool.GlobalPosition, Vector3.Up);
+        await SettleAndCapture("ObservationTerrace-DeadCalm");
+        if (pool.GetNode<SubViewport>("PlanarReflection").RenderTargetUpdateMode != SubViewport.UpdateMode.Always)
+            throw new InvalidOperationException("The observation terrace did not submit its mirror.");
         if (_eye.IsPositionInFrustum(head))
             throw new InvalidOperationException("The observation reference must keep the mast head outside the main camera.");
         await CompareMastReflection(pool, mast);
