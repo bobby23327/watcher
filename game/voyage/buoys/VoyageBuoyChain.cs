@@ -7,12 +7,13 @@ internal sealed class VoyageBuoyChain
     private const float LinkOuterRadius = 0.082f;
     private const float HeadLength = LinkPitch * LinkCount;
     private readonly Node3D _eye;
-    private readonly MultiMeshInstance3D _root;
-    private readonly MultiMesh _links;
+    private MultiMeshInstance3D _root;
+    private MultiMesh _links;
 
-    internal VoyageBuoyChain(AnimatableBody3D body)
+    internal VoyageBuoyChain(AnimatableBody3D body) => _eye = body.GetNode<Marker3D>("AnchorEye");
+
+    private void AddLinks()
     {
-        _eye = body.GetNode<Marker3D>("AnchorEye");
         var link = new TorusMesh { InnerRadius = 0.057f, OuterRadius = LinkOuterRadius, Rings = 10, RingSegments = 8 };
         var steel = new StandardMaterial3D { AlbedoColor = new Color(0.090f, 0.071f, 0.056f), Metallic = 0.54f, Roughness = 0.75f };
         float reach = HeadLength + LinkOuterRadius;
@@ -27,16 +28,17 @@ internal sealed class VoyageBuoyChain
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         };
         VoyageBuoyVisuals.FadeSmallDetail(_root);
-        body.AddChild(_root);
+        _eye.GetParent<Node3D>().AddChild(_root);
     }
 
     internal void MoveToward(Vector3 anchor, bool detailed, bool snap)
     {
         if (!detailed)
         {
-            _root.Hide();
+            _root?.Hide();
             return;
         }
+        if (_root == null) AddLinks();
         var eye = _eye.Position;
         var heading = (_root.ToLocal(anchor) - eye).Normalized();
         for (int index = 0; index < LinkCount; index++)

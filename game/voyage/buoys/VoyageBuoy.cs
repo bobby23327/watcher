@@ -26,16 +26,16 @@ internal sealed class VoyageBuoy
     private float _sampleSeconds = DistantSampleSeconds;
     private float _lastWaveSeconds = -1f;
 
-    internal VoyageBuoy(VoyageBuoyPlacement placement, PackedScene scene, VoyageBuoySamples samples, Ocean sea, ImmersionAudio audio)
+    internal VoyageBuoy(VoyageBuoyPlacement placement, VoyageBuoyAssets assets, VoyageBuoySamples samples, Ocean sea, ImmersionAudio audio)
     {
         _placement = placement;
         _sea = sea;
         _surface = sea.SampleVoyageHeight;
         _reverseHeading = new Basis(Vector3.Up, placement.Heading).Z;
-        Body = scene.Instantiate<AnimatableBody3D>();
+        Body = assets.ModelFor(placement.Kind).Instantiate<AnimatableBody3D>();
         Body.Name = "Buoy_" + placement.Label;
         SetFarPose();
-        _visuals = new VoyageBuoyVisuals(Body, placement);
+        _visuals = new VoyageBuoyVisuals(Body, placement, assets);
         _shapes = Body.GetChildren().OfType<CollisionShape3D>().ToArray();
         foreach (var shape in _shapes) shape.Disabled = true;
         var displacement = Body.GetNode<CollisionShape3D>("DisplacementHull");

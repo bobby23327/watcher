@@ -18,7 +18,7 @@ internal sealed class VoyageBuoyLight
 
     private MeshInstance3D Glow { get; }
 
-    internal VoyageBuoyLight(AnimatableBody3D body, VoyageBuoyPlacement placement, float phaseFraction)
+    internal VoyageBuoyLight(AnimatableBody3D body, VoyageBuoyPlacement placement, float phaseFraction, Shader signalShader)
     {
         _flash = placement.Kind switch
         {
@@ -31,7 +31,7 @@ internal sealed class VoyageBuoyLight
         var lens = placement.Kind == VoyageBuoyKind.BellLight ? body.GetNode<MeshInstance3D>("Lamp") :
             FitLantern(body, placement.Kind == VoyageBuoyKind.WhistleSpar);
         _optic = PrepareOptic(lens, _flash.Color);
-        Glow = MakeGlow(lens.Position, _flash.Color);
+        Glow = MakeGlow(lens.Position, _flash.Color, signalShader);
         _spill = new OmniLight3D
         {
             Name = "NavigationSpill", Position = lens.Position, Visible = false, LightColor = _flash.Color,
@@ -75,12 +75,11 @@ internal sealed class VoyageBuoyLight
         return optic;
     }
 
-    private static MeshInstance3D MakeGlow(Vector3 position, Color color)
+    private static MeshInstance3D MakeGlow(Vector3 position, Color color, Shader shader)
     {
-        const string path = "res://game/voyage/buoys/buoy_signal.gdshader";
         var material = new ShaderMaterial
         {
-            Shader = GD.Load<Shader>(path) ?? throw new InvalidOperationException($"Missing buoy signal shader {path}."),
+            Shader = shader,
             // Draw after the transparent sea surface so its depth can mask the signal.
             RenderPriority = 2
         };

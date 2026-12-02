@@ -118,6 +118,8 @@ internal sealed class WindowStationRegions
         return ready;
     }
 
+    internal bool IsLighthouseApproach(Vector3 point) => _summit.Blocks(_station.ToLocal(point));
+
     internal bool RequestFacility(string path)
     {
         Area requested = null;

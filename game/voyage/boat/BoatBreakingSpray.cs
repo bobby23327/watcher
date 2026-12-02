@@ -42,6 +42,8 @@ public partial class BoatBreakingSpray : Node3D
     };
 
     [Export] public Texture2D Atlas { get; set; }
+    [Export] public Texture2D OverwashAtlas { get; set; }
+    [Export] public Shader SprayShader { get; set; }
 
     internal enum Tile { Fan, Streak, Foam, Beads, OverwashCurl, OverwashPlume, OverwashFoam, OverwashMist, BowImpactCurl }
     private readonly record struct Contact(Vector3 Point, Vector3 Outward, float Slope, float Strength, bool Port);
@@ -63,17 +65,15 @@ public partial class BoatBreakingSpray : Node3D
     public override void _Ready()
     {
         _hull = GetParent<SurveyBoat>();
-        const string OverwashAtlasPath = "res://game/voyage/boat/spray/boat_bow_volume.png";
-        var overwashAtlas = GD.Load<Texture2D>(OverwashAtlasPath);
         ValidateAtlas(Atlas, "launch spray");
-        ValidateAtlas(overwashAtlas, "launch overwash");
-        var shader = GD.Load<Shader>("res://game/voyage/boat/BoatBreakingSpray.gdshader")
-            ?? throw new InvalidOperationException("The launch spray shader must be imported.");
+        ValidateAtlas(OverwashAtlas, "launch overwash");
+        ArgumentNullException.ThrowIfNull(SprayShader);
+        var sheetMaterial = CreateSheetMaterial(SprayShader);
         var mesh = new QuadMesh { Size = Vector2.One };
-        _foam = new(this, "Foam", mesh, Material(shader, overwashAtlas, true, FoamPriority), FoamCapacity, 1, CulledDistance);
-        _air = new(this, "Air", mesh, Material(shader, overwashAtlas, false, SprayPriority), AirCapacity,
+        _foam = new(this, "Foam", mesh, Material(surface: true, FoamPriority), FoamCapacity, 1, CulledDistance);
+        _air = new(this, "Air", mesh, Material(surface: false, SprayPriority), AirCapacity,
             CoastalSubmersion.AirborneMask, CulledDistance);
-        _sheets = new(this, "Sheets", CreateSheetMesh(), CreateSheetMaterial(shader), SheetCapacity,
+        _sheets = new(this, "Sheets", CreateSheetMesh(), sheetMaterial, SheetCapacity,
             CoastalSubmersion.AirborneMask, CulledDistance);
         ApplySheetResolution();
         SetProcess(false);
@@ -85,11 +85,11 @@ public partial class BoatBreakingSpray : Node3D
             throw new InvalidOperationException($"The {use} requires an even square 2×2 atlas.");
     }
 
-    private ShaderMaterial Material(Shader shader, Texture2D overwashAtlas, bool surface, int priority)
+    private ShaderMaterial Material(bool surface, int priority)
     {
-        var material = new ShaderMaterial { Shader = shader, RenderPriority = priority };
+        var material = new ShaderMaterial { Shader = SprayShader, RenderPriority = priority };
         material.SetShaderParameter("spray_atlas", Atlas);
-        material.SetShaderParameter("overwash_atlas", overwashAtlas);
+        material.SetShaderParameter("overwash_atlas", OverwashAtlas);
         material.SetShaderParameter("surface_foam", surface);
         return material;
     }

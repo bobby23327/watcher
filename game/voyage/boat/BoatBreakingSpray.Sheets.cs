@@ -3,7 +3,6 @@ using System;
 
 public partial class BoatBreakingSpray
 {
-    private const string SheetAtlasRoot = "res://game/voyage/boat/spray/launch_spray_";
     private const int AtlasFramePixels = 128;
     private const int AtlasFrameColumns = 8;
     private const int AtlasFrameRows = 4;
@@ -19,19 +18,26 @@ public partial class BoatBreakingSpray
     private readonly record struct BowImpact(Vector3 Point, float Strength);
     private BowImpact _pendingImpact;
 
-    private static ShaderMaterial CreateSheetMaterial(Shader shader)
+    [Export] public Texture2D SheetFlow { get; set; }
+    [Export] public Texture2D SheetPositiveLight { get; set; }
+    [Export] public Texture2D SheetNegativeLight { get; set; }
+
+    private ShaderMaterial CreateSheetMaterial(Shader shader)
     {
         var material = new ShaderMaterial { Shader = shader, RenderPriority = SprayPriority };
         material.SetShaderParameter("sheet_spray", true);
-        foreach (string channel in new[] { "flow", "positive", "negative" })
-        {
-            var image = GD.Load<Texture2D>($"{SheetAtlasRoot}{channel}.png");
-            if (image == null || image.GetWidth() != AtlasFrameColumns * AtlasFramePixels
-                              || image.GetHeight() != AtlasFrameRows * AtlasFramePixels)
-                throw new InvalidOperationException($"The launch sheet atlas '{channel}' must contain 8 by 4 frames.");
-            material.SetShaderParameter($"launch_{channel}", image);
-        }
+        SetSheetAtlas(material, "launch_flow", SheetFlow);
+        SetSheetAtlas(material, "launch_positive", SheetPositiveLight);
+        SetSheetAtlas(material, "launch_negative", SheetNegativeLight);
         return material;
+    }
+
+    private static void SetSheetAtlas(ShaderMaterial material, StringName parameter, Texture2D atlas)
+    {
+        if (atlas == null || atlas.GetWidth() != AtlasFrameColumns * AtlasFramePixels
+                          || atlas.GetHeight() != AtlasFrameRows * AtlasFramePixels)
+            throw new InvalidOperationException($"The launch sheet atlas '{parameter}' must contain 8 by 4 frames.");
+        material.SetShaderParameter(parameter, atlas);
     }
 
     private static ArrayMesh CreateSheetMesh() => CreateSheetMesh(SheetOutline, 0.5f);

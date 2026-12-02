@@ -16,7 +16,8 @@ public partial class Main
         if (graphics)
         {
             viewport.Disable3D = false;
-            await DrawOpeningLighthouse();
+            if (Voyage?.OpensBeyondHomeCoast != true) await DrawOpeningLighthouse();
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         }
         _openingCover.Hide();
         _openingCover.QueueFree();
@@ -27,6 +28,7 @@ public partial class Main
     private async Task DrawOpeningLighthouse()
     {
         var tower = Station.GetNode<WindowTowerSite>(WindowStationRegions.SummitPath);
+        bool prepareInteriors = Station.IsLighthouseApproach(Voyage?.OpeningFocus ?? Player.GlobalPosition);
         var viewport = GetViewport().GetViewportRid();
         var camera = (Camera3D)Player.Lens.Duplicate(0);
         camera.Name = "OpeningLighthouseCamera";
@@ -37,7 +39,8 @@ public partial class Main
             // Attach only the rendered view so the temporary position cannot drive streaming or controls.
             RenderingServer.ViewportAttachCamera(viewport, camera.GetCameraRid());
             await DrawOpeningExterior(camera, tower);
-            foreach (var (eye, target) in LighthouseInteriorViews(tower)) await DrawOpeningView(camera, tower, eye, target);
+            if (prepareInteriors)
+                foreach (var (eye, target) in LighthouseInteriorViews(tower)) await DrawOpeningView(camera, tower, eye, target);
         }
         finally
         {

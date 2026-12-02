@@ -14,37 +14,25 @@ internal sealed partial class VoyageBuoys : Node3D
     private IslandClock _clock;
     private bool _enabled = true;
 
-    internal void Configure(VoyageBuoyLayout layout, Weather weather, IslandClock clock, AcousticBank bank, ImmersionAudio audio)
+    internal void Configure(VoyageBuoyLayout layout, VoyageBuoyAssets assets, Weather weather, IslandClock clock,
+        AcousticBank bank, ImmersionAudio audio)
     {
-        _weather = weather;
-        _clock = clock;
-        if (layout == null) return;
-        var scenes = new Dictionary<VoyageBuoyKind, PackedScene>();
+        ArgumentNullException.ThrowIfNull(layout);
+        ArgumentNullException.ThrowIfNull(assets);
+        ArgumentNullException.ThrowIfNull(weather);
+        ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(bank);
         ArgumentNullException.ThrowIfNull(audio);
+        _weather = weather;
+        _clock = clock;
         var sounds = new VoyageBuoySamples(bank);
         foreach (var placement in layout.Placements)
         {
-            if (!scenes.TryGetValue(placement.Kind, out var scene))
-                scenes.Add(placement.Kind, scene = LoadModel(placement.Kind));
-            var mark = new VoyageBuoy(placement, scene, sounds, weather.Sea, audio);
+            var mark = new VoyageBuoy(placement, assets, sounds, weather.Sea, audio);
             AddChild(mark.Body);
             _marks.Add(mark);
             if (placement.Kind == VoyageBuoyKind.MooringDrum) _mooring.Add(placement.Id, mark);
         }
-    }
-
-    private static PackedScene LoadModel(VoyageBuoyKind kind)
-    {
-        string model = kind switch
-        {
-            VoyageBuoyKind.BellLight => "bell_light",
-            VoyageBuoyKind.WhistleSpar => "whistle_spar",
-            VoyageBuoyKind.MooringDrum => "mooring_drum",
-            _ => throw new ArgumentOutOfRangeException(nameof(kind))
-        };
-        string path = $"res://world/voyage/marks/models/{model}.tscn";
-        return GD.Load<PackedScene>(path) ?? throw new InvalidDataException($"Cannot load buoy model '{path}'.");
     }
 
     internal void SetOrigin(Vector2 origin)

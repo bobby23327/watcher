@@ -17,8 +17,6 @@ internal sealed partial class VoyageRuntime : Node3D
     private const float TelemetryTimeout = 2.6f;
     private const int BeforePlayerPhysics = -20;
     private const int AfterCameraAndOcean = 20;
-    private static readonly PackedScene LaunchScene = GD.Load<PackedScene>(BoatScene)
-        ?? throw new InvalidOperationException($"Cannot load {BoatScene}.");
     private readonly VoyageFrame _frame = new();
     private VoyageChart _chart;
     private VoyageStreaming _stream;
@@ -51,6 +49,7 @@ internal sealed partial class VoyageRuntime : Node3D
     internal Vector2 Origin => _frame.Origin;
     internal VoyagePosition GlobalPlayerPosition => ChartPosition(_player.GlobalPosition);
     internal bool IsPlacing => _pending != null;
+    internal bool OpensBeyondHomeCoast => _offshoreOpening?.HoldsHomeCoast == true;
     private bool HasPatrolInput => _playerActive && !_player.DebugInputBlocked;
     private PatrolPlayer OnFootPlayer => _player.Piloting || _player.IsDebugFlying ? null : _player;
 
@@ -61,24 +60,22 @@ internal sealed partial class VoyageRuntime : Node3D
     internal void Configure(Main main)
     {
         ArgumentNullException.ThrowIfNull(main);
+        var opening = main.GetNodeOrNull<ResourcePreloader>("OpeningAssets");
         _player = main.Player;
         _station = main.Station;
         _submersion = _station.GetNode<CoastalSubmersion>("Submersion");
         ProcessPhysicsPriority = BeforePlayerPhysics;
         ProcessPriority = AfterCameraAndOcean;
-        _chart = VoyageChart.Load();
+        _chart = opening == null ? VoyageChart.Load() : VoyageChart.Load(RequireOpening<VoyageChartDefinition>(opening, "Chart"));
         _storage = new(SavePathForLayout(main.VoyageSavePath, _chart.BuoyLayout, _chart.ObstacleRevision), _chart);
         _harbourFirst = main.StreamStationRegions;
         var saved = _storage.Load();
-        PrepareWorld(saved);
-        PrepareBoat();
-        PrepareBuoys();
+        PrepareWorld(saved, opening);
+        PrepareBoat(opening);
+        PrepareBuoys(opening);
         PrepareBuoyMooring();
         PrepareOffshore(saved);
-        _station.Audio.TrackSpaces(this);
-        _station.Coast.Soundscape.TrackSources(this);
-        _station.Coast.Soundscape.TrackRemoteShore(_stream);
-        _station.GetNode<RainSoundscape>("RainSoundscape").TrackScope(this);
+        BindVoyageAudio();
         PrepareInterface();
         _lastBerth = _chart.HomeBerth;
         _tiedBerth = _lastBerth.Id;
@@ -87,7 +84,7 @@ internal sealed partial class VoyageRuntime : Node3D
         OpenSavedVoyage(saved);
     }
 
-    private void PrepareWorld(VoyageLoadResult saved)
+    private void PrepareWorld(VoyageLoadResult saved, ResourcePreloader opening)
     {
         _station.Ocean.Atmosphere.UseVoyageShadowCascades();
         Sea.EnableVoyage();
@@ -102,10 +99,11 @@ internal sealed partial class VoyageRuntime : Node3D
         else
         {
             SelectShelf(Xz(_chart.HomeBerth.Boat));
-            if (_harbourFirst) _stream.PrepareHomeBerth();
+            if (_harbourFirst)
+                _stream.PrepareHomeBerth(opening == null ? null : RequireOpening<PackedScene>(opening, "HomeBerth"));
         }
         _boundary = new VoyageBoundary { Name = "ChartBoundary" };
-        _boundary.Configure(_chart.Bounds);
+        _boundary.Configure(_chart.Bounds, opening == null ? null : RequireOpening<Shader>(opening, "ChartBoundary"));
         AddChild(_boundary);
         _stationDetail = new(_station);
     }
@@ -117,9 +115,10 @@ internal sealed partial class VoyageRuntime : Node3D
         if (IsInstanceValid(_station)) _station.UnbindVoyageCoasts(_stream);
     }
 
-    private void PrepareBoat()
+    private void PrepareBoat(ResourcePreloader opening)
     {
-        _boat = LaunchScene.Instantiate<SurveyBoat>();
+        var launch = opening == null ? GD.Load<PackedScene>(BoatScene) : RequireOpening<PackedScene>(opening, "Boat");
+        _boat = (launch ?? throw new InvalidOperationException($"Cannot load {BoatScene}.")).Instantiate<SurveyBoat>();
         AddChild(_boat);
         _boat.BindAudio(_station.Audio);
         _boat.Configure(SampleBoatWater, SoundHullDepth, Sea.SampleVoyageHeight, Sea.SampleRenderedHeight);
@@ -127,6 +126,17 @@ internal sealed partial class VoyageRuntime : Node3D
         _boat.Tie(_chart.HomeBerth.Boat, _chart.HomeBerth.Yaw);
         Sea.BindVoyageHull(_boat);
         PrepareBoatEffects();
+    }
+
+    private static T RequireOpening<T>(ResourcePreloader assets, StringName name) where T : Resource =>
+        assets.GetResource(name) as T ?? throw new InvalidOperationException($"The opening assets require {name} ({typeof(T).Name}).");
+
+    private void BindVoyageAudio()
+    {
+        _station.Audio.TrackSpaces(this);
+        _station.Coast.Soundscape.TrackSources(this);
+        _station.Coast.Soundscape.TrackRemoteShore(_stream);
+        _station.GetNode<RainSoundscape>("RainSoundscape").TrackScope(this);
     }
 
     private void PrepareInterface()

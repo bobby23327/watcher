@@ -23,6 +23,11 @@
 [ext_resource type="Resource" path="res://world/interaction/wood.tres" id="wood_footfalls"]
 [ext_resource type="Script" path="res://game/voyage/boat/BoatBreakingSpray.cs" id="breaking_spray"]
 [ext_resource type="Texture2D" path="res://game/voyage/boat/spray/boat_broadsides.png" id="spray_atlas"]
+[ext_resource type="Texture2D" path="res://game/voyage/boat/spray/boat_bow_volume.png" id="overwash_atlas"]
+[ext_resource type="Shader" path="res://game/voyage/boat/BoatBreakingSpray.gdshader" id="spray_shader"]
+[ext_resource type="Texture2D" path="res://game/voyage/boat/spray/launch_spray_flow.png" id="sheet_flow"]
+[ext_resource type="Texture2D" path="res://game/voyage/boat/spray/launch_spray_positive.png" id="sheet_positive"]
+[ext_resource type="Texture2D" path="res://game/voyage/boat/spray/launch_spray_negative.png" id="sheet_negative"]
 [ext_resource type="Shader" path="res://game/voyage/boat/searchlight_scatter.gdshader" id="searchlight_scatter"]
 [ext_resource type="Script" path="res://game/voyage/boat/SearchlightFog.cs" id="searchlight_fog"]
 [ext_resource type="PackedScene" path="res://game/voyage/boat/boat_hook.tscn" id="boat_hook"]
@@ -241,6 +246,11 @@ shape = SubResource("BilgeCover")
 [node name="BreakingSpray" type="Node3D" parent="."]
 script = ExtResource("breaking_spray")
 Atlas = ExtResource("spray_atlas")
+OverwashAtlas = ExtResource("overwash_atlas")
+SprayShader = ExtResource("spray_shader")
+SheetFlow = ExtResource("sheet_flow")
+SheetPositiveLight = ExtResource("sheet_positive")
+SheetNegativeLight = ExtResource("sheet_negative")
 
 [node name="Deck" type="Node3D" parent="."]
 

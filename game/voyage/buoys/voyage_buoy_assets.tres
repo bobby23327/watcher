@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="VoyageBuoyAssets" format=3]
+
+[ext_resource type="Script" path="res://game/voyage/buoys/VoyageBuoyAssets.cs" id="buoys"]
+[ext_resource type="PackedScene" path="res://world/voyage/marks/models/bell_light.tscn" id="bell"]
+[ext_resource type="PackedScene" path="res://world/voyage/marks/models/whistle_spar.tscn" id="spar"]
+[ext_resource type="PackedScene" path="res://world/voyage/marks/models/mooring_drum.tscn" id="drum"]
+[ext_resource type="Shader" path="res://game/voyage/buoys/weathered_buoy.gdshader" id="paint"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/salt.png" id="salt"]
+[ext_resource type="Shader" path="res://game/voyage/buoys/buoy_reflector.gdshader" id="reflector"]
+[ext_resource type="Shader" path="res://game/voyage/buoys/buoy_signal.gdshader" id="signal"]
+
+[resource]
+script = ExtResource("buoys")
+BellLight = ExtResource("bell")
+WhistleSpar = ExtResource("spar")
+MooringDrum = ExtResource("drum")
+Paint = ExtResource("paint")
+SaltGrain = ExtResource("salt")
+Reflector = ExtResource("reflector")
+Signal = ExtResource("signal")

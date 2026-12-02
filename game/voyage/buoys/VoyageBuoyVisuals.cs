@@ -18,7 +18,7 @@ internal sealed partial class VoyageBuoyVisuals
     private readonly float _list;
     private readonly float _draft;
 
-    internal VoyageBuoyVisuals(AnimatableBody3D body, VoyageBuoyPlacement placement)
+    internal VoyageBuoyVisuals(AnimatableBody3D body, VoyageBuoyPlacement placement, VoyageBuoyAssets assets)
     {
         _placement = placement;
         var random = new Random(placement.VariantSeed);
@@ -28,8 +28,8 @@ internal sealed partial class VoyageBuoyVisuals
         if (placement.Kind == VoyageBuoyKind.BellLight) _clapper = body.GetNode<Node3D>("Clapper");
         else if (placement.Kind == VoyageBuoyKind.WhistleSpar) _flowVane = body.GetNode<Node3D>("FlowVane");
         else _lockerLid = body.GetNode<Node3D>("LockerLid");
-        ApplyVariation(body, random);
-        _light = new VoyageBuoyLight(body, placement, flashOffset);
+        ApplyVariation(body, random, assets);
+        _light = new VoyageBuoyLight(body, placement, flashOffset, assets.Signal);
         _chain = new VoyageBuoyChain(body);
     }
 
@@ -71,17 +71,17 @@ internal sealed partial class VoyageBuoyVisuals
 
     internal Vector3 LockerPosition => _lockerLid.GlobalPosition;
 
-    private void ApplyVariation(AnimatableBody3D body, Random random)
+    private void ApplyVariation(AnimatableBody3D body, Random random, VoyageBuoyAssets assets)
     {
         if (_placement.Kind == VoyageBuoyKind.WhistleSpar) VarySpar(body, random);
         if (_placement.Kind == VoyageBuoyKind.MooringDrum) VaryDrum(body, random);
         if (_placement.Kind == VoyageBuoyKind.BellLight) VaryTower(body, random);
         foreach (var mesh in ModelMeshes(body))
         {
-            if (mesh.IsInGroup("voyage_buoy_paint")) WeatherPaint(mesh, _placement.SignalColor, random);
+            if (mesh.IsInGroup("voyage_buoy_paint")) WeatherPaint(mesh, _placement.SignalColor, random, assets);
             if (mesh.IsInGroup("voyage_buoy_drum_paint") || mesh.Name == "FloatAndPressureTube" ||
-                mesh.Name == "ShaftAndWhistle") WeatherPaint(mesh, null, random);
-            if (mesh.IsInGroup("voyage_buoy_reflector")) mesh.MaterialOverride = Reflector(mesh);
+                mesh.Name == "ShaftAndWhistle") WeatherPaint(mesh, null, random, assets);
+            if (mesh.IsInGroup("voyage_buoy_reflector")) mesh.MaterialOverride = Reflector(mesh, assets.Reflector);
             if (mesh.IsInGroup("voyage_buoy_tire")) WeatherRubber(mesh, random);
         }
         AddNumber(body, _placement);
@@ -175,22 +175,20 @@ internal sealed partial class VoyageBuoyVisuals
         scrap.Rotation += new Vector3(0f, Pick(random, -0.3f, 0.3f), 0f);
     }
 
-    private static void WeatherPaint(MeshInstance3D mesh, Color? routeColor, Random random)
+    private static void WeatherPaint(MeshInstance3D mesh, Color? routeColor, Random random, VoyageBuoyAssets assets)
     {
-        var shader = GD.Load<Shader>("res://game/voyage/buoys/weathered_buoy.gdshader");
-        var salt = GD.Load<Texture2D>("res://world/harbour/materials/salt.png");
         float seed = Pick(random, 0f, 700f);
         float wear = Pick(random, 0.53f, 0.73f);
         for (int surface = 0; surface < mesh.Mesh.GetSurfaceCount(); surface++)
         {
             var original = BaseFinish(mesh, surface);
-            var paint = new ShaderMaterial { Shader = shader };
+            var paint = new ShaderMaterial { Shader = assets.Paint };
             paint.SetShaderParameter("paint_color", routeColor ?? original.AlbedoColor);
             paint.SetShaderParameter("authored_metallic", original.Metallic);
             paint.SetShaderParameter("authored_roughness", original.Roughness);
             paint.SetShaderParameter("wear_seed", seed);
             paint.SetShaderParameter("wear", wear);
-            paint.SetShaderParameter("salt_grain", salt);
+            paint.SetShaderParameter("salt_grain", assets.SaltGrain);
             if (original.AlbedoTexture != null)
             {
                 paint.SetShaderParameter("surface_grain", original.AlbedoTexture);
@@ -200,9 +198,9 @@ internal sealed partial class VoyageBuoyVisuals
         }
     }
 
-    private static ShaderMaterial Reflector(MeshInstance3D strips)
+    private static ShaderMaterial Reflector(MeshInstance3D strips, Shader shader)
     {
-        var material = new ShaderMaterial { Shader = GD.Load<Shader>("res://game/voyage/buoys/buoy_reflector.gdshader") };
+        var material = new ShaderMaterial { Shader = shader };
         material.SetShaderParameter("weathered_reflector", BaseFinish(strips, 0).AlbedoTexture);
         return material;
     }
