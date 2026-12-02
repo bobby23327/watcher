@@ -8,7 +8,7 @@ internal sealed class FixtureCircuit : IDisposable
     private readonly List<(MeshInstance3D Mesh, int Slot, Material Original, BaseMaterial3D Lamp, float Energy)> _bulbs = new();
     private readonly List<(MeshInstance3D Mesh, float Height)> _tips = new();
     private readonly NeedleMotion _needle;
-    private float _age = 3, _gain, _charge, _power = 1, _flickerTime;
+    private float _age = 3, _gain, _charge, _power = 1, _renderedPower = 1, _renderedCharge, _flickerTime;
     internal event Action<float> VoltageSagChanged;
 
     internal FixtureCircuit(WatchStation station)
@@ -70,35 +70,49 @@ internal sealed class FixtureCircuit : IDisposable
         _age = 0;
     }
 
-    internal void Advance(float seconds, float forecast)
+    internal void Advance(float seconds, float forecast, float flashGain)
     {
         _age += seconds;
         float hold = Mathf.Lerp(0.3f, 0.7f, _gain);
         float flutter = 0.07f * Mathf.Sin(83 * _age) + 0.06f * Mathf.Sin(127 * _age);
         float power = 1 - (0.87f + flutter) * _gain * (1 - Mathf.SmoothStep(hold * 0.55f, hold + 0.5f, _age));
-        SetPower(power);
+        SetPower(power, flashGain);
         _flickerTime = (_flickerTime + seconds) % 32;
         float charge = forecast * (0.77f + 0.23f * Mathf.Sin(77 * _flickerTime));
-        if (_charge == charge) return;
-        _charge = charge;
-        _needle.StormCharge = charge;
-        foreach (var tip in _tips) tip.Mesh.SetInstanceShaderParameter("corona_tip", new Vector2(charge, tip.Height));
+        SetCharge(charge, flashGain);
     }
 
-    private void SetPower(float power)
+    private void SetPower(float power, float flashGain)
     {
+        float visiblePower = Mathf.Lerp(1f, power, flashGain);
+        if (_renderedPower != visiblePower)
+        {
+            _renderedPower = visiblePower;
+            foreach (var light in _lights) light.Lamp.LightEnergy = light.Energy * visiblePower;
+            foreach (var bulb in _bulbs) bulb.Lamp.EmissionEnergyMultiplier = bulb.Energy * visiblePower;
+        }
         if (_power == power) return;
         _power = power;
-        foreach (var light in _lights) light.Lamp.LightEnergy = light.Energy * power;
-        foreach (var bulb in _bulbs) bulb.Lamp.EmissionEnergyMultiplier = bulb.Energy * power;
         VoltageSagChanged?.Invoke(Mathf.Clamp(1f - power, 0f, 1f));
+    }
+
+    private void SetCharge(float charge, float flashGain)
+    {
+        if (_charge != charge)
+        {
+            _charge = charge;
+            _needle.StormCharge = charge;
+        }
+        float visibleCharge = charge * flashGain;
+        if (_renderedCharge == visibleCharge) return;
+        _renderedCharge = visibleCharge;
+        foreach (var tip in _tips) tip.Mesh.SetInstanceShaderParameter("corona_tip", new Vector2(visibleCharge, tip.Height));
     }
 
     public void Dispose()
     {
-        SetPower(1);
-        _needle.StormCharge = 0;
-        foreach (var tip in _tips) tip.Mesh.SetInstanceShaderParameter("corona_tip", Vector2.Zero);
+        SetPower(1f, 1f);
+        SetCharge(0f, 1f);
         foreach (var bulb in _bulbs)
         {
             bulb.Mesh.SetSurfaceOverrideMaterial(bulb.Slot, bulb.Original);

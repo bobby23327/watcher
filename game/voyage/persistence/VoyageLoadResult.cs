@@ -22,17 +22,19 @@ public readonly record struct VoyageLoadResult
         throw new InvalidOperationException($"Voyage load status {Status} has no coast revision.");
     public bool HasSnapshot => Status is VoyageLoadStatus.Loaded or VoyageLoadStatus.RecoveredBackup;
     internal bool RequiresProtection => Status is VoyageLoadStatus.FutureVersion or VoyageLoadStatus.OversizedUnknownVersion;
+    internal int? LegacySupplySeed { get; }
     public VoyageSnapshot Snapshot => _snapshot ??
         throw new InvalidOperationException($"Voyage load status {Status} has no snapshot.");
 
     internal VoyageLoadResult(VoyageLoadStatus status, VoyageSaveSource source, long? version, string detail,
-        VoyageSnapshot? snapshot = null)
+        VoyageSnapshot? snapshot = null, int? legacySupplySeed = null)
     {
         Status = status;
         Source = source;
         Version = version;
         Detail = detail;
         _snapshot = snapshot;
+        LegacySupplySeed = legacySupplySeed;
     }
 }
 

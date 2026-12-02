@@ -49,7 +49,8 @@ public partial class KeeperTelescopeTest
         viewport.AddChild(scope);
         var view = scope.GetNode<TelescopeView>("View");
         view.GetNode<Control>("Reticle").Hide();
-        view.Present(new(1f, Vector2.Zero, 14f, Camera3D.KeepAspectEnum.Height, polarizer, TelescopeFilter.Clear, null));
+        view.Present(new(1f, Vector2.Zero, 14f, Camera3D.KeepAspectEnum.Height, polarizer, TelescopeFilter.Clear,
+            null, string.Empty));
         return (viewport, view.GetNode<ColorRect>("Glass").Material);
     }
 

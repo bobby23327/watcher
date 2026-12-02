@@ -134,6 +134,7 @@ public partial class PlayerPatrol : AsyncSceneTest
 
     private void IsolateVoyage(Node node)
     {
+        if (node is StartupSetup setup) setup.GetParent().SetMeta(StartupSetup.BypassMetadata, true);
         if (node is not Main patrol) return;
         patrol.VoyageSavePath = _savePath;
         patrol.SuspendOnFocusLoss = false;

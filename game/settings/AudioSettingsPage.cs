@@ -49,6 +49,8 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
     public void Write(ConfigFile state) => Store(state, new(_master.Level, _ambience.Level, _effects.Level,
         _dialogue.Level, RangeOptions[_range.SelectedIndex], _captions.ButtonPressed));
 
+    public void Validate(ConfigFile state) => _ = Read(state);
+
     public void Apply(ConfigFile state) => AudioPreferences.Apply(Read(state));
 
     private VolumeControl BindLevel(GridContainer container, string name, string titleKey)

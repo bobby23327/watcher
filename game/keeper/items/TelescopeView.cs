@@ -5,7 +5,7 @@ using System;
 // Aim is the objective's tangent offset from the lens axis; Polarizer is the ring's eased turn, 0 clear to 1 yellow.
 internal readonly record struct TelescopeTide(float Level, float Excursion);
 internal readonly record struct TelescopeSight(float Raise, Vector2 Aim, float FovDegrees, Camera3D.KeepAspectEnum KeepAspect,
-    float Polarizer, TelescopeFilter Filter, TelescopeTide? Tide);
+    float Polarizer, TelescopeFilter Filter, TelescopeTide? Tide, string RingControls);
 
 // Screen overlay of the telescope eyepiece. It only filters the finished frame; the sea and sky are never touched.
 public partial class TelescopeView : CanvasLayer
@@ -38,7 +38,7 @@ public partial class TelescopeView : CanvasLayer
         _glass.SetShaderParameter("aspect", size.X / size.Y);
         _glass.SetShaderParameter("polarizer", sight.Polarizer);
         _reticle.Present(new(center, pixelsPerTangent * TelescopeReticle.MilTangent, FieldRadius * size.Y,
-            sight.Raise, sight.Filter, sight.Tide));
+            sight.Raise, sight.Filter, sight.Tide, sight.RingControls));
         Visible = true;
     }
 

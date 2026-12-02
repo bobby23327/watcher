@@ -95,7 +95,9 @@ public partial class PatrolPauseTest : AsyncSceneTest
 
     private void IsolatePatrolFiles(Node node)
     {
-        if (node is Main main)
+        if (node is StartupSetup setup)
+            setup.GetParent().SetMeta(StartupSetup.BypassMetadata, true);
+        else if (node is Main main)
             main.VoyageSavePath = _savePath;
         else if (node is SettingsPanel settings)
             settings.ConfigPath = _settingsPath;
@@ -126,7 +128,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
         Require(Root.Disable3D, "The pause scene retained an active root 3D pass.");
         await CheckFrozen(coast, "Free launch menu");
         var frozen = ReadSample();
-        await Click(FindButton("%SaveVoyage"));
+        Require(Voyage.SaveNow(), "The paused voyage could not save its current state.");
         CheckSavedVoyage(frozen);
         PressJoypad(JoyButton.Start);
         Require(!MenuVisible && !Paused && !Root.Disable3D && Root.GetCamera3D() == Player.Lens && Player.Piloting,
@@ -168,11 +170,14 @@ public partial class PatrolPauseTest : AsyncSceneTest
     private async Task ChangePreviewScale()
     {
         Settings.SelectPage(SettingsPanel.Page.Quality);
-        var scale = Settings.GetPage<QualitySettingsPage>(SettingsPanel.Page.Quality).GetNode<SettingsChoice>("%RenderScale");
+        var quality = Settings.GetPage<QualitySettingsPage>(SettingsPanel.Page.Quality);
+        var scale = quality.GetNode<SettingsChoice>("%RenderScale");
         float previous = Root.Scaling3DScale;
         await ToSignal(this, SignalName.ProcessFrame);
         int next = (scale.SelectedIndex + 1) % scale.OptionCount;
         await Click(scale.GetNode<Button>("Next"));
+        Require(Root.Scaling3DScale == previous, "Editing the render scale applied before the quality trial.");
+        await Click(quality.GetNode<Button>("%TryQuality"));
         var preview = Settings.GetNode<SubViewport>("%PreviewViewport");
         Require(scale.SelectedIndex == next && Root.Scaling3DScale != previous && preview.Scaling3DScale == Root.Scaling3DScale &&
             !preview.Disable3D,

@@ -29,7 +29,7 @@ Clips = Array[AudioStream]([ExtResource("clip0")])
 MinimumGainDb = -25.0
 MaximumGainDb = -9.0
 RangeMeters = 70.0
-Caption = "礁石拍浪"
+CaptionKey = "UI_CAPTION_SURF_ROCK"
 
 [sub_resource type="Resource" id="shore_rock_heavy"]
 script = ExtResource("cue")
@@ -38,7 +38,7 @@ Clips = Array[AudioStream]([ExtResource("clip1")])
 MinimumGainDb = -23.0
 MaximumGainDb = -6.0
 RangeMeters = 100.0
-Caption = "大浪拍击礁石"
+CaptionKey = "UI_CAPTION_SURF_HEAVY"
 
 [sub_resource type="Resource" id="shore_rock_backwash"]
 script = ExtResource("cue")
@@ -55,7 +55,7 @@ Clips = Array[AudioStream]([ExtResource("clip3")])
 MinimumGainDb = -27.0
 MaximumGainDb = -12.0
 RangeMeters = 55.0
-Caption = "海浪漫过沙砾"
+CaptionKey = "UI_CAPTION_SURF_BEACH"
 
 [sub_resource type="Resource" id="shore_pile"]
 script = ExtResource("cue")
@@ -64,7 +64,7 @@ Clips = Array[AudioStream]([ExtResource("clip0")])
 MinimumGainDb = -26.0
 MaximumGainDb = -11.0
 RangeMeters = 52.0
-Caption = "浪打木桩"
+CaptionKey = "UI_CAPTION_SURF_PILE"
 
 [sub_resource type="Resource" id="foot_stone"]
 script = ExtResource("cue")
@@ -105,7 +105,7 @@ Clips = Array[AudioStream]([ExtResource("radio_sample")])
 MinimumGainDb = -15.0
 MaximumGainDb = -9.0
 RangeMeters = 14.0
-Caption = "［无线电］试试这个。"
+CaptionKey = "UI_CAPTION_RADIO_SAMPLE"
 
 [sub_resource type="Resource" id="voyage_buoy_bell"]
 script = ExtResource("cue")

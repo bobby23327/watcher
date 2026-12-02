@@ -31,6 +31,7 @@ internal static class VoyageSnapshotValidation
         ValidateBoat(snapshot.Boat);
         ValidateEnvironment(snapshot.Environment);
         snapshot.Journal?.Validate();
+        snapshot.Supplies?.Validate();
         if (snapshot.Offshore is { } offshore) ValidateOffshore(offshore);
         snapshot.Keeper?.Validate();
     }

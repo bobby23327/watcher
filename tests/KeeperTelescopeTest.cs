@@ -71,7 +71,8 @@ public partial class KeeperTelescopeTest : WatchStartupTest
         var pointer = Player.Lens.UnprojectPosition(Hands.HookMount(hook).GetGlobalTransformInterpolated().Origin);
         Use(true, pointer);
         var hint = Player.GetNode<Label>("HookPrompts/Hint");
-        await Until(() => hint.Text.Contains("松键"), "The telescope exchange did not reach the hook.");
+        string releaseHint = ControlText.Local("松开 ", "Release ");
+        await Until(() => hint.Text.Contains(releaseHint), "The telescope exchange did not reach the hook.");
         Use(false, pointer);
         Require(Hands.GetHeld(Left) == _scope && Hands.HookPickupContact(Left) != null,
             "The telescope was not exchanged into the hand for regrasp.");

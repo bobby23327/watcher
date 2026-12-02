@@ -31,7 +31,6 @@ internal sealed partial class VoyageRuntime : Node3D
     private CanvasLayer _promptLayer;
     private Label _hint;
     private bool? _promptVisibilityBeforeCapture;
-    private bool _savedAutoAcceptQuit;
     private bool _savedOcclusionCulling;
     private bool _harbourFirst;
     private OffshoreVoyageOpening _offshoreOpening;
@@ -67,14 +66,15 @@ internal sealed partial class VoyageRuntime : Node3D
         ProcessPhysicsPriority = BeforePlayerPhysics;
         ProcessPriority = AfterCameraAndOcean;
         _chart = opening == null ? VoyageChart.Load() : VoyageChart.Load(RequireOpening<VoyageChartDefinition>(opening, "Chart"));
-        _storage = new(SavePathForLayout(main.VoyageSavePath, _chart.BuoyLayout, _chart.ObstacleRevision), _chart);
         _harbourFirst = main.StreamStationRegions;
-        var saved = _storage.Load();
+        var saved = LoadVoyage(main.VoyageSavePath);
         PrepareWorld(saved, opening);
         PrepareBoat(opening);
         PrepareBuoys(opening);
         PrepareBuoyMooring();
         PrepareOffshore(saved);
+        PrepareSupplySources();
+        PrepareSaveClock();
         BindVoyageAudio();
         PrepareInterface();
         _lastBerth = _chart.HomeBerth;
@@ -142,11 +142,8 @@ internal sealed partial class VoyageRuntime : Node3D
     private void PrepareInterface()
     {
         _window = GetWindow();
-        _savedAutoAcceptQuit = GetTree().AutoAcceptQuit;
         _savedOcclusionCulling = _window.UseOcclusionCulling;
         _window.UseOcclusionCulling = true;
-        GetTree().AutoAcceptQuit = false;
-        _window.CloseRequested += CloseWithSave;
         _promptLayer = new CanvasLayer { Name = "VoyagePrompts", Layer = 3 };
         _hint = new Label { HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
         _hint.AddThemeColorOverride("font_outline_color", new Color(0.024f, 0.04f, 0.055f));
@@ -181,13 +178,12 @@ internal sealed partial class VoyageRuntime : Node3D
         ReleaseOffshorePresentation();
         ReleaseObstacles();
         ReleaseBoatEffects();
-        if (!IsInstanceValid(_window)) return;
-        _window.CloseRequested -= CloseWithSave;
+        ReleaseSupplySources();
+        ReleaseSaveClock();
         _stationDetail?.SetNear(true);
         _stationDetail?.SetHelm(false);
         _stationDetail?.Dispose();
-        _window.UseOcclusionCulling = _savedOcclusionCulling;
-        GetTree().AutoAcceptQuit = _savedAutoAcceptQuit;
+        if (IsInstanceValid(_window)) _window.UseOcclusionCulling = _savedOcclusionCulling;
     }
 
     internal void SetPlayerActive(bool active)
@@ -225,6 +221,7 @@ internal sealed partial class VoyageRuntime : Node3D
             _boundary.RecordContact(playerGlobal, _player.GlobalPosition.Y + RiderContactHeight, BoundaryRiderContact, -Xz(_player.GetWallNormal()));
         var velocity = _player.Piloting ? _boat.VelocityXZ : Xz(_player.Velocity);
         StreamUnderWay(playerGlobal, playerGlobal + velocity * ForecastSeconds, delta);
+        FlushSupplySources();
         var block = FindApproachBlock(velocity, delta);
         SetApproachBlock(block);
         _buoys.Step(delta, _player.Lens.GlobalPosition, _boat, TiedBuoyId, BuoyMooringTension);
@@ -280,6 +277,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _station.Ocean.SetVoyageOrigin(_frame.Origin);
         _buoys.SetOrigin(_frame.Origin);
         RebaseOffshore(shift);
+        RebaseSupplyTimbers(shift);
         ResetBuoyMooringInterpolation();
         _voyageGulls.Rebase(shift);
     }
@@ -293,7 +291,7 @@ internal sealed partial class VoyageRuntime : Node3D
         Vector2 heading = velocity;
         if (heading.IsZeroApprox() && HasPatrolInput)
         {
-            var axes = PatrolControls.ReadAxes();
+            var axes = _player.ReadControlAxes();
             heading = Xz(_player.GlobalBasis * new Vector3(axes.X, 0f, axes.Y));
         }
         if (heading.IsZeroApprox()) return StationApproachBlock(position);
@@ -472,13 +470,19 @@ internal sealed partial class VoyageRuntime : Node3D
         if (_pending == null && !_approachBlock.IsBlocked) return BoatHookGuidance();
         string status = _pending != null ? PlacementBlockReason() : _approachBlock.Reason;
         if (!_player.InteractionRetryOffered) return status;
-        return status + (_player.ShowButtonHints ? "  ·  E 重试  ·  Esc 打开菜单" : "  ·  可重试");
+        if (!_player.ShowButtonHints) return status + ControlText.Local("  ·  可重试", "  ·  Retry available");
+        string retry = ControlPrompt.For(ControlCatalog.Interact, _player.PromptDevice);
+        string menu = _player.PromptDevice == BindingDevice.Gamepad ? "Start" : "Esc";
+        return status + ControlText.Local($"  ·  {retry} 重试  ·  {menu} 打开菜单", $"  ·  {retry} retry  ·  {menu} menu");
     }
 
     private string BoatHookGuidance()
     {
         if (!CarryingBoatHook || _boat.Mooring != BoatMooring.Free) return "";
-        return _player.ShowButtonHints ? "瞄准系泊环  ·  按住左键 / LT 伸出船钩" : "瞄准系泊环";
+        string aim = ControlText.Local("瞄准系泊环", "Aim at the mooring ring");
+        if (!_player.ShowButtonHints) return aim;
+        string use = ControlPrompt.For(ControlCatalog.UseLeft, _player.PromptDevice);
+        return aim + ControlText.Local($"  ·  按住 {use} 伸出船钩", $"  ·  Hold {use} to extend the boat hook");
     }
 
     private void NotifyPlayer(string notice)

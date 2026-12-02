@@ -5,7 +5,7 @@ internal enum AudioDynamicRange { Natural, Night }
 internal readonly record struct AudioPreferences(
     float Master, float Ambience, float Effects, float Dialogue, AudioDynamicRange DynamicRange, bool Captions)
 {
-    internal static AudioPreferences Defaults { get; } = new(1f, 1f, 1f, 1f, AudioDynamicRange.Natural, false);
+    internal static AudioPreferences Defaults { get; } = new(1f, 1f, 1f, 1f, AudioDynamicRange.Natural, true);
     internal static AudioPreferences Current { get; private set; } = Defaults;
     internal static event Action<AudioPreferences> Changed;
 

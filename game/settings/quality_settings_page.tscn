@@ -11,6 +11,21 @@ theme_override_constants/h_separation = 24
 theme_override_constants/v_separation = 14
 script = ExtResource("page")
 
+[node name="PresetLabel" type="Label" parent="."]
+
+[node name="Preset" type="HBoxContainer" parent="."]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+script = ExtResource("choice")
+UseStepper = true
+
+[node name="TrialSpacer" type="Control" parent="."]
+mouse_filter = 2
+
+[node name="TryQuality" type="Button" parent="."]
+unique_name_in_owner = true
+theme_type_variation = &"SeaInkTab"
+
 [node name="ScaleLabel" type="Label" parent="."]
 text = "UI_SETTINGS_RENDER_SCALE"
 

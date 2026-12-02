@@ -136,7 +136,7 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
             float presence = Sheltered ? near * 0.55f : near;
             _mix.AccentThunder(presence);
             NearPealArrived?.Invoke(presence);
-            _mix.Caption("［近处雷鸣］", source);
+            _mix.CaptionKey("UI_CAPTION_NEAR_THUNDER", source, AcousticCaptionPriority.Essential);
         }
         if (distance < 400f) PressureArrived?.Invoke(source,
             (1f - Mathf.SmoothStep(100, 400, distance)) * (Sheltered ? 0.55f : 1f));

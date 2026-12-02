@@ -17,6 +17,7 @@ internal partial class StationReceiverInteraction : Node
     internal event Action<bool> ListeningChanged;
     internal event Action<float> SignalIntegrityChanged;
     internal bool IsListening => _radio.IsListening;
+    internal StationRadioCaption? Caption => _radio.Caption;
     internal float SignalIntegrity => _radio.SignalStrength;
 
     public override void _Ready() => SetProcess(false);

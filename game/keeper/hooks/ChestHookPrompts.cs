@@ -38,6 +38,12 @@ public partial class ChestHookPrompts : CanvasLayer
 
     internal void Conceal() => _row.Visible = false;
 
+    internal void ApplyTextSize(UiPreferences preferences)
+    {
+        int size = preferences.ScaleFontSize(ItemFontSize);
+        foreach (var item in _items) item.AddThemeFontSizeOverride("font_size", size);
+    }
+
     private void PresentCard(int index, in ChestHookCard card)
     {
         _shown[index] = card;
@@ -47,8 +53,9 @@ public partial class ChestHookPrompts : CanvasLayer
         _progress[index].Value = card.Progress;
         _progress[index].Modulate = new Color(1, 1, 1, card.Progress > 0 ? 1 : 0);
         var size = panel.GetCombinedMinimumSize();
-        panel.Size = new Vector2(CardWidth, size.Y);
-        panel.Position = card.Anchor - new Vector2(CardWidth * .5f, CardLift + size.Y);
+        float width = Mathf.Max(CardWidth, size.X);
+        panel.Size = new Vector2(width, size.Y);
+        panel.Position = card.Anchor - new Vector2(width * .5f, CardLift + size.Y);
     }
 
     private void BuildCard(ChestHook hook)

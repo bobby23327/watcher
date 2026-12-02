@@ -19,6 +19,8 @@ internal partial class NarrativeOverlay : Control
     private float _noteRemaining, _timeVisible, _voltageSag;
     private float _integrity = 1f;
     private float _inkOpacity = 1f;
+    private int _noteFontSize = NoteFontSize;
+    private CaptionPreferences _captionAppearance = CaptionPreferences.Defaults;
     private bool _presenting = true;
     private bool _motion = true;
     private bool _stableText = true;
@@ -57,6 +59,16 @@ internal partial class NarrativeOverlay : Control
         UpdateProcessing();
         UpdateWeatherUniforms();
         UpdateInk();
+    }
+
+    internal void ApplyAppearance(UiPreferences preferences)
+    {
+        ApplyAppearance(preferences.AnimateInterface, preferences.StableSubtitles, preferences.InkOpacity);
+        int noteSize = preferences.ScaleFontSize(NoteFontSize);
+        if (_captionAppearance == preferences.Captions && _noteFontSize == noteSize) return;
+        _captionAppearance = preferences.Captions;
+        _noteFontSize = noteSize;
+        if (_shown != Content.None) ShowMessage();
     }
 
     internal void ApplyConditions(Vector2 windInView, float voltageSag)

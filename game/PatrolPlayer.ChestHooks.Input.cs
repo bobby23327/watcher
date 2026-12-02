@@ -6,8 +6,7 @@ public partial class PatrolPlayer
     private const float SelectionHysteresis = .055f, HookOuterReach = .55f;
     // The right stick picks hooks by direction; it must lean past StickEngage and stay sticky after it recentres.
     private const float StickEngage = .55f, StickHysteresis = .12f;
-    // Resting sticks drift; only a deliberate deflection marks the gamepad as the active device for prompts.
-    private const float PadActivity = .3f;
+
     private enum HookSelector { Pointer, Stick }
     private HookSelector _hookSelector;
     private ChestHook? _pointedHook;
@@ -17,26 +16,18 @@ public partial class PatrolPlayer
 
     private void ReceiveHookSelection(InputEvent input)
     {
+        _hookPadInput = ControlPrompt.Observe(input, HookDevice) == BindingDevice.Gamepad;
         switch (input)
         {
             case InputEventMouseMotion move: MoveHookPointer(move.Position.X); break;
-            case InputEventMouseButton button when button.ButtonIndex is MouseButton.Left or MouseButton.Right:
-                _hookPadInput = false;
+            case InputEventMouseButton button when input.IsAction(ControlCatalog.UseLeft) || input.IsAction(ControlCatalog.UseRight):
                 MoveHookPointer(button.Position.X);
                 break;
-            case InputEventJoypadMotion or InputEventJoypadButton: ReceiveHookPad(input); break;
-            case InputEventKey { Pressed: true }: _hookPadInput = false; break;
-        }
-    }
-
-    private void ReceiveHookPad(InputEvent input)
-    {
-        if (input is InputEventJoypadButton || input is InputEventJoypadMotion { AxisValue: > PadActivity or < -PadActivity }) _hookPadInput = true;
-        if (input is InputEventJoypadMotion { Axis: JoyAxis.RightX or JoyAxis.RightY } stick)
-        {
-            if (stick.Axis == JoyAxis.RightX) _hookStick.X = stick.AxisValue;
-            else _hookStick.Y = stick.AxisValue;
-            SteerHookStick();
+            case InputEventJoypadMotion { Axis: JoyAxis.RightX or JoyAxis.RightY } stick:
+                if (stick.Axis == JoyAxis.RightX) _hookStick.X = stick.AxisValue;
+                else _hookStick.Y = stick.AxisValue;
+                SteerHookStick();
+                break;
         }
     }
 

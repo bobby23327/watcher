@@ -65,6 +65,13 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
             await AwaitPlacement();
             if (scenario == ClosingCase.PendingBerth) StartMenuRecovery();
             Root.EmitSignal(Window.SignalName.CloseRequested);
+            var dialog = Game.GetNode<ConfirmationDialog>("%VoyageExitBlocked");
+            Require(dialog.Visible, $"Closing {scenario} did not offer explicit choices.");
+            dialog.GetCancelButton().EmitSignal(Button.SignalName.Pressed);
+            Require(!dialog.Visible, $"Cancelling {scenario} did not return to the patrol.");
+            Root.EmitSignal(Window.SignalName.CloseRequested);
+            Require(dialog.Visible, $"Closing {scenario} a second time bypassed the unresolved save.");
+            dialog.FindChild("ExitWithoutSaving", true, false).EmitSignal(Button.SignalName.Pressed);
             Require(primary.AsSpan().SequenceEqual(File.ReadAllBytes(PrimaryPath)), $"Closing {scenario} replaced the primary.");
             Require(backup.AsSpan().SequenceEqual(File.ReadAllBytes(BackupPath)), $"Closing {scenario} replaced the backup.");
             GD.Print($"F5 close request preserved both {scenario} voyage files byte for byte.");
@@ -103,7 +110,7 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
         await AwaitPlacement();
         RequireBackupClock();
         Require(Station.Clock.SetHour(SaveMinute / MinutesPerHour) == Error.Ok, "Cannot set the new save time.");
-        Game.GetNode<Button>("%SaveVoyage").EmitSignal(Button.SignalName.Pressed);
+        Require(Game.Voyage.SaveNow(), "The recovered patrol could not save.");
         var saved = new VoyageStorage(SavePath).Load();
         Require(saved.HasSnapshot, $"The recovered patrol did not leave a usable save. {saved.Detail}");
         Require(saved.Status == VoyageLoadStatus.Loaded && saved.Snapshot.Environment.MinuteOfDay == SaveMinute,

@@ -10,7 +10,7 @@ public partial class HelmPanel : Node3D
     private const float CapTravel = .008f;
     private const float CapFace = .035f;
     private const int HydrophoneIconFrame = 3;
-    private const string ReleaseHint = "  ·  松开空格 返回驾驶";
+
     private static readonly Color LegendGlow = new(.49f,.78f,.67f);
     private static readonly Color FocusGlow = new(.91f,1f,.84f);
     private readonly Key[] _keys = new Key[Enum.GetValues<HelmButton>().Length];
@@ -94,23 +94,22 @@ public partial class HelmPanel : Node3D
 
     internal float PadHeight(float pressure) => CapFace - CapTravel * pressure;
 
-    internal string Instruction(HelmButton key, bool showButtonHints, bool usesPad)
+    internal string Instruction(HelmButton key) => key switch
     {
-        string action = key switch
-        {
-            HelmButton.Searchlight => Powered ? "关闭远光灯" : "打开远光灯",
-            HelmButton.Sounding => "发出测深脉冲",
-            HelmButton.Bearing => "切换测向目标岛",
-            HelmButton.Engine => _keys[(int)key].Lamp.Visible ? "关闭发动机" : "启动发动机",
-            HelmButton.Wiper => "切换雨刮模式",
-            HelmButton.Defrost => _keys[(int)key].Lamp.Visible ? "关闭除雾风机" : "开启除雾风机",
-            HelmButton.Bilge => "按住手动抽水",
-            HelmButton.Hydrophone => HydrophoneDeployed ? "收回水听器" : "放下水听器",
-            _ => throw new ArgumentOutOfRangeException(nameof(key)),
-        };
-        if (!showButtonHints) return action;
-        return usesPad ? $"A {action}  ·  松开左摇杆按键返回" : "左键 " + action + ReleaseHint;
-    }
+        HelmButton.Searchlight => Powered ? ControlText.Local("关闭远光灯", "Turn searchlight off")
+            : ControlText.Local("打开远光灯", "Turn searchlight on"),
+        HelmButton.Sounding => ControlText.Local("发出测深脉冲", "Send depth pulse"),
+        HelmButton.Bearing => ControlText.Local("切换测向目标岛", "Cycle bearing target"),
+        HelmButton.Engine => _keys[(int)key].Lamp.Visible ? ControlText.Local("关闭发动机", "Stop engine")
+            : ControlText.Local("启动发动机", "Start engine"),
+        HelmButton.Wiper => ControlText.Local("切换雨刮模式", "Cycle wiper mode"),
+        HelmButton.Defrost => _keys[(int)key].Lamp.Visible ? ControlText.Local("关闭除雾风机", "Turn defogger off")
+            : ControlText.Local("开启除雾风机", "Turn defogger on"),
+        HelmButton.Bilge => ControlText.Local("按住手动抽水", "Hold to pump bilge"),
+        HelmButton.Hydrophone => HydrophoneDeployed ? ControlText.Local("收回水听器", "Recover hydrophone")
+            : ControlText.Local("放下水听器", "Deploy hydrophone"),
+        _ => throw new ArgumentOutOfRangeException(nameof(key)),
+    };
 
     internal void Activate(HelmButton key)
     {

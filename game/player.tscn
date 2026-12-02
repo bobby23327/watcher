@@ -19,7 +19,6 @@ ViewProfile = ExtResource("view")
 [node name="Lens" type="Camera3D" parent="."]
 physics_interpolation_mode = 2
 top_level = true
-fov = 74.0
 near = 0.06
 far = 2400.0
 

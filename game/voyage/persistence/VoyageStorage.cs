@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -31,6 +32,8 @@ public sealed class VoyageStorage
     internal const int KeeperSchemaVersion = 16;
     internal const int LegacyHillWeatherStrengthSchemaVersion = 16;
     internal const int HillWeatherStrengthSchemaVersion = 17;
+    internal const int LegacySupplySchemaVersion = 17;
+    internal const int SupplySchemaVersion = 18;
     private static readonly TimeSpan FileGateTimeout = TimeSpan.FromSeconds(2);
     private static readonly JsonSerializerOptions Format = new()
     {
@@ -48,6 +51,7 @@ public sealed class VoyageStorage
             new JsonStringEnumConverter<KeeperHand>(allowIntegerValues: false),
             new JsonStringEnumConverter<ChestHook>(allowIntegerValues: false),
             new JsonStringEnumConverter<TelescopeFilter>(allowIntegerValues: false),
+            new JsonStringEnumConverter<SupplyDropStatus>(allowIntegerValues: false),
         },
     };
 
@@ -62,7 +66,8 @@ public sealed class VoyageStorage
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasJournal = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasDeckFeet = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement KeeperBaseSchemaVersion = default,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement WrappedSchemaVersion = default);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement WrappedSchemaVersion = default,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement SupplyBaseSchemaVersion = default);
 
     private readonly record struct BaseHeader(int? SchemaVersion, int? EnvironmentSchema = null);
 
@@ -132,7 +137,8 @@ public sealed class VoyageStorage
         var backup = Read(VoyageSaveSource.Backup, out _);
         string detail = $"{primary.Detail} {backup.Detail}";
         if (backup.HasSnapshot)
-            return new(VoyageLoadStatus.RecoveredBackup, backup.Source, backup.Version, detail, backup.Snapshot);
+            return new(VoyageLoadStatus.RecoveredBackup, backup.Source, backup.Version, detail,
+                backup.Snapshot, backup.LegacySupplySeed);
         var failure = SelectFailure(primary, backup);
         return new(failure.Status, failure.Source, failure.Version, detail);
     }
@@ -141,14 +147,16 @@ public sealed class VoyageStorage
     {
         Directory.CreateDirectory(_directory);
         string pending = NewPendingPath();
+        bool published = false;
         try
         {
             WritePending(pending, snapshot);
             PublishSave(pending);
+            published = true;
         }
         finally
         {
-            File.Delete(pending);
+            if (!published) File.Delete(pending);
         }
     }
 
@@ -226,6 +234,16 @@ public sealed class VoyageStorage
     }
 
     private static Envelope Wrap(VoyageSnapshot snapshot)
+    {
+        var envelope = WrapWithHillWeatherStrength(snapshot);
+        return snapshot.Supplies == null ? envelope : envelope with
+        {
+            SchemaVersion = SupplySchemaVersion,
+            SupplyBaseSchemaVersion = JsonSerializer.SerializeToElement(envelope.SchemaVersion),
+        };
+    }
+
+    private static Envelope WrapWithHillWeatherStrength(VoyageSnapshot snapshot)
     {
         var envelope = WrapKeeperHeader(snapshot);
         if (snapshot.Environment.OceanHills?.WeatherStrength == null) return envelope;
@@ -339,8 +357,8 @@ public sealed class VoyageStorage
     }
 
     private static bool PotentialOffshoreSchema(int? schema) =>
-        schema is HillWeatherStrengthSchemaVersion or KeeperSchemaVersion or PropulsionSchemaVersion
-            or OffshoreSchemaVersion or InvestigationSchemaVersion;
+        schema is SupplySchemaVersion or HillWeatherStrengthSchemaVersion or KeeperSchemaVersion
+            or PropulsionSchemaVersion or OffshoreSchemaVersion or InvestigationSchemaVersion;
 
     private static ReadOnlySpan<byte> WithoutPreamble(ReadOnlySpan<byte> bytes) =>
         bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[Encoding.UTF8.Preamble.Length..] : bytes;
@@ -355,7 +373,7 @@ public sealed class VoyageStorage
                 or HullMotionSchemaVersion or HillSwellSchemaVersion or HillSwellHullMotionSchemaVersion
                 or BuoyMooringSchemaVersion or InvestigationSchemaVersion or DeckSchemaVersion
                 or BoatEquipmentSchemaVersion or OffshoreSchemaVersion or PropulsionSchemaVersion
-                or KeeperSchemaVersion or HillWeatherStrengthSchemaVersion))
+                or KeeperSchemaVersion or HillWeatherStrengthSchemaVersion or SupplySchemaVersion))
             return Result(source, VoyageLoadStatus.UnsupportedVersion, schema, "Unsupported snapshot schema.");
         if (envelope.Snapshot == null)
             throw new InvalidDataException("The voyage snapshot body is missing.");
@@ -363,7 +381,30 @@ public sealed class VoyageStorage
             return OversizedCandidate(source, version);
         VoyageSnapshotValidation.ValidateStructure(envelope.Snapshot);
         ValidateStateHeader(envelope);
-        return PrepareCandidate(source, envelope);
+        int? legacySeed = envelope.Snapshot.Supplies == null
+            ? BinaryPrimitives.ReadInt32LittleEndian(SHA256.HashData(json)) & int.MaxValue : null;
+        return PrepareCandidate(source, envelope, legacySeed);
+    }
+
+    private static Envelope UnwrapSupplies(Envelope envelope)
+    {
+        // The standalone supply release used the same number as the hill weather schema.
+        bool legacy = envelope.SchemaVersion == LegacySupplySchemaVersion && envelope.Snapshot.Supplies != null
+            && envelope.Snapshot.Keeper == null;
+        if (envelope.SchemaVersion != SupplySchemaVersion && !legacy)
+        {
+            if (envelope.Snapshot.Supplies != null || envelope.SupplyBaseSchemaVersion.ValueKind != JsonValueKind.Undefined)
+                throw new InvalidDataException("Supplies and their base header require the supply snapshot schema.");
+            return envelope;
+        }
+        if (envelope.Snapshot.Supplies == null || envelope.Version != WriteVersion)
+            throw new InvalidDataException("The supply snapshot requires supplies and the current coast revision.");
+        int? baseSchema = ReadBaseSchemaVersion(envelope.SupplyBaseSchemaVersion, "supply");
+        int? expected = WrapWithHillWeatherStrength(envelope.Snapshot).SchemaVersion;
+        if (legacy && expected == HillWeatherStrengthSchemaVersion) expected = LegacyHillWeatherStrengthSchemaVersion;
+        if (baseSchema != expected)
+            throw new InvalidDataException("The supply snapshot has the wrong base schema version.");
+        return envelope with { SchemaVersion = baseSchema, SupplyBaseSchemaVersion = default };
     }
 
     private static Envelope UnwrapHillWeatherStrength(Envelope envelope)
@@ -387,7 +428,7 @@ public sealed class VoyageStorage
 
     private static void ValidateStateHeader(Envelope envelope)
     {
-        envelope = UnwrapKeeperHeader(UnwrapHillWeatherStrength(envelope));
+        envelope = UnwrapKeeperHeader(UnwrapHillWeatherStrength(UnwrapSupplies(envelope)));
         if (ValidatePropulsionHeader(envelope)) return;
         if (ValidateOffshoreHeader(envelope)) return;
         if (envelope.SchemaVersion == BoatEquipmentSchemaVersion || IsLegacyEquipment(envelope))
@@ -598,7 +639,7 @@ public sealed class VoyageStorage
             if (!reader.Read()) return false;
             if (legacyKey || schemaKey)
             {
-                int supported = legacyKey ? (int)WriteVersion : HillWeatherStrengthSchemaVersion;
+                int supported = legacyKey ? (int)WriteVersion : SupplySchemaVersion;
                 if (IsNewerVersion(ref reader, supported, out var number))
                 {
                     version = number;
@@ -629,7 +670,7 @@ public sealed class VoyageStorage
         return true;
     }
 
-    private VoyageLoadResult PrepareCandidate(VoyageSaveSource source, Envelope envelope)
+    private VoyageLoadResult PrepareCandidate(VoyageSaveSource source, Envelope envelope, int? legacySeed)
     {
         var migrated = WatchCoastMigration.Restore(envelope.Snapshot, envelope.Version, _chart.HomeBerth);
         try { VoyageSnapshotValidation.ValidateChart(migrated, _chart); }
@@ -637,14 +678,14 @@ public sealed class VoyageStorage
         {
             return Result(source, VoyageLoadStatus.InvalidContent, (int)envelope.Version, error.Message);
         }
-        return Result(source, VoyageLoadStatus.Loaded, (int)envelope.Version, "Snapshot is recoverable.", migrated);
+        return Result(source, VoyageLoadStatus.Loaded, (int)envelope.Version, "Snapshot is recoverable.", migrated, legacySeed);
     }
 
     private VoyageLoadResult Result(VoyageSaveSource source, VoyageLoadStatus status, long? version, string detail,
-        VoyageSnapshot? snapshot = null)
+        VoyageSnapshot? snapshot = null, int? legacySeed = null)
     {
         string revision = version is { } number ? $"version {number}" : "version unknown";
-        return new(status, source, version, $"{source} voyage '{PathFor(source)}' ({revision}): {detail}", snapshot);
+        return new(status, source, version, $"{source} voyage '{PathFor(source)}' ({revision}): {detail}", snapshot, legacySeed);
     }
 
     private string PathFor(VoyageSaveSource source) => source == VoyageSaveSource.Primary ? _primaryPath : BackupPath;

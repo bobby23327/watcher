@@ -1,0 +1,319 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://world/quarters/SavePunchClock.cs" id="script"]
+[ext_resource type="Script" path="res://world/quarters/ShipsClock.cs" id="movement"]
+[ext_resource type="Texture2D" path="res://world/quarters/surfaces/iron.png" id="iron"]
+[ext_resource type="Texture2D" path="res://world/quarters/surfaces/brass.png" id="brass"]
+[ext_resource type="Texture2D" path="res://world/quarters/surfaces/paper.png" id="paper"]
+
+[sub_resource type="StandardMaterial3D" id="Casting"]
+albedo_color = Color(0.32, 0.37, 0.36, 1)
+albedo_texture = ExtResource("iron")
+metallic = 0.69
+roughness = 0.66
+
+[sub_resource type="StandardMaterial3D" id="Trim"]
+albedo_color = Color(0.72, 0.57, 0.34, 1)
+albedo_texture = ExtResource("brass")
+metallic = 0.76
+roughness = 0.54
+
+[sub_resource type="StandardMaterial3D" id="Dial"]
+albedo_color = Color(0.77, 0.72, 0.56, 1)
+albedo_texture = ExtResource("paper")
+roughness = 0.81
+
+[sub_resource type="StandardMaterial3D" id="Card"]
+albedo_color = Color(0.83, 0.76, 0.65, 1)
+albedo_texture = ExtResource("paper")
+roughness = 0.88
+
+[sub_resource type="StandardMaterial3D" id="Envelope"]
+albedo_color = Color(0.46, 0.34, 0.22, 1)
+albedo_texture = ExtResource("paper")
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="Dark"]
+albedo_color = Color(0.053, 0.047, 0.031, 1)
+roughness = 0.78
+
+[sub_resource type="BoxMesh" id="Base"]
+material = SubResource("Casting")
+size = Vector3(0.238, 0.022, 0.172)
+
+[sub_resource type="BoxMesh" id="FootTrim"]
+material = SubResource("Trim")
+size = Vector3(0.224, 0.008, 0.158)
+
+[sub_resource type="BoxMesh" id="Case"]
+material = SubResource("Casting")
+size = Vector3(0.192, 0.166, 0.137)
+
+[sub_resource type="CylinderMesh" id="Crown"]
+material = SubResource("Casting")
+top_radius = 0.096
+bottom_radius = 0.096
+height = 0.137
+radial_segments = 24
+rings = 1
+
+[sub_resource type="CylinderMesh" id="DialRim"]
+material = SubResource("Trim")
+top_radius = 0.067
+bottom_radius = 0.067
+height = 0.009
+radial_segments = 24
+rings = 1
+
+[sub_resource type="CylinderMesh" id="DialFace"]
+material = SubResource("Dial")
+top_radius = 0.059
+bottom_radius = 0.059
+height = 0.006
+radial_segments = 24
+rings = 1
+
+[sub_resource type="BoxMesh" id="MinuteHand"]
+material = SubResource("Dark")
+size = Vector3(0.003, 0.053, 0.0015)
+
+[sub_resource type="BoxMesh" id="HourHand"]
+material = SubResource("Dark")
+size = Vector3(0.004, 0.037, 0.0015)
+
+[sub_resource type="CylinderMesh" id="Screw"]
+material = SubResource("Trim")
+top_radius = 0.007
+bottom_radius = 0.007
+height = 0.006
+radial_segments = 10
+rings = 1
+
+[sub_resource type="BoxMesh" id="Plaque"]
+material = SubResource("Trim")
+size = Vector3(0.102, 0.027, 0.004)
+
+[sub_resource type="BoxMesh" id="Guide"]
+material = SubResource("Trim")
+size = Vector3(0.128, 0.014, 0.044)
+
+[sub_resource type="BoxMesh" id="Slot"]
+material = SubResource("Dark")
+size = Vector3(0.109, 0.003, 0.016)
+
+[sub_resource type="CylinderMesh" id="LeverRod"]
+material = SubResource("Trim")
+top_radius = 0.007
+bottom_radius = 0.007
+height = 0.135
+radial_segments = 10
+rings = 1
+
+[sub_resource type="CylinderMesh" id="Handle"]
+material = SubResource("Dark")
+top_radius = 0.017
+bottom_radius = 0.017
+height = 0.044
+radial_segments = 12
+rings = 1
+
+[sub_resource type="BoxMesh" id="FeedPaper"]
+material = SubResource("Card")
+size = Vector3(0.101, 0.097, 0.0017)
+
+[sub_resource type="BoxMesh" id="Sleeve"]
+material = SubResource("Envelope")
+size = Vector3(0.139, 0.008, 0.072)
+
+[sub_resource type="BoxMesh" id="SleeveBand"]
+material = SubResource("Card")
+size = Vector3(0.039, 0.0008, 0.071)
+
+[sub_resource type="BoxShape3D" id="ClockBody"]
+size = Vector3(0.223, 0.253, 0.137)
+
+[node name="SavePunchClock" type="Node3D"]
+position = Vector3(0.983, 0.819, 0.130)
+rotation = Vector3(0, -0.13, 0)
+script = ExtResource("script")
+
+[node name="Foot" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.011, 0)
+mesh = SubResource("Base")
+
+[node name="FootTrim" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.024, 0)
+mesh = SubResource("FootTrim")
+
+[node name="Case" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.111, 0)
+mesh = SubResource("Case")
+
+[node name="RoundedCrown" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.169, 0)
+rotation = Vector3(1.570796, 0, 0)
+mesh = SubResource("Crown")
+
+[node name="Bezel" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.175, 0.071)
+rotation = Vector3(1.570796, 0, 0)
+mesh = SubResource("DialRim")
+
+[node name="Dial" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.175, 0.077)
+rotation = Vector3(1.570796, 0, 0)
+mesh = SubResource("DialFace")
+
+[node name="Twelve" type="Label3D" parent="."]
+position = Vector3(0, 0.220, 0.081)
+modulate = Color(0.069, 0.052, 0.035, 1)
+pixel_size = 0.00052
+font_size = 20
+outline_size = 0
+text = "12"
+
+[node name="Three" type="Label3D" parent="."]
+position = Vector3(0.046, 0.175, 0.081)
+modulate = Color(0.069, 0.052, 0.035, 1)
+pixel_size = 0.00052
+font_size = 20
+outline_size = 0
+text = "3"
+
+[node name="Six" type="Label3D" parent="."]
+position = Vector3(0, 0.131, 0.081)
+modulate = Color(0.069, 0.052, 0.035, 1)
+pixel_size = 0.00052
+font_size = 20
+outline_size = 0
+text = "6"
+
+[node name="Nine" type="Label3D" parent="."]
+position = Vector3(-0.045, 0.175, 0.081)
+modulate = Color(0.069, 0.052, 0.035, 1)
+pixel_size = 0.00052
+font_size = 20
+outline_size = 0
+text = "9"
+
+[node name="Movement" type="Node3D" parent="."]
+position = Vector3(0, 0.175, 0.082)
+script = ExtResource("movement")
+
+[node name="ShipsClock" type="Node3D" parent="Movement"]
+
+[node name="MinuteHand" type="Node3D" parent="Movement/ShipsClock"]
+
+[node name="Needle" type="MeshInstance3D" parent="Movement/ShipsClock/MinuteHand"]
+position = Vector3(0, 0.018, 0)
+mesh = SubResource("MinuteHand")
+
+[node name="HourHand" type="Node3D" parent="Movement/ShipsClock"]
+position = Vector3(0, 0, 0.002)
+
+[node name="Needle" type="MeshInstance3D" parent="Movement/ShipsClock/HourHand"]
+position = Vector3(0, 0.012, 0)
+mesh = SubResource("HourHand")
+
+[node name="Hub" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.175, 0.086)
+rotation = Vector3(1.570796, 0, 0)
+mesh = SubResource("Screw")
+
+[node name="Nameplate" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.077, 0.070)
+mesh = SubResource("Plaque")
+
+[node name="StationMark" type="Label3D" parent="."]
+position = Vector3(0, 0.077, 0.0723)
+modulate = Color(0.069, 0.052, 0.035, 1)
+pixel_size = 0.0009
+font_size = 20
+outline_size = 0
+text = "WATCH"
+
+[node name="EntryGuide" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.264, -0.008)
+mesh = SubResource("Guide")
+
+[node name="CardSlot" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.272, -0.008)
+mesh = SubResource("Slot")
+
+[node name="Lever" type="Node3D" parent="."]
+position = Vector3(0.103, 0.185, 0.007)
+rotation = Vector3(-0.38, 0, 0)
+
+[node name="Arm" type="MeshInstance3D" parent="Lever"]
+position = Vector3(0, 0, 0.062)
+rotation = Vector3(1.570796, 0, 0)
+mesh = SubResource("LeverRod")
+
+[node name="Knob" type="MeshInstance3D" parent="Lever"]
+position = Vector3(-0.006, 0, 0.125)
+rotation = Vector3(0, 0, 1.570796)
+mesh = SubResource("Handle")
+
+[node name="Grip" type="Marker3D" parent="Lever"]
+position = Vector3(-0.006, 0.008, 0.125)
+
+[node name="InsertCard" type="Node3D" parent="."]
+visible = false
+position = Vector3(0, 0.316, -0.008)
+
+[node name="Paper" type="MeshInstance3D" parent="InsertCard"]
+position = Vector3(0, 0, 0)
+mesh = SubResource("FeedPaper")
+
+[node name="Print" type="Label3D" parent="InsertCard"]
+position = Vector3(0, 0.018, 0.0011)
+modulate = Color(0.069, 0.052, 0.035, 1)
+pixel_size = 0.00064
+font_size = 19
+outline_size = 0
+text = "WATCH"
+
+[node name="StampInk" type="Label3D" parent="InsertCard"]
+position = Vector3(0, 0.037, 0.0012)
+visible = false
+modulate = Color(0.35, 0.084, 0.062, 1)
+pixel_size = 0.0007
+font_size = 20
+outline_size = 0
+text = ""
+
+[node name="CardSleeve" type="Node3D" parent="."]
+position = Vector3(0, 0.006, 0.123)
+rotation = Vector3(0, -0.2, 0)
+
+[node name="Kraft" type="MeshInstance3D" parent="CardSleeve"]
+position = Vector3(0, 0, 0)
+mesh = SubResource("Sleeve")
+
+[node name="BellyBand" type="MeshInstance3D" parent="CardSleeve"]
+position = Vector3(0, 0.0044, 0)
+mesh = SubResource("SleeveBand")
+
+[node name="SleeveMark" type="Label3D" parent="CardSleeve"]
+position = Vector3(0, 0.0049, 0)
+rotation = Vector3(-1.570796, 0, 0)
+modulate = Color(0.069, 0.052, 0.035, 1)
+pixel_size = 0.00055
+font_size = 18
+outline_size = 0
+text = "DUTY\nCARDS"
+
+[node name="Aim" type="Marker3D" parent="."]
+position = Vector3(0, 0.237, 0.103)
+
+[node name="Contact" type="StaticBody3D" parent="."]
+
+[node name="Body" type="CollisionShape3D" parent="Contact"]
+position = Vector3(0, 0.1265, 0)
+shape = SubResource("ClockBody")
+
+[node name="Strike" type="AudioStreamPlayer3D" parent="."]
+position = Vector3(0, 0.23, 0.063)
+volume_db = -11.0
+unit_size = 1.0
+max_distance = 3.5

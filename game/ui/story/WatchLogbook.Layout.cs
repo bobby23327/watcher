@@ -9,10 +9,11 @@ internal partial class WatchLogbook
     private const int BodyGap = 28;
     private const int ScrollGutter = 14;
     private const int RowHeight = 60;
-    private const int TitleSize = 36;
-    private const int EntryTitleSize = 29;
-    private const int ReadingSize = 23;
-    private const int MetadataSize = 18;
+    private static readonly StringName TitleType = "SeaInkLogbookTitle";
+    private static readonly StringName EntryType = "SeaInkLogbookEntry";
+    private static readonly StringName ReadingType = "SeaInkLogbookBody";
+    private static readonly StringName MetadataType = "SeaInkLogbookMetadata";
+    private static readonly StringName TimeType = "SeaInkLogbookTime";
     private static readonly Color Paper = new("#d9d3c7");
     private static readonly Color Muted = new("#bdb9af");
     private static readonly Color Brass = new("#9e8354");
@@ -43,7 +44,7 @@ internal partial class WatchLogbook
     {
         var header = new HBoxContainer();
         page.AddChild(header);
-        var title = AddLabel(header, UiText.Label("UI_LOGBOOK"), TitleSize, Paper);
+        var title = AddLabel(header, "UI_LOGBOOK", TitleType, Paper);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _back = new Button
         {
@@ -65,7 +66,7 @@ internal partial class WatchLogbook
         _rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _rows.AddThemeConstantOverride("separation", 0);
         _index.AddChild(_rows);
-        _empty = AddLabel(_rows, UiText.Label("UI_LOGBOOK_EMPTY"), ReadingSize, Muted);
+        _empty = AddLabel(_rows, "UI_LOGBOOK_EMPTY", ReadingType, Muted);
         _empty.CustomMinimumSize = new(0, RowHeight);
     }
 
@@ -78,14 +79,13 @@ internal partial class WatchLogbook
         var article = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         article.AddThemeConstantOverride("separation", 16);
         _detail.AddChild(article);
-        _entryTitle = AddLabel(article, "", EntryTitleSize, Paper);
+        _entryTitle = AddLabel(article, "", EntryType, Paper);
         _entryTitle.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         var metadata = new HBoxContainer();
         metadata.AddThemeConstantOverride("separation", 22);
         article.AddChild(metadata);
-        _entrySource = AddLabel(metadata, "", MetadataSize, Brass);
-        _entryTime = AddLabel(metadata, "", MetadataSize, Muted);
-        _entryTime.ThemeTypeVariation = "SeaInkTelemetry";
+        _entrySource = AddLabel(metadata, "", MetadataType, Brass);
+        _entryTime = AddLabel(metadata, "", TimeType, Muted);
         BuildReading(article);
     }
 
@@ -94,7 +94,7 @@ internal partial class WatchLogbook
         _reading = new BoxContainer();
         _reading.AddThemeConstantOverride("separation", BodyGap);
         article.AddChild(_reading);
-        _entryBody = AddLabel(_reading, "", ReadingSize, Paper);
+        _entryBody = AddLabel(_reading, "", ReadingType, Paper);
         _entryBody.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _entryBody.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _entryBody.SizeFlagsVertical = SizeFlags.ShrinkBegin;
@@ -136,11 +136,11 @@ internal partial class WatchLogbook
         fields.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         fields.OffsetLeft = 18;
         fields.OffsetRight = -18;
-        var title = AddLabel(fields, entry.Title, ReadingSize, Paper);
+        var title = AddLabel(fields, entry.Title, ReadingType, Paper);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        AddLabel(fields, entry.Source, MetadataSize, Muted);
-        AddLabel(fields, entry.Time, MetadataSize, Muted).ThemeTypeVariation = "SeaInkTelemetry";
+        AddLabel(fields, entry.Source, MetadataType, Muted);
+        AddLabel(fields, entry.Time, TimeType, Muted);
     }
 
     private void FitPage()
@@ -172,10 +172,9 @@ internal partial class WatchLogbook
         return scroll;
     }
 
-    private static Label AddLabel(Control parent, string text, int size, Color color)
+    private static Label AddLabel(Control parent, string text, StringName variant, Color color)
     {
-        var label = new Label { Text = text, MouseFilter = MouseFilterEnum.Ignore };
-        label.AddThemeFontSizeOverride("font_size", size);
+        var label = new Label { Text = text, ThemeTypeVariation = variant, MouseFilter = MouseFilterEnum.Ignore };
         label.AddThemeColorOverride("font_color", color);
         parent.AddChild(label);
         return label;
