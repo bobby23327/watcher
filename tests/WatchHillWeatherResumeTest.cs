@@ -78,8 +78,8 @@ public partial class WatchHillWeatherResumeTest : WatchStartupTest
         byte[] payload = File.ReadAllBytes(path);
         var saved = Trace(reverseDuringTrace);
         if (betweenPresets)
-            Require(saved[0].Strength > OceanHillWeather.Target(4f, 0f) + 0.01f &&
-                saved[0].Strength < OceanHillWeather.Target(18f, 40f) - 0.01f, $"{label} must be mid-transition.");
+            Require(saved[0].Strength > RegionalSeaWeather.Target(4f, 0f) + 0.01f &&
+                saved[0].Strength < RegionalSeaWeather.Target(18f, 40f) - 0.01f, $"{label} must be mid-transition.");
         await ClosePatrol();
         File.WriteAllBytes(path, payload);
         await OpenFromStartup(waitForHome: false);

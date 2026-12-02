@@ -424,7 +424,8 @@ public partial class FftSea : Node
         if (CrossSeaPreview.Blend > 0) CrossSeaPreview.Publish(clock, _gains.X * _bandContributions.X, weather.Y);
     }
 
-    public float AdvanceField(double clock, float deltaSeconds, Vector2 weather, float stormScale, float deadCalmScale)
+    public float AdvanceField(double clock, float deltaSeconds, Vector2 weather, float stormScale, float deadCalmScale,
+        float regionalStormSwellWeight = 0f)
     {
         ValidateUpdate(clock, weather);
         if (!(float.IsFinite(deltaSeconds) && deltaSeconds >= 0.0f))
@@ -433,6 +434,8 @@ public partial class FftSea : Node
             throw new ArgumentOutOfRangeException(nameof(stormScale));
         if (!(float.IsFinite(deadCalmScale) && deadCalmScale >= 0.0f))
             throw new ArgumentOutOfRangeException(nameof(deadCalmScale));
+        if (!float.IsFinite(regionalStormSwellWeight) || regionalStormSwellWeight is < 0f or > 1f)
+            throw new ArgumentOutOfRangeException(nameof(regionalStormSwellWeight));
         ShoreSamplingVersion++;
         _liveWind = _windSpeed.HasValue;
         // Anomalous frames contain only the flattened wind shape. Restore the ordinary mixture before raising its metre gains.
@@ -440,7 +443,7 @@ public partial class FftSea : Node
         bool discardForecast = weather.Y >= 1f && _previousCalm < 1f || _absoluteSwell.HasValue && _previousCalm >= 1f;
         AdvanceIncomingSwell(deltaSeconds, weather.Y);
         UpdateWeatherHistory(clock, deltaSeconds, weather, stormScale);
-        _gains = SurfaceRms(stormScale).Lerp(FairRmsM * deadCalmScale, weather.Y);
+        _gains = SurfaceRms(stormScale, regionalStormSwellWeight).Lerp(FairRmsM * deadCalmScale, weather.Y);
         UpdateShortSwell(weather.Y, deltaSeconds);
         PublishAt(clock, discardForecast || resumeShortSwell);
         Events.Advance((float)clock, weather.Y);
@@ -474,10 +477,12 @@ public partial class FftSea : Node
         foreach (var history in _windHistories) history.Reset(_windHeading, 0f);
     }
 
-    private Vector2 SurfaceRms(float stormScale)
+    private Vector2 SurfaceRms(float stormScale, float regionalStormSwellWeight)
     {
         float scale = stormScale / NominalStormScale;
         float swell = _swell.RmsAt(0) * Mathf.Lerp(1f, scale, _spectralWeather.X);
+        if (swell > 0f && regionalStormSwellWeight > 0f)
+            swell = Mathf.Lerp(swell, Mathf.Max(swell, OffshoreSwellState.Storm.RmsMeters * scale), regionalStormSwellWeight);
         float windVariance = _liveWind ? _windVarianceM2 : WindVariance(_spectralWeather.Y, scale);
         return new(swell, Mathf.Sqrt(windVariance));
     }

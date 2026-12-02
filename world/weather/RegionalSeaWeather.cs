@@ -1,25 +1,30 @@
 using Godot;
 using System;
+using Watcher.Domain.Weather;
 
-internal sealed class OceanHillWeather
+internal sealed class RegionalSeaWeather
 {
-    private const float FullWindMetersPerSecond = 26f, FullRainMillimetersPerHour = 60f;
+    private const float DrivenRainWindMetersPerSecond = 26f, FullRainMillimetersPerHour = 60f;
     private const float CalmStrength = 0.28f, WindStrength = 0.49f, RainStrength = 0.03f, DrivenRainStrength = 0.20f;
+    private const float StrongDrySea = CalmStrength + WindStrength;
     private const float RiseSecondsToNinetyPercent = 12f, FallSecondsToNinetyPercent = 30f;
     private float _target = CalmStrength;
     private bool _hasRegionalReading;
     internal float Strength { get; private set; } = CalmStrength;
+    internal float StormSwellWeight => Mathf.SmoothStep(StrongDrySea, 1f, Strength);
 
     internal static float Target(float windMetersPerSecond, float rainMillimetersPerHour)
     {
-        if (!float.IsFinite(windMetersPerSecond) || windMetersPerSecond < 0f)
+        if (!float.IsFinite(windMetersPerSecond) || windMetersPerSecond is < 0f or > WindReading.MaximumSpeed)
             throw new ArgumentOutOfRangeException(nameof(windMetersPerSecond));
         if (!float.IsFinite(rainMillimetersPerHour) || rainMillimetersPerHour < 0f)
             throw new ArgumentOutOfRangeException(nameof(rainMillimetersPerHour));
-        float wind = Mathf.Min(windMetersPerSecond / FullWindMetersPerSecond, 1f);
+        float wind = Mathf.Min(windMetersPerSecond / DrivenRainWindMetersPerSecond, 1f);
         wind *= wind;
         float rain = Mathf.SmoothStep(0f, 1f, rainMillimetersPerHour / FullRainMillimetersPerHour);
-        return CalmStrength + WindStrength * wind + RainStrength * rain + DrivenRainStrength * wind * rain;
+        float sea = CalmStrength + WindStrength * wind + RainStrength * rain + DrivenRainStrength * wind * rain;
+        float extremeWind = Mathf.SmoothStep(DrivenRainWindMetersPerSecond, WindReading.MaximumSpeed, windMetersPerSecond);
+        return Mathf.Lerp(sea, 1f, extremeWind);
     }
 
     internal void SetRegionalReading(AirConditions air)

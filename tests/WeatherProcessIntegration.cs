@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Watcher.Domain.Weather;
 using SeaState = WatchStation.SeaState;
 
 public partial class WeatherProcessIntegration : AsyncSceneTest
@@ -22,6 +23,7 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         Require(_weather.ControlMode == WeatherControlMode.Automatic && _weather.CurrentStage != null,
             "The independent weather scene did not start its automatic process.");
         VerifyOffshoreSwellTarget();
+        VerifyMaximumWindSea();
         var landfall = LoadProcess("storm_landfall");
         VerifyLocalReplay(landfall);
         VerifyFormalWeatherResume(landfall);
@@ -80,6 +82,35 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
             "Stopping the local wind changed the offshore swell target.");
         _weather.ReplayPreview(WeatherPreset.SeaBreeze);
         Require(fft.TargetSwell == breeze, "Replaying the sea breeze did not restore its offshore swell target.");
+    }
+
+    private void VerifyMaximumWindSea()
+    {
+        const float SettleSeconds = 48f;
+        const float Tolerance = 0.001f;
+        var sea = _weather.Sea;
+        var fft = sea.GetNode<FftSea>("FFTSea");
+        sea._Process(SettleSeconds);
+        var authored = fft.TargetSwell;
+        var before = fft.RmsMeters;
+        float hillsBefore = sea.HillWeatherStrength;
+
+        _weather.Clock.SetRateMultiplier(0);
+        _weather.SetRainOverride(0f);
+        _weather.SetWindOverride(_weather.TargetConditions.WindFromDegrees, WindReading.MaximumSpeed);
+        sea._Process(1);
+        Require(sea.HillWeatherStrength == hillsBefore && fft.RmsMeters.IsEqualApprox(before),
+            "Changing wind while paused moved the sea amplitude.");
+
+        _weather.Clock.SetRateMultiplier(1);
+        sea._Process(SettleSeconds);
+        var after = fft.RmsMeters;
+        Require(_weather.CurrentWeather == SeaState.BlueHour && fft.TargetSwell == authored && _weather.Conditions.RainRate == 0f,
+            "A wind override changed the authored sea state, incoming sources, or rain.");
+        Require(sea.HillWeatherStrength >= 1f - Tolerance && after.Y > before.Y &&
+            Mathf.Abs(after.X - OffshoreSwellState.Storm.RmsMeters) <= Tolerance,
+            "Maximum dry wind did not bring the long swell and hills to full strength and grow the short-wave bands.");
+        GD.Print($"Dry maximum wind: swell {before.X:F3} → {after.X:F3} m RMS, wind waves {before.Y:F3} → {after.Y:F3} m RMS, hills {hillsBefore:F3} → {sea.HillWeatherStrength:F3}.");
     }
 
     private void VerifyLocalReplay(WeatherProcess storm)
