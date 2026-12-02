@@ -1,0 +1,17 @@
+config_version=5
+
+[application]
+config/name="watcher"
+run/main_scene="res://canvas_probe.tscn"
+config/features=PackedStringArray("4.7", "C#", "Forward Plus")
+
+[dotnet]
+project/assembly_name="watcher"
+
+[rendering]
+rendering_device/driver.windows="d3d12"
+viewport/hdr_2d=true
+
+[threading]
+worker_pool/max_threads.windows=4
+worker_pool/low_priority_thread_ratio.windows=0.75
