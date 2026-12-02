@@ -9,9 +9,12 @@ public partial class WaterlineView : CanvasLayer
     private const float NativeEntryMeters = 0.85f;
     private const float NativeExitMeters = 0.60f;
     private const float SecondsBeforeNative = 0.10f;
+    private const float PrepareAboveWaterMeters = 1.25f;
+    private const float CaptureStandbySeconds = 1f;
     private const float FogRefreshDistanceMeters = 1.0f;
     private const float FogRefreshAngleRadians = 0.10f;
     private const ulong FogRefreshMilliseconds = 250;
+    private static readonly Vector2I StandbySize = Vector2I.One * 2;
     private SubViewport _capture, _fullCapture, _activeCapture;
     private Camera3D _camera, _fullCamera;
     private FogHistoryCamera _fogHistory;
@@ -25,11 +28,11 @@ public partial class WaterlineView : CanvasLayer
     private Rid _waterEnvironment;
     private readonly Viewport3DSuspension _airDrawSuspension = new();
     private float _coveredSeconds;
+    private float _splitIdleSeconds, _fullIdleSeconds;
     private Transform3D _lastAirPose;
     private Projection _lastProjection;
     private Vector2I _lastResolution;
     private ulong _lastAirTime;
-    private bool _prepared;
 
     internal readonly record struct Contact(Vector4 Depths, float EyeDepth, bool CoversView);
     internal bool UsesSpectralFog => _optics != null;
@@ -45,7 +48,6 @@ public partial class WaterlineView : CanvasLayer
     {
         _sea = sea;
         _air = air;
-        _prepared = false;
         _capture = GetNode<SubViewport>("Capture");
         _camera = _capture.GetNode<Camera3D>("Camera");
         _fullCapture = GetNode<SubViewport>("FullCapture");
@@ -57,8 +59,6 @@ public partial class WaterlineView : CanvasLayer
         _optics = new UnderwaterOpticsEffect();
         _motes ??= new WaterMotes(this);
     }
-
-    internal bool NeedsPreparation(Camera3D eye) => !_prepared || _capture.Size != TargetSize(eye.GetViewport());
 
     internal void Prepare(Camera3D eye, Godot.Environment water, CoastalWaterOptics.Medium medium, float eyeDepth)
     {
@@ -81,6 +81,7 @@ public partial class WaterlineView : CanvasLayer
         else DrawVisibleAir(eye);
         _composite.SetShaderParameter("corner_depth_m", contact.Depths);
         ActivateCapture(capture);
+        UpdateCaptureResidency(!full, seconds);
     }
 
     private bool UseFullCapture(Contact contact, float seconds)
@@ -118,10 +119,35 @@ public partial class WaterlineView : CanvasLayer
         RefreshAirView(eye);
     }
 
-    internal void DrawAir(Camera3D eye)
+    internal bool DrawAir(Camera3D eye, float immersion, float seconds)
     {
         StopCapture();
         _sea.PublishSurfaceView(eye.GetCameraTransform().Origin, -Vector4.One);
+        bool nearSurface = immersion >= -PrepareAboveWaterMeters;
+        UpdateCaptureResidency(nearSurface, seconds);
+        return nearSurface && _capture.Size != TargetSize(eye.GetViewport());
+    }
+
+    private void UpdateCaptureResidency(bool keepSplit, float seconds)
+    {
+        RetireIdleCapture(_capture, keepSplit, ref _splitIdleSeconds, seconds);
+        RetireIdleCapture(_fullCapture, RendersFullResolution, ref _fullIdleSeconds, seconds);
+    }
+
+    private static void RetireIdleCapture(SubViewport viewport, bool keep, ref float idle, float seconds)
+    {
+        if (keep)
+        {
+            idle = 0;
+            return;
+        }
+        if (viewport.Size == StandbySize && viewport.PositionalShadowAtlasSize == 0) return;
+        idle += seconds;
+        if (idle < CaptureStandbySeconds) return;
+        // Disabling draws leaves the old attachments alive until the viewport is resized.
+        viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+        viewport.Size = StandbySize;
+        viewport.PositionalShadowAtlasSize = 0;
     }
 
     public void EndCapture()
@@ -181,19 +207,18 @@ public partial class WaterlineView : CanvasLayer
         var size = source.GetTexture().GetSize();
         float pixelScale = Mathf.Sqrt(CapturePixelBudget / (size.X * size.Y));
         float scale = Mathf.Min(pixelScale, CaptureScale * Mathf.Min(1f, source.Scaling3DScale));
-        return ((Vector2I)(size * scale).Floor()).Max(Vector2I.One * 2);
+        return ((Vector2I)(size * scale).Floor()).Max(StandbySize);
     }
 
     private void ConfigureCapture(SubViewport capture, Viewport source)
     {
         bool full = capture == _fullCapture;
-        var size = full ? ((Vector2I)(source.GetTexture().GetSize() * source.Scaling3DScale).Floor()).Max(Vector2I.One * 2)
+        var size = full ? ((Vector2I)(source.GetTexture().GetSize() * source.Scaling3DScale).Floor()).Max(StandbySize)
             : TargetSize(source);
         if (capture.Size != size) capture.Size = size;
         if (full && capture.Msaa3D != source.Msaa3D) capture.Msaa3D = source.Msaa3D;
         int shadows = Mathf.Min(source.PositionalShadowAtlasSize, MaxShadowAtlasSize);
         if (capture.PositionalShadowAtlasSize != shadows) capture.PositionalShadowAtlasSize = shadows;
-        if (!full) _prepared = true;
     }
 
     private void ConfigureWaterCamera(SubViewport capture, Camera3D camera, Camera3D eye, Godot.Environment water,

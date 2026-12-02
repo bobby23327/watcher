@@ -31,6 +31,7 @@ public partial class WetLensRender : AsyncSceneTest
         await CheckEntryBackground();
         await CheckExitSky();
         await CheckSplitViews();
+        await CheckCaptureReclamation();
         if (OS.GetCmdlineUserArgs().Contains("--capture"))
         {
             await CaptureSeaCrossing();
@@ -371,6 +372,41 @@ public partial class WetLensRender : AsyncSceneTest
             || full.RenderTargetUpdateMode != SubViewport.UpdateMode.Always
             || capture.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled || capture.Size != size)
             throw new InvalidOperationException("A stable dive must render at the configured 3D resolution with the capped target parked.");
+    }
+
+    private async Task CheckCaptureReclamation()
+    {
+        const float DryHeight = 3f;
+        const float DiveDepth = 1.3f;
+        const double Step = 1d / 60d;
+        const double IdleSeconds = 2d;
+        var original = _eye.GlobalTransform;
+        var split = _water.GetNode<WaterlineView>("WaterlineView");
+        var capped = split.GetNode<SubViewport>("Capture");
+        var native = split.GetNode<SubViewport>("FullCapture");
+        PlaceAtDepth(DiveDepth);
+        _water._Process(Step);
+        await CheckNativeDive();
+        PlaceAtDepth(-DryHeight);
+        _water._Process(IdleSeconds);
+        RequireReleased(capped);
+        RequireReleased(native);
+        _water._Process(Step);
+        RequireReleased(capped);
+        PlaceAtDepth(DiveDepth);
+        _water._Process(Step);
+        await CheckFirstWetFrame("plunge after capture reclamation");
+        await CheckNativeDive();
+        RestoreCamera(original);
+    }
+
+    private static void RequireReleased(SubViewport capture)
+    {
+        var minimumViewportSize = new Vector2I(2, 2);
+        if (capture.Size != minimumViewportSize || capture.PositionalShadowAtlasSize != 0 ||
+            capture.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled)
+            throw new InvalidOperationException($"Idle water viewport {capture.Name} retained {capture.Size}, " +
+                $"shadow atlas {capture.PositionalShadowAtlasSize}, mode {capture.RenderTargetUpdateMode}.");
     }
 
     private async Task CheckFirstSkyFrame(string stage, bool savePreview = false)

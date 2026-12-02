@@ -72,7 +72,16 @@ Windows 配对采集可用 `-ObserveGpu` 同步记录其他 Godot 进程的 GPU 
 
 Windows Release 的巡视与港湾回望可用 `voyage-replay budget-10ms walk probe look-ashore home-only audit`。回放固定 1080p、太阳时 15:00，运行正式巡视出生点的步行和驾驶位机位。追加 `squall` 进入暴雨。`scale-75-only` 单独测 75% 3D 比例，保留其他画质设置。`quick-75` 在相同比例下关闭 MSAA，使用半分辨率岸涌、低太阳软阴影和 32×32 雾网格。回放汇总包含超过 10 ms 的帧数，逐帧 CSV 另有渲染提交包络、根视口 CPU 和管线累计计数。[航行回放与导出](voyage.md#release-性能复测与回放参数)
 
+### Windows 启动内存门禁
+
+Windows 游戏进程使用 8 个 Godot 工作线程，低优先级并发上限为 4，限制站点装配期间同时运行的着色器与渲染管线编译。正式入口的 1080p 门禁使用默认画质和独立存档，覆盖首绘、步行与登船、塔身、宿舍、仪器和沿岸植被接入，再采集 120 帧。进程物理工作集峰值上限为 3,000,000,000 字节。日志同时记录峰值私有提交与 Godot 渲染内存观测值。[引擎工作线程配置](../../project.godot) · [正式入口门禁](../../tests/StartupControlTiming.cs)
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --windowed --resolution 1920x1080 --disable-vsync --audio-driver Dummy --script res://tests/StartupControlTiming.cs '--' --stream-check --memory-budget
+```
+
 ### 外海涌浪域回放
+
 
 从 worktree 根目录运行 [外海涌浪回放脚本](../../tests/run_offshore_swell_replay.ps1)。默认用原生 1080p、Forward+ D3D12，分别采集灯塔铁廊和工作艇驾驶位下的海风与无风海况。每次指定新的输出目录。
 

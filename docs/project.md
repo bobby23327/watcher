@@ -4,7 +4,7 @@
 | --- | --- |
 | 工程名与图标 | `watcher`，应用图标 [icon.svg](../icon.svg)。 |
 | Godot / .NET | Godot 4.7.2 .NET，目标框架 `net8.0`，程序集 `watcher`。[C# 工程](../watcher.csproj) · [C# 脚本迁移记录](tasks/csharp-migration.md) |
-| 渲染与物理 | Forward+，Windows 默认渲染驱动 `d3d12`，3D 物理使用 `Jolt Physics`。 |
+| 渲染与物理 | Forward+，Windows 默认渲染驱动 `d3d12`，3D 物理使用 `Jolt Physics`。Windows 游戏进程使用 8 个 Godot 工作线程，低优先级任务并发上限为 4。 |
 | 视口与窗口 | 工程根视口基准 1,440 × 810，窗口覆盖 1,280 × 720，拉伸模式 `canvas_items`、比例策略 `expand`。窗口尺寸和 3D 渲染比例决定实际内部尺寸。 |
 | 抗锯齿、阴影与 HDR | 3D MSAA 2×，GI 半分辨率，方向阴影 Soft Ultra；开启 HDR 2D，并向系统请求窗口 HDR。 |
 
