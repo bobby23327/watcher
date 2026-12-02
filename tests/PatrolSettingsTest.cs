@@ -2,6 +2,8 @@ using Godot;
 using System;
 using System.IO;
 using System.Threading.Tasks;
+using SolarShadowMode = MaritimeLight.SolarShadowMode;
+using ShadowFilter = Godot.RenderingServer.ShadowQuality;
 
 public partial class PatrolSettingsTest : AsyncSceneTest
 {
@@ -47,6 +49,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         CheckAudioCancel(configPath);
         CheckAccessibilityCancel(configPath);
         CheckControlsCancel(configPath);
+        CheckSunShadowSaveAndReload(configPath);
         SeedOtherCategory(configPath);
         CheckReload(configPath, original, original, Surf.SprayResolution.Full);
         float saved = SaveWithEscape(configPath);
@@ -270,6 +273,61 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         Require(_panel.Shore.Resolution == resolution, "Changing spray resolution did not update the patrol view.");
     }
 
+    private void SelectPerformanceShadows()
+    {
+        var shadows = Quality.GetNode<SettingsChoice>("%SunShadows");
+        var next = shadows.GetNode<Button>("Next");
+        int remaining = shadows.OptionCount - 1 - shadows.SelectedIndex;
+        for (int step = 0; step < remaining; step++) next.EmitSignal(BaseButton.SignalName.Pressed);
+        Require(shadows.GetNode<Label>("Value").Text == "性能（固定半径）", "The shadow selector lost its localized performance option.");
+        CheckSunShadows(SolarShadowMode.FixedRadius, ShadowFilter.SoftHigh, (0f, 2f));
+    }
+
+    private (float Angle, float Blur) SunShadowParameters
+    {
+        get
+        {
+            var sun = _game.Station.Ocean.Atmosphere.Sun;
+            return (sun.LightAngularDistance, sun.ShadowBlur);
+        }
+    }
+
+    private void CheckSunShadows(SolarShadowMode mode, ShadowFilter filter, (float Angle, float Blur) parameters)
+    {
+        var active = Quality.Current();
+        Require(active.SunShadowMode == mode && active.SunShadows == filter &&
+            SunShadowParameters == parameters, $"The live station sun did not use {mode} and {filter}.");
+    }
+
+    private void CheckSunShadowSaveAndReload(string path)
+    {
+        var authored = SunShadowParameters;
+        var original = Quality.Current();
+        using var legacy = new ConfigFile();
+        legacy.SetValue("quality", "sun_shadow_filter", (int)original.SunShadows);
+        OpenQualityPage();
+        SelectPerformanceShadows();
+        _panel.SaveAndClose();
+        CheckBackAtMenu();
+        Quality.Apply(legacy);
+        CheckSunShadows(SolarShadowMode.Authored, original.SunShadows, authored);
+        var fresh = CreateSettings(path);
+        try
+        {
+            CheckSunShadows(SolarShadowMode.FixedRadius, ShadowFilter.SoftHigh, (0f, 2f));
+            OpenQualityPage();
+            SelectPerformanceShadows();
+            _panel.Cancel();
+            CheckBackAtMenu();
+        }
+        finally
+        {
+            fresh.Free();
+            Quality.Apply(legacy);
+            File.Delete(path);
+        }
+    }
+
     private void ChangeBeam(LighthouseBeacon.BeamQuality quality, int option)
     {
         var control = Quality.GetNode<SettingsChoice>("%OffshoreBeam");
@@ -280,6 +338,8 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     private async Task CheckCancel(string path, float original)
     {
         var playerPose = _game.Player.Lens.GlobalTransform;
+        var authoredShadows = SunShadowParameters;
+        var originalFilter = Quality.Current().SunShadows;
         int originalFps = Engine.MaxFps;
         var originalMsaa = Root.Msaa3D;
         OpenQualityPage();
@@ -287,6 +347,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         ChangeBeam(LighthouseBeacon.BeamQuality.Off, 0);
         ChangeRenderScale();
         ChangeShoreSpray(Surf.SprayResolution.Half);
+        SelectPerformanceShadows();
         if (DisplayServer.GetName() != "headless")
             await CheckPreviewImage();
         _panel.GetNode<Button>("%Cancel").EmitSignal(BaseButton.SignalName.Pressed);
@@ -295,6 +356,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         Require(Engine.MaxFps == originalFps && Root.Msaa3D == originalMsaa, "Cancel lost changes from another tab.");
         Require(_panel.Shore.Resolution == Surf.SprayResolution.Full, "Cancel did not restore full-resolution spray.");
         Require(_panel.Beacon.OffshoreQuality == LighthouseBeacon.BeamQuality.High, "Cancel did not restore the far beam.");
+        CheckSunShadows(SolarShadowMode.Authored, originalFilter, authoredShadows);
         Require(!File.Exists(path), "Cancel wrote the discarded edits to disk.");
         Require(_game.Player.Lens.GlobalTransform.IsEqualApprox(playerPose), "Previewing moved the player's camera.");
     }
@@ -569,6 +631,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         settings.ConfigPath = path;
         settings.Shore = _panel.Shore;
         settings.Beacon = _panel.Beacon;
+        settings.Station = _panel.Station;
         Root.AddChild(settings);
         return settings;
     }

@@ -1,14 +1,20 @@
 using Godot;
+using System;
 using System.IO;
 using ShadowFilter = Godot.RenderingServer.ShadowQuality;
 using OcclusionQuality = Godot.RenderingServer.EnvironmentSsaoQuality;
+using SolarShadowMode = MaritimeLight.SolarShadowMode;
 
 internal readonly record struct RenderQuality(
     float Scale, Viewport.Msaa Msaa, ShadowFilter SunShadows, OcclusionQuality Occlusion, Vector2I Fog,
-    Surf.SprayResolution ShoreSpray, LighthouseBeacon.BeamQuality Offshore)
+    Surf.SprayResolution ShoreSpray, LighthouseBeacon.BeamQuality Offshore,
+    SolarShadowMode SunShadowMode = SolarShadowMode.Authored)
 {
     private const string Section = "quality";
     private const string ShoreSprayKey = "shore_spray_resolution";
+    private const string SunShadowModeKey = "sun_shadow_mode";
+    private const string SunShadowFilterKey = "sun_shadow_filter";
+    internal const ShadowFilter FixedRadiusFilter = ShadowFilter.SoftHigh;
     private const string SsaoSettings = "rendering/environment/ssao/";
     private const string FogSettings = "rendering/environment/volumetric_fog/";
     private const float MinRenderScale = 0.1f, MaxRenderScale = 2f;
@@ -18,31 +24,50 @@ internal readonly record struct RenderQuality(
     private static OcclusionQuality _occlusion = (OcclusionQuality)(int)Setting(SsaoSettings + "quality");
     private static Vector2I _fog = new((int)Setting(FogSettings + "volume_size"), (int)Setting(FogSettings + "volume_depth"));
 
-    internal static RenderQuality Current(Viewport view, Surf surf, LighthouseSignal beacon) =>
-        new(view.Scaling3DScale, view.Msaa3D, _sun, _occlusion, _fog, surf.Resolution, beacon.Quality);
+    internal static RenderQuality Current(Viewport view, Surf surf, LighthouseSignal beacon, MaritimeLight lighting = null) =>
+        new(view.Scaling3DScale, view.Msaa3D, _sun, _occlusion, _fog, surf.Resolution, beacon.Quality,
+            lighting?.SunShadowMode ?? SolarShadowMode.Authored);
 
     internal RenderQuality Read(ConfigFile state)
     {
         var quality = new RenderQuality(
             (float)ReadValue(state, "render_scale", Scale),
             (Viewport.Msaa)(long)ReadValue(state, "msaa", (int)Msaa),
-            (ShadowFilter)(long)ReadValue(state, "sun_shadow_filter", (int)SunShadows),
+            ReadSunShadowFilter(state),
             (OcclusionQuality)(long)ReadValue(state, "ssao_quality", (int)Occlusion),
             (Vector2I)ReadValue(state, "fog_volume", Fog),
-            ReadShoreSpray(state), (LighthouseBeacon.BeamQuality)(long)ReadValue(state, "offshore_beam", (int)Offshore));
-        if (!System.Enum.IsDefined(quality.Offshore))
+            ReadShoreSpray(state), (LighthouseBeacon.BeamQuality)(long)ReadValue(state, "offshore_beam", (int)Offshore),
+            ReadSunShadowMode(state));
+        if (!Enum.IsDefined(quality.Offshore))
             throw new InvalidDataException($"Unsupported offshore beam quality: {quality.Offshore}.");
         if (!float.IsFinite(quality.Scale) || quality.Scale < MinRenderScale || quality.Scale > MaxRenderScale)
             throw new InvalidDataException($"3D render scale outside [{MinRenderScale}, {MaxRenderScale}]: {quality.Scale}");
         if (quality.Msaa is < Viewport.Msaa.Disabled or >= Viewport.Msaa.Max)
             throw new InvalidDataException($"Unsupported MSAA level: {quality.Msaa}");
-        if (quality.SunShadows is < ShadowFilter.Hard or >= ShadowFilter.Max)
-            throw new InvalidDataException($"Unsupported sun shadow filter: {quality.SunShadows}");
         if (quality.Occlusion is < OcclusionQuality.VeryLow or > OcclusionQuality.Ultra)
             throw new InvalidDataException($"Unsupported SSAO quality: {quality.Occlusion}");
         if (quality.Fog.X is < MinFogDimension or > MaxFogDimension || quality.Fog.Y is < MinFogDimension or > MaxFogDimension)
             throw new InvalidDataException($"Unsupported volumetric fog grid: {quality.Fog}");
         return quality;
+    }
+
+    private ShadowFilter ReadSunShadowFilter(ConfigFile state)
+    {
+        long value = (long)ReadValue(state, SunShadowFilterKey, (int)SunShadows);
+        if (value is < (long)ShadowFilter.Hard or >= (long)ShadowFilter.Max)
+            throw new InvalidDataException($"Unsupported sun shadow filter: {value}.");
+        return (ShadowFilter)value;
+    }
+
+    private static SolarShadowMode ReadSunShadowMode(ConfigFile state)
+    {
+        long value = (long)ReadValue(state, SunShadowModeKey, (int)SolarShadowMode.Authored);
+        return value switch
+        {
+            (long)SolarShadowMode.Authored => SolarShadowMode.Authored,
+            (long)SolarShadowMode.FixedRadius => SolarShadowMode.FixedRadius,
+            _ => throw new InvalidDataException($"Unsupported sun shadow mode: {value}.")
+        };
     }
 
     private static Surf.SprayResolution ReadShoreSpray(ConfigFile state)
@@ -68,21 +93,30 @@ internal readonly record struct RenderQuality(
     {
         state.SetValue(Section, "render_scale", Scale);
         state.SetValue(Section, "msaa", (int)Msaa);
-        state.SetValue(Section, "sun_shadow_filter", (int)SunShadows);
+        state.SetValue(Section, SunShadowFilterKey, (int)SunShadows);
+        state.SetValue(Section, SunShadowModeKey, (int)SunShadowMode);
         state.SetValue(Section, "ssao_quality", (int)Occlusion);
         state.SetValue(Section, "fog_volume", Fog);
         state.SetValue(Section, ShoreSprayKey, (int)ShoreSpray);
         state.SetValue(Section, "offshore_beam", (int)Offshore);
     }
 
-    internal void Apply(Viewport view, Surf surf, LighthouseSignal beacon)
+    internal void Apply(Viewport view, Surf surf, LighthouseSignal beacon, MaritimeLight lighting = null)
     {
+        var filter = SunShadowMode switch
+        {
+            SolarShadowMode.Authored => SunShadows,
+            SolarShadowMode.FixedRadius when lighting != null => FixedRadiusFilter,
+            SolarShadowMode.FixedRadius => throw new InvalidOperationException("Fixed radius shadows require a station sun."),
+            _ => throw new ArgumentOutOfRangeException(nameof(SunShadowMode), SunShadowMode, null)
+        };
+        lighting?.SetSolarShadowMode(SunShadowMode);
         if (view.Scaling3DScale != Scale) view.Scaling3DScale = Scale;
         if (view.Msaa3D != Msaa) view.Msaa3D = Msaa;
-        if (_sun != SunShadows) RenderingServer.DirectionalSoftShadowFilterSetQuality(SunShadows);
+        if (_sun != filter) RenderingServer.DirectionalSoftShadowFilterSetQuality(filter);
         if (_occlusion != Occlusion) ApplyOcclusion(Occlusion);
         if (_fog != Fog) RenderingServer.EnvironmentSetVolumetricFogVolumeSize(Fog.X, Fog.Y);
-        (_sun, _occlusion, _fog) = (SunShadows, Occlusion, Fog);
+        (_sun, _occlusion, _fog) = (filter, Occlusion, Fog);
         if (surf.Resolution != ShoreSpray) surf.Resolution = ShoreSpray;
         beacon.Quality = Offshore;
     }

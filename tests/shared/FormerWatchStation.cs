@@ -17,6 +17,7 @@ internal static class FormerWatchStation
         visit.SuspendOnFocusLoss = false;
         visit.GetNode<Marker3D>("PlayerStart").Position = station.GetNode<Marker3D>(Landing).Position;
         var settings = visit.GetNode<SettingsPanel>("SettingsPanel");
+        settings.Station = station;
         settings.Shore = station.GetNode<Surf>("Weather/Sea/Surf");
         settings.Beacon = station.GetNode<LighthouseBeacon>("LighthouseSite/Lighthouse/Beacon");
         return visit;

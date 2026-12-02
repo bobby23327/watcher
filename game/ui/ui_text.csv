@@ -67,6 +67,7 @@ UI_SETTINGS_FOG,体积雾精度
 UI_SETTINGS_SPRAY,浪花分辨率
 UI_SETTINGS_BEAM,灯塔远光
 UI_SETTINGS_HARD_SHADOWS,硬阴影
+UI_SETTINGS_SHADOW_PERFORMANCE,性能（固定半径）
 UI_SETTINGS_VERY_LOW,极低
 UI_SETTINGS_LOW,低
 UI_SETTINGS_MEDIUM,中
@@ -96,7 +97,7 @@ UI_SETTINGS_STEP_NEXT,下一项
 UI_SETTINGS_CHOICE_CONTEXT,{0}，{1}
 UI_SETTINGS_RENDER_SCALE_HELP,调整三维画面的内部像素数量。100% 对应原生分辨率。
 UI_SETTINGS_MSAA_HELP,提高 MSAA 采样数可以让栏杆、灯塔等模型的轮廓更平滑。
-UI_SETTINGS_SUN_SHADOWS_HELP,提高采样质量可减轻日光阴影边缘的颗粒感。
+UI_SETTINGS_SUN_SHADOWS_HELP,性能档使用固定半径滤波，减轻太阳移动时的边缘跳动。其他档位调整阴影采样质量。
 UI_SETTINGS_OCCLUSION_HELP,调整岩缝、墙角等接触处的屏幕空间遮蔽采样质量。
 UI_SETTINGS_FOG_HELP,提高雾体网格分辨率可以保留更多灯束和局部雾的细节。
 UI_SETTINGS_SPRAY_HELP,调整岸边浪花和工作艇大水束。半分辨率按场景深度合成，船边接触和细水珠保持清晰。

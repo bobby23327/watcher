@@ -53,10 +53,24 @@ public partial class SettingsPanel : CanvasLayer
         BindPages();
         _preview = GetNode<LighthousePreview>("%PreviewViewport");
         _quality.BindShore(Shore);
+        if (IsInstanceValid(Station) && !Station.IsNodeReady())
+            NodeSignal.Connect(Station, Node.SignalName.Ready, this, MethodName.InitializeSettings);
+        else InitializeSettings();
+    }
+
+    private void InitializeSettings()
+    {
+        DisconnectStationReady();
         BindLighting();
         using var saved = LoadConfig();
         if (saved.GetSections().Length > 0)
             Apply(saved);
+    }
+
+    private void DisconnectStationReady()
+    {
+        if (IsInstanceValid(Station))
+            NodeSignal.Disconnect(Station, Node.SignalName.Ready, this, MethodName.InitializeSettings);
     }
 
     private void BindLayout()
@@ -164,6 +178,9 @@ public partial class SettingsPanel : CanvasLayer
 
     private void BindLighting()
     {
+        if (IsInstanceValid(Station))
+            _quality.BindSolarLight(Station.Ocean?.Atmosphere ??
+                throw new InvalidOperationException("The settings need the station's ready sun."));
         if (IsInstanceValid(Beacon))
         {
             _quality.BindBeacon(Beacon.Signal);
@@ -180,6 +197,7 @@ public partial class SettingsPanel : CanvasLayer
     public override void _ExitTree()
     {
         _sceneDrawSuspension.Resume();
+        DisconnectStationReady();
         if (IsInstanceValid(Station)) Station.SummitLoaded -= BindStationBeacon;
         if (IsInstanceValid(_window))
         {
