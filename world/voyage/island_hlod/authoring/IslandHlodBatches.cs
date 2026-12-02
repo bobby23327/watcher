@@ -1,0 +1,91 @@
+#if TOOLS
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+internal readonly record struct IslandHlodCell(IslandHlodPart Part, Vector2I Index)
+{
+    internal string Label => Part == IslandHlodPart.Marker ? "PassiveLamp" : $"{Part}_{Index.X}_{Index.Y}";
+}
+
+internal sealed class IslandHlodBatches(IslandHlodTier tier)
+{
+    private const float FarCellMeters = 128f;
+    private const float MidCellMeters = 64f;
+    private readonly Dictionary<IslandHlodCell, IslandHlodBatch> _cells = [];
+
+    internal int InputTriangles { get; private set; }
+    internal float LodErrorMeters { get; private set; }
+    internal float FeatureErrorMeters { get; private set; }
+    internal IEnumerable<KeyValuePair<IslandHlodCell, IslandHlodBatch>> Ordered =>
+        _cells.OrderBy(cell => cell.Key.Part).ThenBy(cell => cell.Key.Index.X).ThenBy(cell => cell.Key.Index.Y);
+
+    internal void Add(IslandHlodSurface surface, IslandHlodGeometry geometry)
+    {
+        var vertices = geometry.Vertices;
+        var triangles = geometry.Triangles;
+        var remaps = new Dictionary<IslandHlodCell, Dictionary<int, int>>();
+        for (int start = 0; start < triangles.Length; start += 3)
+        {
+            var center = (vertices[triangles[start]].Position + vertices[triangles[start + 1]].Position
+                + vertices[triangles[start + 2]].Position) / 3f;
+            var cell = Cell(surface.Part, center);
+            if (!_cells.TryGetValue(cell, out var batch))
+                _cells.Add(cell, batch = new IslandHlodBatch());
+            if (!remaps.TryGetValue(cell, out var remap))
+                remaps.Add(cell, remap = []);
+            batch.Add(vertices, triangles.AsSpan(start, 3), remap);
+        }
+        if (surface.Part is IslandHlodPart.Marker or IslandHlodPart.Reflection) return;
+        InputTriangles += geometry.SourceTriangles.Length / 3;
+        LodErrorMeters = Math.Max(LodErrorMeters, geometry.LodErrorMeters);
+    }
+
+    internal void RecordOmittedFender(IslandHlodSurface surface)
+    {
+        using var arrays = surface.Arrays;
+        var heights = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array()
+            .Select(position => (surface.Transform * position).Y).ToArray();
+        const float MeanWaterline = 0f;
+        FeatureErrorMeters = Math.Max(FeatureErrorMeters, heights.Max() - Math.Max(MeanWaterline, heights.Min()));
+    }
+
+    private IslandHlodCell Cell(IslandHlodPart part, Vector3 position)
+    {
+        if (part is IslandHlodPart.Reflection or IslandHlodPart.Marker) return new(part, Vector2I.Zero);
+        float meters = tier == IslandHlodTier.Far ? FarCellMeters : MidCellMeters;
+        return new(part, new Vector2I(Mathf.FloorToInt(position.X / meters), Mathf.FloorToInt(position.Z / meters)));
+    }
+}
+
+internal sealed class IslandHlodBatch
+{
+    private readonly List<IslandHlodVertex> _vertices = [];
+    private readonly List<int> _indices = [];
+
+    internal void Add(IslandHlodVertex[] vertices, Span<int> triangle, Dictionary<int, int> remap)
+    {
+        foreach (int vertex in triangle)
+        {
+            if (!remap.TryGetValue(vertex, out int mapped))
+            {
+                mapped = _vertices.Count;
+                remap.Add(vertex, mapped);
+                _vertices.Add(vertices[vertex]);
+            }
+            _indices.Add(mapped);
+        }
+    }
+
+    internal ArrayMesh CreateMesh()
+    {
+        using var arrays = IslandHlodGeometry.Pack(_vertices, _indices.ToArray());
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        if (mesh.GetSurfaceCount() != 1) throw new InvalidDataException("An HLOD batch must produce one surface.");
+        return mesh;
+    }
+}
+#endif
