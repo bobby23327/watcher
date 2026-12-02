@@ -104,7 +104,7 @@ func open_patrol(scene: PackedScene) -> Error:
 	patrol.set("StreamStationRegions", true)
 	if opening_audit:
 		patrol.set("SuspendOnFocusLoss", false)
-	status_label.text = "正在准备灯塔画面…"
+	status_label.text = "正在准备巡视画面…"
 	opening_cover.reparent(patrol)
 	var error := get_tree().change_scene_to_node(patrol)
 	if error != OK:
