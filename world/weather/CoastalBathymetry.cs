@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Runtime.InteropServices;
 
 public sealed class CoastalBathymetry
 {
@@ -11,6 +12,7 @@ public sealed class CoastalBathymetry
 
     private const int ChannelCount = 4;
     private const int RiseChannel = 2;
+    private const int ElevationChannel = 3;
     private readonly byte[] _survey;
     private readonly byte[] _shoreDistances;
     public ImageTexture Texture { get; }
@@ -29,15 +31,53 @@ public sealed class CoastalBathymetry
         grid.Validate();
         if (image.GetSize() != grid.Size || image.GetFormat() != Image.Format.Rgbah || shore.GetSize() != image.GetSize() || shore.GetFormat() != Image.Format.Rh)
             throw new ArgumentException("The sounding and distance images must use the same grid with RGBAh and Rh formats.", nameof(definition));
+        float blendMeters = definition.OffshoreElevationBlendMeters;
+        if (!float.IsFinite(blendMeters) || blendMeters < 0f || (blendMeters > 0f && image.HasMipmaps()))
+            throw new ArgumentException("Offshore elevation blending requires a finite nonnegative width and soundings without mipmaps.", nameof(definition));
         CellMeters = grid.CellMeters;
-        _size = image.GetSize();
+        _size = grid.Size;
         Bounds = grid.Bounds;
         var span = Bounds.Size;
         GridMapping = new(1 / span.X, 1 / span.Y, -Bounds.Position.X / span.X, -Bounds.Position.Y / span.Y);
-        ShoreDistance = ImageTexture.CreateFromImage(shore);
         _shoreDistances = shore.GetData();
         _survey = image.GetData();
-        Texture = ImageTexture.CreateFromImage(image);
+        Texture = blendMeters > 0f ? CreateOffshoreBlendedTexture(blendMeters) : ImageTexture.CreateFromImage(image);
+        ShoreDistance = ImageTexture.CreateFromImage(shore);
+    }
+
+    private ImageTexture CreateOffshoreBlendedTexture(float blendMeters)
+    {
+        // The clamped border texels must match the offshore shader fallback without changing the surveyed bed used by CPU queries.
+        var renderData = (byte[])_survey.Clone();
+        var pixels = MemoryMarshal.Cast<byte, Half>(renderData);
+        int maxRings = (Math.Min(_size.X, _size.Y) + 1) / 2;
+        int rings = Mathf.CeilToInt(Mathf.Min(blendMeters / CellMeters, maxRings));
+        for (int ring = 0; ring < rings; ring++)
+            BlendElevationRing(pixels, ring, Mathf.SmoothStep(0f, blendMeters, ring * CellMeters));
+        using var image = Image.CreateFromData(_size.X, _size.Y, false, Image.Format.Rgbah, renderData);
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    private void BlendElevationRing(Span<Half> pixels, int ring, float surveyWeight)
+    {
+        int right = _size.X - 1 - ring, bottom = _size.Y - 1 - ring;
+        for (int x = ring; x <= right; x++)
+        {
+            BlendElevation(pixels, x, ring, surveyWeight);
+            if (bottom != ring) BlendElevation(pixels, x, bottom, surveyWeight);
+        }
+        for (int z = ring + 1; z < bottom; z++)
+        {
+            BlendElevation(pixels, ring, z, surveyWeight);
+            if (right != ring) BlendElevation(pixels, right, z, surveyWeight);
+        }
+    }
+
+    private void BlendElevation(Span<Half> pixels, int x, int z, float surveyWeight)
+    {
+        int elevation = (z * _size.X + x) * ChannelCount + ElevationChannel;
+        const float offshoreElevation = -OffshoreDepthM;
+        pixels[elevation] = (Half)Mathf.Lerp(offshoreElevation, (float)pixels[elevation], surveyWeight);
     }
 
     public static float ShoalingWeight(float depthM) => 1.0f - Mathf.SmoothStep(ShallowStartM, ShallowEndM, depthM);
@@ -79,7 +119,7 @@ public sealed class CoastalBathymetry
         int texel = (z * _size.X + x) * sizeof(ushort);
         int start = texel * ChannelCount;
         float distance = (float)BitConverter.ToHalf(_shoreDistances, texel);
-        float elevation = (float)BitConverter.ToHalf(_survey, start + 3 * sizeof(ushort));
+        float elevation = (float)BitConverter.ToHalf(_survey, start + ElevationChannel * sizeof(ushort));
         float rock = (float)BitConverter.ToHalf(_survey, start + sizeof(ushort));
         return new(distance, rise * RiseWeight(x, z) - elevation, rock);
     }

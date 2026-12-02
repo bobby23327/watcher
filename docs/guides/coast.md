@@ -29,6 +29,8 @@
 
 常规深水的片元按海图波形源坐标重采 FFT 快照。浪峰高度、曲率和挤压驱动白沫与薄峰透光，反射使用按像素过滤的谱坡度。片元将相邻视线投到局部水平面，并在掠视浪侧时根据波面坡度扩大像素覆盖范围。航行风浪与短风浪的反射坡度按快照的坡度方向和两个覆盖轴过滤，低机位仍能看清横向的碎反光。长涌、最细风纹和白沫细纹按像素覆盖的长边过滤，像素内无法分辨的坡度方差并入微表面粗糙度。冻结浪钟的 D3D12 回归在同一海图点比较连续帧亮度，分别检查网格跟随和镜头前后移动。[海面着色](../../world/weather/ocean.gdshader) · [坡度过滤](../../world/weather/offshore_fft_optics.gdshaderinc) · [浪缘亮度回归](../../tests/OceanSurfaceGridTest.Visibility.cs)
 
+WATCH 的渲染测深纹理在创建时将外缘 **14 米**内的海床高程平滑过渡到外海的 **48 米**深度。波浪深度、岩石比例、潮位权重和 CPU 测绘查询继续使用原始数据。海面每帧沿用同一张纹理和原有采样。[测深纹理](../../world/weather/CoastalBathymetry.cs) · [测深回归](../../tests/CoastalBathymetryTest.cs)
+
 普通零风保留长涌，以及来自多个方向的两条短涌。正式海谱的 `BackgroundShortSwellRmsMeters` 为 (0.048, 0.016) m，分别控制短浪与细浪的背景高度均方根，实际浪高还受各带贡献系数影响。局地风速从 0 增至 4 m/s 时，短涌能量连续转向风浪。方向响应的时间常数为起风 1.2 环境秒、落风 12 环境秒。较长的既有风浪转向后保留原有能量记忆，近谱峰按 19 环境秒衰减，较高波数可缩短至 7 秒。异常静海压低背景短涌。[静风交叉小浪与实景](../tasks/calm-cross-swell-and-foam.md) · [海谱配置](../../world/weather/processes/swell/four_band_sea.tres) · [风浪历史](../../world/weather/WindSeaHistory.cs)
 
 落水白沫写入覆盖岸区 256 m 见方的 192² HDR 双缓冲。浪钟推进的每个显示帧都沿水面质点的轨道位移与近岸流速回溯，并沿拉伸方向扩散。浓度下降时，粗细两层 Voronoi 泡壁以不同阈值断开，海水先从泡孔中露出，最后剩下零散的粗泡丝。浪钟冻结时保留同一张历史图。[泡沫输运](../../world/weather/foam_transport.gdshader) · [泡壁侵蚀](../../world/weather/shore_impact/coastal_swash.gdshaderinc)

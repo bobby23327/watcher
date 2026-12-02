@@ -12,6 +12,7 @@ public partial class CoastSurveyDefinition : Resource
     [Export] public Image ShoreDistance { get; set; }
     [Export] public Image RockWaterlines { get; set; }
     [Export] public CoastSurveyGrid Grid { get; set; }
+    [Export] public float OffshoreElevationBlendMeters { get; set; }
     [ExportGroup("Shoal circulation")]
     [Export] public Vector2 ShoalRadiiMeters { get; set; }
     [Export] public Vector2 EddyCenterMeters { get; set; }
