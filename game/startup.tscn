@@ -1,6 +1,36 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://game/startup.gd" id="loader"]
+[ext_resource type="Script" path="res://game/StartupSetup.cs" id="setup"]
+
+[sub_resource type="SystemFont" id="Font"]
+font_names = PackedStringArray("Microsoft YaHei UI", "Noto Sans CJK SC", "PingFang SC", "Arial")
+
+[sub_resource type="StyleBoxFlat" id="Card"]
+bg_color = Color(0.066, 0.099, 0.114, 1)
+border_width_top = 1
+border_color = Color(0.49, 0.42, 0.30, 1)
+
+[sub_resource type="StyleBoxFlat" id="Focus"]
+draw_center = false
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.96, 0.77, 0.50, 1)
+
+[sub_resource type="Theme" id="StartupTheme"]
+resource_local_to_scene = true
+default_font = SubResource("Font")
+default_font_size = 21
+Button/styles/focus = SubResource("Focus")
+CheckButton/styles/focus = SubResource("Focus")
+HSlider/styles/focus = SubResource("Focus")
+OptionButton/styles/focus = SubResource("Focus")
+PanelContainer/styles/panel = SubResource("Card")
+Label/colors/font_color = Color(0.91, 0.92, 0.87, 1)
+StartupTitle/base_type = &"Label"
+StartupTitle/font_sizes/font_size = 32
 
 [sub_resource type="StyleBoxFlat" id="Track"]
 bg_color = Color(0.14, 0.19, 0.21, 1)
@@ -15,6 +45,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 color = Color(0.045, 0.073, 0.085, 1)
+theme = SubResource("StartupTheme")
 script = ExtResource("loader")
 patrol_scene = "res://game/main.tscn"
 
@@ -27,15 +58,15 @@ grow_horizontal = 2
 grow_vertical = 2
 
 [node name="Loading" type="VBoxContainer" parent="Center"]
+unique_name_in_owner = true
 custom_minimum_size = Vector2(256, 0)
 layout_mode = 2
 theme_override_constants/separation = 16
 
 [node name="Title" type="Label" parent="Center/Loading"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.93, 0.93, 0.86, 1)
-theme_override_font_sizes/font_size = 32
-text = "灯塔守望"
+theme_type_variation = &"StartupTitle"
+text = "UI_STARTUP_TITLE"
 horizontal_alignment = 1
 
 [node name="Progress" type="ProgressBar" parent="Center/Loading"]
@@ -52,5 +83,138 @@ show_percentage = false
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.71, 0.77, 0.77, 1)
-text = "正在载入岛屿…"
+text = "UI_STARTUP_LOADING"
 horizontal_alignment = 1
+
+[node name="FirstRun" type="MarginContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 28
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 28
+script = ExtResource("setup")
+
+[node name="Scroll" type="ScrollContainer" parent="FirstRun"]
+layout_mode = 2
+follow_focus = true
+horizontal_scroll_mode = 0
+
+[node name="Center" type="CenterContainer" parent="FirstRun/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="Card" type="PanelContainer" parent="FirstRun/Scroll/Center"]
+custom_minimum_size = Vector2(510, 0)
+layout_mode = 2
+
+[node name="Padding" type="MarginContainer" parent="FirstRun/Scroll/Center/Card"]
+layout_mode = 2
+theme_override_constants/margin_left = 36
+theme_override_constants/margin_top = 30
+theme_override_constants/margin_right = 36
+theme_override_constants/margin_bottom = 30
+
+[node name="Options" type="VBoxContainer" parent="FirstRun/Scroll/Center/Card/Padding"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Heading" type="Label" parent="FirstRun/Scroll/Center/Card/Padding/Options"]
+layout_mode = 2
+theme_type_variation = &"StartupTitle"
+text = "UI_STARTUP_SETUP"
+
+[node name="LanguageRow" type="HBoxContainer" parent="FirstRun/Scroll/Center/Card/Padding/Options"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="LanguageLabel" type="Label" parent="FirstRun/Scroll/Center/Card/Padding/Options/LanguageRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "UI_SETTINGS_UI_LANGUAGE"
+
+[node name="Language" type="OptionButton" parent="FirstRun/Scroll/Center/Card/Padding/Options/LanguageRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(150, 44)
+layout_mode = 2
+focus_neighbor_bottom = NodePath("../../SoundCaptions")
+
+[node name="SoundCaptions" type="CheckButton" parent="FirstRun/Scroll/Center/Card/Padding/Options"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+focus_neighbor_top = NodePath("../LanguageRow/Language")
+focus_neighbor_bottom = NodePath("../ScaleRow/TextScale")
+text = "UI_STARTUP_SOUND_CAPTIONS"
+
+[node name="ScaleRow" type="HBoxContainer" parent="FirstRun/Scroll/Center/Card/Padding/Options"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="ScaleLabel" type="Label" parent="FirstRun/Scroll/Center/Card/Padding/Options/ScaleRow"]
+layout_mode = 2
+text = "UI_SETTINGS_TEXT_SIZE"
+
+[node name="TextScale" type="HSlider" parent="FirstRun/Scroll/Center/Card/Padding/Options/ScaleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 44)
+layout_mode = 2
+focus_neighbor_top = NodePath("../../SoundCaptions")
+focus_neighbor_bottom = NodePath("../../ReducedMotion")
+size_flags_horizontal = 3
+scrollable = false
+
+[node name="TextScaleValue" type="Label" parent="FirstRun/Scroll/Center/Card/Padding/Options/ScaleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(76, 0)
+layout_mode = 2
+horizontal_alignment = 2
+
+[node name="ReducedMotion" type="CheckButton" parent="FirstRun/Scroll/Center/Card/Padding/Options"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+focus_neighbor_top = NodePath("../ScaleRow/TextScale")
+focus_neighbor_bottom = NodePath("../Actions/Continue")
+text = "UI_SETTINGS_REDUCED_MOTION"
+
+[node name="Help" type="Label" parent="FirstRun/Scroll/Center/Card/Padding/Options"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.71, 0.77, 0.77, 1)
+text = "UI_STARTUP_SETUP_HELP"
+autowrap_mode = 3
+
+[node name="SaveFailure" type="Label" parent="FirstRun/Scroll/Center/Card/Padding/Options"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.76, 0.55, 1)
+text = "UI_STARTUP_SAVE_FAILED"
+autowrap_mode = 3
+
+[node name="Actions" type="HBoxContainer" parent="FirstRun/Scroll/Center/Card/Padding/Options"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Skip" type="Button" parent="FirstRun/Scroll/Center/Card/Padding/Options/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+focus_neighbor_top = NodePath("../../ReducedMotion")
+size_flags_horizontal = 3
+text = "UI_STARTUP_SKIP"
+
+[node name="Continue" type="Button" parent="FirstRun/Scroll/Center/Card/Padding/Options/Actions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+focus_neighbor_top = NodePath("../../ReducedMotion")
+size_flags_horizontal = 3
+text = "UI_STARTUP_CONTINUE"

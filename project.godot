@@ -220,7 +220,7 @@ common/physics_interpolation=true
 [internationalization]
 
 locale/fallback="zh_CN"
-locale/translations=PackedStringArray("res://game/ui/ui_text.zh_CN.translation")
+locale/translations=PackedStringArray("res://game/ui/ui_text.zh_CN.translation", "res://game/ui/ui_text.en.translation")
 
 [rendering]
 

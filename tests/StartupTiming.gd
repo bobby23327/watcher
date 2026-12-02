@@ -53,7 +53,7 @@ func measure() -> void:
 	scene_changed.connect(scene_ready)
 	process_frame.connect(patrol_process)
 	RenderingServer.frame_pre_draw.connect(patrol_render)
-	if change_scene_to_file(entry) != OK:
+	if open_entry() != OK:
 		fail("Cannot open %s." % entry)
 		return
 	await wait_for_patrol_draw()
@@ -70,6 +70,19 @@ func measure() -> void:
 	if trace_render: await measure_handoff_draws()
 	await release_patrol()
 	quit()
+
+func open_entry() -> Error:
+	if entry == PATROL:
+		return change_scene_to_file(entry)
+	var startup := load(entry) as PackedScene
+	if startup == null:
+		return ERR_CANT_OPEN
+	var scene := startup.instantiate()
+	scene.set_meta(&"skip_first_run_for_test", true)
+	var error := change_scene_to_node(scene)
+	if error != OK:
+		scene.free()
+	return error
 
 func measure_handoff_draws() -> void:
 	var previous := Time.get_ticks_msec()

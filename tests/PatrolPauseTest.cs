@@ -95,7 +95,9 @@ public partial class PatrolPauseTest : AsyncSceneTest
 
     private void IsolatePatrolFiles(Node node)
     {
-        if (node is Main main)
+        if (node is StartupSetup setup)
+            setup.GetParent().SetMeta(StartupSetup.BypassMetadata, true);
+        else if (node is Main main)
             main.VoyageSavePath = _savePath;
         else if (node is SettingsPanel settings)
             settings.ConfigPath = _settingsPath;

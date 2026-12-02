@@ -40,6 +40,7 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
 
     private void IsolateVoyage(Node node)
     {
+        if (node is StartupSetup setup) setup.GetParent().SetMeta(StartupSetup.BypassMetadata, true);
         if (node is not Main main) return;
         main.VoyageSavePath = SavePath;
         main.SuspendOnFocusLoss = false;
