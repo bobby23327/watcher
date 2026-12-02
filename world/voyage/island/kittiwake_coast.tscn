@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://world/voyage/island/kittiwake_near.glb" id="mesh"]
+[ext_resource type="Script" path="res://world/voyage/island/KittiwakeCoast.cs" id="coast"]
 
 [ext_resource type="PackedScene" path="res://world/ecology/kittiwake/dressing.scn" id="habitat"]
 
@@ -40,6 +41,7 @@ radius = 0.348
 size = Vector3(0.044, 2.22, 0.54)
 
 [node name="KittiwakeCoast" type="Node3D"]
+script = ExtResource("coast")
 
 [node name="JettySound" type="Marker3D" parent="."]
 position = Vector3(4.12, 0, -139)

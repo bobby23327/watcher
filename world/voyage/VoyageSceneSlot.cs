@@ -4,21 +4,29 @@ using System.IO;
 
 internal sealed class VoyageSceneSlot
 {
-    public enum Phase { Unloaded, Reading, Prepared, Staged, Installing, Installed, Failed }
+    public enum Phase { Unloaded, Reading, Prepared, Staged, Installing, AwaitingGraphics, Warming, Installed, Failed }
     public enum Layer { Near, Proxy }
+    public enum GraphicsPreparation { Immediate, Warmup }
 
     private readonly string _path;
     private readonly IslandVisualTier _visualTier;
     private PackedScene _packed;
     private Node3D _scene;
     private VoyageSceneAssembly _assembly;
+    private RegionalGraphicsWarmup _warmup;
+    private GraphicsPreparation _graphicsPreparation;
     private ulong _installedAt;
     public Phase State { get; private set; }
     public Layer Detail { get; }
     public string Failure { get; private set; } = "";
-    public bool Available => State == Phase.Installed && _scene.IsInsideTree() && Engine.GetPhysicsFrames() > _installedAt;
-    public bool HasScene => State is Phase.Staged or Phase.Installing or Phase.Installed;
+    public bool Available => State == Phase.Installed && CollisionAvailable;
+    public bool CollisionAvailable => (State is Phase.AwaitingGraphics or Phase.Warming or Phase.Installed) &&
+        _scene.IsInsideTree() && Engine.GetPhysicsFrames() > _installedAt;
+    public bool HasScene => State is Phase.Staged or Phase.Installing or Phase.AwaitingGraphics or Phase.Warming or Phase.Installed;
     public bool HasAsset => State == Phase.Prepared || HasScene;
+    public bool CanInstall => State is Phase.Prepared or Phase.Staged or Phase.Installing or Phase.AwaitingGraphics ||
+        State == Phase.Warming && (_warmup.CanAdvance || _warmup.IsComplete);
+    public bool Presented => State == Phase.Installed && _scene.Visible;
     public bool WantsRead { get; set; }
     public bool WantsEntry { get; set; }
     public float Priority { get; set; }
@@ -68,7 +76,7 @@ internal sealed class VoyageSceneSlot
         State = Phase.Prepared;
     }
 
-    public void Stage(Vector2 origin)
+    public void Stage(Vector2 origin, GraphicsPreparation graphicsPreparation = GraphicsPreparation.Immediate)
     {
         RequireState(Phase.Prepared);
         var node = _packed.Instantiate();
@@ -80,6 +88,7 @@ internal sealed class VoyageSceneSlot
         }
         if (Detail == Layer.Proxy) DisableProxyShadows(scene);
         _scene = scene;
+        _graphicsPreparation = graphicsPreparation;
         State = Phase.Staged;
         Rebase(origin);
         try
@@ -104,22 +113,43 @@ internal sealed class VoyageSceneSlot
 
     public void InstallStep(Node3D parent)
     {
+        if (State is Phase.AwaitingGraphics or Phase.Warming)
+        {
+            PrepareGraphics(parent);
+            return;
+        }
+        if (!MountNext(parent)) return;
+        _installedAt = Engine.GetPhysicsFrames();
+        State = _graphicsPreparation == GraphicsPreparation.Warmup ? Phase.AwaitingGraphics : Phase.Installed;
+    }
+
+    private bool MountNext(Node3D parent)
+    {
         if (State == Phase.Staged)
         {
-            _scene.Visible = _assembly == null && Show;
+            _scene.Hide();
             parent.AddChild(_scene);
             State = Phase.Installing;
-            if (_assembly != null) return;
+            return _assembly == null;
         }
-        else
+        RequireState(Phase.Installing);
+        if (!_assembly.AttachNext()) return false;
+        _assembly = null;
+        return true;
+    }
+
+    private void PrepareGraphics(Node3D parent)
+    {
+        if (State == Phase.AwaitingGraphics) _warmup = RegionalGraphicsWarmup.Create(parent, _scene);
+        else if (_warmup.CanAdvance) _warmup.Advance();
+        if (!_warmup.IsComplete)
         {
-            RequireState(Phase.Installing);
-            if (!_assembly.AttachNext()) return;
-            _assembly = null;
+            State = Phase.Warming;
+            return;
         }
-        _installedAt = Engine.GetPhysicsFrames();
+        _warmup.Dispose();
+        _warmup = null;
         State = Phase.Installed;
-        ApplyVisibility();
     }
 
     public void Rebase(Vector2 origin)
@@ -134,6 +164,8 @@ internal sealed class VoyageSceneSlot
     {
         if (State == Phase.Installed && _scene.Visible != Show) _scene.Visible = Show;
     }
+
+    public bool NeedsReveal(bool show) => show && State == Phase.Installed && !_scene.Visible;
 
     public void Deactivate()
     {
@@ -150,7 +182,7 @@ internal sealed class VoyageSceneSlot
 
     public void LeaveTree(SceneTree tree)
     {
-        if (State is Phase.Staged or Phase.Installing) DiscardScene();
+        if (HasScene && State != Phase.Installed) DiscardScene();
         if (State != Phase.Reading) return;
         State = Phase.Unloaded;
         DrainAbandonedRead(tree, _path);
@@ -190,6 +222,8 @@ internal sealed class VoyageSceneSlot
 
     private void DiscardScene()
     {
+        _warmup?.Dispose();
+        _warmup = null;
         _assembly?.FreeUnattached();
         _assembly = null;
         if (_scene.GetParent() == null) _scene.Free();

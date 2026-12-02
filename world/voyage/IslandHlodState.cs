@@ -51,6 +51,16 @@ internal sealed class IslandHlodState
         if (MidCoverage == endpoint) Commit(target);
     }
 
+    internal bool NeedsPublication(IslandHlodAvailability available, float seconds)
+    {
+        var target = Resolve(available);
+        if (!ShouldBlend(available, target))
+            return target != IslandVisualTier.None && (target != Displayed || IsTransitioning);
+        if (seconds == 0f) return false;
+        float endpoint = target == IslandVisualTier.Mid ? 1f : 0f;
+        return !IsTransitioning || Mathf.MoveToward(MidCoverage, endpoint, seconds / TransitionSeconds) == endpoint;
+    }
+
     internal IslandHlodStatus Status(IslandHlodAvailability ready) =>
         new(Desired, Displayed, ready.Near, ready.Mid, ready.Far, IsTransitioning, MidCoverage);
 

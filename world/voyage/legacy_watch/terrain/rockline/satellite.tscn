@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
+[ext_resource type="Script" path="res://world/voyage/VoyageBakedSections.cs" id="baked_sections"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_columns_sections.scn" id="cliff"]
 [ext_resource type="ArrayOccluder3D" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_columns_occluder.res" id="cliff_occluder"]
 [ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_columns_shadows.res" id="cliff_shadows"]
@@ -13,7 +14,9 @@
 
 [node name="OuterSkerry" type="Node3D"]
 
-[node name="ShatteredBasalt" parent="." groups=["detail_basalt", "sea_reflection_occluder"] instance=ExtResource("cliff")]
+[node name="ShatteredBasalt" type="Node3D" parent="." groups=["detail_basalt", "sea_reflection_occluder"]]
+script = ExtResource("baked_sections")
+Source = ExtResource("cliff")
 
 [node name="CliffOccluder" type="OccluderInstance3D" parent="ShatteredBasalt"]
 occluder = ExtResource("cliff_occluder")

@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
+[ext_resource type="Script" path="res://world/voyage/VoyageBakedSections.cs" id="baked_sections"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns_sections.scn" id="rock"]
 [ext_resource type="ArrayOccluder3D" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns_occluder.res" id="rock_occluder"]
 [ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns_shadows.res" id="rock_shadows"]
@@ -27,7 +28,9 @@
 
 [node name="BasaltHeadland" type="Node3D"]
 
-[node name="ColumnarBasalt" parent="." groups=["detail_basalt", "sea_reflection_occluder"] instance=ExtResource("rock")]
+[node name="ColumnarBasalt" type="Node3D" parent="." groups=["detail_basalt", "sea_reflection_occluder"]]
+script = ExtResource("baked_sections")
+Source = ExtResource("rock")
 
 [node name="CliffOccluder" type="OccluderInstance3D" parent="ColumnarBasalt"]
 occluder = ExtResource("rock_occluder")
@@ -43,7 +46,9 @@ metadata/ground_surface = ExtResource("shore_stone_surface")
 [node name="CliffFacesAndCaps" type="CollisionShape3D" parent="CliffCollision"]
 shape = ExtResource("shape")
 
-[node name="FescueLichenAndSalt" parent="." instance=ExtResource("flora")]
+[node name="FescueLichenAndSalt" type="Node3D" parent="."]
+script = ExtResource("baked_sections")
+Source = ExtResource("flora")
 
 [node name="LighthouseApron" type="MeshInstance3D" parent="." groups=["detail_apron"]]
 mesh = ExtResource("apron")
@@ -74,7 +79,9 @@ shape = ExtResource("apron_collider")
 [node name="MeadowTurf" parent="Woodland" index="0"]
 mesh = null
 
-[node name="MeadowTurf" parent="." instance=ExtResource("meadow_turf")]
+[node name="MeadowTurf" type="Node3D" parent="."]
+script = ExtResource("baked_sections")
+Source = ExtResource("meadow_turf")
 
 [node name="BridgeApproach" parent="." instance=ExtResource("approach")]
 

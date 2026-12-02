@@ -11,22 +11,34 @@ internal interface IVoyageBatchedScene
 internal sealed class VoyageSceneAssembly
 {
     private readonly Branch[] _branches;
+    private readonly VoyageBakedSections[] _sections;
     private readonly Action _complete;
     private int _attached;
+    private int _sectionGroup;
 
-    public VoyageSceneAssembly(Node3D scene, NodePath[] paths, Action complete)
+    public VoyageSceneAssembly(Node3D scene, NodePath[] paths, Action complete, NodePath[] sections = null)
     {
         if (scene.IsInsideTree() || paths.Length == 0)
             throw new InvalidOperationException("A voyage assembly needs detached scene branches.");
         _complete = complete;
         _branches = ResolveBranches(scene, paths);
+        _sections = ResolveSections(scene, sections ?? []);
+        foreach (var section in _sections) section.Prepare();
         foreach (var branch in _branches) branch.Detach();
     }
 
     public bool AttachNext()
     {
-        _branches[_attached++].Attach();
-        if (_attached != _branches.Length) return false;
+        if (_attached < _branches.Length)
+        {
+            _branches[_attached++].Attach();
+            return _attached == _branches.Length && _sections.Length == 0 && _complete == null;
+        }
+        if (_sectionGroup < _sections.Length)
+        {
+            if (_sections[_sectionGroup].AttachNext()) _sectionGroup++;
+            return _sectionGroup == _sections.Length && _complete == null;
+        }
         _complete?.Invoke();
         return true;
     }
@@ -42,7 +54,7 @@ internal sealed class VoyageSceneAssembly
         for (int i = 0; i < paths.Length; i++)
         {
             var path = paths[i];
-            var branch = scene.GetNodeOrNull<Node3D>(path);
+            var branch = scene.GetNodeOrNull(path);
             if (branch == null || !scene.IsAncestorOf(branch))
                 throw new InvalidDataException($"Invalid voyage assembly branch {path} in {scene.SceneFilePath}.");
             for (int j = 0; j < i; j++)
@@ -56,12 +68,21 @@ internal sealed class VoyageSceneAssembly
         return branches;
     }
 
-    private sealed class Branch(Node3D root)
+    private static VoyageBakedSections[] ResolveSections(Node3D scene, NodePath[] paths)
+    {
+        var groups = new VoyageBakedSections[paths.Length];
+        for (int i = 0; i < paths.Length; i++)
+            groups[i] = scene.GetNodeOrNull<VoyageBakedSections>(paths[i])
+                ?? throw new InvalidDataException($"Invalid baked voyage sections {paths[i]} in {scene.SceneFilePath}.");
+        return groups;
+    }
+
+    private sealed class Branch(Node root)
     {
         private readonly Node _parent = root.GetParent();
         private readonly int _index = root.GetIndex();
         private readonly List<(Node Node, Node Owner)> _owners = [];
-        public Node3D Root { get; } = root;
+        public Node Root { get; } = root;
 
         public void Detach()
         {

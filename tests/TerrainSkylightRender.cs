@@ -73,7 +73,8 @@ public partial class TerrainSkylightRender : AsyncSceneTest
         var slot = new VoyageSceneSlot(coast.CollisionAndTerrain, coast.Center, VoyageSceneSlot.Layer.Near);
         slot.Reuse(GD.Load<PackedScene>(coast.CollisionAndTerrain));
         slot.Stage(Vector2.Zero);
-        slot.InstallStep(_stage);
+        while (slot.CanInstall) slot.InstallStep(_stage);
+        slot.ApplyVisibility();
         var charts = ReadCharts(_stage.GetNode<Node3D>("KittiwakeCoast"));
         var offset = new Vector3(coast.Center.X, 0, coast.Center.Y);
         float open = await Compare(charts, new("kittiwake-open", offset + new Vector3(0, 26, -7), offset + new Vector3(0.1f, 24, -7.1f)));

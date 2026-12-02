@@ -62,6 +62,7 @@ public partial class VoyageStreaming : Node3D
         var tree = GetTree();
         foreach (var slot in _working) slot.LeaveTree(tree);
         _lastHlodView = null;
+        _needsHlodPublication = false;
     }
 
     public void Configure(VoyageChart chart)
@@ -100,6 +101,7 @@ public partial class VoyageStreaming : Node3D
         slot.InstallStep(this);
         if (slot.State != VoyageSceneSlot.Phase.Installed)
             throw new InvalidOperationException("The starting berth must fit in one installation.");
+        slot.ApplyVisibility();
         SetDemand(slot, true, true, 0f);
     }
 
@@ -118,9 +120,9 @@ public partial class VoyageStreaming : Node3D
         if (streamHorizon && HasMoved(_proxyFocus, playerGlobal, ProxyRefreshMovement)) RefreshProxies(playerGlobal);
         RefreshMiddleProxies(playerGlobal, predictedGlobal);
         int reading = PollReading();
-        ProcessOneChange();
         BeginReads(reading, started);
         UpdateVisibility();
+        if (!_needsHlodPublication) ProcessOneChange();
         _working.RemoveWhere(static slot => !slot.WantsRead && !slot.HasAsset && slot.State != VoyageSceneSlot.Phase.Reading);
         CaptureMetrics(started);
     }
@@ -137,7 +139,7 @@ public partial class VoyageStreaming : Node3D
         foreach (var coast in _safety)
         {
             var terrain = _coasts[coast].Terrain;
-            if (terrain.Available) continue;
+            if (terrain.CollisionAvailable) continue;
             blocked ??= coast;
             if (terrain.Failure.Length == 0) continue;
             blocked = coast;
@@ -150,7 +152,7 @@ public partial class VoyageStreaming : Node3D
     {
         QuerySafety(globalXz, InstallDistance);
         foreach (var coast in _safety)
-            if (!_coasts[coast].IsReady) return false;
+            if (!_coasts[coast].ReadyForLanding) return false;
         return true;
     }
 
@@ -160,7 +162,7 @@ public partial class VoyageStreaming : Node3D
         foreach (var coast in _safety)
         {
             var slots = _coasts[coast];
-            if (slots.IsReady) continue;
+            if (slots.ReadyForLanding) continue;
             return DescribeBlockage(coast, slots.Failure);
         }
         return "";
@@ -286,21 +288,29 @@ public partial class VoyageStreaming : Node3D
     private void ProcessOneChange()
     {
         VoyageSceneSlot next = null;
+        VoyageSceneSlot retired = null;
         foreach (var slot in _working)
         {
             if ((!slot.WantsRead && slot.HasAsset) || (!slot.WantsEntry && slot.HasScene))
             {
-                if (HoldNearForHlod(slot)) continue;
-                long started = Stopwatch.GetTimestamp();
-                Release(slot);
-                _peakReleaseMillis = Math.Max(_peakReleaseMillis, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
-                return;
-            }
-            if (!slot.WantsEntry || slot.State is not (VoyageSceneSlot.Phase.Prepared or VoyageSceneSlot.Phase.Staged or VoyageSceneSlot.Phase.Installing))
+                if (HoldNearForHandoff(slot)) continue;
+                retired ??= slot;
                 continue;
-            if (Precedes(slot, next)) next = slot;
+            }
+            if (slot.WantsEntry && slot.CanInstall && Precedes(slot, next)) next = slot;
         }
-        if (next != null) Enter(next);
+        if ((retired == null && next == null) || !TryClaimFrame()) return;
+        if (retired != null) TimeRelease(retired);
+        else Enter(next);
+    }
+
+    private bool TryClaimFrame() => RegionalStreamFrameBudget.TryClaim(this, RegionalStreamLane.VoyageCoast);
+
+    private void TimeRelease(VoyageSceneSlot slot)
+    {
+        long started = Stopwatch.GetTimestamp();
+        Release(slot);
+        _peakReleaseMillis = Math.Max(_peakReleaseMillis, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
     private static bool Precedes(VoyageSceneSlot candidate, VoyageSceneSlot incumbent)
@@ -316,7 +326,9 @@ public partial class VoyageStreaming : Node3D
         long started = Stopwatch.GetTimestamp();
         if (slot.State == VoyageSceneSlot.Phase.Prepared)
         {
-            slot.Stage(_origin);
+            var graphics = slot.Detail == VoyageSceneSlot.Layer.Near && RegionalGraphicsWarmup.Supported
+                ? VoyageSceneSlot.GraphicsPreparation.Warmup : VoyageSceneSlot.GraphicsPreparation.Immediate;
+            slot.Stage(_origin, graphics);
             RememberFailure(slot);
             _peakStageMillis = Math.Max(_peakStageMillis, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
@@ -378,7 +390,9 @@ public partial class VoyageStreaming : Node3D
                 case VoyageSceneSlot.Phase.Reading: reading++; break;
                 case VoyageSceneSlot.Phase.Prepared:
                 case VoyageSceneSlot.Phase.Staged:
-                case VoyageSceneSlot.Phase.Installing: prepared++; break;
+                case VoyageSceneSlot.Phase.Installing:
+                case VoyageSceneSlot.Phase.AwaitingGraphics:
+                case VoyageSceneSlot.Phase.Warming: prepared++; break;
                 case VoyageSceneSlot.Phase.Installed: installed++; break;
             }
         }
@@ -397,6 +411,7 @@ public partial class VoyageStreaming : Node3D
         public VoyageSceneSlot Facilities { get; }
         public VoyageSceneSlot Proxy { get; }
         public bool IsReady => Terrain.Available && (Facilities?.Available ?? true);
+        public bool ReadyForLanding => IsReady && Terrain.Presented && (Facilities?.Presented ?? true);
         public string Failure => Terrain.Failure.Length > 0 ? Terrain.Failure : Facilities?.Failure ?? "";
 
         public CoastSlots(VoyageCoastDefinition coast, bool home)
@@ -413,12 +428,17 @@ public partial class VoyageStreaming : Node3D
             SetNearVisibility(home && Hlod != null);
         }
 
-        public void UpdateProxy()
+        public void UpdateProxy(VoyageStreaming owner)
         {
-            if (Proxy == null) return;
-            SetNearVisibility((IsHome && Hlod != null) || IsReady);
-            SetFarVisible(!IsReady);
+            bool nearTakesOver = IsReady && (Terrain.WantsEntry || Proxy?.Available != true);
+            bool near = Proxy == null || (IsHome && Hlod != null) || nearTakesOver;
+            bool far = Proxy != null && !nearTakesOver;
+            if ((NeedsNearReveal(near) || Proxy?.NeedsReveal(far) == true) && !owner.TryClaimFrame()) return;
+            SetNearVisibility(near);
+            SetFarVisible(far);
         }
+
+        private bool NeedsNearReveal(bool show) => Terrain.NeedsReveal(show) || Facilities?.NeedsReveal(show) == true;
 
         private void SetNearVisibility(bool show)
         {
@@ -433,6 +453,7 @@ public partial class VoyageStreaming : Node3D
 
         private void SetFarVisible(bool show)
         {
+            if (Proxy == null) return;
             Proxy.Show = show;
             Proxy.ApplyVisibility();
         }

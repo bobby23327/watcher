@@ -10,6 +10,8 @@ public partial class VoyageStreaming
     private CoastSlots _homeHlod;
     private IslandHlodView? _lastHlodView;
     private float _lastMagnification = 1f;
+    // HLOD runs after physics, so a deferred reveal must get a turn before more mounting.
+    private bool _needsHlodPublication;
 
     internal bool HomeIsDetailed => _homeHlod?.ShowsProxy != true;
     internal bool HasHlod => _hlodCoasts.Count != 0;
@@ -21,6 +23,7 @@ public partial class VoyageStreaming
 
     internal void PresentHlod(Camera3D camera, Vector2 player, float magnification, float seconds, bool holdHomeNear = false)
     {
+        _needsHlodPublication = false;
         if (!HasHlod || !IslandHlodView.TryCapture(camera, out var view)) return;
         ValidatePoint(player);
         if (!float.IsFinite(magnification) || magnification < 1f)
@@ -34,8 +37,10 @@ public partial class VoyageStreaming
             var bounds = HlodWorldBounds(coast);
             float distance = VoyageChartIndex.Distance(coast.Coast, player);
             bool nearRequired = distance <= InstallDistance ||
+                (_focus is Vector2 streamFocus && VoyageChartIndex.Distance(coast.Coast, streamFocus) <= InstallDistance) ||
                 (coast.IsHome ? holdHomeNear : coast.IsReady && distance <= ReleaseDistance);
-            coast.PresentHlod(view, bounds, IslandHlodView.IsInView(bounds, frustum), nearRequired, seconds);
+            if (!coast.PresentHlod(this, view, bounds, IslandHlodView.IsInView(bounds, frustum), nearRequired, seconds))
+                _needsHlodPublication = true;
         }
     }
 
@@ -80,17 +85,17 @@ public partial class VoyageStreaming
         }
     }
 
-    private bool HoldNearForHlod(VoyageSceneSlot slot)
+    private bool HoldNearForHandoff(VoyageSceneSlot slot)
     {
-        if (_lastHlodView == null || slot.Detail != VoyageSceneSlot.Layer.Near) return false;
-        foreach (var coast in _hlodCoasts)
-            if (coast.HoldsNearForProxy(slot)) return true;
+        if (slot.Detail != VoyageSceneSlot.Layer.Near || !slot.Presented) return false;
+        foreach (var coast in _proxies)
+            if (_coasts[coast].HoldsNearForProxy(slot, _lastHlodView.HasValue)) return true;
         return false;
     }
 
     private void UpdateFallbackVisibility(CoastSlots coast)
     {
-        if (coast.Hlod == null || _lastHlodView == null) coast.UpdateProxy();
+        if (coast.Hlod == null || _lastHlodView == null) coast.UpdateProxy(this);
     }
 
     private sealed partial class CoastSlots
@@ -112,18 +117,21 @@ public partial class VoyageStreaming
             Middle = new(profile.MiddleScene, Coast.Center, VoyageSceneSlot.Layer.Proxy, IslandVisualTier.Mid) { Show = false };
         }
 
-        internal bool HoldsNearForProxy(VoyageSceneSlot slot) => Proxy.WantsEntry && !Proxy.Available &&
-            Hlod.Displayed == IslandVisualTier.Near && (slot == Terrain || slot == Facilities);
+        internal bool HoldsNearForProxy(VoyageSceneSlot slot, bool usesHlod) => Proxy.WantsEntry &&
+            (slot == Terrain || slot == Facilities) &&
+            (usesHlod && Hlod != null ? Hlod.Displayed == IslandVisualTier.Near : !Proxy.Presented);
 
-        internal void PresentHlod(IslandHlodView view, Aabb bounds, bool inView, bool nearRequired, float seconds)
+        internal bool PresentHlod(VoyageStreaming owner, IslandHlodView view, Aabb bounds, bool inView, bool nearRequired, float seconds)
         {
             var available = AvailableTiers();
             var profile = Coast.VisualLod;
             float farError = inView ? view.ErrorPixels(bounds, profile.FarErrorMeters) : 0f;
             float middleError = inView ? view.ErrorPixels(bounds, profile.MiddleErrorMeters) : 0f;
             Hlod.Select(farError, middleError, nearRequired, available.Near);
+            if ((Hlod.NeedsPublication(available, seconds) || NeedsNearReveal(IsHome)) && !owner.TryClaimFrame()) return false;
             Hlod.Step(available, seconds);
             ApplyHlodVisibility();
+            return true;
         }
 
         internal void SetProbeVisibility(bool visible)
@@ -135,7 +143,8 @@ public partial class VoyageStreaming
         private IslandHlodAvailability AvailableTiers()
         {
             bool far = Proxy.Available;
-            return new(IsHome || IsReady, Middle.Available && far, far);
+            bool near = IsHome || (IsReady && (Terrain.WantsEntry || !far));
+            return new(near, Middle.Available && far, far);
         }
 
         private void ApplyHlodVisibility()

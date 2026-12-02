@@ -118,6 +118,7 @@ internal sealed class IslandHlodSources(Window root) : IDisposable
         var packed = GD.Load<PackedScene>(path) ?? throw new FileNotFoundException("Island HLOD source scene is missing.", path);
         var scene = packed.Instantiate<Node3D>();
         _instances.Add(scene);
+        if (scene is LegacyWatchCoast legacy) legacy.PopulateBakedSections();
         return scene;
     }
 

@@ -14,11 +14,16 @@ public partial class LegacyWatchProps : Node3D, IVoyageBatchedScene
     private static readonly StringName Interaction = new("watcher_interaction_anchor");
     private static readonly NodePath[] InstallBranches =
     [
-        new("LighthouseSite"),
+        new("LighthouseSite/Lighthouse"),
+        new("LighthouseSite/Quarters"),
         new("Instruments/AcousticMirror"),
         new("Instruments/WeatherShelter"),
         new("Instruments/CalibrationNeedle"),
-        new("Harbour"),
+        new("Harbour/HydrophoneCantilever"),
+        new("Harbour/WarningBuoy"),
+        new("Harbour/DieselStation"),
+        new("Harbour/SupplyJetty"),
+        new("Harbour/SubmergedMooring"),
     ];
     private bool _prepared;
 

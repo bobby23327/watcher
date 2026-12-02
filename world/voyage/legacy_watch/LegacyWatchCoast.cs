@@ -14,6 +14,7 @@ public partial class LegacyWatchCoast : Node3D, IVoyageBatchedScene
     private static readonly NodePath[] InstallBranches =
     [
         new("BasaltIsland/CliffCollision"),
+        new("BasaltIsland/CliffShadows"),
         new("BasaltIsland/ServiceRoutes/North"),
         new("BasaltIsland/ServiceRoutes/West"),
         new("BasaltIsland/ServiceRoutes/East"),
@@ -21,8 +22,20 @@ public partial class LegacyWatchCoast : Node3D, IVoyageBatchedScene
         new("BasaltIsland/ServiceRoutes/Dock"),
         new("BasaltIsland/Littoral/ContinentalShelf"),
         new("BasaltIsland/Littoral/BasaltTalus"),
+        new("BasaltIsland/Woodland"),
+        new("BasaltIsland/BridgeApproach"),
         new("BasaltIsland/Satellite"),
         new("BasaltIsland/RopeBridge"),
+        new("BasaltIsland/CoastalHabitat"),
+    ];
+    private static readonly NodePath[] BakedSectionGroups =
+    [
+        new("BasaltIsland/ColumnarBasalt"),
+        new("BasaltIsland/FescueLichenAndSalt"),
+        new("BasaltIsland/Littoral/ContinentalShelf/Sections"),
+        new("BasaltIsland/Littoral/KelpBeds"),
+        new("BasaltIsland/MeadowTurf"),
+        new("BasaltIsland/Satellite/ShatteredBasalt"),
     ];
     private readonly HashSet<ShaderMaterial> _stone = [];
     private readonly HashSet<ShaderMaterial> _basalt = [];
@@ -40,7 +53,12 @@ public partial class LegacyWatchCoast : Node3D, IVoyageBatchedScene
     VoyageSceneAssembly IVoyageBatchedScene.BeginAssembly()
     {
         _assembling = true;
-        return new(this, InstallBranches, InitializeMaterials);
+        return new(this, InstallBranches, InitializeMaterials, BakedSectionGroups);
+    }
+
+    internal void PopulateBakedSections()
+    {
+        foreach (var path in BakedSectionGroups) GetNode<VoyageBakedSections>(path).Populate();
     }
 
     private void InitializeMaterials()

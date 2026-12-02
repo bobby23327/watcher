@@ -325,10 +325,28 @@ public partial class VoyageContentTest : AsyncSceneTest
             "The partially installed old coast escaped its collision and visibility gates.");
         var occluder = shell.GetNode<OccluderInstance3D>("BasaltIsland/ColumnarBasalt/CliffOccluder");
         Require(!occluder.IsVisibleInTree(), "A partly mounted legacy cliff cannot occlude the visible proxy.");
+        await CheckLegacySectorBudget(shell, focus);
 
         await SettleAt(_chart.HomeBerth, HomeInstalledCount);
         Require(!GodotObject.IsInstanceValid(shell) && !GodotObject.IsInstanceValid(occluder),
             "Releasing an incomplete coastline retained its scene shell or occluder.");
+    }
+
+    private async Task CheckLegacySectorBudget(Node3D shell, Vector2 focus)
+    {
+        var cliff = shell.GetNode<VoyageBakedSections>("BasaltIsland/ColumnarBasalt");
+        Require(!cliff.GetChildren().OfType<MeshInstance3D>().Any(),
+            "The detached coast staging must leave baked mesh sections uninstantiated.");
+        ulong started = Time.GetTicksMsec();
+        while (Time.GetTicksMsec() - started < MaximumLoadMilliseconds)
+        {
+            await ToSignal(this, SignalName.ProcessFrame);
+            _streamer.Tick(focus, focus);
+            int count = cliff.GetChildren().OfType<MeshInstance3D>().Count();
+            Require(count <= 1 && !shell.Visible, "A coast slice must install at most one hidden baked mesh section.");
+            if (count == 1) return;
+        }
+        throw new TimeoutException("The old coast never installed its first baked cliff section.");
     }
 
     private void VerifyLegacySoundings(VoyageCoastDefinition coast, VoyageBerth berth)
