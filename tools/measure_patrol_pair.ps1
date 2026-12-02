@@ -50,7 +50,7 @@ function Measure-Patrol([string]$Label, [string]$Project) {
             $monitor = Start-ThreadJob -FilePath $observer -ArgumentList $prefix,$state,$samples,$stop
             Wait-PatrolObserver $monitor $state
         }
-        & .\tools\godot.ps1 @runOptions "--output=$capture" *> "$capture.log"
+        & (Join-Path $PSScriptRoot 'godot.ps1') @runOptions "--output=$capture" *> "$capture.log"
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $capture 'audit.json'))) {
             throw "Patrol $Label failed. See $capture.log"
         }

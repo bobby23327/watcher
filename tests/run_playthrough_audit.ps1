@@ -13,6 +13,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\tools\godot_runtime.ps1')
+. (Join-Path $PSScriptRoot '..\tools\watcher_game_slot.ps1')
 if ($ObserveHost) { . (Join-Path $PSScriptRoot 'playthrough_host_counters.ps1') }
 $project = (Get-Location).Path
 $output = [IO.Path]::GetFullPath($OutputDirectory, $project)
@@ -31,17 +33,15 @@ function New-CaseStartInfo($Case, [string] $Directory, [string[]] $Arguments) {
     if ($Case.PSObject.Properties['routeTrace'] -and $Case.routeTrace) {
         $start.Environment['WATCHER_ROUTE_CAMERA_OUTPUT'] = $Directory
     }
-    if ($Case.phase -eq 'release') {
-        $start.FileName = $ReleaseExecutable
+    $launch = if ($Case.phase -eq 'release') {
         Set-ReleaseProfile $start
-        foreach ($argument in $Arguments) { $start.ArgumentList.Add($argument) }
+        @{ Executable = $ReleaseExecutable; Arguments = $Arguments; Environment = @{} }
     } else {
-        $start.FileName = Join-Path $PSHOME 'pwsh.exe'
-        # pwsh -File splits --option=C:\path at the drive colon before it reaches Godot.
-        $start.Environment['WATCHER_AUDIT_GODOT_ARGUMENTS'] = ConvertTo-Json -Compress -InputObject $Arguments
-        $invoke = '$auditArguments = ConvertFrom-Json -NoEnumerate $env:WATCHER_AUDIT_GODOT_ARGUMENTS; & .\tools\godot.ps1 @auditArguments; exit $LASTEXITCODE'
-        foreach ($argument in @('-NoProfile', '-Command', $invoke)) { $start.ArgumentList.Add($argument) }
+        Get-LocalGodotLaunch $project $Arguments
     }
+    $start.FileName = $launch.Executable
+    foreach ($argument in $launch.Arguments) { $start.ArgumentList.Add($argument) }
+    foreach ($name in $launch.Environment.Keys) { $start.Environment[$name] = $launch.Environment[$name] }
     return $start
 }
 
@@ -64,6 +64,17 @@ function Invoke-CaseProcess([Diagnostics.ProcessStartInfo] $Start, [string] $Dir
         finally { Stop-CaseProcess $process }
     } finally {
         $process.Dispose()
+    }
+}
+
+function Invoke-TimedCaseProcess($Case, [Diagnostics.ProcessStartInfo] $Start, [string] $Directory) {
+    Invoke-WatcherGameSlot {
+        $started = [datetime]::UtcNow
+        $status = Invoke-CaseProcess $Start $Directory $Case.timeoutSeconds
+        $status.started = $started
+        $status.wallSeconds = [math]::Round(([datetime]::UtcNow - $started).TotalSeconds, 3)
+        Copy-CaseArtifacts $Case $Directory $started
+        return $status
     }
 }
 
@@ -130,18 +141,14 @@ function Invoke-Case($Case) {
     [void][IO.Directory]::CreateDirectory($directory)
     $arguments = @($Case.arguments | ForEach-Object { $_.Replace('{output}', $directory) })
     $start = New-CaseStartInfo $Case $directory $arguments
-    $started = [datetime]::UtcNow
+    Write-Host "RUN $name"
+    $status = Invoke-TimedCaseProcess $Case $start $directory
     $result = [ordered]@{
         id = $Case.id; phase = $Case.phase; area = $Case.area; run = $name
-        arguments = $arguments; startedUtc = $started.ToString('o')
-        timeoutSeconds = $Case.timeoutSeconds
+        arguments = $arguments; startedUtc = $status.started.ToString('o')
+        timeoutSeconds = $Case.timeoutSeconds; wallSeconds = $status.wallSeconds
+        exitCode = $status.exitCode; timedOut = $status.timedOut
     }
-    Write-Host "RUN $name"
-    $status = Invoke-CaseProcess $start $directory $Case.timeoutSeconds
-    $result.wallSeconds = [math]::Round(([datetime]::UtcNow - $started).TotalSeconds, 3)
-    $result.exitCode = $status.exitCode
-    $result.timedOut = $status.timedOut
-    Copy-CaseArtifacts $Case $directory $started
     $logs = "$directory/stdout.log", "$directory/stderr.log"
     $pattern = '^\s*(?:ERROR:|SCRIPT ERROR:|SHADER ERROR:|FAIL(?:ED)?:|Unhandled exception)'
     $result.errorLines = @(Select-String -LiteralPath $logs -Encoding UTF8 -Pattern $pattern).Count
@@ -155,10 +162,10 @@ if ($cases.Count -eq 0) { throw "No audit cases matched the selection." }
 if ($Id -and @($Id | Where-Object { $_ -notin $cases.id }).Count -gt 0) { throw "Unknown audit case id." }
 if ($Attempt -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_-]*$') { throw "Use a simple attempt identifier." }
 if ('release' -in $cases.phase) {
-    if (-not $ReleaseExecutable -or -not (Test-Path -LiteralPath $ReleaseExecutable -PathType Leaf)) {
-        throw "Supply the Windows Voyage executable with -ReleaseExecutable."
+    if (-not $ReleaseExecutable) {
+        throw [ArgumentException]::new('Supply the Windows Voyage executable with -ReleaseExecutable.', 'ReleaseExecutable')
     }
-    $ReleaseExecutable = (Resolve-Path -LiteralPath $ReleaseExecutable).Path
+    $ReleaseExecutable = Resolve-WatcherGameExecutable $ReleaseExecutable
 }
 
 $failed = 0

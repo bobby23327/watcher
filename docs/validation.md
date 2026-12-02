@@ -10,6 +10,18 @@
 
 Windows x64 导出使用本工作树的同版本 .NET 模板，缺少时从当前用户的 Godot 模板目录准备。可以将 `WATCHER_GODOT_TEMPLATE_DIRECTORY` 指向包含 `windows_release_x86_64.exe` 或 `windows_debug_x86_64.exe` 的版本目录。[Windows Voyage 导出](guides/voyage.md#导出预设)
 
+### 同机串行运行游戏
+
+`tools/godot.ps1` 和仓库里的性能回放脚本共享同一个 Windows 运行名额，跨 PowerShell 进程、worktree 和引擎版本生效。沿用原命令即可。名额被占用时，启动器提示一次并等待，空出后由等待的调用竞争名额。Godot 的导入、构建和导出命令也经此入口串行执行。
+
+游戏进程退出后，Windows 自动回收名额。若启动脚本被终止而游戏仍在运行，后续调用继续等待游戏退出。全流程审计从拿到名额后开始计算每个用例的超时。旧 worktree 可在自身根目录调用新版 `tools/godot.ps1` 的绝对路径。
+
+单独启动 Windows 导出包也可加入同一个队列，回放参数通过 `-GameArguments` 传入。[导出包启动脚本](../tools/run_watcher_game.ps1)
+
+```powershell
+& .\tools\run_watcher_game.ps1 -Executable .godot/voyage-export/watcher.exe
+```
+
 ### 多 worktree 复用引擎
 
 在本轮 PowerShell 会话中，将 `WATCHER_GODOT_ENGINE_CACHE` 指向所有任务可访问且可写的缓存根目录。可以直接用主 worktree 下已有的 `.godot/windows-godot/`，同一 Godot SDK 版本的多个 worktree 共用一份引擎文件。首次安装按版本加锁，工作区导入结果、编译产物、编辑器配置、`user://` 和 NuGet 包缓存仍各自在本 worktree 下。用完可用 `Remove-Item Env:WATCHER_GODOT_ENGINE_CACHE` 恢复默认模式。
@@ -93,7 +105,8 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 
 | 脚本 | 用途 |
 | --- | --- |
-| [godot.ps1](../tools/godot.ps1) | 准备本地工作区 Godot .NET 副本并透传运行参数 |
+| [godot.ps1](../tools/godot.ps1) | 准备本地 Godot .NET 副本，排队后透传参数运行 |
+| [run_watcher_game.ps1](../tools/run_watcher_game.ps1) | 排队运行 Windows 导出包 |
 | [validate.ps1](../tools/validate.ps1) | 顺序执行指定检查，回传简明结果并保存完整日志 |
 | [worktree_status.ps1](../tools/worktree_status.ps1) | 汇总登记的 worktree，并按路径或分支筛选 |
 | [check_docs.ps1](../tools/check_docs.ps1) | 校验全库 Markdown 相对链接、标题锚点、任务/决策索引与专题结构 |

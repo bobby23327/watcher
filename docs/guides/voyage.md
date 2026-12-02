@@ -264,7 +264,13 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 
 用 Windows Release 和 Forward+ D3D12 原生 1080p 测整段航程，关闭限帧和垂直同步，区分冷、热缓存；分别记录主岛出港、外海、Kittiwake 进港和折返的帧时分位数、流送耗时与驻留数量，并注明显卡、画质、天气、缓存与窗口设置。预计门槛为 **P95 ≤ 16.7 ms、P99 ≤ 22.2 ms，启用与首次绘制阻塞峰值 ≤ 33.3 ms**。
 
-基础命令：`watcher.exe --rendering-driver d3d12 --resolution 1920x1080 -- voyage-replay`，可追加以下开关：
+用以下命令排队启动 Release 回放，把下表开关追加到 `-GameArguments`。[同机游戏队列](../validation.md#同机串行运行游戏)
+
+```powershell
+& .\tools\run_watcher_game.ps1 -Executable .godot/voyage-export/watcher.exe -GameArguments @(
+    '--rendering-driver', 'd3d12', '--resolution', '1920x1080', '--', 'voyage-replay'
+)
+```
 
 | 参数 | 作用 |
 | --- | --- |
