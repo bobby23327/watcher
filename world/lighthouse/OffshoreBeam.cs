@@ -34,7 +34,18 @@ public partial class LighthouseBeacon
     private float _daylight;
 
     internal OffshoreBeam CaptureOffshore(float seaLevel) => IsVisibleInTree()
-        ? Signal.Capture(_projector.GlobalTransform, GlobalPosition, _window.LanternRadius,
-            seaLevel, _daylight, _atmosphere.X, _window.Transmission)
+        ? CaptureOffshore(seaLevel, hasLanternGeometry: true)
         : default;
+
+    internal OffshoreBeam CaptureResidentOffshore(float seaLevel) => CaptureOffshore(seaLevel, hasLanternGeometry: false);
+
+    internal void RefreshOffshoreOptics() => _window.Update();
+
+    private OffshoreBeam CaptureOffshore(float seaLevel, bool hasLanternGeometry)
+    {
+        float transmission = hasLanternGeometry ? _window.Transmission : 1f;
+        var beam = Signal.Capture(_projector.GlobalTransform, GlobalPosition, _window.LanternRadius,
+            seaLevel, _daylight, _atmosphere.X, transmission);
+        return hasLanternGeometry ? beam : beam with { HasLanternGeometry = false };
+    }
 }

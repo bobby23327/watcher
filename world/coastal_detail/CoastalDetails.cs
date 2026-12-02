@@ -37,7 +37,7 @@ public partial class CoastalDetails : Node3D
 
     public override void _Process(double delta)
     {
-        if (GetParent() is WatchStation { CanStreamDistantVoyage: false }) return;
+        if (!IsVisibleInTree() || GetParent() is WatchStation { CanStreamDistantVoyage: false }) return;
         _elapsed += delta;
         if (_elapsed < PollSeconds) return;
         _elapsed = 0;

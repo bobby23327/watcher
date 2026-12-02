@@ -1,7 +1,7 @@
 using Godot;
 using System;
 
-internal sealed class WaveBarrierSource(Node3D node, WaveBarrierEffects effects) : IDisposable
+internal sealed class WaveBarrierSource(Node3D node, WaveBarrierEffects effects, Func<MeshInstance3D, bool> meshVisible) : IDisposable
 {
     private Resource _resource;
     private Vector3[] _triangles = [];
@@ -13,7 +13,7 @@ internal sealed class WaveBarrierSource(Node3D node, WaveBarrierEffects effects)
     internal bool Refresh(Transform3D toSea, CoastalBathymetry bed)
     {
         BindResource(Geometry());
-        if (_resource == null || node is MeshInstance3D mesh && !mesh.IsVisibleInTree() ||
+        if (_resource == null || node is MeshInstance3D mesh && !meshVisible(mesh) ||
             node is CollisionShape3D { Disabled: true }) return RetireSlice();
         bool changed = ReadChangedFaces();
         if (_triangles.Length == 0) return RetireSlice();

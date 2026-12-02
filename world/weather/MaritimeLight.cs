@@ -193,24 +193,27 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     private static readonly StringName CloudClockKey = "cloud_clock";
     internal OilPaintEffect OffshorePaint { private get; set; }
 
-    internal void BindOffshoreBeacon(LighthouseBeacon beacon, Ocean sea)
+    internal void BindOffshoreBeacon(LighthouseBeacon beacon, Ocean sea, Func<float, OffshoreBeam> capture)
     {
-        _beacon = beacon;
-        BindOffshoreSignal(beacon.CaptureOffshore, sea);
+        _beacon = beacon ?? throw new ArgumentNullException(nameof(beacon));
+        BindOffshoreSignal(capture ?? beacon.CaptureOffshore, sea);
     }
 
     internal void BindOffshoreSignal(Func<float, OffshoreBeam> capture, Ocean sea)
     {
+        ArgumentNullException.ThrowIfNull(capture);
+        ArgumentNullException.ThrowIfNull(sea);
+        _offshoreWater = sea.MaterialOverride as ShaderMaterial
+            ?? throw new InvalidOperationException("The offshore beam requires the sea's shader material.");
         _captureOffshore = capture;
         _offshoreSea = sea;
-        _offshoreWater = (ShaderMaterial)sea.MaterialOverride;
     }
 
     internal OffshoreBeam CaptureOffshore() => _captureOffshore?.Invoke(_offshoreSea.GlobalPosition.Y + _offshoreSea.TideLevel) ?? default;
 
     private void PublishOffshore(OffshoreBeam beam)
     {
-        bool handoff = _beacon != null && beam.Active && OffshorePaint != null;
+        bool handoff = _beacon != null && beam.Active && beam.HasLanternGeometry && OffshorePaint != null;
         if (handoff != _offshoreHandoff)
         {
             _beacon.SetOffshoreHandoff(handoff);

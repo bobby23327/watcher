@@ -3,12 +3,15 @@ using System;
 
 public partial class WatchStation
 {
+    private bool _voyageResidentBeacon;
+    internal Func<MeshInstance3D, bool> VoyageWaveBarrierVisibility { private get; set; }
+
     private void InitializeRegions(WindowStationIsland island)
     {
-        if (_details != null && ResidentBeacon is { } resident)
+        if (ResidentBeacon is { } resident)
         {
             resident.Bind(this, island);
-            Ocean.BindOffshoreSignal(resident.CaptureOffshore);
+            Ocean.BindOffshoreSignal(CaptureWatchOffshore);
         }
         _regions = new(this, island);
         _regions.ResolveRoots();
@@ -16,6 +19,19 @@ public partial class WatchStation
         else if (KeepsLighthouseResident) _regions.LoadLighthouse();
         _ = BeaconSignal;
     }
+
+    internal void PresentVoyageBeacon(bool detailed)
+    {
+        _voyageResidentBeacon = !detailed;
+        if (detailed && IsInstanceValid(Beacon) && Beacon.IsInsideTree()) Beacon.RefreshOffshoreOptics();
+    }
+
+    internal bool IsWaveBarrierVisible(MeshInstance3D mesh) =>
+        VoyageWaveBarrierVisibility?.Invoke(mesh) ?? mesh.IsVisibleInTree();
+
+    private OffshoreBeam CaptureWatchOffshore(float seaLevel) => !_voyageResidentBeacon && Beacon != null
+        ? Beacon.CaptureOffshore(seaLevel)
+        : ResidentBeacon.CaptureOffshore(seaLevel);
 
     internal bool CanApproach(Vector3 point) => _regions?.AllowApproach(point) ?? true;
     internal bool IsLighthouseApproach(Vector3 point) => _regions?.IsLighthouseApproach(point) == true;
@@ -91,8 +107,12 @@ public partial class WatchStation
         Shelter = Coast.PrimaryShelter;
         if (_regions == null) BindDial();
         Beacon = RequireFixture<LighthouseBeacon>(Coast.BeaconFixture);
-        if (_details != null && _regions != null) ResidentBeacon?.AttachOptics(Beacon);
-        Ocean.BindOffshoreBeacon(Beacon);
+        if (_regions != null && ResidentBeacon is { } resident)
+        {
+            resident.AttachOptics(Beacon, preserveResidentSignal: _details != null);
+            Ocean.BindOffshoreBeacon(Beacon, CaptureWatchOffshore);
+        }
+        else Ocean.BindOffshoreBeacon(Beacon);
         Ocean.Rain.BindMovingRoofs(Coast.MovingRainOccluders);
         Ocean.Rain.BindBeam(Beacon.BeamScattering);
         Ocean.Sea.GetNode<Spindrift>("Spindrift").BindGlass(Coast.LanternGlass);
