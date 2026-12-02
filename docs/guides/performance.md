@@ -36,6 +36,7 @@
 | --- | --- |
 | 启动画面、资源装配和首次绘制 | [StartupTiming.gd](../../tests/StartupTiming.gd) 测工作区，Windows Release 用 [`--watch-opening-audit`](#release-正式开场)。两者都从正式玩家入口测到实际走动，可追加合成阶段和灯塔机位检查。[启动编译优化与复测](../tasks/startup-shader-compilation-2026-11-28.md) |
 | 开场实际可操作和出生岛流送 | [StartupControlTiming.cs](../../tests/StartupControlTiming.cs) 在港湾完成绘制后发送移动和登船输入。用 `-- --idle-harbour` 验证停留港内时的输入和帧间隔。用 `-- --stream-check` 测请求沿岸植被时的接入。[港湾开场复测](../tasks/harbour-first-startup-2026-11-28.md) |
+| 站点、岛岸和巨构同时接入 | [共享装配额度](../../tests/RegionalStreamFrameBudgetTest.cs) 检查各入口的同帧互斥、排队顺序和请求失效。用站点细节回归和航行回放检查代理切换、物理注册及长帧。 |
 | Release 港湾走动、登船和长帧 | [`release-boot-input`](#release-正式开场) 经发行包正式入口，在独立空档发送真实输入，并从首张玩家画面开始测量 15 秒。[Release 输入探针](../../tests/ReleaseStartupControlTiming.cs) |
 | 海上读档到油门响应 | [WatchOffshoreResumeTest.cs](../../tests/WatchOffshoreResumeTest.cs) 经正式入口恢复外海驾驶存档，记录落位、首次提交、首个可操作画面和实际 W 油门响应。用 `-- --render-stages --observe-stream` 查看首帧渲染阶段和随后十秒的分批流送，`--quay` 用相同画质采港湾对照。[海上读档实测](../tasks/open-water-startup-2026-11-28.md) |
 | 常态走路、静海、暴雨整帧与尾部 | [PatrolFrameAudit.gd](../../tests/PatrolFrameAudit.gd) 保存帧和事件；用 [measure_patrol_pair.ps1](../../tools/measure_patrol_pair.ps1) 做 A1/B1/B2/A2 对照，或用 [compare_patrol_frames.ps1](../../tools/compare_patrol_frames.ps1) 重算样本。[帧时审计](../tasks/performance-audit-2026-11-25.md) · [1× 行走尾部](../tasks/walk-tail-summary-2026-11-25.md) |
@@ -63,6 +64,12 @@ Forward+ 的每帧 GPU 时间戳查询上限为 2048。渲染设备启动时读�
 必须在开场可用的轻量设施可放入 `WatchStation/Resident`。现有区块如果需要整块常驻，可将场景里的 `instance_placeholder` 换为普通的 `instance`，保持挂载路径与类型；装配时会直接登记，附近区块仍各自流送。常驻航标依照恢复的岛时与环境秒发布远光、雾光和海面光信号，灯室接入时沿用同一份光学状态与旋转相位。[站点场景](../../world/watch_station.tscn) · [海上读档回归](../../tests/WatchOffshoreResumeTest.cs)
 
 门廊、窗框、方位标牌和室内饰面随塔区装配。声镜盐霜等其他细节继续走队列。镜头 96 米内的模型优先，游玩 5 秒后也可读取远处模型，每帧至多挂入一个。直接启动巡视场景和站点夹具会一次装配完整站点，以便用固定机位回归。[细节模型](../../world/StationDetailModel.cs) · [细节队列](../../world/StationDetailStreaming.cs)
+
+### 区块逐帧装配
+
+同一 `SceneTree` 的站点建筑、站点细节、航行岛岸和海上巨构共享逐帧装配额度。后台读取可在等待额度时继续。已有等待项在后续进程帧依次获得额度，停止请求的项会退出等待。开场和回泊的同步装配仍用于确保落点齐备；海上开场后按距离逐段显现的本岛海岸也使用运行时额度。[共享额度](../../world/RegionalStreamFrameBudget.cs) · [海上开场](../../game/voyage/OffshoreVoyageOpening.cs)
+
+按运行时镜头记录区块实例化、接入和首次绘制。分别比较最长整帧、超过 33.33 ms 的帧数和到达就绪的时间。台阶、桥面及船体等碰撞需要保留物理帧确认，远景代理随实体就绪切换。Godot 的单次场景实例化和驱动调用会执行到返回，批次上限依据原生帧时间调小。[原生长帧基线](../tasks/approach-hitches-2026-12-02.md) · [航行回归](voyage.md#回归)
 
 ### Release 正式开场
 

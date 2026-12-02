@@ -48,6 +48,7 @@ internal sealed class OffshoreVoyageOpening
         if (_elapsed < _nextReveal || _nextSection == _sections.Length) return;
         var section = _sections[_nextSection];
         if (section.Coastal && !NearCoast(position)) return;
+        if (!RegionalStreamFrameBudget.TryClaim(section.Root, RegionalStreamLane.StationRegion)) return;
         Reveal(section);
         _nextSection++;
         _nextReveal = _elapsed + BetweenSectionsSeconds;
