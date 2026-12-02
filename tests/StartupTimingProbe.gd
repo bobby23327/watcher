@@ -15,6 +15,9 @@ const WALK_ACTION := &"survey_right"
 const WALK_DISTANCE := 0.015
 const INPUT_TIMEOUT_MS := 3000
 const HARBOUR_OBSERVATION_MS := 15000
+# This camera makes the same ground patch comparable to the archived puddle runs.
+const PORCH_GROUND_FOCUS := Vector3(-5.4, 0.0106, 5.4)
+const PORCH_GROUND_EYE_OFFSET := Vector3(0, 1.6, 2.5)
 const RENDER_STAGES := [
 	CompositorEffect.EFFECT_CALLBACK_TYPE_PRE_OPAQUE,
 	CompositorEffect.EFFECT_CALLBACK_TYPE_POST_OPAQUE,
@@ -231,30 +234,24 @@ func measure_handoff_draws() -> void:
 		previous = now
 
 func measure_first_lighthouse_looks() -> bool:
+	var tower := current_scene.get_node_or_null("WatchStation/LighthouseSite") as Node3D
+	if tower == null or tower.has_node("PorchPuddle"):
+		fail("The opening view requires the WATCH lighthouse with its porch ground clear of standing water.")
+		return false
 	var lens := patrol_camera()
 	var camera := lens.duplicate(0) as Camera3D
 	camera.current = false
 	current_scene.add_child(camera)
-	var tower := current_scene.get_node("WatchStation/LighthouseSite") as Node3D
-	var puddle := tower.get_node("PorchPuddle") as Node3D
-	var reflection := puddle.get_node("PlanarReflection") as SubViewport
 	camera.make_current()
 	await measure_first_view(camera, "tower_from_quay", lens.global_position, tower.to_global(Vector3(0, 12, 0)))
-	var center := puddle.global_position
+	var center := tower.to_global(PORCH_GROUND_FOCUS)
 	var previous_pause := tree.paused
-	var puddle_mode := puddle.process_mode
 	tree.paused = true
-	puddle.process_mode = Node.PROCESS_MODE_ALWAYS
-	puddle.call("SetRainwater", 1.0, 0.0)
-	await measure_first_view(camera, "porch_puddle", center + Vector3(0, 1.6, 2.5), center)
-	var active := reflection.render_target_update_mode == SubViewport.UPDATE_ALWAYS and reflection.size == Vector2i(256, 256)
-	puddle.process_mode = puddle_mode
+	await measure_first_view(camera, "porch_ground", center + PORCH_GROUND_EYE_OFFSET, center)
 	tree.paused = previous_pause
 	lens.make_current()
 	camera.queue_free()
-	if not active:
-		fail("The first porch view must use the live 256-pixel mirror capture.")
-	return active
+	return true
 
 func measure_first_view(camera: Camera3D, label: String, eye: Vector3, target: Vector3) -> void:
 	var started := Time.get_ticks_msec()

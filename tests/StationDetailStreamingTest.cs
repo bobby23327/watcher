@@ -87,7 +87,10 @@ public partial class StationDetailStreamingTest : WatchStartupTest
         var island = (WindowStationIsland)Station.Coast.Island;
         var focus = island.ToGlobal(island.TowerPose.Origin);
         var tower = Station.GetNode<WindowTowerSite>(WindowStationRegions.SummitPath);
-        var details = tower.FindChildren("*", nameof(Node3D), true, false).OfType<StationDetailModel>().ToArray();
+        var nodes = tower.FindChildren("*", nameof(Node3D), true, false);
+        var details = nodes.OfType<StationDetailModel>().ToArray();
+        Require(!nodes.OfType<PorchPuddle>().Any() && Station.HasNode("Instruments/OuterLandingPuddle"),
+            "The WATCH porch must open without a puddle while the observation terrace keeps its basin.");
         Require(details.Length > 0 && details.All(detail => detail.IsLoaded) && !Station.RequestFacility(WindowStationRegions.SummitPath),
             "All lighthouse detail must be installed at opening and excluded from the streaming queue.");
         Require(Station.CanApproach(focus) && Station.GetNode<CollisionShape3D>(PorchCollision).Shape != null &&

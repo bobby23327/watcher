@@ -8,7 +8,6 @@
 [ext_resource type="VoxelGIData" path="res://world/lighting/bounce/LanternChamber.res" id="chamber_bounce"]
 [ext_resource type="PackedScene" path="res://world/lighting/bounce/summit_volume.tscn" id="summit_volume"]
 [ext_resource type="VoxelGIData" path="res://world/lighting/bounce/SummitShoulder.res" id="summit_bounce"]
-[ext_resource type="PackedScene" path="res://world/lighting/reflections/porch_puddle.tscn" id="porch_puddle"]
 [ext_resource type="Script" path="res://world/weather/gulls/GullPerchSource.cs" id="perches"]
 [ext_resource type="Script" path="res://world/soundscape/rain/RainAudioEmitter.cs" id="rain_emitter"]
 [ext_resource type="AudioStreamWAV" path="res://world/soundscape/rain/roof.wav" id="rain_roof"]
@@ -73,9 +72,6 @@ Cylindrical = true
 position = Vector3(-0.03, 1.1, 4.12)
 script = ExtResource("acoustic_portal")
 Door = NodePath("../Lighthouse/EntryPorch/PorchDoor")
-
-[node name="PorchPuddle" parent="." instance=ExtResource("porch_puddle")]
-position = Vector3(-5.4, 0.0106, 5.4)
 
 [node name="Shelter" type="Marker3D" parent="."]
 script = ExtResource("9")

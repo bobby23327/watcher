@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 
 public partial class RainSurfacePatrol : AsyncSceneTest
 {
+    private const string TerraceBasin = "Instruments/OuterLandingPuddle";
     private static readonly AirConditions WestRain = new(270, 18, 40);
     private static readonly AirConditions Dry = new(270, 0, 0);
     private WatchStation _station;
@@ -39,12 +40,12 @@ public partial class RainSurfacePatrol : AsyncSceneTest
 
     private async Task VerifyRenderedRain()
     {
-        var pool = _station.GetNode<PorchPuddle>("LighthouseSite/PorchPuddle");
-        Vector3 stairEye = pool.GlobalPosition + new Vector3(0.08f, 1.62f, 0.76f);
+        var pool = _station.GetNode<PorchPuddle>(TerraceBasin);
+        Vector3 poolEye = pool.GlobalPosition + new Vector3(0.08f, 1.62f, 0.76f);
         Vector3 wallTarget = _station.GetNode<Node3D>("LighthouseSite").GlobalPosition + Vector3.Up;
         Vector3 wallEye = wallTarget + new Vector3(-8f, -0.5f, 5f);
-        _eye.LookAtFromPosition(stairEye, pool.GlobalPosition);
-        using var dryStair = await Frame();
+        _eye.LookAtFromPosition(poolEye, pool.GlobalPosition);
+        using var dryPool = await Frame();
         var mirror = pool.GetNode<SubViewport>("PlanarReflection");
         Require(mirror.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled, "A dry basin still renders a reflection.");
         _eye.LookAtFromPosition(wallEye, wallTarget);
@@ -52,11 +53,11 @@ public partial class RainSurfacePatrol : AsyncSceneTest
         VerifyRainCycle();
         using var wet = await Frame();
         CompareWall(dry, wet);
-        _eye.LookAtFromPosition(stairEye, pool.GlobalPosition);
-        using var wetStair = await Frame();
+        _eye.LookAtFromPosition(poolEye, pool.GlobalPosition);
+        using var wetPool = await Frame();
         Require(mirror.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled, "Flooding did not activate the reflection.");
         if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture") >= 0)
-            SaveComparison(dry, wet, dryStair, wetStair);
+            SaveComparison(dry, wet, dryPool, wetPool);
     }
 
     private void VerifyRainCycle()
@@ -76,9 +77,8 @@ public partial class RainSurfacePatrol : AsyncSceneTest
         Require(footpath.GetInstanceShaderParameter("rain_ground").AsVector2().Y == 1,
             "The limestone footpath missed the water level.");
         VerifyDieselRoof();
-        foreach (var path in new[] { "Instruments/OuterLandingPuddle", "LighthouseSite/PorchPuddle" })
-            Require(((ShaderMaterial)_station.GetNode<PorchPuddle>(path).MaterialOverride).GetShaderParameter("fill").AsSingle() == 1,
-                $"Unfilled basin at {path}.");
+        var basin = (ShaderMaterial)_station.GetNode<PorchPuddle>(TerraceBasin).MaterialOverride;
+        Require(basin.GetShaderParameter("fill").AsSingle() == 1, "The observation terrace basin did not fill.");
     }
 
     private void VerifyDynamicReceivers()
@@ -290,14 +290,14 @@ public partial class RainSurfacePatrol : AsyncSceneTest
         Require(change / count > 0.008f, "The rendered windward wall did not darken.");
     }
 
-    private static void SaveComparison(Image dry, Image wet, Image dryStair, Image wetStair)
+    private static void SaveComparison(Image dry, Image wet, Image dryPool, Image wetPool)
     {
         var bounds = new Rect2I(Vector2I.Zero, dry.GetSize());
         using var sheet = Image.CreateEmpty(2 * dry.GetWidth(), 2 * dry.GetHeight(), false, dry.GetFormat());
         sheet.BlitRect(dry, bounds, Vector2I.Zero);
         sheet.BlitRect(wet, bounds, Vector2I.Right * dry.GetWidth());
-        sheet.BlitRect(dryStair, bounds, Vector2I.Down * dry.GetHeight());
-        sheet.BlitRect(wetStair, bounds, dry.GetSize());
+        sheet.BlitRect(dryPool, bounds, Vector2I.Down * dry.GetHeight());
+        sheet.BlitRect(wetPool, bounds, dry.GetSize());
         Require(sheet.SavePng("res://.godot/rain-surface-comparison.png") == Error.Ok, "Could not save the rain reference.");
     }
 

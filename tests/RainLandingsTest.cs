@@ -25,7 +25,7 @@ public partial class RainLandingsTest : AsyncSceneTest
         Root.AddChild(_station);
         _spray = _station.GetNode<RainSplashes>("SurfaceRain/Splashes");
         _route = _station.GetNode<WindowStationIsland>("BasaltIsland").Layout["route"].AsVector3Array();
-        _pool = _station.GetNode<PorchPuddle>("LighthouseSite/PorchPuddle");
+        _pool = _station.GetNode<PorchPuddle>("Instruments/OuterLandingPuddle");
         _station.Clock.SetHour(15.1);
         _station.Ocean.TransitionSeconds = 0.1f;
         _station.SetWeather(WatchStation.SeaState.Squall);

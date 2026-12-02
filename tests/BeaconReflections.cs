@@ -75,21 +75,14 @@ public partial class BeaconReflections : AsyncSceneTest
             "A pool edge entered the view before its reflection resumed.");
 
         edge.Position = eye;
-        await VerifyOpeningDraw(mirror);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        Require(mirror.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
+            "The mirror must stop again when the last edge leaves the view.");
         _observer.MakeCurrent();
         edge.QueueFree();
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         Require(mirror.RenderTargetUpdateMode == SubViewport.UpdateMode.Always,
             "The mirror failed to resume for the restored gameplay camera.");
-    }
-
-    private async Task VerifyOpeningDraw(SubViewport mirror)
-    {
-        _pool.BeginOpeningDraw(_observer);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        Require(mirror.RenderTargetUpdateMode == SubViewport.UpdateMode.Always,
-            "The off-screen gameplay camera disabled the forced opening reflection.");
-        _pool.EndOpeningDraw();
     }
 
     private void VerifyPool()

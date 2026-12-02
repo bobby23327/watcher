@@ -9,7 +9,7 @@ public partial class StormRainIntegrationTest : AsyncSceneTest
         var game = GD.Load<PackedScene>("res://game/main.tscn").Instantiate<Main>();
         Root.AddChild(game);
         var station = game.Station;
-        var puddle = station.GetNode<PorchPuddle>("LighthouseSite/PorchPuddle");
+        var puddle = station.GetNode<PorchPuddle>("Instruments/OuterLandingPuddle");
         var curtain = station.GetNode<RunoffCurtain>("LighthouseSite/LanternEave");
         station.Ocean.SetConditions(new AirConditions(270, 20, 65));
         curtain._Process(1);
@@ -22,7 +22,7 @@ public partial class StormRainIntegrationTest : AsyncSceneTest
         game.QueueFree();
         await ToSignal(game, Node.SignalName.TreeExited);
         await ToSignal(this, SignalName.ProcessFrame);
-        GD.Print("Storm runoff, time of arrival, rain shelter and pressure decay passed.");
+        GD.Print("Storm runoff, time of arrival and basin pressure decay passed.");
         Quit();
     }
 
@@ -33,10 +33,10 @@ public partial class StormRainIntegrationTest : AsyncSceneTest
         puddle.SetRainwater(1, 0);
         thunder.OnDischarge(camera.GetCameraTransform().Origin + Vector3.Right * 171.5f, 10000);
         thunder._Process(0.48);
-        Require(material.GetShaderParameter("pressure_strength").AsSingle() == 0, "A sheltered pool shook before thunder arrived.");
+        Require(material.GetShaderParameter("pressure_strength").AsSingle() == 0, "The pool shook before thunder arrived.");
         thunder._Process(0.03);
         Require(material.GetShaderParameter("pressure_strength").AsSingle() > 0, "Thunder did not reach the standing water.");
-        Require(material.GetShaderParameter("rain_mm_h").AsSingle() == 0, "Thunder introduced rain into a covered pool.");
+        Require(material.GetShaderParameter("rain_mm_h").AsSingle() == 0, "Thunder changed the basin's rain impacts.");
         puddle.EnvironmentRate = 0;
         puddle._Process(0.8);
         Require(material.GetShaderParameter("pressure_age").AsSingle() == 0, "The pressure pulse advanced while paused.");
