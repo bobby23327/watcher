@@ -8,6 +8,8 @@
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/Porch.glb" id="porch"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/CompassBearings.tscn" id="compass"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/DeckFinishes.glb" id="deck_finishes"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/Clockwork.glb" id="clockwork"]
+[ext_resource type="PackedScene" path="res://world/quarters/models/GalleryConsole.glb" id="console"]
 
 [node name="LighthouseAssets" type="ResourcePreloader"]
-resources = [PackedStringArray("Tower", "Quarters", "Instruments", "StudyWindow", "ServiceWindows", "Porch", "Compass", "DeckFinishes"), [ExtResource("tower"), ExtResource("quarters"), ExtResource("instruments"), ExtResource("study_window"), ExtResource("service_windows"), ExtResource("porch"), ExtResource("compass"), ExtResource("deck_finishes")]]
+resources = [PackedStringArray("Tower", "Quarters", "Instruments", "StudyWindow", "ServiceWindows", "Porch", "Compass", "DeckFinishes", "Clockwork", "Console"), [ExtResource("tower"), ExtResource("quarters"), ExtResource("instruments"), ExtResource("study_window"), ExtResource("service_windows"), ExtResource("porch"), ExtResource("compass"), ExtResource("deck_finishes"), ExtResource("clockwork"), ExtResource("console")]]

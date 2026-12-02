@@ -10,7 +10,6 @@
 [ext_resource type="ArrayMesh" path="res://world/lighthouse/models/LanternGlass.obj" id="8_glass"]
 [ext_resource type="Shader" path="res://world/lighthouse/lantern_glass.gdshader" id="9_glazing"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/CopperRoof.glb" id="10_roof"]
-[ext_resource type="PackedScene" path="res://world/lighthouse/models/Clockwork.glb" id="11_mount"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/FresnelRotor.glb" id="12_prism"]
 [ext_resource type="Shader" path="res://world/lighthouse/lens_aperture.gdshader" id="13_aperture"]
 [ext_resource type="Shader" path="res://world/lighthouse/beacon_beam.gdshader" id="14_atmosphere"]
@@ -166,7 +165,10 @@ shape = ExtResource("18_glass_collision")
 [node name="InnerLining" type="CollisionShape3D" parent="LanternRoom/CopperRoof/Soffit"]
 shape = ExtResource("25_soffit")
 
-[node name="Clockwork" parent="." instance=ExtResource("11_mount")]
+[node name="Clockwork" type="Node3D" parent="."]
+script = ExtResource("detail_model")
+ModelPath = "res://world/lighthouse/models/Clockwork.glb"
+
 [node name="OpticalFilterRack" parent="Clockwork" instance=ExtResource("19_filters")]
 [node name="FilterCassette" type="StaticBody3D" parent="Clockwork/OpticalFilterRack"]
 [node name="RackAndGuides" type="CollisionShape3D" parent="Clockwork/OpticalFilterRack/FilterCassette"]

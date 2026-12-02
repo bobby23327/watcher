@@ -50,7 +50,7 @@ public partial class WatchStation : Node3D
     private VoyageStreaming _voyageCoasts;
     private StationDetailStreaming _details;
     internal bool KeepsLighthouseResident { get; private set; }
-    private bool _hasPreparedLighthouseDetails;
+    private bool _loadOpeningDetails;
     private WindowStationRegions _regions;
     private Quarters _quarters;
     private Instruments _instruments;
@@ -73,11 +73,11 @@ public partial class WatchStation : Node3D
 
     internal bool StreamsRegions => _details != null;
 
-    internal void EnableRegionStreaming() => _details ??= new();
+    internal void EnableRegionStreaming() => _details ??= new(this);
 
-    internal bool EnqueueDetail(StationDetailModel model, bool insideLighthouse)
+    internal bool EnqueueDetail(StationDetailModel model)
     {
-        if (_details == null || (insideLighthouse && _hasPreparedLighthouseDetails)) return false;
+        if (_details == null || _loadOpeningDetails) return false;
         _details.Enqueue(model);
         return true;
     }
@@ -273,8 +273,10 @@ public partial class WatchStation : Node3D
         var listener = GetViewport().GetCamera3D();
         if (listener == null)
             return;
-        if (_regions?.Tick(listener.GlobalPosition, delta) != true) _details?.Tick(listener.GlobalPosition, delta);
-        var sheltered = Exposure.Sample(listener.GlobalPosition).Sheltered;
+        var eye = listener.GlobalPosition;
+        _regions?.Tick(eye, delta);
+        _details?.Tick(eye, delta);
+        var sheltered = Exposure.Sample(eye).Sheltered;
         if (sheltered != _listenerSheltered)
         {
             _listenerSheltered = sheltered;

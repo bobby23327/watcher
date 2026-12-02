@@ -1,84 +1,116 @@
 using Godot;
+using System;
 using System.Collections.Generic;
 using System.IO;
 
-internal sealed class StationDetailStreaming
+internal sealed class StationDetailStreaming(WatchStation station)
 {
+    private sealed class Detail(StationDetailModel model)
+    {
+        internal readonly StationDetailModel Model = model;
+        internal PackedScene Scene = ResourceLoader.GetCachedRef(model.ModelPath) as PackedScene;
+        internal VoyageSceneSlot Reader;
+        internal Node3D Staged;
+        internal RegionalGraphicsWarmup Warmup;
+        internal bool InProgress => Reader != null || Staged != null;
+    }
+
     private const float NearbyMeters = 96f;
     private const double DistantDelaySeconds = 5.0;
-    private readonly List<StationDetailModel> _pending = [];
+    private readonly List<Detail> _pending = [];
     private readonly int _initialDraw = Engine.GetFramesDrawn();
     private bool _firstDraw = DisplayServer.GetName() == "headless";
     private double _seconds;
-    private StationDetailModel _target;
-    private VoyageSceneSlot _reader;
 
-    internal void Enqueue(StationDetailModel model) => _pending.Add(model);
+    internal void Enqueue(StationDetailModel model) => _pending.Add(new(model));
 
-    internal void Tick(Vector3 eye, double seconds)
+    internal bool HasPendingWithin(Node root)
     {
-        if (_pending.Count == 0 && _reader == null) return;
+        foreach (var detail in _pending)
+            if (root.IsAncestorOf(detail.Model)) return true;
+        return false;
+    }
+
+    internal void Tick(Vector3 eye, double seconds, Node previewRoot = null)
+    {
+        if (_pending.Count == 0) return;
         if (!_firstDraw && Engine.GetFramesDrawn() <= _initialDraw) return;
         _firstDraw = true;
         _seconds += seconds;
-        if (_reader != null) ContinueRead();
-        else if (NextDetail(eye) is { } next) BeginRead(next);
+        if (NextDetail(eye, previewRoot) is { } next) Advance(next);
     }
 
-    private StationDetailModel NextDetail(Vector3 eye)
+    private Detail NextDetail(Vector3 eye, Node previewRoot)
     {
-        float nearest = _seconds >= DistantDelaySeconds ? float.PositiveInfinity : NearbyMeters * NearbyMeters;
-        StationDetailModel next = null;
-        foreach (var model in _pending)
+        float nearest = previewRoot != null || _seconds >= DistantDelaySeconds
+            ? float.PositiveInfinity : NearbyMeters * NearbyMeters;
+        Detail next = null;
+        foreach (var detail in _pending)
         {
-            float distance = eye.DistanceSquaredTo(model.GlobalPosition);
+            if (previewRoot != null && !previewRoot.IsAncestorOf(detail.Model)) continue;
+            if (detail.InProgress) return detail;
+            float distance = eye.DistanceSquaredTo(detail.Model.GlobalPosition);
             if (distance >= nearest) continue;
             nearest = distance;
-            next = model;
+            next = detail;
         }
         return next;
     }
 
-    private void BeginRead(StationDetailModel model)
+    private void Advance(Detail detail)
     {
-        _pending.Remove(model);
-        _target = model;
-        _reader = new(model.ModelPath, Vector2.Zero, VoyageSceneSlot.Layer.Near);
-        _reader.Request();
-        RequireRead();
+        if (detail.Scene == null && !Read(detail)) return;
+        if (detail.Warmup is { IsComplete: false, CanAdvance: false }) return;
+        if (!RegionalStreamFrameBudget.TryClaim(station, RegionalStreamLane.StationDetail)) return;
+        if (detail.Staged == null) Stage(detail);
+        else if (!detail.Warmup.IsComplete) detail.Warmup.Advance();
+        else Attach(detail);
     }
 
-    private void ContinueRead()
+    private bool Read(Detail detail)
     {
-        if (_reader.State == VoyageSceneSlot.Phase.Reading)
+        if (detail.Reader == null)
         {
-            _reader.Poll();
-            RequireRead();
-            return;
+            detail.Reader = new(detail.Model.ModelPath, Vector2.Zero, VoyageSceneSlot.Layer.Near);
+            detail.Reader.Request();
         }
-        var scene = _reader.Release();
-        var target = _target;
-        _reader = null;
-        _target = null;
-        target.Install(scene);
+        else if (detail.Reader.State == VoyageSceneSlot.Phase.Reading) detail.Reader.Poll();
+        if (detail.Reader.State == VoyageSceneSlot.Phase.Reading) return false;
+        if (detail.Reader.State == VoyageSceneSlot.Phase.Failed)
+        {
+            _pending.Remove(detail);
+            throw new InvalidDataException($"Cannot stream station detail {detail.Reader.Failure}.");
+        }
+        detail.Scene = detail.Reader.Release();
+        detail.Reader = null;
+        return true;
     }
 
-    private void RequireRead()
+    private void Stage(Detail detail)
     {
-        if (_reader.State != VoyageSceneSlot.Phase.Failed) return;
-        var failure = _reader.Failure;
-        _reader = null;
-        _target = null;
-        throw new InvalidDataException($"Cannot stream station detail {failure}.");
+        detail.Staged = detail.Model.InstantiateModel(detail.Scene);
+        detail.Warmup = RegionalGraphicsWarmup.Create(station, detail.Staged);
+    }
+
+    private void Attach(Detail detail)
+    {
+        detail.Warmup.Dispose();
+        detail.Warmup = null;
+        detail.Model.Attach(detail.Staged);
+        detail.Staged = null;
+        _pending.Remove(detail);
     }
 
     internal void Pause(SceneTree tree)
     {
-        if (_reader == null) return;
-        _pending.Add(_target);
-        var reader = _reader;
-        _target = null;
-        _reader = null;
-        reader.Drain(tree);
+        foreach (var detail in _pending)
+        {
+            detail.Warmup?.Dispose();
+            detail.Warmup = null;
+            detail.Staged?.Free();
+            detail.Staged = null;
+            detail.Reader?.Drain(tree);
+            detail.Reader = null;
+        }
     }
 }

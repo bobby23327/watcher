@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://world/quarters/models/OpenLanternHatch.glb" id="m1"]
-[ext_resource type="PackedScene" path="res://world/quarters/models/GalleryConsole.glb" id="m2"]
+[ext_resource type="Script" path="res://world/StationDetailModel.cs" id="detail_model"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/Bathometer.glb" id="m3"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/BeamClutchWheel.glb" id="m4"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/HydrophoneHeadphones.glb" id="m5"]
@@ -77,7 +77,9 @@ height = 0.5199202
 position = Vector3(3.065, 0, 0.12)
 rotation = Vector3(0, -0.052360, 0)
 
-[node name="ArcConsole" parent="." instance=ExtResource("m2")]
+[node name="ArcConsole" type="Node3D" parent="."]
+script = ExtResource("detail_model")
+ModelPath = "res://world/quarters/models/GalleryConsole.glb"
 
 [node name="Bathometer" parent="." instance=ExtResource("m3")]
 position = Vector3(-2.78, 0.976, -0.22)

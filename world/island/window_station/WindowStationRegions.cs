@@ -29,8 +29,13 @@ internal sealed class WindowStationRegions
         internal string Path { get; private set; }
         internal VoyageSceneSlot Reader { get; private set; }
         internal bool Requested;
-        internal bool Installed;
+        internal bool HasMountOverrides { get; private set; }
+        internal PackedScene Prepared;
+        internal Node3D Staged;
+        internal RegionalGraphicsWarmup Warmup;
+        internal Node3D Instance;
         internal ulong InstalledFrame;
+        internal bool Installed => Instance != null;
         internal bool Blocks(Vector3 point) => approach > 0 && Distance(point) < approach * approach;
         internal float Distance(Vector3 point)
         {
@@ -38,12 +43,14 @@ internal sealed class WindowStationRegions
             foreach (var center in centers) nearest = Mathf.Min(nearest, center.DistanceSquaredTo(point));
             return nearest;
         }
-        internal bool Ready => Installed && Engine.GetPhysicsFrames() > InstalledFrame;
+        internal bool Ready => Installed && Instance.IsInsideTree() && Engine.GetPhysicsFrames() > InstalledFrame;
 
         internal void Resolve(InstancePlaceholder mount)
         {
             Mount = mount;
             Path = Mount.GetInstancePath();
+            using var overrides = mount.GetStoredValues();
+            HasMountOverrides = overrides.Count != 0;
             Reader = new(packPath ?? Path, Vector2.Zero, VoyageSceneSlot.Layer.Near);
         }
 
@@ -68,6 +75,7 @@ internal sealed class WindowStationRegions
     private double _played;
     private double _nextInstall = FirstAreaSeconds;
     internal bool HasPresentedQuay => _played >= FirstAreaSeconds;
+    internal Node3D Summit => _summit.Instance;
 
     internal WindowStationRegions(WatchStation station, WindowStationIsland island)
     {
@@ -131,12 +139,17 @@ internal sealed class WindowStationRegions
     internal void LoadLighthouse(PackedScene scene)
     {
         BeginLighthouseInstall(scene);
-        while (InstallNextLighthouseArea()) { }
+        foreach (var area in _lighthouseAreas)
+        {
+            if (area.Installed) continue;
+            InstallImmediately(area, LighthouseAreaScene(area), loadOpeningDetails: area == _summit || area.Parent == _summit);
+        }
+        ReleaseLighthouseAssets();
     }
 
     private void LoadImmediately(Area area)
     {
-        if (!area.Installed) Install(area, ResourceLoader.Load<PackedScene>(area.Path));
+        if (!area.Installed) InstallImmediately(area, ResourceLoader.Load<PackedScene>(area.Path));
     }
 
     internal bool AllowApproach(Vector3 point)
@@ -166,35 +179,36 @@ internal sealed class WindowStationRegions
         return requested != null;
     }
 
-    internal bool Tick(Vector3 eye, double delta)
+    internal void Tick(Vector3 eye, double delta)
     {
         _drawn |= Engine.GetFramesDrawn() > _openingFrame;
         if (_drawn && !_openingHeld) _played += delta;
-        if (InstallNextLighthouseArea()) return true;
-        if (PollRead()) return true;
+        PollRead();
         var near = _station.ToLocal(eye);
-        if (TryInstall(near)) return true;
-        float range = PrefetchRange(near);
-        var next = Select(near, VoyageSceneSlot.Phase.Unloaded, range, FirstAreaSeconds);
-        if (next == null) return false;
-        Read(next);
-        return true;
+        var ready = RequestedArea() ?? NextCommittedArea() ??
+            Select(near, VoyageSceneSlot.Phase.Prepared, InstallationMeters, _nextInstall);
+        if ((ready?.Requested == true || !_station.AdvanceStormFixtures()) && ready != null) Advance(ready);
+        if (_reading == null && Select(near, VoyageSceneSlot.Phase.Unloaded, PrefetchRange(near), FirstAreaSeconds) is { } next)
+            Read(next);
     }
 
     internal void AdvanceSummitPreview()
     {
-        if (_summit.Installed || PollRead()) return;
-        if (_summit.Reader.State == VoyageSceneSlot.Phase.Prepared) InstallPrepared(_summit);
-        else Read(_summit);
+        if (_summit.Installed) return;
+        PollRead();
+        if (_summit.Prepared != null || _lighthouseAssets != null || _summit.Reader.State == VoyageSceneSlot.Phase.Prepared)
+            Advance(_summit);
+        else if (_reading == null) Read(_summit);
     }
 
-    private bool PollRead()
+    private void PollRead()
     {
-        if (_reading == null) return false;
+        if (_reading == null) return;
         if (_reading.Reader.State == VoyageSceneSlot.Phase.Reading) _reading.Reader.Poll();
         RequireRead(_reading);
-        if (_reading.Reader.State == VoyageSceneSlot.Phase.Prepared) _reading = null;
-        return true;
+        if (_reading.Reader.State != VoyageSceneSlot.Phase.Prepared) return;
+        if (_reading.Installed || _reading.Prepared != null) _reading.Reader.Release();
+        _reading = null;
     }
 
     private void Read(Area area)
@@ -214,7 +228,8 @@ internal sealed class WindowStationRegions
         float nearest = range * range;
         foreach (var area in _areas)
         {
-            if (area.Installed || area.Reader?.State != phase) continue;
+            if (area.Installed || area.Prepared != null || area.Reader?.State != phase) continue;
+            if (_lighthouseAssets != null && area.AssetKey != null) continue;
             if (area.Requested) return area;
             if (_openingHeld || !_drawn || _played < after) continue;
             float distance = area.Distance(near);
@@ -226,24 +241,80 @@ internal sealed class WindowStationRegions
         return best;
     }
 
-    private bool TryInstall(Vector3 near)
+    private Area RequestedArea()
     {
-        var area = Select(near, VoyageSceneSlot.Phase.Prepared, InstallationMeters, _nextInstall);
-        if (area == null) return false;
-        InstallPrepared(area);
-        return true;
+        foreach (var area in _areas)
+        {
+            if (!area.Requested || area.Installed || area.Reader == null) continue;
+            if (area.Prepared != null || area.Reader.State == VoyageSceneSlot.Phase.Prepared ||
+                (_lighthouseAssets != null && area.AssetKey != null)) return area;
+        }
+        return null;
     }
 
-    private void InstallPrepared(Area area)
+    private Area NextCommittedArea()
     {
-        var scene = area.Reader.Release();
-        if (area == _summit)
+        foreach (var area in _areas)
+            if (area.Prepared != null) return area;
+        if (_lighthouseAssets != null)
+            foreach (var area in _lighthouseAreas)
+                if (!area.Installed) return area;
+        return null;
+    }
+
+    private void Advance(Area area)
+    {
+        if (area.Warmup is { IsComplete: false, CanAdvance: false }) return;
+        if (!RegionalStreamFrameBudget.TryClaim(_station, RegionalStreamLane.StationRegion)) return;
+        if (area.Staged == null) Stage(area);
+        else if (!area.Warmup.IsComplete) area.Warmup.Advance();
+        else AttachStaged(area);
+    }
+
+    private void Stage(Area area)
+    {
+        if (area.Prepared == null) Prepare(area);
+        if (area.Prepared == null) return;
+        if (area.HasMountOverrides)
         {
-            BeginLighthouseInstall(scene);
-            InstallNextLighthouseArea();
+            // Godot resolves authored NodePath overrides against the incoming instance and its live parent.
+            InstallImmediately(area, area.Prepared);
+            return;
         }
-        else Install(area, scene);
+        area.Staged = area.Prepared.Instantiate<Node3D>();
+        area.Warmup = RegionalGraphicsWarmup.Create(_station, area.Staged);
+    }
+
+    private void Prepare(Area area)
+    {
+        if (_lighthouseAssets != null && area.AssetKey != null)
+        {
+            area.Prepared = ValidateScene(area, LighthouseAreaScene(area));
+            if (area.Reader.State == VoyageSceneSlot.Phase.Prepared) area.Reader.Release();
+            return;
+        }
+        var scene = area.Reader.Release();
         _nextInstall = _played + BetweenAreasSeconds;
+        if (area == _summit) BeginLighthouseInstall(scene);
+        else area.Prepared = ValidateScene(area, scene);
+    }
+
+    private void AttachStaged(Area area)
+    {
+        var mount = area.Mount;
+        var parent = mount.GetParent() ?? throw new InvalidOperationException($"Missing region parent for {area.NodePath}.");
+        var instance = area.Staged;
+        instance.Name = mount.Name;
+        instance.SetMultiplayerAuthority(mount.GetMultiplayerAuthority());
+        int index = mount.GetIndex();
+        area.Warmup.Dispose();
+        area.Warmup = null;
+        area.Staged = null;
+        mount.QueueFree();
+        parent.RemoveChild(mount);
+        parent.AddChild(instance);
+        parent.MoveChild(instance, index);
+        Register(area, instance);
     }
 
     private void BeginLighthouseInstall(PackedScene scene)
@@ -255,39 +326,40 @@ internal sealed class WindowStationRegions
         _station.AddChild(_lighthouseAssets);
     }
 
-    private bool InstallNextLighthouseArea()
+    private PackedScene LighthouseAreaScene(Area area) =>
+        VoyageOpeningPlan.Require<PackedScene>(_lighthouseAssets, area.AssetKey);
+
+    private void ReleaseLighthouseAssets()
     {
-        if (_lighthouseAssets == null) return false;
+        if (_lighthouseAssets == null) return;
         foreach (var area in _lighthouseAreas)
-        {
-            if (area.Installed) continue;
-            if (area.Reader?.State == VoyageSceneSlot.Phase.Prepared) area.Reader.Release();
-            Install(area, VoyageOpeningPlan.Require<PackedScene>(_lighthouseAssets, area.AssetKey), preparedLighthouseDetails: true);
-            return true;
-        }
+            if (!area.Installed) return;
         _lighthouseAssets.QueueFree();
         _lighthouseAssets = null;
-        return false;
     }
 
-    private void Install(Area area, PackedScene packed, bool preparedLighthouseDetails = false)
+    private void InstallImmediately(Area area, PackedScene packed, bool loadOpeningDetails = false)
     {
-        var instance = packed == null || packed.ResourcePath != area.Path ? null :
-            _station.CreateRegion(area.Mount, packed, preparedLighthouseDetails);
-        if (instance == null)
-            throw new InvalidDataException($"Cannot install island area {area.Path}.");
+        var scene = ValidateScene(area, packed);
+        var instance = _station.CreateRegion(area.Mount, scene, loadOpeningDetails)
+            ?? throw new InvalidDataException($"Cannot install island area {area.Path}.");
         Register(area, instance);
     }
+
+    private static PackedScene ValidateScene(Area area, PackedScene packed) => packed != null && packed.ResourcePath == area.Path
+        ? packed : throw new InvalidDataException($"Cannot install island area {area.Path}.");
 
     private void Register(Area area, Node3D instance)
     {
         if (!instance.IsNodeReady()) throw new InvalidDataException($"Island area {area.NodePath} is unready.");
         _station.BindRegion(instance);
-        area.Installed = true;
+        area.Instance = instance;
         area.InstalledFrame = Engine.GetPhysicsFrames();
+        area.Prepared = null;
         if (area == _summit) ReplaceLandmark();
         foreach (var dependent in _areas)
             if (dependent.Parent == area) Resolve(dependent);
+        ReleaseLighthouseAssets();
     }
 
     private void ReplaceLandmark()
@@ -308,5 +380,12 @@ internal sealed class WindowStationRegions
     internal void Pause(SceneTree tree)
     {
         _reading?.Reader.Drain(tree);
+        foreach (var area in _areas)
+        {
+            area.Warmup?.Dispose();
+            area.Warmup = null;
+            area.Staged?.Free();
+            area.Staged = null;
+        }
     }
 }

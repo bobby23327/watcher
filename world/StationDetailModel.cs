@@ -16,12 +16,10 @@ public partial class StationDetailModel : Node3D
         if (IsLoaded) return;
         if (string.IsNullOrWhiteSpace(ModelPath) || !ResourceLoader.Exists(ModelPath, "PackedScene"))
             throw new InvalidOperationException($"{GetPath()} needs a valid detail scene: {ModelPath}.");
-        bool insideLighthouse = false;
         for (Node parent = GetParent(); parent != null; parent = parent.GetParent())
         {
-            insideLighthouse |= parent is WindowTowerSite;
             if (parent is not WatchStation station) continue;
-            if (station.EnqueueDetail(this, insideLighthouse)) return;
+            if (station.EnqueueDetail(this)) return;
             break;
         }
         LoadImmediately();
@@ -30,15 +28,23 @@ public partial class StationDetailModel : Node3D
     internal void LoadImmediately()
     {
         if (IsLoaded) return;
-        Install(ResourceLoader.Load<PackedScene>(ModelPath)
-            ?? throw new InvalidOperationException($"Cannot load station detail {ModelPath}."));
+        var scene = ResourceLoader.Load<PackedScene>(ModelPath)
+            ?? throw new InvalidOperationException($"Cannot load station detail {ModelPath}.");
+        Attach(InstantiateModel(scene));
     }
 
-    internal void Install(PackedScene scene)
+    internal Node3D InstantiateModel(PackedScene scene)
     {
-        if (IsLoaded) throw new InvalidOperationException($"Station detail is already loaded at {GetPath()}.");
+        ArgumentNullException.ThrowIfNull(scene);
         var instance = scene.Instantiate<Node3D>();
         instance.Name = ModelName;
+        return instance;
+    }
+
+    internal void Attach(Node3D instance)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        if (IsLoaded) throw new InvalidOperationException($"Station detail is already loaded at {GetPath()}.");
         AddChild(instance);
     }
 }

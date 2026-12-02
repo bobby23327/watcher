@@ -4,6 +4,7 @@ using System;
 public partial class WatchStation
 {
     private bool _voyageResidentBeacon;
+    private bool _stormFixturesPending;
     internal Func<MeshInstance3D, bool> VoyageWaveBarrierVisibility { private get; set; }
 
     private void InitializeRegions(WindowStationIsland island)
@@ -50,11 +51,11 @@ public partial class WatchStation
 
     internal void FinishOpening() => _regions?.ReleaseOpening();
 
-    internal Node3D CreateRegion(InstancePlaceholder mount, PackedScene scene, bool preparedLighthouseDetails)
+    internal Node3D CreateRegion(InstancePlaceholder mount, PackedScene scene, bool loadOpeningDetails)
     {
-        _hasPreparedLighthouseDetails = preparedLighthouseDetails;
+        _loadOpeningDetails = loadOpeningDetails;
         try { return mount.CreateInstance(true, scene) as Node3D; }
-        finally { _hasPreparedLighthouseDetails = false; }
+        finally { _loadOpeningDetails = false; }
     }
 
     internal bool CanApproach(Vector3 point) => _regions?.AllowApproach(point) ?? true;
@@ -62,11 +63,17 @@ public partial class WatchStation
     internal bool CanStreamDistantVoyage => _details == null || _regions?.HasPresentedQuay == true;
     internal bool RequestFacility(string path) => _regions?.RequestFacility(path) ?? false;
 
-    internal void AdvanceSummitPreview()
+    internal bool SummitPreviewReady => Beacon != null &&
+        (_regions?.Summit is not { } summit || _details?.HasPendingWithin(summit) != true);
+
+    internal void AdvanceSummitPreview(Vector3 eye)
     {
-        if (Beacon != null) return;
-        if (_regions == null) throw new InvalidOperationException("The preview summit has no registered region.");
-        _regions.AdvanceSummitPreview();
+        if (Beacon == null)
+        {
+            if (_regions == null) throw new InvalidOperationException("The preview summit has no registered region.");
+            _regions.AdvanceSummitPreview();
+        }
+        else if (_regions?.Summit is { } summit) _details?.Tick(eye, 0, summit);
     }
 
     internal void BindRegion(Node3D instance)
@@ -94,7 +101,7 @@ public partial class WatchStation
         RefreshFixtureCatalog();
         if (instance is WindowTowerSite) PublishSummit();
         RegionActorAdded?.Invoke(instance);
-        if (Beacon != null && _quarters != null && _instruments != null && !HasNode("StormFixtures")) AddStormFixtures();
+        QueueStormFixtures();
     }
 
     private void BindWindowSummit(WindowTowerSite summit)
@@ -155,10 +162,26 @@ public partial class WatchStation
         Ocean.Wind.BindIsland(this, Coast.WindObstacle, survey.WakeRadius, survey.WakeHeight, Coast.LitterSources);
     }
 
+    private void QueueStormFixtures()
+    {
+        if (Beacon == null || _quarters == null || _instruments == null || HasNode("StormFixtures")) return;
+        if (_details == null || KeepsLighthouseResident) AddStormFixtures();
+        else _stormFixturesPending = true;
+    }
+
+    internal bool AdvanceStormFixtures()
+    {
+        // The circuit examines the installed porch meshes when it registers its light sources.
+        if (!_stormFixturesPending || _regions.Summit is not WindowTowerSite { PorchDetail.IsLoaded: true }) return false;
+        if (RegionalStreamFrameBudget.TryClaim(this, RegionalStreamLane.StationRegion)) AddStormFixtures();
+        return true;
+    }
+
     private void AddStormFixtures()
     {
         var fixtures = new StormFixtures { Name = "StormFixtures" };
         AddChild(fixtures);
+        _stormFixturesPending = false;
         RegionActorAdded?.Invoke(fixtures);
     }
 

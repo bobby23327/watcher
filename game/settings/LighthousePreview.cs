@@ -12,7 +12,7 @@ public partial class LighthousePreview : SubViewport
     private WatchStation _station;
     private ObservationPoint _point;
     private Camera3D _source, _lens;
-    private bool _open, _waitingForLandmark;
+    private bool _open;
     private int _framesRemaining;
 
     public override void _Ready()
@@ -62,10 +62,7 @@ public partial class LighthousePreview : SubViewport
         _open = true;
         ResizePreview();
         Refresh();
-        if (_station.Beacon != null) return;
-        _waitingForLandmark = true;
-        _station.SummitLoaded += LandmarkReady;
-        SetProcess(true);
+        SetProcess(!_station.SummitPreviewReady);
     }
 
     internal void RefreshQuality(bool sceneQualityChanged)
@@ -77,26 +74,18 @@ public partial class LighthousePreview : SubViewport
     internal void StopPreview()
     {
         _open = false;
-        StopLandmarkLoad();
+        SetProcess(false);
         if (_framesRemaining > 0) FinishRefresh();
         if (Size != InactiveSize) Size = InactiveSize;
     }
 
     // The player simulation stays paused while the observation view requests its own landmark.
-    public override void _Process(double delta) => _station.AdvanceSummitPreview();
-
-    private void LandmarkReady()
+    public override void _Process(double delta)
     {
-        StopLandmarkLoad();
-        Refresh();
-    }
-
-    private void StopLandmarkLoad()
-    {
-        if (!_waitingForLandmark) return;
-        _waitingForLandmark = false;
+        _station.AdvanceSummitPreview(_lens.GlobalPosition);
+        if (!_station.SummitPreviewReady) return;
         SetProcess(false);
-        _station.SummitLoaded -= LandmarkReady;
+        Refresh();
     }
 
     private bool SyncQuality()
