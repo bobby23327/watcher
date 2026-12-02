@@ -31,7 +31,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         string path = ProjectSettings.GlobalizePath($"user://watcher-display-{Guid.NewGuid():N}.cfg");
         try
         {
-            await LoadGame(path);
+            await LoadGame(path, streamRegions: true);
             OpenPage(SettingsPanel.Page.Display);
             var original = Root.Size;
             ChangeWindowSize();
@@ -47,6 +47,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
             var confirmed = Root.Size;
             _panel.Cancel();
             Require(Root.Size == confirmed, "Cancel discarded independently confirmed display options.");
+            GD.Print("Display trials timed out safely and kept only explicitly accepted sizes.");
         }
         finally { File.Delete(path); }
     }
@@ -197,11 +198,13 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         Require(condition(), $"Could not {operation}. Window mode {Root.Mode}, size {Root.Size}.");
     }
 
-    private async Task LoadGame(string path)
+    private async Task LoadGame(string path, bool streamRegions = false)
     {
         _game = GD.Load<PackedScene>(PlayerPatrol.GameScene).Instantiate<Main>();
         _game.DebugToolsEnabled = false;
         _game.EnableVoyage = false;
+        _game.StreamStationRegions = streamRegions;
+        if (streamRegions) _game.SuspendOnFocusLoss = false;
         _panel = _game.GetNode<SettingsPanel>("SettingsPanel");
         _panel.ConfigPath = path;
         Root.AddChild(_game);
@@ -453,7 +456,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         Require(_panel.ControlPreferences == ControlPreferences.Defaults &&
             _game.Player.HookControlMode == ChestHookControlMode.HoldToSelect, "Chest hooks must default to hold-to-select.");
         SelectPointAndClick();
-        Require(_game.Player.HookControlMode == ChestHookControlMode.PointAndClick, "The 操作 page did not preview the hook mode.");
+        Require(_game.Player.HookControlMode == ChestHookControlMode.HoldToSelect, "Editing controls changed the active input map before saving.");
         _panel.Cancel();
         CheckBackAtMenu();
         Require(_game.Player.HookControlMode == ChestHookControlMode.HoldToSelect && !File.Exists(path),

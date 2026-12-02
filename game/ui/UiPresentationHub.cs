@@ -18,7 +18,8 @@ internal partial class UiPresentationHub : CanvasLayer
     private PatrolFocus _focus;
     private Vector2 _wind;
     private float _gale, _sag;
-    private bool _presenting, _pad, _hasPublishedEnvironment, _hasBackdrop, _hasKeyboardLayout;
+    private bool _presenting, _hasPublishedEnvironment, _hasBackdrop;
+    private BindingDevice _hintDevice;
 
     internal Theme InkTheme { get; private set; }
     internal NarrativeOverlay Story => _story;
@@ -28,7 +29,6 @@ internal partial class UiPresentationHub : CanvasLayer
     {
         ProcessMode = ProcessModeEnum.Always;
         Layer = WorldPresentationLayer;
-        _hasKeyboardLayout = DisplayServer.GetName() != "headless";
         InkTheme = (Theme)SeaInkAssets.Theme.Duplicate();
         AddCenterPoint();
         _focusView = new() { Name = "InteractionFocus", Theme = InkTheme };
@@ -114,15 +114,9 @@ internal partial class UiPresentationHub : CanvasLayer
 
     internal void ObserveDevice(InputEvent input)
     {
-        bool pad = input switch
-        {
-            InputEventJoypadButton { Pressed: true } => true,
-            InputEventJoypadMotion motion when Mathf.Abs(motion.AxisValue) > 0.3f => true,
-            InputEventKey { Pressed: true } or InputEventMouseButton { Pressed: true } => false,
-            _ => _pad,
-        };
-        if (_pad == pad) return;
-        _pad = pad;
+        var device = ControlPrompt.Observe(input, _hintDevice);
+        if (_hintDevice == device) return;
+        _hintDevice = device;
         RefreshFocus();
     }
 
@@ -148,19 +142,8 @@ internal partial class UiPresentationHub : CanvasLayer
             PatrolInteractionKind.TakeSupplyDrop => "UI_TAKE_SUPPLY_DROP",
             _ => throw new System.InvalidOperationException($"Unhandled UI focus kind {focus.Kind}."),
         });
-        foreach (var input in InputMap.ActionGetEvents(focus.Action))
-        {
-            if (_pad && input is InputEventJoypadButton button) return $"{button.ButtonIndex}  {action}";
-            if (!_pad && input is InputEventKey key) return $"{KeyName(key)}  {action}";
-        }
-        return action;
-    }
-
-    private string KeyName(InputEventKey key)
-    {
-        if (key.PhysicalKeycode == Key.None) return OS.GetKeycodeString(key.Keycode);
-        return OS.GetKeycodeString(_hasKeyboardLayout
-            ? DisplayServer.KeyboardGetKeycodeFromPhysical(key.PhysicalKeycode) : key.PhysicalKeycode);
+        string binding = ControlPrompt.For(focus.Action, _hintDevice);
+        return binding == null ? action : $"{binding}  {action}";
     }
 
     private static int MarkFor(PatrolInteractionKind kind) => kind switch

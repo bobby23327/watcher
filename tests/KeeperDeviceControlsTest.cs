@@ -196,6 +196,7 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
 
     private async Task CheckStations()
     {
+        await WaitForStationFacility(WindowStationRegions.InstrumentsPath);
         var benches = Station.FindChildren("*", "Marker3D", true, false).OfType<FacilityBench>().ToArray();
         Require(benches.Select(b => b.Test).Distinct().Count() == 5, "Expected all five station controls.");
         foreach (var bench in benches)
@@ -215,7 +216,22 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         await Visit(diesel);
         await CheckDetent(diesel);
         await CheckFieldGlasses();
+        await WaitForStationFacility(WindowStationRegions.SummitPath);
         CheckPorchGrip();
+    }
+
+    private async Task WaitForStationFacility(string path)
+    {
+        if (Station.GetNodeOrNull<Node3D>(path) != null) return;
+        Require(Station.RequestFacility(path), $"The station region {path} must be available for entry.");
+        const ulong StationLoadTimeoutMilliseconds = 30_000;
+        ulong start = Time.GetTicksMsec();
+        while (Station.GetNodeOrNull<Node3D>(path) == null)
+        {
+            if (Time.GetTicksMsec() - start >= StationLoadTimeoutMilliseconds)
+                throw new System.TimeoutException($"The station region {path} did not finish streaming.");
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
     }
 
     private void CheckPorchGrip()

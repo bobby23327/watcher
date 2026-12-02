@@ -210,6 +210,7 @@ survey_fast={
 
 [layer_names]
 
+3d_physics/layer_20="Supply Pickup"
 3d_render/layer_2="Launch Windscreen"
 
 [physics]

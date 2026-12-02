@@ -32,7 +32,7 @@ internal readonly record struct UiPreferences(bool Motion, bool StableSubtitles,
 {
     internal static UiPreferences Defaults { get; } = new(true, true, 1f, true);
     internal const double MinInkOpacity = 0.75, MaxInkOpacity = 1.5, InkOpacityStep = 0.05;
-    internal const float DefaultTextScale = 1f, MaxTextScale = 1.5f, TextScaleStep = 0.25f;
+    internal const float DefaultTextScale = 1f, MaxTextScale = 1.5f, TextScaleStep = 0.05f;
     internal UiLanguage Language { get; init; } = UiText.DefaultLanguage;
     internal float TextScale { get; init; } = DefaultTextScale;
     internal float VerticalFov { get; init; } = CameraComfort.DefaultVerticalFov;

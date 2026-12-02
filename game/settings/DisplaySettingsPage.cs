@@ -154,7 +154,14 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
             _nativeWindow.Size == ConstrainWindowSize(settings.WindowSize));
     }
 
-    internal Rect2I ScreenBounds => DisplayServer.ScreenGetUsableRect(_nativeWindow.CurrentScreen);
+    internal Rect2I ScreenBounds
+    {
+        get
+        {
+            int screen = _nativeWindow.CurrentScreen;
+            return new(DisplayServer.ScreenGetPosition(screen), DisplayServer.ScreenGetSize(screen));
+        }
+    }
     internal Vector2I WindowPosition => _nativeWindow.Position;
 
     internal void RestoreWindow(ConfigFile baseline, Rect2I screenBounds, Vector2I position)

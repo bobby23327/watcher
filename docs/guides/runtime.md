@@ -29,11 +29,13 @@
 
 抓帧失败时以海墨背景打开同一暂停菜单，恢复界面提示并将焦点交给「继续」。渲染线程回收本次失败分配，下一次暂停可以重新抓帧。[暂停会话](../../game/Main.Presentation.cs) · [故障回归](../../tests/PatrolPauseCaptureFailureTest.cs)
 
-常规巡视、无目标甲板和自由驾驶保持零常驻 HUD。真实目标出现微点或手势，主动使用胸钩与驾驶台时仍显示对应反馈。界面与辅助页可关闭装饰动效或按键提示，调整墨幕浓度和无线电字幕保真。音频、画质、显示和界面共用设置的保存与撤销。[交互选择](../../game/PatrolInteraction.cs) · [界面装配](../../game/ui/UiPresentationHub.cs)
+常规巡视、无目标甲板和自由驾驶默认无常驻 HUD。真实目标出现微点或手势，主动使用胸钩与驾驶台时显示对应反馈。首次启动提供语言、文字大小、镜头减晕和关键字幕，可直接跳过。暂停的界面与辅助页还提供垂直 FOV、镜头稳定、中心点、字幕大小与背景、必要声音字幕和闪光减弱。[首次设置](../../game/StartupSetup.cs) · [界面装配](../../game/ui/UiPresentationHub.cs)
 
-菜单中的保存读取暂停时点。确认返回安全泊位后，游戏恢复分区装配和碰撞注册，暂时锁住操作。成功后在新泊位回到暂停菜单。主动回泊途中按 Esc 或手柄 Start 可以返回菜单。加载超时或落脚处受阻时显示原因，玩家可从原船位继续或重试回泊。开场续航遇阻时保留原存档和待恢复的环境进度，恢复途中关窗也保留已有存档。[航行与回泊](../../game/voyage/VoyageRuntime.Persistence.cs)
+WATCH 值班台的机械打卡机提供继续游玩时的手动保存，成功后扣一张卡。暂停菜单的「保存并退出」和关窗共享免费退出保存流程。当交互或落位还在过渡，或者文件写入失败时，玩家可重试、回到游戏，或明确选择不保存退出。主动回泊仍单独确认，加载超时或落脚处受阻时可以继续原航程或重试。[打卡机](../../world/quarters/SavePunchClock.cs) · [退出菜单](../../game/Main.VoyageExit.cs) · [航行与回泊](../../game/voyage/VoyageRuntime.Persistence.cs)
 
-Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回窗口时恢复该尺寸。设置中的窗口切换需在 15 秒内确认，超时、返回或原显示区域不可用时回退。返回设置上一级时，未提交的草稿可保存、放弃或继续编辑。损坏的本地设置可从最近可读副本恢复。[原生窗口回归](../../tests/PatrolSettingsTest.cs) · [配置读写](../../game/settings/SettingsStorage.cs)
+Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回窗口时恢复该尺寸。设置中的窗口切换需在 15 秒内确认，超时、返回或原显示区域不可用时回退。返回设置上一级时，未提交的草稿可保存、放弃或继续编辑。损坏的本地设置可从最近可读副本恢复。[首次设置回归](../../tests/StartupSetupTest.cs) · [原生窗口回归](../../tests/PatrolSettingsTest.cs) · [配置读写](../../game/settings/SettingsStorage.cs)
+
+「操作」页提供鼠标与手柄视角灵敏度、上下反转、摇杆死区和核心动作绑定。可同时触发的动作才检查冲突。设置捕获和游戏动作共用绑定来源，界面返回入口固定保留。松键后才能在巡视中重新触发已中断的操作。[操作设置](../../game/settings/ControlsSettingsPage.cs)
 
 ### 玩家交互
 
@@ -93,6 +95,8 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 握持望远镜时按住该手的使用键约 0.3 秒举镜，拉筒伸出，倍率平滑升到 6 倍，视角灵敏度按倍率降低。镜中叠层画出密位分划（每 5 mil 一刻）和只读海面潮位的 ±0.7 m 潮高标尺，随镜筒实际指向和呼吸微动。举镜时滚轮或十字键上下转动前环，在清镜与黄色偏振镜之间切换；偏振只在镜中画面压缩海面高光，不改动海面或天气系统。[望远镜](../../game/keeper/items/TelescopeItem.cs) · [分划](../../game/keeper/items/TelescopeReticle.cs) · [用例](../../tests/KeeperTelescopeTest.cs)
 
 主岛港口补给栈桥一侧放着一只锈箱。手持撬扳时对准箱盖出现「撬开锈箱」：撬扳楔入盖沿，双手握杆分三次发力，箱盖按铰链弹开。移动、移开视线或失去控制会中止并收回撬扳。开箱后对准物品「取出物品」，依次放入空手、第一个空钩，均满时拒绝。物资有备用阀芯、保险丝盒、活动扳手和压缩饼干罐，都能挂钩。开箱状态只在本局有效。[锈箱](../../world/interaction/rusted_box/RustedBox.cs) · [取物接入](../../game/PatrolInteraction.Boxes.cs) · [模型源](../../game/keeper/authoring/build_salvage.py) · [用例](../../tests/KeeperRustedBoxTest.cs)
+
+WATCH 补给栈桥和 Kittiwake 登陆区各有一只可击破木箱。握持撬扳时按对应手的使用键，瞄准无遮挡的箱面。每次按下至多命中一次，第三次命中将箱子打散为四块短时木板。补给掉落依据航程种子、来源 ID 和掉落表生成。初始掉落表有 50% 概率放出一张可拾取的存档卡。[击打](../../game/keeper/items/MarlinspikeStrike.cs) · [补给箱](../../world/interaction/supplies/BreakableSupplyCrate.cs) · [整场景回归](../../tests/WatchSupplyCratesTest.cs)
 
 #### 程序化动作层
 

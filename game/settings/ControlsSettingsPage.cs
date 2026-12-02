@@ -2,8 +2,11 @@ using Godot;
 using System;
 using System.Collections.Generic;
 
-public partial class ControlsSettingsPage : VBoxContainer, ISettingsPage
+public partial class ControlsSettingsPage : VBoxContainer, ISettingsPage, ISettingsInput
 {
+    bool ISettingsInput.HandleBack() => HandleBack();
+    bool ISettingsInput.HandleInput(InputEvent input) => HandleInput(input);
+
     private static readonly ChestHookControlMode[] HookModes =
         [ChestHookControlMode.HoldToSelect, ChestHookControlMode.PointAndClick];
 

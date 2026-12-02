@@ -134,7 +134,8 @@ public partial class KeeperRustedBoxTest : WatchStartupTest
         Require(Hands.OnHook(ChestHook.Right) == second, $"{second.DisplayLabel} did not go onto the empty hook.");
         int remaining = _box.Contents.Count;
         var third = await TakeItem(_box.Contents[0]);
-        Require(_box.Contents.Count == remaining && third.GetParent().GetParent() == _box && _box.LastHint == "双手和胸前挂钩都已占满",
+        Require(_box.Contents.Count == remaining && third.GetParent().GetParent() == _box &&
+            _box.LastHint == UiText.Label("UI_HANDS_HOOKS_FULL"),
             "A full keeper must be refused with a hint and leave the salvage in the locker.");
         Require(Hands.GetHeld(Right) == spike, "Taking salvage disturbed the marlinspike hand.");
         await AimAt(_box.LipPoint);

@@ -110,7 +110,10 @@ public partial class PatrolPauseTest : AsyncSceneTest
         Require(Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < DeckArrivalMeters,
             "E at the WATCH quay did not board the launch.");
         await Tap(Key.E);
-        Require(Player.Piloting, "E on deck did not take the helm.");
+        int transitionTicks = Engine.PhysicsTicksPerSecond * 6;
+        for (int tick = 0; tick < transitionTicks && (!Player.Piloting || Player.PresentingBoatTransfer); tick++)
+            await ToSignal(this, SignalName.PhysicsFrame);
+        Require(Player.Piloting && !Player.PresentingBoatTransfer, "E on deck did not complete the queued helm transfer.");
     }
 
     private async Task Depart()
@@ -170,11 +173,14 @@ public partial class PatrolPauseTest : AsyncSceneTest
     private async Task ChangePreviewScale()
     {
         Settings.SelectPage(SettingsPanel.Page.Quality);
-        var scale = Settings.GetPage<QualitySettingsPage>(SettingsPanel.Page.Quality).GetNode<SettingsChoice>("%RenderScale");
+        var quality = Settings.GetPage<QualitySettingsPage>(SettingsPanel.Page.Quality);
+        var scale = quality.GetNode<SettingsChoice>("%RenderScale");
         float previous = Root.Scaling3DScale;
         await ToSignal(this, SignalName.ProcessFrame);
         int next = (scale.SelectedIndex + 1) % scale.OptionCount;
         await Click(scale.GetNode<Button>("Next"));
+        Require(Root.Scaling3DScale == previous, "Editing the render scale applied before the quality trial.");
+        await Click(quality.GetNode<Button>("%TryQuality"));
         var preview = Settings.GetNode<SubViewport>("%PreviewViewport");
         Require(scale.SelectedIndex == next && Root.Scaling3DScale != previous && preview.Scaling3DScale == Root.Scaling3DScale &&
             !preview.Disable3D,

@@ -137,7 +137,7 @@ public partial class SettingsPanel : CanvasLayer
         if (etchedBrass != null)
             _etchings = _interface.FindChildren("*", "Control", owned: false)
                 .OfType<Control>().Where(control => control is HSlider or CheckButton or SettingsChoice { UseStepper: false })
-                .Select(control => SettingsEtching.Attach(control, etchedBrass, PresentationPreferences.Motion)).ToArray();
+                .Select(control => SettingsEtching.Attach(control, etchedBrass, PresentationPreferences.AnimateInterface)).ToArray();
     }
 
     public void BindPreview(ObservationPoint point, Camera3D player, Compositor compositor)
@@ -164,7 +164,7 @@ public partial class SettingsPanel : CanvasLayer
     private void OnPresentationPreferences(UiPreferences preferences)
     {
         GetNode<Label>("%ShortcutHint").Visible = preferences.ShowButtonHints;
-        foreach (var etching in _etchings) etching.SetMotion(preferences.Motion);
+        foreach (var etching in _etchings) etching.SetMotion(preferences.AnimateInterface);
         PresentationPreferencesChanged?.Invoke(preferences);
     }
 
@@ -242,8 +242,11 @@ if (IsInstanceValid(_accessibility)) _accessibility.PreferencesChanged -= OnPres
     {
         try
         {
-            _pages[(int)page].Validate(_draft);
-            if (page != Page.Quality) ApplyPage(page, _draft);
+            if (page is Page.Display or Page.Audio or Page.Accessibility)
+            {
+                _pages[(int)page].Validate(_draft);
+                ApplyPage(page, _draft);
+            }
             if (page == Page.Display && _display.HasWindowChange(_draft, _baseline)) StartDisplayTrial();
             if (page == Page.Accessibility) RefreshPageLabels(page);
             RefreshActionText();
@@ -300,7 +303,7 @@ if (IsInstanceValid(_accessibility)) _accessibility.PreferencesChanged -= OnPres
     internal void HandleBack()
     {
         if (!Visible) return;
-        if (_displayCountdown.Visible) RevertDisplayTrial();
+        if (_windowTrial != null) RevertDisplayTrial();
         else if (_backPrompt.Visible) ClosePrompt(_backPrompt);
         else if (_resetPrompt.Visible) ClosePrompt(_resetPrompt);
         else if (CancelPageInput()) return;
@@ -324,7 +327,7 @@ if (IsInstanceValid(_accessibility)) _accessibility.PreferencesChanged -= OnPres
     public void SaveAndClose()
     {
         RequireOpen();
-        if (_displayCountdown.Visible) return;
+        if (_windowTrial != null) return;
         if (HasEdits() && !CommitSettings()) return;
         ClosePanel();
     }

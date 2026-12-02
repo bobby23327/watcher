@@ -80,7 +80,7 @@ public partial class Main
         Station.Ocean.SetReducedFlashes(preferences.ReduceFlashes);
     }
 
-    private void ApplyControlPreferences(ControlPreferences preferences) => Player.HookControlMode = preferences.HookMode;
+    private void ApplyControlPreferences(ControlPreferences preferences) => Player.ApplyControlPreferences(preferences);
 
     private void OnInterfaceVoltageSag(float sag)
     {

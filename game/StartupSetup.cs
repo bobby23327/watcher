@@ -11,9 +11,9 @@ public partial class StartupSetup : MarginContainer
     private const string LanguageKey = "locale", CaptionsKey = "captions", TextScaleKey = "text_scale";
     private const string ReducedMotionKey = "reduced_motion", CompletedKey = "first_run_completed";
     private const string EssentialCaptionsKey = "essential_captions_only";
-    private const float DefaultTextScale = 1f, MaxTextScale = 1.5f, TextScaleStep = 0.05f;
+    private const float DefaultTextScale = UiPreferences.DefaultTextScale, MaxTextScale = UiPreferences.MaxTextScale,
+        TextScaleStep = UiPreferences.TextScaleStep;
     private const string FontSize = "font_size", TitleType = "StartupTitle";
-    private enum Completion { Apply, Skip }
     private readonly record struct Options(UiLanguage Language, bool Captions, float TextScale, bool ReducedMotion);
 
     public string ConfigPath { get; set; } = "user://settings.cfg";
@@ -143,17 +143,17 @@ public partial class StartupSetup : MarginContainer
     private void Continue()
     {
         var options = CurrentOptions();
-        if (Save(options, Completion.Apply)) End(options);
+        if (Save(options)) End(options);
         else _saveFailure.Show();
     }
 
     private void Skip()
     {
-        Save(_initial, Completion.Skip);
+        Save(_initial);
         End(_initial);
     }
 
-    private bool Save(Options options, Completion completion)
+    private bool Save(Options options)
     {
         try
         {
@@ -162,7 +162,7 @@ public partial class StartupSetup : MarginContainer
             config.SetValue(UiSection, TextScaleKey, options.TextScale);
             config.SetValue(UiSection, ReducedMotionKey, options.ReducedMotion);
             config.SetValue(AudioSection, CaptionsKey, options.Captions);
-            if (completion == Completion.Apply && options.Captions && !config.HasSectionKey(UiSection, EssentialCaptionsKey))
+            if (options.Captions && !config.HasSectionKey(UiSection, EssentialCaptionsKey))
                 config.SetValue(UiSection, EssentialCaptionsKey, true);
             config.SetValue(UiSection, CompletedKey, true);
             SettingsStorage.Save(ConfigPath, config, _preserveBackup);

@@ -17,13 +17,16 @@ public partial class StartupSetupTest : AsyncSceneTest
         try
         {
             await CheckSkip();
-            SeedLegacySettings();
+            SeedLegacySettings(captions: false);
             var setup = await OpenStartup();
             Require(setup.IsVisibleInTree(), "First-run setup was not shown for an existing settings file without the completion marker.");
             await ChooseOptions(setup);
             await Joy(JoyButton.A);
             CheckSavedOptions();
             await WaitForPatrol();
+            var settings = CurrentScene.GetNode<SettingsPanel>("SettingsPanel");
+            Require(Mathf.IsEqualApprox(settings.PresentationPreferences.TextScale, 1.05f),
+                "The patrol settings did not retain the first-run text-size choice.");
             CheckReturning();
         }
         finally
@@ -36,10 +39,11 @@ public partial class StartupSetupTest : AsyncSceneTest
         Quit();
     }
 
-    private void SeedLegacySettings()
+    private void SeedLegacySettings(bool? captions = null)
     {
         using var config = new ConfigFile();
         config.SetValue("ui", "locale", "zh_CN");
+        if (captions.HasValue) config.SetValue("audio", "captions", captions.Value);
         config.SetValue("test", "retain", true);
         Require(config.Save(_settingsPath) == Error.Ok, "Cannot seed first-run settings.");
     }
@@ -98,7 +102,8 @@ public partial class StartupSetupTest : AsyncSceneTest
             await KeyTap(Key.Escape);
             using var config = SettingsStorage.Load(_settingsPath);
             Require(!setup.Visible && config.GetValue("ui", "first_run_completed").AsBool() &&
-                config.GetValue("ui", "locale").AsString() == "zh_CN" && !config.GetValue("audio", "captions").AsBool(),
+                config.GetValue("ui", "locale").AsString() == "zh_CN" && config.GetValue("audio", "captions").AsBool() &&
+                config.GetValue("ui", "essential_captions_only").AsBool(),
                 "Escape did not skip setup with its initial preferences.");
         }
         finally { scene.Free(); }

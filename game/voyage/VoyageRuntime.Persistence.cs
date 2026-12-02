@@ -52,7 +52,7 @@ internal sealed partial class VoyageRuntime
         GD.PushWarning($"Voyage save could not be restored. {result.Detail}");
         NotifyPlayer(result.RequiresProtection
             ? ProtectedSaveNotice(result.Status)
-            : "无法读取航程存档，已从主岛开始");
+            : UiText.Label("UI_VOYAGE_CORRUPT_SAVE"));
     }
 
     private void RestoreOpenWaterVoyage(VoyageSavePosition position)
@@ -76,7 +76,7 @@ internal sealed partial class VoyageRuntime
     internal bool SaveNow()
     {
         var outcome = SaveForExit();
-        NotifyPlayer(outcome == SaveOutcome.Saved ? "航程已保存" : SaveNotice(outcome));
+        NotifyPlayer(outcome == SaveOutcome.Saved ? UiText.Label("UI_VOYAGE_SAVED") : SaveNotice(outcome));
         return outcome == SaveOutcome.Saved;
     }
 
@@ -206,7 +206,7 @@ internal sealed partial class VoyageRuntime
         if (_loadingSeconds < RestoreWarningSeconds) return false;
         string reason = PlacementBlockReason();
         AbortManualRecovery();
-        NotifyPlayer($"{reason}  ·  可在菜单重试返回安全泊位");
+        NotifyPlayer(UiText.Format("UI_VOYAGE_RETRY_BERTH", reason));
         return true;
     }
 
@@ -214,18 +214,18 @@ internal sealed partial class VoyageRuntime
     {
         var snapshot = _pending.Snapshot;
         var target = PlacementFocus(snapshot);
-        if (!_station.CanApproach(target)) return "正在载入巡视区域…";
+        if (!_station.CanApproach(target)) return UiText.Label("UI_VOYAGE_LOADING_LANDING");
         string reason = GeometryBlockReason(_frame.ChartPoint(Xz(target)));
         if (!string.IsNullOrWhiteSpace(reason)) return reason;
         reason = _obstacleStreaming.BlockedReason(PlacementHullPoint(snapshot), requireVisual: false);
-        return string.IsNullOrWhiteSpace(reason) ? "安全泊位的落脚处受阻" : reason;
+        return string.IsNullOrWhiteSpace(reason) ? UiText.Label("UI_VOYAGE_BERTH_BLOCKED") : reason;
     }
 
     internal void CancelMenuRecovery()
     {
         if (_pending == null) return;
         bool cancelled = AbortManualRecovery();
-        NotifyPlayer(cancelled ? "已取消返回安全泊位" : "已暂停续航，存档仍在等待落位");
+        NotifyPlayer(UiText.Label(cancelled ? "UI_VOYAGE_BERTH_CANCELLED" : "UI_VOYAGE_RESUME_WAIT"));
     }
 
     private bool AbortManualRecovery()
@@ -351,18 +351,17 @@ internal sealed partial class VoyageRuntime
         _loadingSeconds = 0f;
         ApplyPlayerControl();
         _submersion.CameraRelocated(_player.Lens);
-        NotifyPlayer(placement.Intent switch
+        NotifyPlayer(UiText.Label(placement.Intent switch
         {
-            PlacementIntent.Recovery => "已返回安全泊位",
-            PlacementIntent.ResumeAtBerth => "已在安全泊位继续航程",
-            _ when placement.Source == VoyageSaveSource.Backup => "已读取上一份有效的航程存档",
-            _ => "航程已继续",
-        });
+            PlacementIntent.Recovery => "UI_VOYAGE_BERTH_RETURNED",
+            PlacementIntent.ResumeAtBerth => "UI_VOYAGE_BERTH_RESUMED",
+            _ when placement.Source == VoyageSaveSource.Backup => "UI_VOYAGE_RESUMED_BACKUP",
+            _ => "UI_VOYAGE_RESUMED",
+        }));
     }
 
     private void HandleBlockedPlacement(Placement placement)
     {
-        const string BlockedBerth = "安全泊位的落脚处受阻，请移开障碍后重试";
         switch (placement.Intent)
         {
             case PlacementIntent.Resume:
@@ -374,7 +373,7 @@ internal sealed partial class VoyageRuntime
                 break;
             case PlacementIntent.Recovery:
                 AbortManualRecovery();
-                NotifyPlayer(BlockedBerth);
+                NotifyPlayer(UiText.Label("UI_VOYAGE_BERTH_CLEAR_OBSTRUCTION"));
                 break;
         }
     }
