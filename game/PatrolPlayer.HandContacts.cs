@@ -39,7 +39,7 @@ public partial class PatrolPlayer
 
     internal HelmIntent ReadHelm()
     {
-        var axes = PatrolControls.ReadAxes();
+        var axes = ReadControlAxes();
         if (UsingHelmPanel) return new(axes.X, -axes.Y);
         float? leverTarget = _leverGrab && Mathf.IsZeroApprox(axes.Y) ? _handDrive.Y : null;
         return new(_wheelGrab && Mathf.IsZeroApprox(axes.X) ? _handDrive.X : axes.X,

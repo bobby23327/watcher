@@ -58,6 +58,7 @@ public partial class PatrolPlayer
     private void OpenChestHooks(bool fromPad)
     {
         _hookPadInput = fromPad;
+        _controls.ReleaseHeldActions(ControlCatalog.UseLeft, ControlCatalog.UseRight);
         _interaction?.Cancel();
         _handInput.Cancel(this);
         InspectingHooks = true;

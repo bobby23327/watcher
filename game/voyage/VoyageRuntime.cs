@@ -278,7 +278,7 @@ internal sealed partial class VoyageRuntime : Node3D
         Vector2 heading = velocity;
         if (heading.IsZeroApprox() && HasPatrolInput)
         {
-            var axes = PatrolControls.ReadAxes();
+            var axes = _player.ReadControlAxes();
             heading = Xz(_player.GlobalBasis * new Vector3(axes.X, 0f, axes.Y));
         }
         if (heading.IsZeroApprox()) return StationApproachBlock(position);
@@ -456,13 +456,19 @@ internal sealed partial class VoyageRuntime : Node3D
         if (_pending == null && !_approachBlock.IsBlocked) return BoatHookGuidance();
         string status = _pending != null ? PlacementBlockReason() : _approachBlock.Reason;
         if (!_player.InteractionRetryOffered) return status;
-        return status + (_player.ShowButtonHints ? "  ·  E 重试  ·  Esc 打开菜单" : "  ·  可重试");
+        if (!_player.ShowButtonHints) return status + ControlText.Local("  ·  可重试", "  ·  Retry available");
+        string retry = ControlPrompt.For(ControlCatalog.Interact, _player.PromptDevice);
+        string menu = _player.PromptDevice == BindingDevice.Gamepad ? "Start" : "Esc";
+        return status + ControlText.Local($"  ·  {retry} 重试  ·  {menu} 打开菜单", $"  ·  {retry} retry  ·  {menu} menu");
     }
 
     private string BoatHookGuidance()
     {
         if (!CarryingBoatHook || _boat.Mooring != BoatMooring.Free) return "";
-        return _player.ShowButtonHints ? "瞄准系泊环  ·  按住左键 / LT 伸出船钩" : "瞄准系泊环";
+        string aim = ControlText.Local("瞄准系泊环", "Aim at the mooring ring");
+        if (!_player.ShowButtonHints) return aim;
+        string use = ControlPrompt.For(ControlCatalog.UseLeft, _player.PromptDevice);
+        return aim + ControlText.Local($"  ·  按住 {use} 伸出船钩", $"  ·  Hold {use} to extend the boat hook");
     }
 
     private void NotifyPlayer(string notice)

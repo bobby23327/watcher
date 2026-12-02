@@ -23,20 +23,31 @@ internal sealed class KeeperHandInput
             InputEventJoypadButton => InputEventType.Button, InputEventJoypadMotion => InputEventType.Axis,
             InputEventAction => InputEventType.Action, _ => null
         };
-        if (type == null) return false;
+        if (type == null || input.IsEcho()) return false;
         for (int i = 0; i < Actions.Length; i++)
         {
             if (!input.IsAction(Actions[i])) continue;
             var source = new Source((Command)i, input.Device, type.Value);
-            if (input.IsActionPressed(Actions[i]) && _pressed.Add(source))
+            bool down = ControlBinding.IsHeld(input, Actions[i]);
+            if (ControlBinding.TryReadEvent(input, out var binding) && binding.IsWheel)
             {
-                if (++_counts[i] == 1 && enabled) Apply(player, source.Command, true);
+                if (down && enabled) Apply(player, source.Command, true);
             }
-            else if (input.IsActionReleased(Actions[i]) && _pressed.Remove(source) && --_counts[i] == 0)
-                Apply(player, source.Command, false);
+            else UpdatePress(player, source, down, enabled);
             return enabled;
         }
         return false;
+    }
+
+    private void UpdatePress(PatrolPlayer player, Source source, bool down, bool enabled)
+    {
+        int index = (int)source.Command;
+        if (down && _pressed.Add(source))
+        {
+            if (++_counts[index] == 1 && enabled) Apply(player, source.Command, true);
+        }
+        else if (!down && _pressed.Remove(source) && --_counts[index] == 0)
+            Apply(player, source.Command, false);
     }
 
     internal void Cancel(PatrolPlayer player)

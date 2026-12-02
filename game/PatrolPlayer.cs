@@ -89,8 +89,20 @@ public partial class PatrolPlayer : SurveyWalker
         _storm = null;
     }
 
+    internal BindingDevice PromptDevice { get; private set; }
+    internal Vector2 ReadControlAxes() => _controls.ReadMovement();
+
+    internal void ApplyControlPreferences(ControlPreferences preferences)
+    {
+        HookControlMode = preferences.HookMode;
+        _controls.Apply(preferences);
+        CancelInteractions();
+    }
+
     internal bool ReceiveInteractionInput(InputEvent input, bool acceptsInput)
     {
+        PromptDevice = ControlPrompt.Observe(input, PromptDevice);
+        acceptsInput &= !_controls.BlocksPress(input);
         bool handsEnabled = acceptsInput && HasControlInput && !PresentingBoatTransfer && (_interaction?.AllowsHandInput ?? true);
         return ReceiveHookInput(input, acceptsInput) ||
             ReceiveHelmPanelInput(input, handsEnabled) ||
@@ -187,7 +199,7 @@ public partial class PatrolPlayer : SurveyWalker
         HandPlacementSerial++;
         _climb.Reset();
         _ground.Reset();
-        _controls.Reset();
+        _controls.ReleaseHeld();
         _view.Reset();
         base.PlaceEye(eye);
         CurrentMovement = CurrentMedium == Medium.Land ? Movement.Airborne : Movement.Swimming;
@@ -198,6 +210,7 @@ public partial class PatrolPlayer : SurveyWalker
 
     public void SetControlled(bool active)
     {
+        if (_controlsEnabled != active) _controls.ReleaseHeld();
         _controlsEnabled = active;
         if (!active)
         {
@@ -221,7 +234,7 @@ public partial class PatrolPlayer : SurveyWalker
     {
         if (captured == (_debugInput == DebugInput.Captured)) return;
         _debugInput = captured ? DebugInput.Captured : DebugInput.ResumePending;
-        _controls.Reset();
+        _controls.ReleaseHeld();
         CancelInteractions();
     }
 
@@ -248,10 +261,10 @@ public partial class PatrolPlayer : SurveyWalker
             return;
         }
         if (HasControlInput && input is InputEventMouseMotion mouse && Input.MouseMode == Input.MouseModeEnum.Captured)
-            Turn(mouse.ScreenRelative * Mathf.DegToRad(DegreesPerMousePixel));
+            Turn(_controls.MouseDelta(mouse.ScreenRelative, DegreesPerMousePixel), _controls.InvertMouseY);
     }
 
-    private void Turn(Vector2 radians)
+    private void Turn(Vector2 radians, bool invertY)
     {
         if (radians == Vector2.Zero || PresentingBoatTransfer) return;
         radians /= HeldMagnification;
@@ -264,7 +277,7 @@ public partial class PatrolPlayer : SurveyWalker
         }
         else
             _pendingYaw -= radians.X;
-        _pitch = Mathf.Clamp(_pitch - radians.Y, -PitchLimit, PitchLimit);
+        _pitch = Mathf.Clamp(_pitch - (invertY ? -radians.Y : radians.Y), -PitchLimit, PitchLimit);
     }
 
     public override void _PhysicsProcess(double deltaSeconds)
@@ -293,8 +306,8 @@ public partial class PatrolPlayer : SurveyWalker
         }
         bool land = CurrentMedium == Medium.Land;
         bool moving = HasControlInput && !PresentingBoatTransfer;
-        Vector2 axes = moving ? PatrolControls.ReadAxes() : Vector2.Zero;
-        bool crouch = moving ? Input.IsActionPressed("patrol_crouch") : _ground.Crouched;
+        Vector2 axes = moving ? _controls.ReadMovement() : Vector2.Zero;
+        bool crouch = moving ? _controls.Pressed("patrol_crouch") : _ground.Crouched;
         _ground.SetCrouch(land && !_climb.Active && crouch, delta);
         bool fast = moving && !InspectingHooks && _controls.ReadFast(axes, land) && (!land || !_ground.Crouched);
         _storm?.SamplePhysics(delta);
@@ -311,7 +324,7 @@ public partial class PatrolPlayer : SurveyWalker
     {
         if (!land || _ground.Crouched) return false;
         bool entering = !_climb.Active;
-        bool climbed = _climb.Advance(-axes.Y, HasControlInput && !PresentingBoatTransfer && Input.IsActionJustPressed("patrol_climb"), delta);
+        bool climbed = _climb.Advance(-axes.Y, HasControlInput && !PresentingBoatTransfer && _controls.JustPressed("patrol_climb"), delta);
         if (entering && climbed) ReleaseFloorForClimb();
         return climbed;
     }
@@ -320,8 +333,8 @@ public partial class PatrolPlayer : SurveyWalker
     {
         if (!HasControlInput || PresentingBoatTransfer) return LocomotionInput.Neutral;
         Vector3 direction = GlobalBasis * new Vector3(axes.X, 0, axes.Y);
-        bool jump = !_ground.Crouched && (Input.IsActionJustPressed("survey_rise") || Input.IsActionJustPressed("patrol_pad_rise"));
-        float lift = Input.GetAxis("survey_descend", "survey_rise") + Input.GetAxis("patrol_pad_dive", "patrol_pad_rise");
+        bool jump = !_ground.Crouched && (_controls.JustPressed("survey_rise") || _controls.JustPressed("patrol_pad_rise"));
+        float lift = _controls.LiftAxis("survey_descend", "survey_rise") + _controls.LiftAxis("patrol_pad_dive", "patrol_pad_rise");
         return new(new(direction.X, direction.Z), fast, jump, Mathf.Clamp(lift, -1, 1));
     }
 
@@ -411,7 +424,7 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _Process(double delta)
     {
         if (PresentingBoatTransfer) return;
-        if (HasControlInput && !InspectingHooks) Turn(_controls.LookDelta((float)delta));
+        if (HasControlInput && !InspectingHooks) Turn(_controls.LookDelta((float)delta), _controls.InvertPadY);
         float fraction = (float)Engine.GetPhysicsInterpolationFraction();
         var offset = _view.OffsetAt(fraction);
         if (Comfort.ReducedMotion) offset = offset with { Bob = 0f, Roll = 0f, Fov = 0f };

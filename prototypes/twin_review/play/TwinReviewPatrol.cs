@@ -68,7 +68,7 @@ public partial class TwinReviewPatrol : Node3D
         if (Input.IsActionJustPressed("patrol_interact")) Interact();
         if (Input.IsActionJustPressed("voyage_tie")) ToggleMooring();
         if (Input.IsActionJustPressed("voyage_anchor") && _player.Piloting) _boat.TryAnchor();
-        var axes = _player.Piloting ? PatrolControls.ReadAxes() : Vector2.Zero;
+        var axes = _player.Piloting ? _player.ReadControlAxes() : Vector2.Zero;
         bool nearby = _player.GlobalPosition.DistanceSquaredTo(_boat.GlobalPosition) < NearbyBoatRange * NearbyBoatRange;
         _boat.Step((float)seconds, new Vector2(axes.X, -axes.Y), nearby);
         if (_player.Piloting) PresentHarbourBearing();

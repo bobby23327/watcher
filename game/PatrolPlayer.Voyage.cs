@@ -55,6 +55,7 @@ public partial class PatrolPlayer
         MountUnder(helm);
         _helm = helm;
         _helmBoat = boat;
+        _controls.ReleaseHeld();
         SeedHorizon();
         ReleaseHelmGrips();
         HandPlacementSerial++;
@@ -128,7 +129,7 @@ public partial class PatrolPlayer
     private void StepHelm(float delta)
     {
         AdvanceHelmPanel(delta);
-        if (HasControlInput && !UsingHelmPanel) Turn(_controls.LookDelta(delta));
+        if (HasControlInput && !UsingHelmPanel) Turn(_controls.LookDelta(delta), _controls.InvertPadY);
         AdvanceHorizon(delta);
         if (_controlsEnabled) _storm?.SamplePhysics(delta);
         var view = SeatedView();

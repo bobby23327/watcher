@@ -81,7 +81,7 @@ internal sealed class PatrolInteraction : IDisposable
         }
     }
 
-    private enum SourceKind { PhysicalKey, LogicalKey, ControllerButton, MappedAction }
+    private enum SourceKind { Unsupported, PhysicalKey, LogicalKey, MouseButton, MouseWheel, ControllerButton, Trigger, MappedAction }
     private readonly record struct Source(SourceKind Kind, int Device, long Code, StringName Action = null,
         KeyLocation Location = KeyLocation.Unspecified)
     {
@@ -89,31 +89,36 @@ internal sealed class PatrolInteraction : IDisposable
         {
             SourceKind.PhysicalKey => Input.IsPhysicalKeyPressed((Key)Code),
             SourceKind.LogicalKey => Input.IsKeyPressed((Key)Code),
+            SourceKind.MouseButton => Input.IsMouseButtonPressed((MouseButton)Code),
+            SourceKind.MouseWheel => false,
             SourceKind.ControllerButton => Input.IsJoyButtonPressed(Device, (JoyButton)Code),
+            SourceKind.Trigger => Input.GetJoyAxis(Device, (JoyAxis)Code) >= ControlBinding.TriggerPress,
             SourceKind.MappedAction => Input.IsActionPressed(Action),
             _ => throw new ArgumentOutOfRangeException(nameof(Kind)),
         };
 
         internal static bool TryFrom(InputEvent input, out Source source)
         {
-            switch (input)
+            source = input switch
             {
-                case InputEventKey { PhysicalKeycode: not Key.None } key:
-                    source = new(SourceKind.PhysicalKey, key.Device, (long)key.PhysicalKeycode, Location: key.Location);
-                    return true;
-                case InputEventKey { Keycode: not Key.None } key:
-                    source = new(SourceKind.LogicalKey, key.Device, (long)key.Keycode, Location: key.Location);
-                    return true;
-                case InputEventJoypadButton pad:
-                    source = new(SourceKind.ControllerButton, pad.Device, (long)pad.ButtonIndex);
-                    return true;
-                case InputEventAction action:
-                    source = new(SourceKind.MappedAction, action.Device, 0, action.Action);
-                    return true;
-                default:
-                    source = default;
-                    return false;
-            }
+                InputEventKey { PhysicalKeycode: not Key.None } key =>
+                    new(SourceKind.PhysicalKey, key.Device, (long)key.PhysicalKeycode, Location: key.Location),
+                InputEventKey { Keycode: not Key.None } key =>
+                    new(SourceKind.LogicalKey, key.Device, (long)key.Keycode, Location: key.Location),
+                InputEventMouseButton mouse => MouseSource(mouse),
+                InputEventJoypadMotion { Axis: JoyAxis.TriggerLeft or JoyAxis.TriggerRight } trigger =>
+                    new(SourceKind.Trigger, trigger.Device, (long)trigger.Axis),
+                InputEventJoypadButton pad => new(SourceKind.ControllerButton, pad.Device, (long)pad.ButtonIndex),
+                InputEventAction action => new(SourceKind.MappedAction, action.Device, 0, action.Action),
+                _ => default,
+            };
+            return source.Kind != SourceKind.Unsupported;
+        }
+
+        private static Source MouseSource(InputEventMouseButton mouse)
+        {
+            var kind = ControlBinding.Mouse(mouse.ButtonIndex).IsWheel ? SourceKind.MouseWheel : SourceKind.MouseButton;
+            return new(kind, mouse.Device, (long)mouse.ButtonIndex);
         }
     }
 
@@ -186,18 +191,26 @@ internal sealed class PatrolInteraction : IDisposable
 
     internal bool Receive(InputEvent input, bool acceptsInput)
     {
-        if (!Source.TryFrom(input, out var source)) return false;
+        if (input.IsEcho() || !Source.TryFrom(input, out var source)) return false;
         bool enabled = acceptsInput && (_voyage?.AllowsInteractionInput ?? _player.HasControlInput);
+        bool down = ControlBinding.IsDigitalPress(input);
         if (_down.TryGetValue(source, out var pressed))
         {
-            if (!input.IsPressed()) Release(source, pressed);
+            if (!down) Release(source, pressed);
             return enabled;
         }
-        if (!input.IsPressed() || input.IsEcho()) return false;
+        if (!down) return false;
         var binding = FindBinding(input, enabled);
         if (binding == null) return false;
-        _down.Add(source, binding);
-        if (binding.PressedSources++ == 0 && enabled) QueueChoice(binding);
+        if (source.Kind == SourceKind.MouseWheel)
+        {
+            if (enabled) QueueChoice(binding);
+        }
+        else
+        {
+            _down.Add(source, binding);
+            if (binding.PressedSources++ == 0 && enabled) QueueChoice(binding);
+        }
         return enabled;
     }
 

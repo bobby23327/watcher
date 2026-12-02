@@ -13,6 +13,7 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
     protected override async Task RunTest()
     {
         await OpenFromStartup();
+        TranslationServer.SetLocale("zh_CN");
         try
         {
             Require(Station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Cannot stage a calm deck.");

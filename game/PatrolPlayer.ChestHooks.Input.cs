@@ -3,7 +3,7 @@ using System;
 
 public partial class PatrolPlayer
 {
-    private static readonly StringName UseLeftAction = "keeper_use_left", UseRightAction = "keeper_use_right";
+    private ControlSource _hookOpener;
     private const float SelectionHysteresis = .055f, HookOuterReach = .55f;
     // The right stick picks hooks by direction; it must lean past StickEngage and stay sticky after it recentres.
     private const float StickEngage = .55f, StickHysteresis = .12f;
@@ -19,46 +19,55 @@ public partial class PatrolPlayer
     private bool ReceiveHookInput(InputEvent input, bool enabled)
     {
         if (input.IsAction(InspectHooks))
-        {
-            if (!InspectingHooks && !(enabled && CanInspectHooks)) return false;
-            if (input.IsActionReleased(InspectHooks)) CloseChestHooks();
-            else if (!InspectingHooks && input.IsActionPressed(InspectHooks)) OpenChestHooks(input is InputEventJoypadButton);
-            return true;
-        }
+            return ReceiveHookOpener(input, enabled);
         if (!InspectingHooks) return false;
         _handInput.Receive(input, false, this);
         _interaction?.Receive(input, false);
-        switch (input)
+        if (input is InputEventMouseMotion move) MoveHookPointer(move.Position.X);
+        else if (input is InputEventJoypadMotion { Axis: JoyAxis.RightX or JoyAxis.RightY } stick)
+            ReceiveHookStick(stick);
+        else ReceiveHookHand(input, enabled);
+        return true;
+    }
+
+    private bool ReceiveHookOpener(InputEvent input, bool enabled)
+    {
+        if (input.IsEcho()) return InspectingHooks;
+        if (!InspectingHooks && !(enabled && CanInspectHooks)) return false;
+        bool held = ControlBinding.IsHeld(input, InspectHooks);
+        var source = ControlSource.From(input);
+        if (!held && InspectingHooks && source == _hookOpener) CloseChestHooks();
+        else if (held && !InspectingHooks)
         {
-            case InputEventMouseMotion move: MoveHookPointer(move.Position.X); break;
-            case InputEventMouseButton button: ReceiveHookButton(button); break;
-            case InputEventJoypadMotion or InputEventJoypadButton: ReceiveHookPad(input); break;
-            case InputEventKey: _hookPadInput = false; break;
+            _hookOpener = source;
+            OpenChestHooks(source.IsPad);
         }
         return true;
     }
 
-    private void ReceiveHookButton(InputEventMouseButton button)
+    private void ReceiveHookHand(InputEvent input, bool enabled)
     {
-        if (button.ButtonIndex is not (MouseButton.Left or MouseButton.Right)) return;
-        _hookPadInput = false;
-        MoveHookPointer(button.Position.X);
-        var hand = button.ButtonIndex == MouseButton.Left ? KeeperHand.Left : KeeperHand.Right;
-        UseHookHand(hand, HookUseSource.Pointer, button.Pressed);
+        if (input.IsEcho()) return;
+        bool pad = ControlSource.From(input).IsPad;
+        if (input.IsPressed() || ControlBinding.IsDigitalPress(input)) _hookPadInput = pad;
+        if (input is InputEventMouseButton mouse) MoveHookPointer(mouse.Position.X);
+        var source = pad ? HookUseSource.Pad : HookUseSource.Pointer;
+        if (input.IsAction(ControlCatalog.UseLeft)) UpdateHookHand(input, ControlCatalog.UseLeft, KeeperHand.Left, source, enabled);
+        else if (input.IsAction(ControlCatalog.UseRight)) UpdateHookHand(input, ControlCatalog.UseRight, KeeperHand.Right, source, enabled);
     }
 
-    private void ReceiveHookPad(InputEvent input)
+    private void UpdateHookHand(InputEvent input, StringName action, KeeperHand hand, HookUseSource source, bool enabled)
     {
-        if (input is InputEventJoypadButton || input is InputEventJoypadMotion { AxisValue: > PadActivity or < -PadActivity }) _hookPadInput = true;
-        if (input is InputEventJoypadMotion { Axis: JoyAxis.RightX or JoyAxis.RightY } stick)
-        {
-            if (stick.Axis == JoyAxis.RightX) _hookStick.X = stick.AxisValue;
-            else _hookStick.Y = stick.AxisValue;
-            SteerHookStick();
-            return;
-        }
-        if (input.IsAction(UseLeftAction)) UseHookHand(KeeperHand.Left, HookUseSource.Pad, input.IsActionPressed(UseLeftAction));
-        else if (input.IsAction(UseRightAction)) UseHookHand(KeeperHand.Right, HookUseSource.Pad, input.IsActionPressed(UseRightAction));
+        bool held = ControlBinding.IsHeld(input, action);
+        if (enabled || !held) UseHookHand(hand, source, held);
+    }
+
+    private void ReceiveHookStick(InputEventJoypadMotion stick)
+    {
+        if (Mathf.Abs(stick.AxisValue) > PadActivity) _hookPadInput = true;
+        if (stick.Axis == JoyAxis.RightX) _hookStick.X = stick.AxisValue;
+        else _hookStick.Y = stick.AxisValue;
+        SteerHookStick();
     }
 
     // Triggers repeat motion events while squeezed; only edges of each source count as presses.

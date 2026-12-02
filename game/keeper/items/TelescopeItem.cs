@@ -1,10 +1,11 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 public enum TelescopeFilter { Clear, Polarized }
 
 // Brass draw telescope. Raised with the holding hand's use key like the radio's PTT;
-// while raised, the wheel or d-pad turns the front ring between the clear and yellow polarizing glass.
+// While raised, the optical view has priority for the front ring controls.
 [GlobalClass]
 public partial class TelescopeItem : HandheldItem, IKeeperLensItem, IKeeperCarryPose, IKeeperItemInput
 {
@@ -27,6 +28,9 @@ public partial class TelescopeItem : HandheldItem, IKeeperLensItem, IKeeperCarry
     internal float Raise => Mathf.SmoothStep(0, 1, _raise);
     internal TelescopeFilter Filter { get; private set; }
     internal bool ViewVisible => _view.Visible;
+
+    private readonly HashSet<(ControlSource Source, ControlBinding Binding, int Step)> _ringInputs = [];
+    private PatrolPlayer _owner;
 
     private Node3D _frontRing, _drawTube, _eyeDraw;
     private MeshInstance3D[] _meshes;
@@ -71,9 +75,13 @@ public partial class TelescopeItem : HandheldItem, IKeeperLensItem, IKeeperCarry
 
     protected override void OnUseChanged(bool pressed)
     {
-        if (!pressed) return;
-        var player = FindAncestor<PatrolPlayer>() ?? throw new InvalidOperationException("Only a keeper can raise the telescope.");
-        _lens = player.Lens;
+        if (!pressed)
+        {
+            _ringInputs.Clear();
+            return;
+        }
+        _owner = FindAncestor<PatrolPlayer>() ?? throw new InvalidOperationException("Only a keeper can raise the telescope.");
+        _lens = _owner.Lens;
         _rig = FindAncestor<Skeleton3D>() ?? throw new InvalidOperationException("A raised telescope must be in a keeper's hand.");
         // Scenes without a watch station have no tide to read, so their eyepiece omits the gauge.
         _sea = (GetTree().CurrentScene as IslandVisit)?.Station?.Ocean?.Sea;
@@ -102,23 +110,31 @@ public partial class TelescopeItem : HandheldItem, IKeeperLensItem, IKeeperCarry
 
     bool IKeeperItemInput.ReceiveItemInput(InputEvent input, KeeperHand hand)
     {
-        int step = RingStep(input);
-        if (step == 0 || !IsUsing) return false;
-        int count = Enum.GetValues<TelescopeFilter>().Length;
-        Filter = (TelescopeFilter)(((int)Filter + step + count) % count);
-        return true;
+        if (!IsUsing) return false;
+        if (input.IsAction(ControlCatalog.FilterNext)) return TurnRing(input, ControlCatalog.FilterNext, 1);
+        if (input.IsAction(ControlCatalog.FilterPrevious)) return TurnRing(input, ControlCatalog.FilterPrevious, -1);
+        return false;
     }
 
-    // Only presses turn the ring. A release must still reach the hand input that saw its press,
-    // or a d-pad swap pressed before raising would stay latched.
-    private static int RingStep(InputEvent input) => input switch
+    private bool TurnRing(InputEvent input, StringName action, int step)
     {
-        InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp } => 1,
-        InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown } => -1,
-        InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.DpadUp } => 1,
-        InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.DpadDown } => -1,
-        _ => 0,
-    };
+        ControlBinding.TryReadEvent(input, out var binding);
+        if (input.IsEcho()) return true;
+        bool held = ControlBinding.IsHeld(input, action);
+        var source = (ControlSource.From(input), binding, step);
+        if (!held)
+        {
+            _ringInputs.Remove(source);
+            // The release can belong to a hand command that started before raising the lens.
+            return false;
+        }
+        if (binding.IsWheel || _ringInputs.Add(source))
+        {
+            int count = Enum.GetValues<TelescopeFilter>().Length;
+            Filter = (TelescopeFilter)(((int)Filter + step + count) % count);
+        }
+        return true;
+    }
 
     private void PoseModel()
     {
@@ -141,7 +157,15 @@ public partial class TelescopeItem : HandheldItem, IKeeperLensItem, IKeeperCarry
             return;
         }
         float? tide = IsInstanceValid(_sea) ? _sea.TideLevel : null;
-        _view.Present(new(Raise, AimTangent(), _lens.Fov, Mathf.SmoothStep(0, 1, _ring), Filter, tide));
+        _view.Present(new(Raise, AimTangent(), _lens.Fov, Mathf.SmoothStep(0, 1, _ring), Filter, tide, RingControls()));
+    }
+
+    private string RingControls()
+    {
+        if (!_owner.ShowButtonHints) return "";
+        string next = ControlPrompt.For(ControlCatalog.FilterNext, _owner.PromptDevice);
+        string previous = ControlPrompt.For(ControlCatalog.FilterPrevious, _owner.PromptDevice);
+        return $"{next} / {previous}";
     }
 
     // Where the objective points, as a tangent offset from the lens axis (+X right, +Y down the screen).
