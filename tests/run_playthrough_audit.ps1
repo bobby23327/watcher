@@ -52,9 +52,9 @@ function Set-ReleaseProfile([Diagnostics.ProcessStartInfo] $Start, $Case, [strin
     if ($ReleaseProfileDirectory) { $profile = [IO.Path]::GetFullPath($ReleaseProfileDirectory, $project) }
     elseif ($Case.area -eq 'startup' -and $cases.Count -gt 1) { $profile = Join-Path $Directory 'release-profile' }
     foreach ($name in @('APPDATA', 'LOCALAPPDATA')) {
-        $directory = Join-Path $profile $name
-        [void][IO.Directory]::CreateDirectory($directory)
-        $Start.Environment[$name] = $directory
+        $profileDirectory = Join-Path $profile $name
+        [void][IO.Directory]::CreateDirectory($profileDirectory)
+        $Start.Environment[$name] = $profileDirectory
     }
     $Start.Environment['DOTNET_ROLL_FORWARD'] = 'LatestPatch'
     if ($Case.area -ne 'startup') { return }
