@@ -8,6 +8,10 @@ internal sealed class WindowShelfRenderMesh
     private const float DeepHeightErrorM = 0.35f, ShallowHeightErrorM = 0.025f;
     private const float DeepNormalError = 0.16f, ShallowNormalError = 0.08f, SandError = 0.04f;
     private const float DeepDetailDepthM = -5f, ShallowDetailDepthM = -1f;
+    private const float FirstLodErrorMeters = 0.055f, LodErrorSpacing = 1.75f;
+    private const float LodNormalMergeDegrees = 1f;
+    private const int MaximumLodLevels = 2;
+    private const int TriangleCorners = 3;
 
     private readonly record struct Patch(int X, int Z, int Cells);
     private readonly List<Patch> _patches = new();
@@ -18,8 +22,16 @@ internal sealed class WindowShelfRenderMesh
 
     internal WindowShelfRenderMesh(Vector3[] vertices, Vector3[] normals, Color[] masks, int side, int sectionCells)
     {
+        ArgumentNullException.ThrowIfNull(vertices);
+        ArgumentNullException.ThrowIfNull(normals);
+        ArgumentNullException.ThrowIfNull(masks);
+        ArgumentOutOfRangeException.ThrowIfLessThan(side, 2);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sectionCells);
         if ((side - 1) % sectionCells != 0 || sectionCells % PatchCells != 0)
             throw new ArgumentException("Shelf sections must contain whole sediment patches.", nameof(sectionCells));
+        int samples = checked(side * side);
+        if (vertices.Length != samples || normals.Length != samples || masks.Length != samples)
+            throw new ArgumentException("Every sediment sample requires a position, normal and color mask.");
         _vertices = vertices;
         _normals = normals;
         _masks = masks;
@@ -33,6 +45,9 @@ internal sealed class WindowShelfRenderMesh
 
     internal ArrayMesh BuildSection(int x, int z)
     {
+        int sectionsPerSide = (_side - 1) / _sectionCells;
+        if ((uint)x >= sectionsPerSide) throw new ArgumentOutOfRangeException(nameof(x));
+        if ((uint)z >= sectionsPerSide) throw new ArgumentOutOfRangeException(nameof(z));
         int startX = x * _sectionCells, startZ = z * _sectionCells;
         using var surface = new SurfaceTool();
         surface.Begin(Mesh.PrimitiveType.Triangles);
@@ -41,7 +56,50 @@ internal sealed class WindowShelfRenderMesh
             if (patch.X >= startX && patch.X < startX + _sectionCells
                 && patch.Z >= startZ && patch.Z < startZ + _sectionCells)
                 EmitPatch(surface, indices, patch);
-        return surface.Commit();
+        using var arrays = surface.CommitToArrays();
+        using var lods = BuildLods(arrays);
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, lods: lods);
+        return mesh;
+    }
+
+    private static Godot.Collections.Dictionary BuildLods(Godot.Collections.Array arrays)
+    {
+        using var simplifier = new ImporterMesh();
+        using var skinTransforms = new Godot.Collections.Array();
+        simplifier.AddSurface(Mesh.PrimitiveType.Triangles, arrays);
+        simplifier.GenerateLods(LodNormalMergeDegrees, 0f, skinTransforms);
+        var boundary = BoundaryEdges(arrays[(int)Mesh.ArrayType.Index].AsInt32Array());
+        var lods = new Godot.Collections.Dictionary();
+        float minimumError = FirstLodErrorMeters;
+        for (int level = 0; level < simplifier.GetSurfaceLodCount(0) && lods.Count < MaximumLodLevels; level++)
+        {
+            var indices = simplifier.GetSurfaceLodIndices(0, level);
+            // An edge removed from one section would open a gap against a finer neighbor.
+            if (!boundary.SetEquals(BoundaryEdges(indices))) break;
+            float error = Mathf.Max(minimumError, simplifier.GetSurfaceLodSize(0, level));
+            lods.Add(error, indices);
+            minimumError = error * LodErrorSpacing;
+        }
+        return lods;
+    }
+
+    private static HashSet<(int, int)> BoundaryEdges(int[] indices)
+    {
+        var edges = new HashSet<(int, int)>();
+        for (int i = 0; i < indices.Length; i += TriangleCorners)
+        {
+            SetEdge(indices[i], indices[i + 1]);
+            SetEdge(indices[i + 1], indices[i + 2]);
+            SetEdge(indices[i + 2], indices[i]);
+        }
+        return edges;
+
+        void SetEdge(int a, int b)
+        {
+            var edge = a < b ? (a, b) : (b, a);
+            if (!edges.Add(edge)) edges.Remove(edge);
+        }
     }
 
     private void Refine(Patch patch)
