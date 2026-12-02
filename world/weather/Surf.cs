@@ -11,8 +11,11 @@ public partial class Surf : MultiMeshInstance3D
     private const double SoundProbeRealtimeSeconds = 0.075;
     // The longest falling sheet and its landing mist finish within this many seconds of wave time.
     private const float HistoryDrainSeconds = 10f;
+    private const float LaunchRoundingMarginM = 0.01f;
     private double _lastPossibleStrike = double.NegativeInfinity;
     private double _soundProbeAge;
+    private float _maximumDrive, _lowestLaunch, _highestLaunch;
+    private double _lastEnvelopeClock;
 
     private SprayResolution _resolution = SprayResolution.Full;
     private MistRenderer _mistMode = MistRenderer.Froxel;
@@ -144,7 +147,8 @@ public partial class Surf : MultiMeshInstance3D
     }
 
     internal void Advance(double waveClock, Vector2 heading, Vector2 weather, ShaderMaterial water, FftSea fft,
-        WaveParticles packets, float rise, float tide, double realSeconds, Camera3D observer)
+        WaveParticles packets, float rise, float tide, double realSeconds, Camera3D observer,
+        float retainedUpperHeight = float.PositiveInfinity)
     {
         var bed = packets.Bed;
         bool awake = _impacts != null && ObserveShore(waveClock, fft, packets);
@@ -153,7 +157,11 @@ public partial class Surf : MultiMeshInstance3D
         _air?.Update(clock, GlobalTransform);
         float fogLength = _draw == null ? 0 : SelectMistRenderer(observer);
         _draw?.BindSurface(fft, bed, water, rise);
-        _draw?.Advance(clock, _regionalWind, awake ? 1f : 0f, tide);
+        if (_draw != null)
+        {
+            var envelope = ObserveLaunchEnvelope(waveClock, awake, fft, packets, rise, tide, retainedUpperHeight);
+            _draw.Advance(clock, _regionalWind, awake ? 1f : 0f, tide, envelope);
+        }
         if (fogLength > 0) _mist.Advance(realSeconds, clock, tide, _regionalWind, awake ? 1f : 0f, observer, fogLength, SurfaceWind);
         if (_overtopping != null)
         {
@@ -170,6 +178,23 @@ public partial class Surf : MultiMeshInstance3D
             _soundProbeAge = 0;
             _soundContacts.Observe(clock, heading, listener, Cells, fft, bed, rise, _publishSound);
         }
+    }
+
+    private CoastalSprayEnvelope ObserveLaunchEnvelope(double clock, bool awake, FftSea fft, WaveParticles packets,
+        float rise, float tide, float retainedUpperHeight)
+    {
+        if (!awake || clock < _lastEnvelopeClock)
+            (_maximumDrive, _lowestLaunch, _highestLaunch) = (0, 0, 0);
+        _lastEnvelopeClock = clock;
+        float height = fft.Events.Mask == 0
+            ? fft.PublishedDisplacementBound().Y + packets.PublishedHeightBound + LaunchRoundingMarginM
+            : float.PositiveInfinity;
+        // A growing crest and its spray retain their earlier peak and launch through a weather transition.
+        _maximumDrive = Mathf.Max(_maximumDrive, height);
+        _lowestLaunch = Mathf.Min(_lowestLaunch, -height);
+        _highestLaunch = Mathf.Max(_highestLaunch, Mathf.Max(height + rise, retainedUpperHeight - tide) + LaunchRoundingMarginM);
+        float wind = _air?.MaximumWindSpeed ?? _regionalWind.Length();
+        return new(_maximumDrive, _lowestLaunch + tide, _highestLaunch + tide, wind);
     }
 
     private float SelectMistRenderer(Camera3D eye)

@@ -32,8 +32,7 @@ shader = ExtResource("3")
 shader_parameter/spray_billows = ExtResource("4")
 shader_parameter/wavelet_lace = ExtResource("crest_lace")
 
-[sub_resource type="BoxMesh" id="DropletCloud"]
-size = Vector3(1, 1, 1)
+[sub_resource type="QuadMesh" id="DropletCloud"]
 material = SubResource("WaterDroplets")
 
 [node name="Spindrift" type="GPUParticles3D"]

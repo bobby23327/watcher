@@ -12,12 +12,7 @@ float crest_blend_weight(float progress) { return smoothstep(0.0, 1.0, progress)
 CrestInput crest_input(vec4 custom, mat4 model) {
     int key = int(custom.z + 0.5);
     if (key < SELECTED_CREST_BASE) return CrestInput(custom, model[3].xyz, model[2].xyz, 1.0);
-    int slot = key - SELECTED_CREST_BASE;
-    int index = slot / CREST_SLOTS_PER_BUCKET;
-    vec2 primary = (coast_from_world * vec4(native_crest_observer.xyz, 1.0)).xz;
-    ivec2 bucket = crest_bucket(primary) + ivec2(index % CREST_VIEW_BUCKETS, index / CREST_VIEW_BUCKETS) - CREST_VIEW_BUCKETS / 2;
-    if (!crest_bucket_in_field(bucket)) return CrestInput(custom, vec3(0.0), vec3(0.0), 0.0);
-    ivec2 address = ivec2(crest_bucket_start(bucket) + slot % CREST_SLOTS_PER_BUCKET, 0);
+    ivec2 address = ivec2(key - SELECTED_CREST_BASE, 0);
     vec4 record = texelFetch(crest_selection, address, 0);
     if (record.z < 1.0) return CrestInput(custom, vec3(0.0), vec3(0.0), 0.0);
     vec3 blend = texelFetch(crest_selection, address + ivec2(0, 1), 0).xyz;

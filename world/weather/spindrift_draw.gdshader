@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_front, shadows_disabled, ambient_light_disabled, blend_add, depth_draw_never;
+render_mode skip_vertex_transform, cull_disabled, shadows_disabled, ambient_light_disabled, blend_add, depth_draw_never;
 
 #include "res://world/weather/spray_volume.gdshaderinc"
 #include "res://world/weather/spindrift_parcels.gdshaderinc"
@@ -13,6 +13,7 @@ const float WIND_TRAIL_OPACITY = 0.78;
 const vec3 RETURN_SPLASH_MIN_RADIUS_M = vec3(0.22, 0.16, 0.22);
 const vec3 RETURN_SPLASH_MAX_RADIUS_M = vec3(0.40, 0.27, 0.40);
 const vec2 WAVELET_DRAW_DISTANCE_M = vec2(16.0, 24.0);
+const float PROXY_NEAR_GAP_M = 0.0001;
 varying flat vec3 parcel_center;
 varying flat mat3 world_to_parcel;
 varying flat float bead_filter;
@@ -29,6 +30,20 @@ vec3 parcel_radii(float size, float age) {
 	float reach = mix(0.50, 0.92, -size);
 	// The particle's first axis follows the wind. The cloud expands sideways as the atomized sheet mixes with air.
 	return reach * vec3(0.65 + 1.37 * age, 0.15 + 0.33 * age, 0.19 + 0.43 * age);
+}
+
+vec3 parcel_proxy(vec2 corner, vec3 center, vec3 radius, mat3 flight, mat4 projection, float near_z) {
+	vec3 extent = abs(flight[0]) * radius.x + abs(flight[1]) * radius.y + abs(flight[2]) * radius.z;
+	float front = min(near_z - PROXY_NEAR_GAP_M, center.z + extent.z);
+	float back = min(front, center.z - extent.z);
+	vec2 low = center.xy - extent.xy;
+	vec2 high = center.xy + extent.xy;
+	if (projection[3].w == 0.0) {
+		float shrink = front / back;
+		low = min(low, low * shrink);
+		high = max(high, high * shrink);
+	}
+	return vec3(mix(low, high, corner), front);
 }
 
 void vertex() {
@@ -51,8 +66,25 @@ void vertex() {
 	bead_filter = encoded_size >= 0.0 ? min(1.0, 0.50 * pixel_m / radii.x) : 0.0;
 	if (is_return_splash(encoded_size)) bead_filter = min(1.0, 0.50 * pixel_m / radii.y);
 	if (is_wavelet_splash(encoded_size)) bead_filter = min(0.35, 0.29 * pixel_m / radii.y);
-	// All vertices of the particle box share opacity, so its projection can collapse exactly at zero.
-	VERTEX = opacity <= 0.0 ? vec3(0.0) : VERTEX * (2.0 * radii * (1.0 + bead_filter));
+	if (opacity > 0.0) {
+		float near_z = spray_unproject(vec2(0.5), 1.0, INV_PROJECTION_MATRIX).z;
+		VERTEX = parcel_proxy(UV, MODELVIEW_MATRIX[3].xyz, radii * (1.0 + bead_filter),
+				mat3(MODELVIEW_MATRIX), PROJECTION_MATRIX, near_z);
+		POSITION = PROJECTION_MATRIX * vec4(VERTEX, 1.0);
+	} else {
+		POSITION = vec4(2.0, 2.0, 1.0, 1.0);
+	}
+}
+
+float parcel_proxy_back(vec3 origin, vec3 direction, float radius) {
+	// The original box defines the clipping envelope for the analytic curled tongue.
+	vec3 axis_sign = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(direction, vec3(0.0)));
+	vec3 reciprocal = axis_sign / max(abs(direction), vec3(0.000001));
+	vec3 entry = (-axis_sign * radius - origin) * reciprocal;
+	vec3 exit = (axis_sign * radius - origin) * reciprocal;
+	float front = max(entry.x, max(entry.y, entry.z));
+	float back = min(exit.x, min(exit.y, exit.z));
+	return back > max(0.0, front) ? back : -1.0;
 }
 
 float mist_density(vec3 point) {
@@ -135,6 +167,12 @@ void fragment() {
 	SprayRay ray = spray_view_ray(SCREEN_UV, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX);
 	vec3 origin = world_to_parcel * (ray.origin - parcel_center);
 	vec3 direction = world_to_parcel * ray.direction;
+	float proxy_back = parcel_proxy_back(origin, direction, 1.0 + bead_filter);
+	if (proxy_back <= 0.0) discard;
+	vec3 proxy_view = ray.view_origin + ray.view_direction * proxy_back;
+	vec4 proxy_clip = PROJECTION_MATRIX * vec4(proxy_view, 1.0);
+	if (proxy_clip.z < CLIP_SPACE_FAR * proxy_clip.w) discard;
+	LIGHT_VERTEX = proxy_view;
 	float first;
 	if (encoded_size < 0.0) {
 		vec2 span = visible_mist_span(origin, direction, SCREEN_UV, INV_PROJECTION_MATRIX, ray);

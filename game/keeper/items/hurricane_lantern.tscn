@@ -41,5 +41,6 @@ shadow_bias = 0.018
 shadow_normal_bias = 0.12
 omni_range = 2.8
 omni_attenuation = 1.55
+omni_shadow_mode = 0
 
 [editable path="Model"]

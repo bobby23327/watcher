@@ -1,8 +1,11 @@
 [gd_scene format=3]
 
 [ext_resource type="PackedScene" path="res://world/harbour/models/broken_jetty.gltf" id="1"]
+[ext_resource type="PackedScene" path="res://world/harbour/shadows/jetty_shadows.scn" id="shadows"]
 
 [node name="SupplyJetty" type="Node3D"]
+
+[node name="JettyShadows" parent="." instance=ExtResource("shadows")]
 
 [node name="MasonryAndPiles" parent="." instance=ExtResource("1") groups=["coastal_impact", "detail_piles", "wave_barrier"]]
 metadata/detail_finish = "pile"

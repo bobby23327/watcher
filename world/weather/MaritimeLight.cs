@@ -104,6 +104,18 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         Sun.DirectionalShadowSplit1 = firstSplit;
     }
 
+    internal void UseVoyageShadowCascades()
+    {
+        const float sunCoverageMeters = 110f;
+        const float sunContactMeters = 8f;
+        Sun.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits;
+        Sun.DirectionalShadowMaxDistance = sunCoverageMeters;
+        Sun.DirectionalShadowSplit1 = Mathf.Max(sunContactMeters, SolarFirstCascadeMeters) / sunCoverageMeters;
+        Moon.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits;
+        if (SheetLightningShadows == FlashShadowMode.Authored)
+            Flash.DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal;
+    }
+
     public override void _EnterTree()
     {
         if (Clouds != null && RenderingServer.GetRenderingDevice() != null) InstallCloudRenderer();

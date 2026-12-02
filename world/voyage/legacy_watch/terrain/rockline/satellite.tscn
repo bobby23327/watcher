@@ -2,6 +2,8 @@
 
 [ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_columns_sections.scn" id="cliff"]
+[ext_resource type="ArrayOccluder3D" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_columns_occluder.res" id="cliff_occluder"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_columns_shadows.res" id="cliff_shadows"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_cliff_collision.res" id="surface"]
 [ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_vegetation.res" id="flora"]
 [ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/satellite_trail.res" id="trail"]
@@ -12,6 +14,14 @@
 [node name="OuterSkerry" type="Node3D"]
 
 [node name="ShatteredBasalt" parent="." groups=["detail_basalt", "sea_reflection_occluder"] instance=ExtResource("cliff")]
+
+[node name="CliffOccluder" type="OccluderInstance3D" parent="ShatteredBasalt"]
+occluder = ExtResource("cliff_occluder")
+
+[node name="CliffShadows" type="MeshInstance3D" parent="."]
+layers = 256
+cast_shadow = 3
+mesh = ExtResource("cliff_shadows")
 
 [node name="Halophytes" type="MeshInstance3D" parent="."]
 mesh = ExtResource("flora")

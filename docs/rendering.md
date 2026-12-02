@@ -36,6 +36,16 @@ flowchart TD
 
 新增光效先把场景照明、反射和空气散射合成到线性 HDR 颜色，再由油画取样并计算色块和笔触。独立的 `PostTransparent` 场景光通道排在 `OilPaintEffect` 前。需要保留峰值的灯芯和需要柔和过渡的镜头光晕在油画之后、色调映射之前合成。用固定机位和光源相位对照，确认场景光的笔触、灯芯峰值和光晕过渡。[灯塔与体积光](guides/lighting.md)
 
+## 港湾与旧岛的图元预算
+
+[CoastGeometryBudget](../tests/CoastGeometryBudget.cs) 使用正式巡视场景的航行流送。在 1080p Forward+ 下，以固定机位分别采样 WATCH 港湾、旧岛泊位、步道、桥、灯塔、副岛及海上视角。每处稳定后记录连续 30 帧，逐帧检查全局图元不超过 500,000、绘制调用不超过 500，并保存主视口可见与阴影计数、节点数及 SDR 截图。
+
+```powershell
+& .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1920x1080 --audio-driver Dummy --fixed-fps 60 --script res://tests/CoastGeometryBudget.cs '--' --output=res://.godot/coast-budget
+```
+
+用 `--squall` 或 `--night` 查看冻结的暴雨或夜间工况。对比旧提交时用 `--report-only` 导出超预算样本。此夹具记录固定机位的提交峰值，航行过程和墙钟帧时另见[航行性能复测](guides/voyage.md#release-性能复测与回放参数)。
+
 ## 画质设置
 
 正式巡视释放鼠标后打开设置。画质项包括 3D 渲染比例、抗锯齿、太阳软阴影、SSAO、雾网格、拍岸飞沫分辨率和灯塔远光。雾网格横向尺寸及深度层分别有 32、64、96、128 档，环境的雾视距独立配置。窗口模式、VSync 和帧率上限也写入 `user://settings.cfg`。[画质设置](../game/settings/QualitySettingsPage.cs) · [窗口设置](../game/settings/DisplaySettingsPage.cs) · [持久化](../game/settings/SettingsPanel.cs)

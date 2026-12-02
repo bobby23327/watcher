@@ -13,6 +13,7 @@ internal sealed class CoastalAirField : IDisposable
     private readonly Vector2[] _velocities = new Vector2[Side * Side];
     private float _lastClock = float.NegativeInfinity;
     internal ImageTexture Texture { get; }
+    internal float MaximumWindSpeed { get; private set; }
 
     internal CoastalAirField(Func<Vector3, AirConditions> sample)
     {
@@ -26,6 +27,7 @@ internal sealed class CoastalAirField : IDisposable
         _lastClock = clock;
         var worldToLocal = coastToWorld.Basis.Inverse();
         bool changed = false;
+        float speedSquared = 0;
         for (int z = 0; z < Side; z++)
         for (int x = 0; x < Side; x++)
         {
@@ -33,6 +35,7 @@ internal sealed class CoastalAirField : IDisposable
             var wind = _sample(coastToWorld * local).Velocity;
             var speed = worldToLocal * new Vector3(wind.X, 0, wind.Y);
             var velocity = new Vector2(speed.X, speed.Z);
+            speedSquared = Mathf.Max(speedSquared, velocity.LengthSquared());
             int index = z * Side + x;
             if (_velocities[index] == velocity) continue;
             _velocities[index] = velocity;
@@ -40,6 +43,7 @@ internal sealed class CoastalAirField : IDisposable
             changed = true;
         }
         if (changed) Texture.Update(_image);
+        MaximumWindSpeed = Mathf.Sqrt(speedSquared);
     }
 
     private static float GridPosition(int cell) => (cell / (Side - 1f) - 0.5f) * WidthMeters;

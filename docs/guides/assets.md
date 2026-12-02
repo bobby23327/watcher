@@ -85,9 +85,11 @@ WATCH 潮洞与 Kittiwake 近景岸坡（含栈桥下的遮蔽）使用同一套
 
 岸滩碎石、贝壳和漂木的凸包随场景烘焙。刚体用形状所有者直接登记凸包，骨骼继续更新蒙皮网格。从旧资源读取的刚体仍支持碰撞子节点。更新这批资源时，先以 `--strandline-only` 运行基础烘焙，再运行 WATCH 的地表落位烘焙。[基础烘焙](../../world/island/littoral/BakeLittoral.cs) · [WATCH 落位](../../world/island/window_station/bake_strandline.gd) · [Jolt 轨迹回放](../../tests/ShoreBodyTrajectoryOracle.cs)
 
-WATCH 岩体导入屏幕空间 LOD。原始网格继续提供碰撞和海岸测绘，阴影按空间区块剔除，并按屏幕覆盖率选取细节。更新侵蚀模型后运行岩体阴影烘焙器。[岩体源资源](../../prototypes/twin_review/erosion/window.glb) · [岩体阴影烘焙](../../world/island/window_station/bake_rock_shadows.gd)
+WATCH 岩体使用屏幕空间 LOD。大型岩体的可见网格按空间分块，并沿用同一岩体的天光图、材质和雨水采样。相邻区块的边界在各档 LOD 共用同一组边。测绘节点继续提供碰撞和海面反射遮蔽，局部光源按阴影区块剔除。更新侵蚀模型后重烘天光和阴影区块。岩体源网格或天光展开变化后，再重烘可见区块。[岩体源资源](../../prototypes/twin_review/erosion/window.glb) · [可见区块烘焙](../../world/island/window_station/bake_rock_sections.gd) · [阴影区块烘焙](../../world/island/window_station/bake_rock_shadows.gd)
 
 共用松树的远景网格复用近景树干和枝条，将每簇松针替换为保留风摆权重的四个三角形。修改树形后，通过 `--pine-lods` 重新烘焙远景网格。[树种烘焙](../../world/island/woodland/BakeSpecies.cs)
+
+WATCH 的三棵松树在约 26 米外使用远景松针网格。重烘树形后用图形渲染器打包岸坡植被，保留灌木和草丛的实例变换。[WATCH 植被打包](../../world/island/window_habitat/pack_habitat.gd)
 
 设备室和值班室各用一个烘焙网格绘制固定道具的阴影，按材质的正反面剔除规则分组。烘焙器列出参与合批的固定、不透明网格。调整这些模型的位置后，运行 `bake_room_shadows.gd` 更新阴影资源。[室内阴影烘焙](../../world/quarters/bake_room_shadows.gd)
 

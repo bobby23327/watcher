@@ -4,7 +4,12 @@ using System.Collections.Generic;
 
 public partial class LegacyWatchCoast : Node3D, IVoyageBatchedScene
 {
+    internal const uint CliffShadowLayer = 1u << 8;
     private const float SurveyCellMetres = 1f;
+    private const float ChainLinkRangeMetres = 10f;
+    private const float PowerCableRangeMetres = 24f;
+    private const float BridgeRigDetailRangeMetres = 13f;
+    private const float BridgeKnotRangeMetres = 9f;
     private static readonly Vector2I SurveySize = new(320, 320);
     private static readonly NodePath[] InstallBranches =
     [
@@ -45,11 +50,38 @@ public partial class LegacyWatchCoast : Node3D, IVoyageBatchedScene
         var terrain = GetNode<Node3D>("BasaltIsland");
         LoadStoneMaterials(terrain, ImageTexture.CreateFromImage(Soundings));
         LoadSedimentMaterial(terrain.GetNode<MeshInstance3D>("Littoral/ContinentalShelf"));
+        LimitChainDetail(terrain.GetNode<Node3D>("ServiceRoutes"));
+        LimitRigDetail(terrain.GetNode<Node3D>("RopeBridge/SuspensionAssembly/HandropesAndHangers"));
         foreach (var child in terrain.GetNode<Node3D>("CoastalHabitat").FindChildren("*", "MultiMeshInstance3D", true, false))
             _habitat.Add(RequireMaterial((MultiMeshInstance3D)child));
         ApplySiteFrame();
         SetNotifyTransform(true);
         _assembling = false;
+    }
+
+    private static void LimitChainDetail(Node3D routes)
+    {
+        foreach (Node3D route in routes.GetChildren())
+        {
+            var railing = route.GetNode<MeshInstance3D>("IronBollardsAndChain");
+            var links = railing.GetNode<MultiMeshInstance3D>("ChainLinksNear");
+            var spans = railing.GetNode<MultiMeshInstance3D>("ChainSpansMiddle");
+            links.VisibilityRangeEnd = ChainLinkRangeMetres;
+            spans.VisibilityRangeBegin = ChainLinkRangeMetres;
+            links.CastShadow = spans.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            var cables = route.GetNode<MeshInstance3D>("PowerCables");
+            cables.VisibilityRangeEnd = PowerCableRangeMetres;
+            cables.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        }
+    }
+
+    private static void LimitRigDetail(Node3D rig)
+    {
+        rig.GetNode<GeometryInstance3D>("RigNear").VisibilityRangeEnd = BridgeRigDetailRangeMetres;
+        rig.GetNode<GeometryInstance3D>("RigMiddle").VisibilityRangeBegin = BridgeRigDetailRangeMetres;
+        var knots = rig.GetNode<GeometryInstance3D>("CloveHitches");
+        knots.VisibilityRangeEnd = BridgeKnotRangeMetres;
+        knots.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
     }
 
     private void LoadSedimentMaterial(MeshInstance3D shelf)

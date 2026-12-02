@@ -34,6 +34,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private Label _hint;
     private bool? _promptVisibilityBeforeCapture;
     private bool _savedAutoAcceptQuit;
+    private bool _savedOcclusionCulling;
     private bool _harbourFirst;
     private OffshoreVoyageOpening _offshoreOpening;
     private bool _playerActive;
@@ -88,6 +89,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     private void PrepareWorld(VoyageLoadResult saved)
     {
+        _station.Ocean.Atmosphere.UseVoyageShadowCascades();
         Sea.EnableVoyage();
         Sea.ConfigureVoyageSoundings(_chart.DepthAt);
         _stream = new VoyageStreaming { Name = "Sectors" };
@@ -131,6 +133,8 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         _window = GetWindow();
         _savedAutoAcceptQuit = GetTree().AutoAcceptQuit;
+        _savedOcclusionCulling = _window.UseOcclusionCulling;
+        _window.UseOcclusionCulling = true;
         GetTree().AutoAcceptQuit = false;
         _window.CloseRequested += CloseWithSave;
         _promptLayer = new CanvasLayer { Name = "VoyagePrompts", Layer = 3 };
@@ -172,6 +176,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _stationDetail?.SetNear(true);
         _stationDetail?.SetHelm(false);
         _stationDetail?.Dispose();
+        _window.UseOcclusionCulling = _savedOcclusionCulling;
         GetTree().AutoAcceptQuit = _savedAutoAcceptQuit;
     }
 

@@ -7,7 +7,7 @@
 [ext_resource type="Shape3D" path="res://world/voyage/legacy_watch/terrain/littoral/shelf_collision.res" id="3"]
 [ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/littoral/outcrops.res" id="4"]
 [ext_resource type="Shape3D" path="res://world/voyage/legacy_watch/terrain/littoral/outcrop_collision.res" id="5"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/littoral/kelp.res" id="7"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/littoral/kelp_sections.scn" id="7"]
 [ext_resource type="Shader" path="res://world/voyage/legacy_watch/materials/debris.gdshader" id="8"]
 
 [ext_resource type="Texture2D" path="res://world/voyage/legacy_watch/ecology/climate.png" id="habitat"]
@@ -19,10 +19,6 @@ shader = ExtResource("8")
 shader_parameter/rock_host = true
 shader_parameter/habitat_climate = ExtResource("habitat")
 shader_parameter/habitat_ground = ExtResource("landform")
-
-[sub_resource type="ShaderMaterial" id="BrownAlgae"]
-shader = ExtResource("8")
-shader_parameter/submerged_foliage = true
 
 [node name="Littoral" type="Node3D"]
 
@@ -47,7 +43,4 @@ metadata/ground_surface = ExtResource("shore_stone_surface")
 [node name="RockFaces" type="CollisionShape3D" parent="BasaltTalus/BoulderBody"]
 shape = ExtResource("5")
 
-[node name="KelpBeds" type="MeshInstance3D" parent="."]
-cast_shadow = 0
-mesh = ExtResource("7")
-material_override = SubResource("BrownAlgae")
+[node name="KelpBeds" parent="." instance=ExtResource("7")]

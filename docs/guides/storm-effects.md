@@ -30,9 +30,9 @@
 | 系统 | 触发、计算与分辨率路径 |
 | --- | --- |
 | 拍岸水柱与余雾 | 测绘出的候选位置经 GPU 拍岸场判断时机，水柱、白沫补给和湿润共享撞击数据。近景水片的细丝按图集光流平流，水核呈现微法线高光和逆光透色。Forward+ 将薄雾和大浪余雾累加到局部三维密度场，连续的浪头能叠成同一片雾。崖壁阴影、天光和近处聚光在主视口的 Froxel 网格上统一散射。沙湾白沫平推，陡礁更显垂直水柱，细桩偏低矮绕流。[GPU 拍岸](../../world/weather/shore_impact/coastal_impact.glsl) · [液丝与水核](../../world/weather/shore_impact/coastal_spray_detail.gdshaderinc) · [岸雾](../../world/weather/shore_impact/coastal_froxel_mist.gdshader) |
-| 浪尖飞沫 | `Spindrift` 从实时破浪面释放水珠和细雾。风暴中强风将部分雾沫沿风向拉成长尾；下坠够快的水珠碰到海面后，原槽位短暂续绘随浪升降的小溅花。两种效果共用原有粒子池和场景深度遮挡。[飞沫与回落](../../world/weather/spindrift_process.gdshader) · [渲染回归](../../tests/SpindriftRender.gd) |
+| 浪尖飞沫 | `Spindrift` 从实时破浪面释放水珠和细雾。风暴中强风将部分雾沫沿风向拉成长尾。下坠够快的水珠碰到海面后，原槽位短暂续绘随浪升降的小溅花。每槽用双三角面覆盖原粒子包围盒的投影，逐像素解析其体积和场景遮挡。[飞沫与回落](../../world/weather/spindrift_process.gdshader) · [绘制代理](../../world/weather/spindrift_draw.gdshader) · [渲染回归](../../tests/SpindriftRender.gd) |
 | 交叉小浪溅花 | 普通海风下，短浪和细浪的凸脊在两个方向同时收紧、横向压缩刚越过门槛时，可以用浪尖粒子的空余槽位生成一簇低矮碎滴。强一点的交汇会带起短暂的薄水舌。水膜在弯曲表面采样现有碎浪图集，根部随实时水面升降，侧看逐渐变薄。相机前 24 m 内分格稀疏采样，接近距离边界时渐隐，共用原有粒子网格和深度遮挡。[发射判据](../../world/weather/spindrift_wavelets.gdshaderinc) · [水膜着色](../../world/weather/spindrift_wavelet_shape.gdshaderinc) |
-| 飞沫分辨率 | 「浪花分辨率」默认用主视口全分辨率。半分模式按观察相机汇集岸边浪花和工作艇的大水束，在共享子视口取 HDR 和深度，并用三次密度取样近似水片前的岸雾透射，再按主场景深度合成。捕获相机的位姿在当帧同步到渲染器，供深度合成对齐。两档都用主视口的原生 Froxel 绘制岸雾。船边水束根部和细水珠保持全分辨率。岸浪在 D3D12 使用固定 MultiMesh，其他支持后端可用 indirect。[模式入口](../../world/weather/Surf.cs) · [GPU 绘制](../../world/weather/shore_impact/CoastalSprayDraw.cs) · [半分辨率合成](../../world/weather/shore_impact/ShoreSprayResolveEffect.cs) · [画质回归](../tasks/shared-shore-spray.md) |
+| 飞沫分辨率 | 「浪花分辨率」默认用主视口全分辨率。半分模式按观察相机汇集岸边浪花和工作艇的大水束，在共享子视口取 HDR 和深度，并用三次密度取样近似水片前的岸雾透射，再按主场景深度合成。捕获相机的位姿在当帧同步到渲染器，供深度合成对齐。两档都用主视口的原生 Froxel 绘制岸雾。船边水束根部和细水珠保持全分辨率。D3D12 以 MultiMesh 提交可能进入同一世界各活跃视锥的水帘实例，按浪高上界和效果包围盒裁剪。其他支持后端由 GPU 填充 indirect 批次。[模式入口](../../world/weather/Surf.cs) · [水帘提交](../../world/weather/shore_impact/CoastalSprayDrawFixed.cs) · [GPU 绘制](../../world/weather/shore_impact/CoastalSprayDraw.cs) · [半分辨率合成](../../world/weather/shore_impact/ShoreSprayResolveEffect.cs) · [画质回归](../tasks/shared-shore-spray.md) |
 
 同类飞沫的公开层有冲突，或同一世界里的另一个视口也需要可见捕获时，该帧回到全分辨率原生绘制。若前后两层水片之间有实体，半分辨率捕获在合成前已混色，仍可能留出后层颜色。[飞沫视口与可见层](../../world/weather/shore_impact/ShoreSprayViewLayers.cs)
 
@@ -46,11 +46,11 @@
 
 每道入选近景浪击最多使用 36 个粒子槽。随岸脚浪高增加，更多水珠从岩脚飞出，末一枚水珠渐显，较强的撞击还能拉出液丝和受风细沫。三类粒径合计覆盖 7–34 毫米。原生 GPU 粒子按同一浪钟计算重力、粒径阻力和局地风，在画面中沿速度方向拉长，水珠的高光随灯光及视角变化。30 m 外淡出细水丝。撞击雾延迟 0.18 秒起势，随海风扩散。全分辨率体积积分止于场景深度，半分辨率合成和岩壁距离场共同软化贴崖边缘。[飞沫弹道](../../world/weather/shore_impact/impact_droplets_process.gdshader) · [水珠着色](../../world/weather/shore_impact/impact_droplets.gdshader) · [岸雾注入](../../world/weather/shore_impact/inject_coastal_mist.glsl)
 
-近景浪击的水核是闭合网格。离线从三维粒子质量场取 23 道沿岸截面，每道沿 24 个方向重建水体边界，每个水体共 554 个顶点、1,104 个三角形。水核与白沫图集从上冲到回落使用同一浪龄。顶点与浪唇锚点按烘焙采样的实际时间平滑变速，回落时按场景尺度补足烘焙轨迹与重力下坠的差值。水核越靠近浪唇越薄，密度和光流贴图控制夹气泡沫与液丝。两片朝向观察者的飞沫分别取浪脊两侧的局部纹理，随各自的浪唇移动，沿海侧错开深度并先后扬起。退浪时根部按实时波面向下延伸，留出 0.24 m 的水下搭接余量。伸长的水膜按拉伸距离减薄，在实时波面附近逐渐透出海面颜色。[三维水体重建](../../world/weather/shore_impact/authoring/bake_surge_body.py) · [上冲和下落轨迹](../../world/weather/shore_impact/coastal_surge_fall.gdshaderinc) · [水体顶点与着色](../../world/weather/shore_impact/coastal_spray_body.gdshaderinc)
+近景浪击的水核是闭合网格。离线从三维粒子质量场取 23 道沿岸截面，每道沿 24 个方向重建水体边界，每个水体的源网格共 554 个顶点、1,104 个三角形。D3D12 从同一图集采样 14 道截面和 14 个方向，闭合水核使用 392 个三角形。水帘保留原有八个外缘顶点和两处内部控制点，每片提交 12 个三角形。水核与白沫图集从上冲到回落使用同一浪龄。顶点与浪唇锚点按烘焙采样的实际时间平滑变速，回落时按场景尺度补足烘焙轨迹与重力下坠的差值。水核越靠近浪唇越薄，密度和光流贴图控制夹气泡沫与液丝。两片朝向观察者的飞沫分别取浪脊两侧的局部纹理，随各自的浪唇移动，沿海侧错开深度并先后扬起。退浪时根部按实时波面向下延伸，留出 0.24 m 的水下搭接余量。伸长的水膜按拉伸距离减薄，在实时波面附近逐渐透出海面颜色。[三维水体重建](../../world/weather/shore_impact/authoring/bake_surge_body.py) · [上冲和下落轨迹](../../world/weather/shore_impact/coastal_surge_fall.gdshaderinc) · [水体顶点与着色](../../world/weather/shore_impact/coastal_spray_body.gdshaderinc)
 
 FLIP 水柱、主水帘、侧帘与浪冠飞沫分别绕自己的水体锚点朝向观察相机，各自保留少量朝海及沿岸偏角。侧看时水帘收窄，俯看时露出浪冠厚度。海面回沫仍沿水面运动。十二种透明碎浪存在同一张数组纹理里。浪形决定适用的薄唇、高柱、斜舌或宽扇素材，撞击格点和出生时间决定具体选层，同一道浪的两片飞沫使用不同层。近景的细泡随光流移动，像素分辨不出的细节逐渐淡出。[朝向与锚点](../../world/weather/shore_impact/coastal_spray_facing.gdshaderinc) · [碎浪素材](../media/shore-spray-shapes.jpg) · [环绕对照](../tasks/shore-facing-sheets.md)
 
-相机周围 5 × 5 个 32 m 方格各选最多两道浪击，按能量、距离和波龄排序。状态按固定岸区保存，每格另留两个位置给换出中的浪。换位时用约 0.20 秒的实际显示时间交接，三维水体和水帘使用同一权重。相机折返时从当前权重反向过渡，连续换位时等待空位的浪仍绘制水帘。40–64 m 的距离渐变和名额渐变相乘。波钟冻结时相机仍可完成交接，回拨时重新选择浪击。[近景选择](../../world/weather/shore_impact/select_coastal_crests.glsl) · [三维与水帘的混合](../../world/weather/shore_impact/coastal_spray_surface.gdshaderinc) · [名额交接回归](../../tests/ShoreCrestHandoffTest.cs)
+相机周围 5 × 5 个 32 m 方格各选最多两道浪击，按能量、距离和波龄排序。只有包含候选触点且进入 64 m 水平距离的格子会提交浪体网格。状态按固定岸区保存，每格另留两个位置给换出中的浪。换位时用约 0.20 秒的实际显示时间交接，三维水体和水帘使用同一权重。相机折返时从当前权重反向过渡，连续换位时等待空位的浪仍绘制水帘。40–64 m 的距离渐变和名额渐变相乘。波钟冻结时相机仍可完成交接，回拨时重新选择浪击。[近景选择](../../world/weather/shore_impact/select_coastal_crests.glsl) · [三维与水帘的混合](../../world/weather/shore_impact/coastal_spray_surface.gdshaderinc) · [名额交接回归](../../tests/ShoreCrestHandoffTest.cs)
 
 风从浪头卷起的游离泡絮从六种真实碎浪取样，靠近镜头时按距离淡出。已经附着在玻璃或岩面的泡絮保留更近的观察范围。[风卷泡絮](../../world/weather/spume_surface.gdshader)
 

@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="ArrayMesh" path="res://world/lighthouse/models/Shaft.obj" id="1_wall"]
+[ext_resource type="ArrayOccluder3D" path="res://world/voyage/legacy_watch/terrain/meshes/lighthouse_shaft_occluder.res" id="shaft_occluder"]
 [ext_resource type="Shader" path="res://world/lighthouse/plaster.gdshader" id="2_plaster"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/Masonry.glb" id="3_masonry"]
 [ext_resource type="PackedScene" path="res://world/lighthouse/models/Porch.glb" id="4_porch"]
@@ -45,6 +46,9 @@ colors = PackedColorArray(0,0,0,1, 0.26,0.26,0.26,1, 0.75,0.75,0.75,1, 1,1,1,1, 
 [node name="Shaft" type="MeshInstance3D" parent="." groups=["rain_exterior", "sea_reflection_occluder"]]
 mesh = ExtResource("1_wall")
 material_override = SubResource("Limewash")
+
+[node name="ShaftOccluder" type="OccluderInstance3D" parent="Shaft"]
+occluder = ExtResource("shaft_occluder")
 
 [node name="Walls" type="StaticBody3D" parent="Shaft"]
 [node name="StoneEnvelope" type="CollisionShape3D" parent="Shaft/Walls"]

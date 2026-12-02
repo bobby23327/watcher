@@ -197,7 +197,14 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 | 原点迁移与主岛暂停 | 玩家离局部原点超过 **1,024 米**时迁移物理坐标。常驻的 WATCH 塔身和灯室随主站点同步迁移。远离主岛后暂停部分岸上活动。离岸驾驶时暂停岸物物理，背对主岛出航时减少画面外的岸沫和飞沫更新。 |
 | 共享海面网格 | 配置宏观水丘的正式航行使用 **178 × 178 顶点**的共享海面。镜头距当地水面的高度、投影与分辨率共同决定近区格距，最低 **0.22 米**。航行最低格距时，距镜头约 **20 米**内的顶点位置沿用原始格距曲线，外侧格距逐渐加宽。浮力、镜头水线和渲染共用水丘与四带 FFT。[宏观水丘](coast.md#驾驶位下的宏观水丘) |
 
-旧双岛主岛岩体、副岛岩体和海床分别烘焙为可独立剔除的区块。三角形和顶点记录沿用原测绘网格，泊位刚体直接登记原形状及局部变换。远景代理的固定设施按原材质合批。[地形与代理烘焙](../../world/voyage/legacy_watch/terrain/bake_render_sections.gd) · [航区与落位回归](../../world/voyage/authoring/VoyageContentTest.cs)
+旧双岛岩体保留外露岩柱的原顶点和材质记录，烘焙时裁去已被接缝封住的面。阴影网格保留外缘和堵住光线的岩柱高差，在封闭接缝处接合相邻冠顶。海床按屏幕尺寸选择网格层级。草甸保留原草皮顶面，远处省去薄泥炭边。草叶、海藻和岸生小物件按区块与镜头距离剔除，远处松树使用同一枝干和低面数针叶。泊位刚体直接登记原形状及局部变换。远景代理的固定设施按原材质合批。[地形烘焙](../../world/voyage/legacy_watch/terrain/bake_render_sections.gd) · [生态烘焙](../../world/voyage/legacy_watch/terrain/bake_detail_rendering.gd) · [航区与落位回归](../../world/voyage/authoring/VoyageContentTest.cs)
+
+遮挡网格取自外露岩壁和不透明塔身的原三角形，跟随各自分支的装配、显示和原点迁移。值班室补光使用室内和塔身投影，岩体阴影由其他有覆盖的光源投射。[遮挡网格烘焙](../../world/voyage/legacy_watch/terrain/legacy_occluder.gd)
+
+```powershell
+& .\tools\godot.ps1 --headless --script res://world/voyage/legacy_watch/terrain/bake_render_sections.gd
+& .\tools\godot.ps1 --rendering-driver d3d12 --script res://world/voyage/legacy_watch/terrain/bake_detail_rendering.gd
+```
 
 ## 随玩家移动的海浪细节
 

@@ -11,6 +11,8 @@ const PINE_RAIN := preload("res://world/soundscape/rain/pine_rain.tscn")
 const PATCH_WIDTH := 20.0
 const PLANT_DISTANCE := 82.0
 const PINE_SCALE := [0.65, 0.88, 0.56]
+const PINE_CARD_DISTANCE := 26.0
+const PINE_CARD_MARGIN := 3.0
 
 var habitat := Node3D.new()
 var models := {}
@@ -162,15 +164,25 @@ func build_pines(trees: Array) -> void:
 		site.position = point(tree.at)
 		child(grove,site,tree.name)
 		var kind: String = ["salt_pine","shore_pine","forked_pine"][i]
-		var crown := MeshInstance3D.new()
-		crown.mesh = load(WOOD+"species/"+kind+".res")
-		crown.material_override = pine
-		crown.scale = Vector3.ONE*PINE_SCALE[i]
-		crown.rotation.y = float(i)*1.9+0.6
-		crown.extra_cull_margin = 0.2
-		child(site,crown,"Crown")
-		tree_trunk(site,kind,crown.transform)
+		var pose := Transform3D(Basis(Vector3.UP, float(i) * 1.9 + 0.6).scaled(Vector3.ONE * PINE_SCALE[i]), Vector3.ZERO)
+		var far_crown := pine_crown(WOOD + "species/" + kind + "_lod.res", pose)
+		far_crown.visibility_range_begin = PINE_CARD_DISTANCE
+		far_crown.visibility_range_begin_margin = PINE_CARD_MARGIN
+		child(site, far_crown, "DistantCrown")
+		var crown := pine_crown(WOOD + "species/" + kind + ".res", pose)
+		crown.visibility_parent = NodePath("../DistantCrown")
+		child(site, crown, "Crown")
+		tree_trunk(site, kind, pose)
 		child(site,PINE_RAIN.instantiate(),"Rain")
+
+func pine_crown(path: String, pose: Transform3D) -> MeshInstance3D:
+	var crown := MeshInstance3D.new()
+	crown.mesh = load(path) as ArrayMesh
+	assert(crown.mesh != null, "Missing pine crown mesh: " + path)
+	crown.material_override = pine
+	crown.transform = pose
+	crown.extra_cull_margin = 0.2
+	return crown
 
 func tree_trunk(site: Node3D, kind: String, transform: Transform3D) -> void:
 	var trunk := StaticBody3D.new()

@@ -6,6 +6,8 @@
 [ext_resource type="PackedScene" path="res://world/harbour/models/halite.gltf" id="4"]
 [ext_resource type="Script" path="res://world/harbour/Bridge.cs" id="5"]
 [ext_resource type="Shader" path="res://world/harbour/halo.gdshader" id="6"]
+[ext_resource type="PackedScene" path="res://world/harbour/shadows/steelwork_shadows.scn" id="steelwork_shadows"]
+[ext_resource type="PackedScene" path="res://world/harbour/shadows/winch_shadows.scn" id="winch_shadows"]
 
 [sub_resource type="BoxShape3D" id="BridgeDeck"]
 size = Vector3(12.06, 0.12, 2.36)
@@ -52,6 +54,10 @@ material = SubResource("LanternBloom")
 
 [node name="HydrophoneCantilever" type="Node3D"]
 script = ExtResource("5")
+
+[node name="SteelworkShadows" parent="." instance=ExtResource("steelwork_shadows")]
+
+[node name="WinchShadows" parent="." instance=ExtResource("winch_shadows")]
 
 [node name="Steelwork" parent="." instance=ExtResource("1") groups=["detail_steel"]]
 metadata/detail_finish = "ochre"

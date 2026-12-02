@@ -45,16 +45,17 @@ internal static class ShoreCliffSpumeTiming
     {
         var data = full.Buffer;
         if (full.TransformFormat != MultiMesh.TransformFormatEnum.Transform3D || full.UseColors || !full.UseCustomData ||
-            data.Length != NativeStride * full.InstanceCount || full.VisibleInstanceCount != -1)
-            throw new InvalidOperationException("Expected the unconstrained production fixed shore instance layout.");
+            data.Length != NativeStride * full.InstanceCount)
+            throw new InvalidOperationException("Expected the production fixed shore instance layout.");
+        int visibleCount = full.VisibleInstanceCount < 0 ? full.InstanceCount : full.VisibleInstanceCount;
         var result = new List<float>(data.Length);
-        for (int i = 0; i < data.Length; i += NativeStride)
+        for (int i = 0; i < visibleCount * NativeStride; i += NativeStride)
             if (data[i + NativeStride - 1] != SpumePanel)
                 for (int component = 0; component < NativeStride; component++) result.Add(data[i + component]);
-        if (result.Count == data.Length) throw new InvalidOperationException("No spume panel in the fixed shore mesh.");
+        if (result.Count == visibleCount * NativeStride) throw new InvalidOperationException("No visible spume panel in the fixed shore mesh.");
         var mesh = new MultiMesh { TransformFormat = full.TransformFormat, UseCustomData = true,
             Mesh = full.Mesh, CustomAabb = full.CustomAabb, InstanceCount = result.Count / NativeStride, Buffer = result.ToArray() };
-        GD.Print($"Timing fixed shore shell: {full.InstanceCount} instances, {mesh.InstanceCount} after dropping only panel {SpumePanel}.");
+        GD.Print($"Timing fixed shore shell: {visibleCount} instances, {mesh.InstanceCount} after dropping only panel {SpumePanel}.");
         return mesh;
     }
 

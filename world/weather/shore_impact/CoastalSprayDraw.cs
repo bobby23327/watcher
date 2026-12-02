@@ -20,6 +20,7 @@ internal sealed class CoastalSprayDraw : IDisposable
     private readonly ShaderMaterial _spray;
     private ShaderMaterial _offscreen, _mistContact;
     private readonly CoastalSprayDrawIndirect _indirect;
+    private readonly CoastalSprayDrawFixed _fixed;
     private readonly CoastalSurgeCrests _crests;
     private readonly CoastalImpactDroplets _droplets;
     private readonly Mesh _cutout;
@@ -28,6 +29,7 @@ internal sealed class CoastalSprayDraw : IDisposable
     private float _seaRise = float.NaN;
     private bool _froxelMist, _hasFrame;
     private float _clock, _activity, _tide;
+    private CoastalSprayEnvelope _envelope;
     private Vector4 _nativeObserver;
     private RockWaterlineField _rock;
 
@@ -36,15 +38,17 @@ internal sealed class CoastalSprayDraw : IDisposable
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         ArgumentNullException.ThrowIfNull(history);
         _spray = LoadSpray();
-        _cutout = Cutout();
+        bool fixedSubmission = RenderingServer.GetCurrentRenderingDriverName().Equals("d3d12", StringComparison.OrdinalIgnoreCase);
+        _cutout = Cutout(fixedSubmission);
         _spray.SetShaderParameter("use_spray_history", true);
         _spray.SetShaderParameter("coastal_spray_history", history);
         // D3D12 4.7.2 can lose its device when Forward+ submits an indexed indirect MultiMesh.
-        if (!RenderingServer.GetCurrentRenderingDriverName().Equals("d3d12", StringComparison.OrdinalIgnoreCase))
+        if (!fixedSubmission)
             _indirect = new CoastalSprayDrawIndirect(history, owner, _cutout, FlightBounds);
+        else _fixed = new CoastalSprayDrawFixed(owner, _cutout, FlightBounds);
         owner.CustomAabb = FlightBounds;
         owner.MaterialOverride = _spray;
-        _crests = new CoastalSurgeCrests(owner, _spray, history);
+        _crests = new CoastalSurgeCrests(owner, _spray, history, fixedSubmission);
         _droplets = new CoastalImpactDroplets(owner, history, _crests.Selection);
     }
 
@@ -121,7 +125,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         throw new InvalidOperationException($"Missing {input} in {material.Shader.ResourcePath}.");
     }
 
-    private static ArrayMesh Cutout()
+    private static ArrayMesh Cutout(bool compact)
     {
         // Padded union of all visible FLIP frames; opposite walls and glancing splashes occupy different corners.
         Vector2[] outline = [new(0.0817f, 0.2306f), new(0.9548f, 0.2306f), new(0.9985f, 0.2744f), new(0.9985f, 0.9704f),
@@ -135,7 +139,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         arrays[(int)Mesh.ArrayType.Vertex] = Array.ConvertAll(columnUv, uv => new Vector3(uv.X - 0.5f, 1 - uv.Y, 0));
         arrays[(int)Mesh.ArrayType.TexUV] = columnUv;
         arrays[(int)Mesh.ArrayType.TexUV2] = roundUv;
-        arrays[(int)Mesh.ArrayType.Index] = SheetTriangles(outline.Length);
+        arrays[(int)Mesh.ArrayType.Index] = compact ? CompactSheetTriangles(outline.Length) : SheetTriangles(outline.Length);
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
         return mesh;
@@ -166,6 +170,23 @@ internal sealed class CoastalSprayDraw : IDisposable
             indices[k + 6] = a; indices[k + 7] = b + spokes; indices[k + 8] = b;
         }
         return indices;
+    }
+
+    private static int[] CompactSheetTriangles(int spokes)
+    {
+        // Keep the original rim and the two inside vertices that control the crown and wet foot.
+        const int upperControl = 1, lowerControl = 5;
+        var indices = new System.Collections.Generic.List<int>(36);
+        int rimStart = 1 + spokes;
+        for (int i = 0; i < spokes; i++)
+        {
+            int j = (i + 1) % spokes;
+            int a = rimStart + i, b = rimStart + j;
+            if (i is upperControl or lowerControl) indices.AddRange([0, i + 1, b, i + 1, a, b]);
+            else if (j is upperControl or lowerControl) indices.AddRange([0, a, j + 1, j + 1, a, b]);
+            else indices.AddRange([0, a, b]);
+        }
+        return indices.ToArray();
     }
 
     internal ShaderMaterial BindOffscreen()
@@ -217,17 +238,17 @@ internal sealed class CoastalSprayDraw : IDisposable
     {
         if (_froxelMist == enabled) return;
         _froxelMist = enabled;
-        if (_indirect == null) _owner.Multimesh = CoastalSprayDrawCells.Build(cells, _cutout, FlightBounds, includeMist: !enabled);
+        _fixed?.Rebuild(cells, includeMist: !enabled);
     }
 
     public void Rebuild(CoastalImpactCell[] cells)
     {
         _crests.Rebuild(cells);
         if (_indirect != null) _indirect.Rebuild(cells);
-        else _owner.Multimesh = CoastalSprayDrawCells.Build(cells, _cutout, FlightBounds, includeMist: !_froxelMist);
+        else _fixed.Rebuild(cells, includeMist: !_froxelMist);
     }
 
-    public void Advance(float clock, Vector2 windMps, float activity, float tide)
+    public void Advance(float clock, Vector2 windMps, float activity, float tide, CoastalSprayEnvelope? envelope = null)
     {
         if (!float.IsFinite(clock) || !windMps.IsFinite() || !(activity >= 0 && activity <= 1))
             throw new ArgumentOutOfRangeException(nameof(clock), "Invalid coastal spray forcing.");
@@ -242,6 +263,7 @@ internal sealed class CoastalSprayDraw : IDisposable
             _coast = coast;
         }
         (_clock, _activity, _tide) = (clock, activity, tide);
+        _envelope = envelope ?? new(float.PositiveInfinity, 0, 0, 0);
         _hasFrame = true;
     }
 
@@ -264,6 +286,7 @@ internal sealed class CoastalSprayDraw : IDisposable
             SetInput(NativeObserver, native);
         }
         _indirect?.Advance(_clock, _activity, eye, includeMist: !_froxelMist, _tide);
+        _fixed?.Prepare(_activity, _envelope);
         _crests.Advance(_clock, observer == null ? 0 : _activity, eye, _tide, _owner.Layers, displaySeconds);
         _droplets.PrepareView(eye, _crests.Visible ? _activity : 0, _owner.Layers);
     }
@@ -316,5 +339,6 @@ internal sealed class CoastalSprayDraw : IDisposable
         _droplets.Dispose();
         _crests.Dispose();
         _indirect?.Dispose();
+        _fixed?.Dispose();
     }
 }

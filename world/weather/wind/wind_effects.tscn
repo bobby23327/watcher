@@ -17,8 +17,8 @@ shader_parameter/grain = ExtResource("grain")
 
 [sub_resource type="RibbonTrailMesh" id="KnifeStroke"]
 shape = 0
-sections = 72
-section_segments = 3
+sections = 28
+section_segments = 1
 
 [sub_resource type="ShaderMaterial" id="HazeMotion"]
 resource_local_to_scene = true
@@ -35,8 +35,8 @@ shader_parameter/pigment = Color(0.77, 0.83, 0.85, 0.18)
 
 [sub_resource type="RibbonTrailMesh" id="HazeStroke"]
 shape = 0
-sections = 56
-section_segments = 2
+sections = 20
+section_segments = 1
 
 [sub_resource type="ShaderMaterial" id="LitterMotion"]
 resource_local_to_scene = true

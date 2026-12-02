@@ -2,9 +2,10 @@
 
 [ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="shore_stone_surface"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns_sections.scn" id="rock"]
+[ext_resource type="ArrayOccluder3D" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns_occluder.res" id="rock_occluder"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns_shadows.res" id="rock_shadows"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/voyage/legacy_watch/terrain/meshes/cliff_collision.res" id="shape"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/vegetation.res" id="flora"]
-[ext_resource type="Material" path="res://world/island/materials/fescue.tres" id="plants"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/meshes/vegetation_sections.scn" id="flora"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/routes/north.tscn" id="north"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/routes/west.tscn" id="west"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/routes/east.tscn" id="east"]
@@ -19,13 +20,22 @@
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/rope_bridge.tscn" id="bridge"]
 [ext_resource type="PackedScene" path="res://world/soundscape/rope_strain/rope_strain.tscn" id="strain"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/littoral.tscn" id="littoral"]
-[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/woodland.scn" id="woodland"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/woodland_render.scn" id="woodland"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/meshes/meadow_turf_sections.scn" id="meadow_turf"]
 
-[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/ecology/dressing.scn" id="historic_habitat"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/ecology/dressing_render.scn" id="historic_habitat"]
 
 [node name="BasaltHeadland" type="Node3D"]
 
 [node name="ColumnarBasalt" parent="." groups=["detail_basalt", "sea_reflection_occluder"] instance=ExtResource("rock")]
+
+[node name="CliffOccluder" type="OccluderInstance3D" parent="ColumnarBasalt"]
+occluder = ExtResource("rock_occluder")
+
+[node name="CliffShadows" type="MeshInstance3D" parent="."]
+layers = 256
+cast_shadow = 3
+mesh = ExtResource("rock_shadows")
 
 [node name="CliffCollision" type="StaticBody3D" parent="." groups=["island_walkable"]]
 metadata/ground_surface = ExtResource("shore_stone_surface")
@@ -33,9 +43,7 @@ metadata/ground_surface = ExtResource("shore_stone_surface")
 [node name="CliffFacesAndCaps" type="CollisionShape3D" parent="CliffCollision"]
 shape = ExtResource("shape")
 
-[node name="FescueLichenAndSalt" type="MeshInstance3D" parent="."]
-mesh = ExtResource("flora")
-material_override = ExtResource("plants")
+[node name="FescueLichenAndSalt" parent="." instance=ExtResource("flora")]
 
 [node name="LighthouseApron" type="MeshInstance3D" parent="." groups=["detail_apron"]]
 mesh = ExtResource("apron")
@@ -63,6 +71,11 @@ shape = ExtResource("apron_collider")
 
 [node name="Woodland" parent="." instance=ExtResource("woodland")]
 
+[node name="MeadowTurf" parent="Woodland" index="0"]
+mesh = null
+
+[node name="MeadowTurf" parent="." instance=ExtResource("meadow_turf")]
+
 [node name="BridgeApproach" parent="." instance=ExtResource("approach")]
 
 [node name="Satellite" parent="." instance=ExtResource("skerry")]
@@ -73,3 +86,5 @@ position = Vector3(-48, 0, 36)
 [node name="RopeStrain" parent="RopeBridge" instance=ExtResource("strain")]
 
 [node name="CoastalHabitat" parent="." instance=ExtResource("historic_habitat")]
+
+[editable path="Woodland"]

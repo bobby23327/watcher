@@ -38,7 +38,8 @@ public partial class TerrainSkylight : Node
             var branch = Terrain.GetNodeOrNull<Node3D>(path);
             if (branch == null || (branch != Terrain && !Terrain.IsAncestorOf(branch)))
                 throw new InvalidOperationException($"Unknown terrain branch {path} in {Terrain.SceneFilePath}.");
-            var children = branch.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().ToArray();
+            var children = branch.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>()
+                .Where(mesh => !WindowRockSections.IsRenderSection(mesh)).ToArray();
             if (branch is MeshInstance3D mesh) meshes.Add(mesh);
             else if (children.Length == 0) throw new InvalidOperationException($"No meshes under terrain branch {path}.");
             foreach (var child in children) meshes.Add(child);
