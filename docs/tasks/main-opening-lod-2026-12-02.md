@@ -65,6 +65,38 @@
 
 原始日志和取样脚本保存在工作区 `.godot/boot-opt-20261202/first-draw-analysis/`。开场诊断视口与栈日志在 `B-viewport-warm`，同 PCK 的复跑在 `B-exact-warm`，发行包原始输入时序在 `B-graph-cold`、`B-graph-cold-repeat` 和 `B-graph-plus-startup-cold`。
 
+### 原生渲染阶段和单项隔离
+
+用已补齐 138 项运行时 ShaderRD 容器的候选 Windows Release。所有诊断共用一个 PCK 和同一份托管程序集，以显式审计参数控制单项视口或实例可见性。每轮应用目录为空，系统驱动缓存沿用，1280 × 720、2× MSAA、100% 内部比例和默认画质。诊断包使用 Godot 的 `--gpu-profile`，将原生查询上限设为 2,048。首轮使用默认 256 上限，末尾时间戳被截断，完整基线使用随后起跑检查通过的复跑。CPU 列为原生埋点间墙钟，GPU 列为同一对原生 GPU 埋点的时间差。[视口时间戳](https://github.com/godotengine/godot/blob/ed1daf0bf/servers/rendering/renderer_viewport.cpp#L309) · [CPU 与 GPU 时间戳单位换算](https://github.com/godotengine/godot/blob/ed1daf0bf/servers/rendering/rendering_server_default.cpp#L127)
+
+完整基线从场景就绪到玩家首绘 **40.793 秒**，塔外预绘所在第一张 3D 帧为 **39.248 秒**。前一轮只有合成器边界的 9.803 秒对应水线透明后到门廊首个不透明回调。原生复跑以水线色调映射起点对齐透明后结束，同一段为 **13.652 秒**。
+
+| 原生复跑区间 | CPU 侧墙钟 | GPU 时间 |
+| --- | ---: | ---: |
+| 水线视口色调映射和收尾 | 141.57 ms | 2.47 ms |
+| 岸边泡沫 `FoamTransport` 视口 | 3,035.96 ms | 1.30 ms |
+| 海面天空方向图 `SeaSkyReflection/SkyMap1` 视口 | 5,308.88 ms | 2.82 ms |
+| 门廊镜面开始至首个不透明回调 | 5,165.39 ms | 19.23 ms |
+
+其余为漫射天空图及视口交接，合计不足 1 ms。门廊视口的 5.165 秒中，**4.568 秒**位于引擎的 `Setup Sky` 区间，涵盖天空设置、辐亮度更新及半分辨率缓冲准备。全帧另有水线透明提交 **7.603 秒**和外海泡沫 `FarWave1` **1.915 秒**。重复使用 `SkyMap1` 时，后续同一 Canvas 绘制位置的 CPU 耗时约 0.01 ms。[天空准备](https://github.com/godotengine/godot/blob/ed1daf0bf/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp#L1861) · [天空方向图着色器](../../world/weather/sea_sky_cache.gdshader) · [岸边泡沫着色器](../../world/weather/foam_transport.gdshader) · [外海泡沫着色器](../../world/weather/offshore_foam_transport.gdshader)
+
+完整基线的同一长区间内，工作线程的采样栈反复进入 `nvgpucomp64.dll`，主线程进入 Windows 等待。Godot 的 Canvas 渲染会查询首用图形管线，缺少可用的通用变体时可以在绘制线程等待已排队的编译任务。天气和海浪在 `Session.Opening` 仍更新，提前排入同一帧的天空与泡沫视口。开场等待全帧的 `FramePostDraw` 信号，连续承受这些图形管线的首次准备。[Canvas 管线查询](https://github.com/godotengine/godot/blob/ed1daf0bf/servers/rendering/renderer_rd/renderer_canvas_render_rd.cpp#L452) · [等待管线任务](https://github.com/godotengine/godot/blob/ed1daf0bf/servers/rendering/renderer_rd/pipeline_hash_map_rd.h#L163) · [开场海浪](../../game/Main.cs)
+
+| 单项诊断 | 就绪至玩家首绘 | 观察 |
+| --- | ---: | --- |
+| 完整基线 | 40.793 s | 水线、泡沫、天空方向图及门廊均执行 |
+| 跳过干燥镜头的水线预绘 | 32.940 s | 水线视口消失，泡沫和天空方向图仍分别用 4.18 s、5.23 s，镜面的天空准备仍为 5.39 s |
+| 预绘时仅隐藏主海面实例 | 38.003 s | 水线透明区间仍用 4.26 s，第一张玩家画面之前恢复可见 |
+| 跳过门廊镜面预绘 | 42.289 s | 镜面视口消失，`Setup Sky` 移到主视口并耗时 4.66 s，泡沫和天空方向图仍执行 |
+
+四轮都完成实际走动、登船与其后帧时探针，均生成 0 个新 ShaderRD 容器。系统负载在轮间波动，表中全程时间不用于计算预计收益。单项隔离依据对应原生阶段的移除或迁移判定。逐个 D3D12 PSO 的计时需要在创建调用处增加引擎探针。相关天空、泡沫、水线和镜面源文件已和本地 `main` 的 `898ba603` 核对，内容一致。
+
+用主干旧岛交付归档中的补齐缓存 Release 交叉验证。该包的托管程序集基于 `4c9c2b38`，另带旧岛专项的改动。本轮仅测渲染路径。对首帧前按需创建的视口补登记后，识别出更早的 128 × 128 `OffshoreFoam/ContactCapture/UpperContact`。其不透明深度预通道用 **6.367 秒 CPU 侧墙钟**，同一 GPU 区间为 **0.061 ms**。同帧还记录到岸边泡沫 1.69 秒、天空方向图 3.74 秒和镜面 `Setup Sky` 3.46 秒。原生阶段重现，未将归档包当作当前 `main` 的新构建。归档的来源和画质口径记录在主干提交 898ba603 的旧岛专项报告中。
+
+截至复核结束，`main` 的 `6f28aa42` 已合入港湾开场改动及渲染内存优化。干燥视角的水线准备现要求视角距水面不超过 1.25 米。Windows Godot 工作线程上限改为 4 个。该提交的岸边泡沫、外海泡沫、海面天空方向图和门廊镜面实现与诊断版相同，以上墙钟仍对应各自的已测包。
+
+原始证据位于工作区 `.godot/boot-opt-20261202/first-draw-analysis/root-cause/`。完整基线的 `engine-intervals.csv` 及 `stacks.log` 可用 CPU 时间戳和进程经过时间近似对齐。
+
 ## 复跑
 
 在相应工作树导出同一预设。给每轮新建输出目录，先把同一份 `shader_cache` 副本放到输出目录下的 `release-profile/APPDATA/Godot/app_userdata/watcher/shader_cache`，然后以 A1、B1、B2、A2 顺序运行。
@@ -75,3 +107,18 @@ New-Item -ItemType Directory -Path .godot/voyage-export -Force | Out-Null
 & .\tests\run_playthrough_audit.ps1 -Id release-boot-input `
     -ReleaseExecutable .godot/voyage-export/watcher.exe -OutputDirectory .godot/startup-input-a1
 ```
+
+## 分支整合后的发行入口验证
+
+基于 `e7e51b06` 整合灯塔外观、开场落位、天气管线准备和发行审计，保留首发设置、物资续档、三岛 HLOD 及 WATCH 门廊水洼移除。在 RTX 4060 上运行 Windows Voyage Release，使用 Forward+ D3D12、原生 1080p、2× MSAA、关闭垂直同步。三个首轮分别创建应用缓存，系统驱动缓存沿用。塔区复跑使用本轮塔区应用缓存。
+
+| 工况 | 进程启动至首绘 | 首次实际输入 | 首 15 秒 P99 / 最长帧 | 退出 |
+| --- | ---: | --- | ---: | --- |
+| 港湾，冷 | 75.71 s | 走动、登船 | 28.15 / 188.86 ms | 0 |
+| 塔区，冷 | 109.11 s | 续档后走动 | 185.17 / 3,769.71 ms | 采样后原生访问冲突 |
+| 外海，冷 | 129.34 s | 续档后实际操船 | 169.51 / 4,200.55 ms | 0 |
+| 塔区，热复跑 | 59.62 s | 续档后走动 | 147.57 / 3,819.09 ms | 0 |
+
+三个落点的输入均通过。塔区首轮退出报告 `0xC0000005`，复跑正常退出，崩溃原因待查。性能对比数据不足，本轮只有集成版的独立采样。
+
+原始证据在集成工作树的 `.godot/opening-integration-release-verified/` 和 `.godot/opening-integration-release-summit-retry/`。运行 [正式入口审计](../../tests/run_playthrough_audit.ps1) 时选取 `release-boot-harbour-1080p`、`release-boot-summit` 和 `release-boot-offshore`。补齐发行程序集时使用本次集成源码、`ExportRelease` 配置及同版本的本地 Windows x64 .NET 运行时包。

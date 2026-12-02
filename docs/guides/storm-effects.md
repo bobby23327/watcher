@@ -100,6 +100,8 @@ FLIP 水柱、主水帘、侧帘与浪冠飞沫分别绕自己的水体锚点朝
 | 雨镜、呼气白雾、贴水与快速进出水 | [PatrolStormOpticsRender](../../tests/PatrolStormOpticsRender.cs) · [BreathVaporRender](../../tests/BreathVaporRender.cs) · [WetLensRender](../../tests/WetLensRender.cs) |
 | 水下方向性散射、RGB 消光、等距离景物深度与帧时间 | [UnderwaterOpticsRender](../../tests/UnderwaterOpticsRender.cs) · [WaterlinePerformance](../../tests/WaterlinePerformance.gd) |
 
+`WaterlinePerformance` 加 `--cold-entry` 时从正式加载页进入空档港湾。在干燥机位确认两张水线目标处于待机，再分别记录首次进入离水 1 m 的预绘带、眼点浸入 0.25 m 的首次水线画面和稳定下潜后的首次原分辨率画面。输出逐帧墙钟、管线新增和目标绘制调用。发行包配对使用相同视口设置和独立应用缓存。默认回放继续测量既有稳态及重复出入水工况。[水线计时](../../tests/WaterlinePerformance.gd)
+
 图像用例需要 Forward+。复测雨层时保留原机位、风向和雨率，复测水线时对照进出水及相机切换。[构建与验证](../validation.md) · [天气任务索引](../tasks/index/weather.md)
 
 `ShoreFroxelRender` 的 `--profile` 以 2560 × 1440 的内部尺寸分别跑 1、10、50 个岸点，每点三条历史。RD 时间戳记录密度注入及格块写回，场景的体积照明和合成计入主视口。岸线 A/B 固定浪钟和机位，比较 `MistMode` 两条路径，并记录全分辨率与半分辨率两档。[计时夹具](../../tests/ShoreFroxelRender.cs)

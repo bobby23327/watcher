@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "snapshot": {
+    "player": {
+      "position": {
+        "x": -6.015883445739746,
+        "y": 100.0264,
+        "z": -7.166318416595459
+      },
+      "yaw": 1.6508716,
+      "pitch": 0,
+      "velocity": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "driving": false
+    },
+    "boat": {
+      "position": {
+        "x": -42,
+        "y": 0,
+        "z": 55.20000076293945
+      },
+      "yaw": -1.8285675,
+      "velocity": {
+        "x": 0,
+        "y": 0,
+        "z": 0
+      },
+      "mooring": "Tied",
+      "anchorX": -42,
+      "anchorZ": 55.20000076293945,
+      "anchorLength": 0,
+      "tiedBerthId": "watch_station"
+    },
+    "lastSafeBerthId": "watch_station",
+    "environment": {
+      "minuteOfDay": 570,
+      "weatherPreset": 0,
+      "playbackSeconds": 0,
+      "waveSeconds": 0
+    }
+  }
+}

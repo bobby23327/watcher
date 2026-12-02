@@ -7,6 +7,8 @@ param(
     [string[]] $Id,
     [string] $Manifest = (Join-Path $PSScriptRoot 'playthrough_audit.json'),
     [string] $ReleaseExecutable,
+    [string] $ReleaseProfileDirectory,
+    [string] $StartupFixtureDirectory = (Join-Path $PSScriptRoot 'startup_fixtures'),
     [switch] $ObserveHost,
     [string] $Attempt = '1'
 )
@@ -34,7 +36,7 @@ function New-CaseStartInfo($Case, [string] $Directory, [string[]] $Arguments) {
         $start.Environment['WATCHER_ROUTE_CAMERA_OUTPUT'] = $Directory
     }
     $launch = if ($Case.phase -eq 'release') {
-        Set-ReleaseProfile $start
+        Set-ReleaseProfile $start $Case $Directory
         @{ Executable = $ReleaseExecutable; Arguments = $Arguments; Environment = @{} }
     } else {
         Get-LocalGodotLaunch $project $Arguments
@@ -45,20 +47,48 @@ function New-CaseStartInfo($Case, [string] $Directory, [string[]] $Arguments) {
     return $start
 }
 
-function Set-ReleaseProfile([Diagnostics.ProcessStartInfo] $Start) {
+function Set-ReleaseProfile([Diagnostics.ProcessStartInfo] $Start, $Case, [string] $Directory) {
     $profile = Join-Path $output 'release-profile'
+    if ($ReleaseProfileDirectory) { $profile = [IO.Path]::GetFullPath($ReleaseProfileDirectory, $project) }
+    elseif ($Case.area -eq 'startup' -and $cases.Count -gt 1) { $profile = Join-Path $Directory 'release-profile' }
     foreach ($name in @('APPDATA', 'LOCALAPPDATA')) {
         $directory = Join-Path $profile $name
         [void][IO.Directory]::CreateDirectory($directory)
         $Start.Environment[$name] = $directory
     }
     $Start.Environment['DOTNET_ROLL_FORWARD'] = 'LatestPatch'
+    if ($Case.area -ne 'startup') { return }
+    $Start.Environment['WATCHER_STARTUP_FRAME_CSV'] = Join-Path $Directory 'first-15s.csv'
+    if ($Case.PSObject.Properties['startupSave']) {
+        $userData = Join-Path $Start.Environment['APPDATA'] 'Godot/app_userdata/watcher'
+        Copy-StartupSaveFixture $Case.startupSave $userData
+    }
+}
+
+function Copy-StartupSaveFixture([string] $Landing, [string] $UserData) {
+    if ($Landing -notin @('summit', 'offshore')) { throw "Unexpected startup fixture '$Landing'." }
+    $fixture = @(Get-ChildItem -LiteralPath (Join-Path $StartupFixtureDirectory $Landing) -File -Filter '*.json')
+    if ($fixture.Count -ne 1 -or $fixture[0].Name -notmatch '^voyage-[a-zA-Z0-9._-]+\.json$') {
+        throw [IO.InvalidDataException]::new("Expected one layout-resolved voyage file for '$Landing'.")
+    }
+    [void][IO.Directory]::CreateDirectory($UserData)
+    $destination = Join-Path $UserData $fixture[0].Name
+    if (-not (Test-Path -LiteralPath $destination)) {
+        [IO.File]::Copy($fixture[0].FullName, $destination)
+        return
+    }
+    if ((Get-FileHash -LiteralPath $destination).Hash -ne (Get-FileHash -LiteralPath $fixture[0].FullName).Hash) {
+        throw "The release audit profile has a different save at $destination. Choose a fresh profile."
+    }
 }
 
 function Invoke-CaseProcess([Diagnostics.ProcessStartInfo] $Start, [string] $Directory, [int] $Seconds) {
     $process = [Diagnostics.Process]::new()
     $process.StartInfo = $Start
     try {
+        if ($Start.Environment.ContainsKey('WATCHER_STARTUP_FRAME_CSV')) {
+            $Start.Environment['WATCHER_AUDIT_LAUNCH_QPC'] = [Diagnostics.Stopwatch]::GetTimestamp().ToString([Globalization.CultureInfo]::InvariantCulture)
+        }
         if (-not $process.Start()) { throw "Could not start $($Start.FileName)." }
         try { return Receive-CaseProcess $process $Directory $Seconds }
         finally { Stop-CaseProcess $process }
@@ -73,7 +103,7 @@ function Invoke-TimedCaseProcess($Case, [Diagnostics.ProcessStartInfo] $Start, [
         $status = Invoke-CaseProcess $Start $Directory $Case.timeoutSeconds
         $status.started = $started
         $status.wallSeconds = [math]::Round(([datetime]::UtcNow - $started).TotalSeconds, 3)
-        Copy-CaseArtifacts $Case $Directory $started
+        Copy-CaseArtifacts $Case $Start $Directory $started
         return $status
     }
 }
@@ -105,9 +135,9 @@ function Receive-CaseProcess([Diagnostics.Process] $Process, [string] $Directory
     }
 }
 
-function Get-UserDataDirectories([bool] $Release) {
-    if ($Release) {
-        Join-Path $output 'release-profile/APPDATA/Godot/app_userdata/watcher'
+function Get-UserDataDirectories($Case, [Diagnostics.ProcessStartInfo] $Start) {
+    if ($Case.phase -eq 'release') {
+        Join-Path $Start.Environment['APPDATA'] 'Godot/app_userdata/watcher'
         return
     }
     $install = Join-Path $project '.godot/windows-godot'
@@ -118,8 +148,8 @@ function Get-UserDataDirectories([bool] $Release) {
     }
 }
 
-function Copy-CaseArtifacts($Case, [string] $Directory, [datetime] $Started) {
-    $locations = @(Get-UserDataDirectories ($Case.phase -eq 'release')) + @((Join-Path $project '.godot'))
+function Copy-CaseArtifacts($Case, [Diagnostics.ProcessStartInfo] $Start, [string] $Directory, [datetime] $Started) {
+    $locations = @(Get-UserDataDirectories $Case $Start) + @((Join-Path $project '.godot'))
     if ($Case.PSObject.Properties['captures']) {
         $locations += Join-Path $project $Case.captures
     }
@@ -161,6 +191,9 @@ if (-not (Test-Path -LiteralPath 'project.godot' -PathType Leaf)) { throw "Run f
 if ($cases.Count -eq 0) { throw "No audit cases matched the selection." }
 if ($Id -and @($Id | Where-Object { $_ -notin $cases.id }).Count -gt 0) { throw "Unknown audit case id." }
 if ($Attempt -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_-]*$') { throw "Use a simple attempt identifier." }
+if ($ReleaseProfileDirectory -and ($cases.Count -ne 1 -or $cases[0].phase -ne 'release')) {
+    throw [ArgumentException]::new('A reused profile requires exactly one Release audit case.', 'ReleaseProfileDirectory')
+}
 if ('release' -in $cases.phase) {
     if (-not $ReleaseExecutable) {
         throw [ArgumentException]::new('Supply the Windows Voyage executable with -ReleaseExecutable.', 'ReleaseExecutable')

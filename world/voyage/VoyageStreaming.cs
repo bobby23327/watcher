@@ -14,7 +14,7 @@ public partial class VoyageStreaming : Node3D
     private const float PrefetchDistance = 512f;
     private const float InstallDistance = 256f;
     private const float ReleaseDistance = 640f;
-    private const float SafeApproachDistance = 72f;
+    internal const float SafeApproachDistance = 72f;
     private const float ProxyDistance = 8000f;
     private const float ProxyReleaseDistance = 8300f;
     private const float RefreshMovement = 8f;

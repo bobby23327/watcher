@@ -14,7 +14,7 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
     private const float VisualRelease = 660f;
     private const float CollisionDistance = 250f;
     private const float CollisionRelease = 330f;
-    private const float SafetyDistance = 72f;
+    internal const float SafetyDistance = 72f;
     private const float DetailsDistance = 256f;
     private const float DetailsRelease = 300f;
     private const int ParallelVisualReads = 2;

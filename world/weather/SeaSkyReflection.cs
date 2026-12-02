@@ -107,9 +107,7 @@ public partial class SeaSkyReflection : Node, ISerializationListener
 
     private Atlas CreateAtlas(int index, Shader filterShader)
     {
-        var raw = NewView($"SkyMap{index}", new Vector2I(Side, Side));
-        var tile = new ColorRect { Size = raw.Size, Material = _capture.Material };
-        raw.AddChild(tile);
+        var raw = CreateRawView($"SkyMap{index}", _capture.Material, out var tile);
         AddChild(raw);
         if (filterShader == null) return new(raw, tile, null, null);
         var filter = NewView($"SkyGgx{index}", new Vector2I(FilterWidth, FilterHeight));
@@ -117,6 +115,14 @@ public partial class SeaSkyReflection : Node, ISerializationListener
         filter.AddChild(new ColorRect { Size = filter.Size, Material = material });
         AddChild(filter);
         return new(raw, tile, filter, material);
+    }
+
+    internal static SubViewport CreateRawView(string name, ShaderMaterial material, out ColorRect tile)
+    {
+        var view = NewView(name, new Vector2I(Side, Side));
+        tile = new ColorRect { Size = view.Size, Material = material };
+        view.AddChild(tile);
+        return view;
     }
 
     private static SubViewport NewView(string name, Vector2I size) => new()

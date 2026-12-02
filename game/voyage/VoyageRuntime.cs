@@ -6,7 +6,6 @@ internal sealed partial class VoyageRuntime : Node3D
     private const string BoatScene = "res://game/voyage/boat/survey_boat.tscn";
     private const float ForecastSeconds = 12f;
     private const float NearBoatMeters = 140f;
-    private const float BoundaryFallbackInset = 0.25f;
     private const float BoundaryRiderContact = 0.42f;
     private const float RiderContactHeight = 0.90f;
     private const float BoundaryHullContact = 3.1f;
@@ -49,7 +48,7 @@ internal sealed partial class VoyageRuntime : Node3D
     internal Vector2 Origin => _frame.Origin;
     internal VoyagePosition GlobalPlayerPosition => ChartPosition(_player.GlobalPosition);
     internal bool IsPlacing => _pending != null;
-    internal bool OpensBeyondHomeCoast => _offshoreOpening?.HoldsHomeCoast == true;
+    internal bool OpenedAtSea => _offshoreOpening != null;
     private bool HasPatrolInput => _playerActive && !_player.DebugInputBlocked;
     private PatrolPlayer OnFootPlayer => _player.Piloting || _player.IsDebugFlying ? null : _player;
 
@@ -57,23 +56,25 @@ internal sealed partial class VoyageRuntime : Node3D
     internal Vector3 LocalPosition(Vector3 chart) => _frame.LocalPosition(chart);
     internal void ShowSalvageNotice(string message) => NotifyPlayer(message);
 
-    internal void Configure(Main main)
+    internal void Configure(Main main, VoyageOpeningPlan.Departure departure, ResourcePreloader opening)
     {
         ArgumentNullException.ThrowIfNull(main);
-        var opening = main.GetNodeOrNull<ResourcePreloader>("OpeningAssets");
+        ArgumentNullException.ThrowIfNull(departure);
         _player = main.Player;
         _station = main.Station;
         _submersion = _station.GetNode<CoastalSubmersion>("Submersion");
         ProcessPhysicsPriority = BeforePlayerPhysics;
         ProcessPriority = AfterCameraAndOcean;
-        _chart = opening == null ? VoyageChart.Load() : VoyageChart.Load(RequireOpening<VoyageChartDefinition>(opening, "Chart"));
+        _chart = departure.Chart;
+        _storage = departure.Storage;
         _harbourFirst = main.StreamStationRegions;
-        var saved = LoadVoyage(main.VoyageSavePath);
-        PrepareWorld(saved, opening);
+        _openingAtDefaultQuay = !departure.Saved.HasSnapshot;
+        PrepareSupplyInventory(departure.Saved);
+        PrepareWorld(departure, opening);
         PrepareBoat(opening);
         PrepareBuoys(opening);
         PrepareBuoyMooring();
-        PrepareOffshore(saved);
+        PrepareOffshore(departure.Saved);
         PrepareSupplySources();
         PrepareSaveClock();
         BindVoyageAudio();
@@ -82,10 +83,10 @@ internal sealed partial class VoyageRuntime : Node3D
         _tiedBerth = _lastBerth.Id;
         _player.ConfigureWater(PlayerWaterHeight);
         _player.AttachVoyage(this);
-        OpenSavedVoyage(saved);
+        OpenSavedVoyage(departure.Saved);
     }
 
-    private void PrepareWorld(VoyageLoadResult saved, ResourcePreloader opening)
+    private void PrepareWorld(VoyageOpeningPlan.Departure departure, ResourcePreloader opening)
     {
         _station.Ocean.Atmosphere.UseVoyageShadowCascades();
         Sea.EnableVoyage();
@@ -97,15 +98,17 @@ internal sealed partial class VoyageRuntime : Node3D
         _stream.TreeExiting += UnbindVoyageCoasts;
         AddChild(_stream);
         PrepareObstacles();
-        if (CanResumeAtSea(saved)) _offshoreOpening = new(_station, Xz(saved.Snapshot.Player.Position), _watchVisuals);
+        if (departure.Route == Main.OpeningRoute.Offshore)
+            _offshoreOpening = new(_station, Xz(departure.Saved.Snapshot.Player.Position), _watchVisuals);
         else
         {
             SelectShelf(Xz(_chart.HomeBerth.Boat));
             if (_harbourFirst)
-                _stream.PrepareHomeBerth(opening == null ? null : RequireOpening<PackedScene>(opening, "HomeBerth"));
+                _stream.PrepareHomeBerth(opening?.HasResource("HomeBerth") == true
+                    ? VoyageOpeningPlan.Require<PackedScene>(opening, "HomeBerth") : null);
         }
         _boundary = new VoyageBoundary { Name = "ChartBoundary" };
-        _boundary.Configure(_chart.Bounds, opening == null ? null : RequireOpening<Shader>(opening, "ChartBoundary"));
+        _boundary.Configure(_chart.Bounds, opening == null ? null : VoyageOpeningPlan.Require<Shader>(opening, "ChartBoundary"));
         AddChild(_boundary);
         _stationDetail = new(_station);
     }
@@ -119,7 +122,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     private void PrepareBoat(ResourcePreloader opening)
     {
-        var launch = opening == null ? GD.Load<PackedScene>(BoatScene) : RequireOpening<PackedScene>(opening, "Boat");
+        var launch = opening == null ? GD.Load<PackedScene>(BoatScene) : VoyageOpeningPlan.Require<PackedScene>(opening, "Boat");
         _boat = (launch ?? throw new InvalidOperationException($"Cannot load {BoatScene}.")).Instantiate<SurveyBoat>();
         AddChild(_boat);
         _boat.BindAudio(_station.Audio);
@@ -129,9 +132,6 @@ internal sealed partial class VoyageRuntime : Node3D
         Sea.BindVoyageHull(_boat);
         PrepareBoatEffects();
     }
-
-    private static T RequireOpening<T>(ResourcePreloader assets, StringName name) where T : Resource =>
-        assets.GetResource(name) as T ?? throw new InvalidOperationException($"The opening assets require {name} ({typeof(T).Name}).");
 
     private void BindVoyageAudio()
     {
@@ -376,7 +376,7 @@ internal sealed partial class VoyageRuntime : Node3D
         if (_boat.Mooring != BoatMooring.Free) return;
         Vector3 position = _boat.GlobalPosition;
         var current = _frame.ChartPoint(Xz(position));
-        var safe = _boundary.Constrain(current, BoundaryFallbackInset);
+        var safe = _boundary.Constrain(current, VoyageBoundary.FallbackClearance);
         if (current == safe) return;
         var velocity = _boat.VelocityXZ;
         if (safe.X != current.X) velocity.X = 0f;
@@ -389,7 +389,7 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         if (_player.Piloting) return;
         var current = _frame.ChartPoint(Xz(_player.GlobalPosition));
-        var safe = _boundary.Constrain(current, BoundaryFallbackInset);
+        var safe = _boundary.Constrain(current, VoyageBoundary.FallbackClearance);
         if (current == safe) return;
         var correction = safe - current;
         _player.ShiftVoyageFrame(new(correction.X, 0f, correction.Y));

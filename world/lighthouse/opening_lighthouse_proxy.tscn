@@ -1,0 +1,50 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://world/lighthouse/models/Shaft.obj" id="shaft"]
+[ext_resource type="Shader" path="res://world/lighthouse/plaster.gdshader" id="plaster"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/Masonry.glb" id="masonry"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/StudyWindow.glb" id="study_window"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/ServiceWindows.glb" id="service_windows"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/Porch.glb" id="porch"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/PorchDoor.glb" id="porch_door"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/Gallery.glb" id="gallery"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/LanternFrame.glb" id="frame"]
+[ext_resource type="ArrayMesh" path="res://world/lighthouse/models/LanternGlass.obj" id="glazing"]
+[ext_resource type="Shader" path="res://world/lighthouse/lantern_glass.gdshader" id="glass"]
+[ext_resource type="PackedScene" path="res://world/lighthouse/models/CopperRoof.glb" id="roof"]
+
+[sub_resource type="ShaderMaterial" id="Limewash"]
+shader = ExtResource("plaster")
+
+[sub_resource type="ShaderMaterial" id="Glazing"]
+shader = ExtResource("glass")
+render_priority = 1
+
+[node name="OpeningLighthouseProxy" type="Node3D"]
+
+[node name="Shaft" type="MeshInstance3D" parent="." groups=["rain_exterior", "sea_reflection_occluder"]]
+mesh = ExtResource("shaft")
+material_override = SubResource("Limewash")
+
+[node name="Masonry" parent="Shaft" instance=ExtResource("masonry")]
+
+[node name="StudyWindow" parent="Shaft" instance=ExtResource("study_window")]
+
+[node name="ServiceWindows" parent="Shaft" instance=ExtResource("service_windows")]
+
+[node name="Porch" parent="." groups=["rain_exterior"] instance=ExtResource("porch")]
+
+[node name="PorchDoor" parent="." groups=["rain_exterior"] instance=ExtResource("porch_door")]
+position = Vector3(-0.73, 0, 4.12)
+rotation = Vector3(0, -1.35, 0)
+
+[node name="IronGallery" parent="." groups=["rain_exterior"] instance=ExtResource("gallery")]
+
+[node name="LanternRoom" parent="." instance=ExtResource("frame")]
+
+[node name="Glazing" type="MeshInstance3D" parent="LanternRoom" groups=["rain_exterior"]]
+cast_shadow = 0
+mesh = ExtResource("glazing")
+material_override = SubResource("Glazing")
+
+[node name="CopperRoof" parent="LanternRoom" groups=["rain_exterior", "sea_reflection_occluder"] instance=ExtResource("roof")]

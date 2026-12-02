@@ -1,72 +1,108 @@
 using Godot;
+using System;
+using System.Linq;
 using System.Threading.Tasks;
 
 public partial class Main
 {
-    private static readonly Vector3 LighthouseExteriorEye = new(0, 7, 25);
-    private static readonly Vector3 LighthouseExteriorTarget = new(0, 12, 0);
+    internal enum OpeningRoute { Harbour, Lighthouse, Offshore, CoastalResume }
+
+    private readonly Viewport3DSuspension _openingDraw = new();
     private CanvasLayer _openingCover;
+    private bool _openingHasGraphics;
+    private bool _traceOpening;
     public bool OpeningComplete => _openingCover == null;
+    internal OpeningRoute OpeningLanding { get; private set; }
+
+    private void EnterOpening()
+    {
+        _openingCover = GetNodeOrNull<CanvasLayer>("OpeningCover");
+        if (OpeningComplete) return;
+        _openingHasGraphics = DisplayServer.GetName() != "headless";
+        _traceOpening = OS.GetCmdlineUserArgs().Any(argument => argument is "--watch-opening-audit" or "startup-control-timing");
+        if (_openingHasGraphics) _openingDraw.Suspend(GetViewport());
+    }
+
+    private VoyageOpeningPlan.Departure PrepareDeparture(ResourcePreloader assets)
+    {
+        if (!EnableVoyage) return null;
+        var plan = GetNodeOrNull<VoyageOpeningPlan>("OpeningVoyage");
+        var departure = plan != null ? plan.Resolve(VoyageSavePath) :
+            VoyageOpeningPlan.Read(VoyageSavePath, VoyageChart.Load(), StreamStationRegions);
+        plan?.QueueFree();
+        OpeningLanding = departure.Route;
+        if (!OpeningComplete)
+            PrepareOpeningRegions(assets ?? throw new InvalidOperationException("The official patrol requires opening assets."));
+        return departure;
+    }
+
+    private void PrepareOpeningRegions(ResourcePreloader assets)
+    {
+        if (VoyageOpeningPlan.RequiresOpeningLighthouse(OpeningLanding))
+        {
+            // A fixture can set its save path when Main enters the tree, after the official packs have been selected.
+            var scene = assets.HasResource("Lighthouse") ? VoyageOpeningPlan.Require<PackedScene>(assets, "Lighthouse") :
+                ResourceLoader.Load<PackedScene>(WindowStationRegions.LighthouseAssetsPath);
+            Station.PrepareOpeningLighthouse(scene);
+        }
+        else Station.PrepareOpeningLandmark(VoyageOpeningPlan.Require<PackedScene>(assets, "OpeningLandmark"));
+    }
 
     private async void BeginOpening()
     {
-        SetSession(Session.Opening);
-        var viewport = GetViewport();
-        bool graphics = DisplayServer.GetName() != "headless";
-        if (graphics) viewport.Disable3D = true;
-        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
-        if (graphics)
+        MarkOpeningPhase("patrol_assembled");
+        await AwaitOpeningPlacement();
+        if (!IsInsideTree()) return;
+        bool placed = Voyage?.OpeningPlacementReady != false;
+        if (placed)
         {
-            viewport.Disable3D = false;
-            if (Voyage?.OpensBeyondHomeCoast != true) await DrawOpeningLighthouse();
-            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            Voyage?.RequireOpeningCollision();
+            OpeningLanding = ConfirmOpeningLanding();
         }
+        if (_traceOpening) GD.Print($"Startup landing={OpeningLanding} engine_ms={Time.GetTicksMsec()}");
+        MarkOpeningPhase(placed ? "placement_ready" : "placement_waiting");
+        if (_openingHasGraphics) await DrawOpeningPlayer();
+        if (IsInsideTree()) FinishOpening(placed);
+    }
+
+    private async Task AwaitOpeningPlacement()
+    {
+        do { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); }
+        while (IsInsideTree() && Voyage is { OpeningPlacementReady: false, ShowsOpeningRecovery: false });
+    }
+
+    private OpeningRoute ConfirmOpeningLanding()
+    {
+        if (Player.Piloting && Voyage?.OpenedAtSea == true) return OpeningRoute.Offshore;
+        if (Station.IsLighthouseApproach(Player.GlobalPosition)) return OpeningRoute.Lighthouse;
+        return Voyage?.RestoredSavedLanding == true ? OpeningRoute.CoastalResume : OpeningRoute.Harbour;
+    }
+
+    private async Task DrawOpeningPlayer()
+    {
+        _openingDraw.Resume();
+        Player.Lens.MakeCurrent();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePreDraw);
+        if (GetViewport().Disable3D || GetViewport().GetCamera3D() != Player.Lens)
+            throw new InvalidOperationException("The opening frame must render the placed player's camera.");
+        MarkOpeningPhase("player_pre_draw");
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        MarkOpeningPhase("player_frame_drawn");
+    }
+
+    private void FinishOpening(bool placed)
+    {
         _openingCover.Hide();
         _openingCover.QueueFree();
         _openingCover = null;
+        Station.FinishOpening();
         SetSession(_mouseCaptureSuspended ? Session.WindowUnfocused : Session.Patrol);
+        if (placed && Player.HasControlInput) MarkOpeningPhase("control_released");
     }
 
-    private async Task DrawOpeningLighthouse()
+    private void MarkOpeningPhase(string phase)
     {
-        var tower = Station.GetNode<WindowTowerSite>(WindowStationRegions.SummitPath);
-        bool prepareInteriors = Station.IsLighthouseApproach(Voyage?.OpeningFocus ?? Player.GlobalPosition);
-        var viewport = GetViewport().GetViewportRid();
-        var camera = (Camera3D)Player.Lens.Duplicate(0);
-        camera.Name = "OpeningLighthouseCamera";
-        camera.Current = false;
-        AddChild(camera);
-        try
-        {
-            // Attach only the rendered view so the temporary position cannot drive streaming or controls.
-            RenderingServer.ViewportAttachCamera(viewport, camera.GetCameraRid());
-            await DrawOpeningView(camera, tower, LighthouseExteriorEye, LighthouseExteriorTarget);
-            if (prepareInteriors)
-                foreach (var (eye, target) in LighthouseInteriorViews(tower)) await DrawOpeningView(camera, tower, eye, target);
-        }
-        finally
-        {
-            RenderingServer.ViewportAttachCamera(viewport, GetViewport().GetCamera3D().GetCameraRid());
-            camera.QueueFree();
-        }
-    }
-
-    private async Task DrawOpeningView(Camera3D camera, WindowTowerSite tower, Vector3 eye, Vector3 target)
-    {
-        camera.LookAtFromPosition(tower.ToGlobal(eye), tower.ToGlobal(target));
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-    }
-
-    private static (Vector3 Eye, Vector3 Target)[] LighthouseInteriorViews(WindowTowerSite tower)
-    {
-        var entrance = tower.GetNode<Marker3D>("Lighthouse/EntryPorch/Entrance");
-        var watchRoom = tower.GetNode<Node3D>("Quarters/WatchRoom");
-        var room = tower.ToLocal(watchRoom.GlobalPosition);
-        return
-        [
-            (tower.ToLocal(entrance.GlobalPosition) + new Vector3(0, 1.6f, 0), new(0, 4, 0)),
-            (new(1.5f, 14.8f, 1.5f), new(0, 14.6f, 0)),
-            (room + new Vector3(0, 1.6f, 1.5f), room + Vector3.Up * 1.6f),
-        ];
+        if (_traceOpening) GD.Print($"Startup phase={phase} engine_ms={Time.GetTicksMsec()}");
     }
 }

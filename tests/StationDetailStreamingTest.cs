@@ -8,8 +8,11 @@ public partial class StationDetailStreamingTest : WatchStartupTest
 {
     private static readonly string[] OpeningPlaceholders =
     [
+        WindowStationRegions.SummitPath,
+        WindowStationRegions.InstrumentsPath,
         WindowStationRegions.HabitatPath,
     ];
+    private const string LandmarkPath = "LighthouseLandmark";
     private const string Porch = "LighthouseSite/Lighthouse/EntryPorch";
     private const string PorchCollision = Porch + "/PorchFittings/ChairAndThreshold";
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
@@ -22,15 +25,15 @@ public partial class StationDetailStreamingTest : WatchStartupTest
         SceneChanged -= InspectOpening;
         try
         {
-            Require(_startedWithoutAreas, "F5 must install the lighthouse under cover and keep the other areas deferred.");
-            VerifyOpeningLighthouse();
+            Require(_startedWithoutAreas, "F5 must install the harbour and lighthouse exterior with facilities deferred.");
             await VerifyPrefetchAtQuay();
+            await VerifyLighthouseApproach();
             Require(Station.RequestFacility(WindowStationRegions.HabitatPath), "The remaining region mount must be available for entry.");
             await WaitForAreas();
             var models = Models(Station);
             Require(models.Length > 0, "The remote areas must supply their detailed geometry.");
             await WaitForDetails(models);
-            GD.Print($"F5 opened with the complete lighthouse and kept {OpeningPlaceholders.Length} other areas on the streaming path.");
+            GD.Print($"F5 deferred {OpeningPlaceholders.Length} areas and restored summit collisions and optics on approach.");
         }
         finally { await ClosePatrol(); }
         VerifyResidentMount();
@@ -75,27 +78,36 @@ public partial class StationDetailStreamingTest : WatchStartupTest
         if (CurrentScene is not Main game) return;
         _startedWithoutAreas = game.StreamStationRegions && game.Voyage.Boat.DeckExit != null &&
             !game.OpeningComplete && game.Station.HasNode("Harbour/SupplyJetty") &&
-            game.Station.GetNodeOrNull<WindowTowerSite>(WindowStationRegions.SummitPath) != null &&
-            game.Station.HasNode(WindowStationRegions.QuartersPath + "/WatchRoom") &&
-            game.Station.HasNode("StormFixtures") && game.Station.GetNodeOrNull<Instruments>(WindowStationRegions.InstrumentsPath) != null &&
+            game.Station.GetNodeOrNull<Node3D>(LandmarkPath) is { } landmark && landmark.IsVisibleInTree() &&
+            game.Station.Beacon == null && !game.Station.HasNode("StormFixtures") &&
             OpeningPlaceholders.All(path => game.Station.GetNodeOrNull<InstancePlaceholder>(path) is { } area &&
                 !ResourceLoader.HasCached(area.GetInstancePath()));
     }
 
-    private void VerifyOpeningLighthouse()
+    private async Task VerifyLighthouseApproach()
     {
         var island = (WindowStationIsland)Station.Coast.Island;
         var focus = island.ToGlobal(island.TowerPose.Origin);
+        var signal = Station.BeaconSignal;
+        Require(!Station.CanApproach(focus), "An unloaded porch must hold approach until its collision is registered.");
+        var timer = Stopwatch.StartNew();
+        while (!Station.CanApproach(focus) || !Station.HasNode("StormFixtures"))
+        {
+            if (timer.Elapsed > Timeout) throw new TimeoutException("Original summit collision and fixtures never streamed.");
+            await ToSignal(this, SignalName.PhysicsFrame);
+        }
         var tower = Station.GetNode<WindowTowerSite>(WindowStationRegions.SummitPath);
         var nodes = tower.FindChildren("*", nameof(Node3D), true, false);
         var details = nodes.OfType<StationDetailModel>().ToArray();
         Require(!nodes.OfType<PorchPuddle>().Any() && Station.HasNode("Instruments/OuterLandingPuddle"),
-            "The WATCH porch must open without a puddle while the observation terrace keeps its basin.");
+            "The WATCH porch must stream without a puddle and the observation terrace must keep its basin.");
         Require(details.Length > 0 && details.All(detail => detail.IsLoaded) && !Station.RequestFacility(WindowStationRegions.SummitPath),
-            "All lighthouse detail must be installed at opening and excluded from the streaming queue.");
-        Require(Station.CanApproach(focus) && Station.GetNode<CollisionShape3D>(PorchCollision).Shape != null &&
-            Station.Beacon == Station.RequireFixture<LighthouseBeacon>(Station.Coast.BeaconFixture),
-            "Summit collision and beacon must be ready before departure from the quay.");
+            "Lighthouse detail must be ready after the summit streams.");
+        Require(Station.GetNode<CollisionShape3D>(PorchCollision).Shape != null &&
+            Station.Beacon == Station.RequireFixture<LighthouseBeacon>(Station.Coast.BeaconFixture) &&
+            ReferenceEquals(signal, Station.BeaconSignal), "Summit installation must retain the collision shape and optical phase.");
+        var landmark = Station.GetNodeOrNull<Node3D>(LandmarkPath);
+        Require(landmark == null || !landmark.IsVisibleInTree(), "The original tower and the landmark must never be visible together.");
     }
 
     private async Task WaitForAreas()

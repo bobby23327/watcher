@@ -8,7 +8,7 @@ internal sealed partial class VoyageRuntime
     private void PrepareBuoys(ResourcePreloader opening)
     {
         const string AssetPath = "res://game/voyage/buoys/voyage_buoy_assets.tres";
-        var assets = opening == null ? GD.Load<VoyageBuoyAssets>(AssetPath) : RequireOpening<VoyageBuoyAssets>(opening, "VoyageBuoys");
+        var assets = opening == null ? GD.Load<VoyageBuoyAssets>(AssetPath) : VoyageOpeningPlan.Require<VoyageBuoyAssets>(opening, "VoyageBuoys");
         if (assets == null) throw new InvalidOperationException($"Cannot load {AssetPath}.");
         assets.Validate();
         _buoys = new VoyageBuoys { Name = "Buoys" };

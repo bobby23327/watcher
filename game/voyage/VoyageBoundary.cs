@@ -4,6 +4,7 @@ using System;
 internal sealed partial class VoyageBoundary : Node3D
 {
     internal const float RevealMeters = 40f;
+    internal const float FallbackClearance = 0.25f;
     private const float SegmentHalfWidth = 120f;
     private const float SegmentHeight = 48f;
     private const float WallThickness = 4f;
@@ -143,10 +144,12 @@ internal sealed partial class VoyageBoundary : Node3D
 
     private static float SecondsSince(ulong now, ulong then) => (now - then) * 0.001f;
 
-    internal Vector2 Constrain(Vector2 point, float clearance)
+    internal Vector2 Constrain(Vector2 point, float clearance) => Constrain(_bounds, point, clearance);
+
+    internal static Vector2 Constrain(Rect2 bounds, Vector2 point, float clearance)
     {
         var margin = Vector2.One * Mathf.Max(clearance, MinEntityClearance);
-        return point.Clamp(_bounds.Position + margin, _bounds.End - margin);
+        return point.Clamp(bounds.Position + margin, bounds.End - margin);
     }
 
     private static Vector3 Xz(Vector2 point) => new(point.X, 0, point.Y);
