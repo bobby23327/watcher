@@ -7,6 +7,8 @@ const OFFSHORE_SWELL_REPLAY_SCENE := "res://tests/offshore_swell_replay.tscn"
 const PATROL_SCENE := "res://game/main.tscn"
 const OPENING_ASSETS := "res://game/opening_assets.tscn"
 const OPENING_AUDIT_ARGUMENT := "--watch-opening-audit"
+const STARTUP_CONTROL_TIMING_ARGUMENT := "startup-control-timing"
+const STARTUP_CONTROL_TIMING_SCRIPT := "res://tests/ReleaseStartupControlTiming.cs"
 
 @export_file("*.tscn") var patrol_scene: String
 @onready var opening_cover: CanvasLayer = $OpeningCover
@@ -27,11 +29,25 @@ func _ready() -> void:
 	if opening_audit:
 		var probe := (load("res://tests/StartupTimingProbe.gd") as GDScript).new() as Node
 		get_tree().root.add_child.call_deferred(probe)
+	elif patrol_scene == PATROL_SCENE and arguments.has(STARTUP_CONTROL_TIMING_ARGUMENT):
+		if not attach_startup_control_timing():
+			fail("Cannot attach the formal patrol startup timing probe.")
+			return
 	# Use one resource load so shared material and shader dependencies load once.
 	loading_path = OPENING_ASSETS if patrol_scene == PATROL_SCENE else patrol_scene
 	var error := ResourceLoader.load_threaded_request(loading_path, "PackedScene")
 	if error != OK:
 		fail("Cannot request %s (%s)." % [loading_path, error_string(error)])
+
+func attach_startup_control_timing() -> bool:
+	var script := load(STARTUP_CONTROL_TIMING_SCRIPT) as CSharpScript
+	if script == null:
+		return false
+	var probe := script.new() as Node
+	if probe == null:
+		return false
+	get_tree().root.add_child.call_deferred(probe)
+	return true
 
 func _process(_delta: float) -> void:
 	if preparing:
