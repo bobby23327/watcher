@@ -10,6 +10,7 @@ public partial class SurveyBoat : RigidBody3D
     public Marker3D Seat { get; private set; }
     internal Marker3D HelmAisle { get; private set; }
     internal Marker3D HelmBrace { get; private set; }
+    internal float HelmFootrestHeight { get; private set; }
     public Marker3D DeckExit { get; private set; }
     public Marker3D PortLadder { get; private set; }
     public Marker3D StarboardLadder { get; private set; }
@@ -74,6 +75,7 @@ public partial class SurveyBoat : RigidBody3D
         Seat = GetNode<Marker3D>("Deck/Seat");
         HelmAisle = GetNode<Marker3D>("Deck/HelmAisle");
         HelmBrace = GetNode<Marker3D>("Deck/HelmBrace");
+        HelmFootrestHeight = ReadHelmFootrestHeight();
         DeckExit = GetNode<Marker3D>("Deck/DeckExit");
         PortLadder = GetNode<Marker3D>("Deck/PortLadder");
         StarboardLadder = GetNode<Marker3D>("Deck/StarboardLadder");
@@ -81,6 +83,14 @@ public partial class SurveyBoat : RigidBody3D
         BearingReceiver = GetNode<IslandBearingReceiver>("Deck/IslandBearingReceiver");
         Panel = GetNode<HelmPanel>("Deck/HelmPanel");
         BindDeckDevices();
+    }
+
+    private float ReadHelmFootrestHeight()
+    {
+        var rest = GetNode<CollisionShape3D>("HelmFootrest");
+        if (rest.Shape is not BoxShape3D tread || rest.Disabled)
+            throw new InvalidOperationException("The helm needs a solid, flat footrest.");
+        return rest.Position.Y + tread.Size.Y * 0.5f;
     }
 
     internal Marker3D NearestLadder(Vector3 position) =>
@@ -245,7 +255,8 @@ public partial class SurveyBoat : RigidBody3D
         float cruiseFraction = HullCruiseFraction * _propeller.CruiseFraction;
         var drive = BoatDrive.Forces(relative, forward, input.Y, ShaftLoad, PlaningBlend, _buoyancy.BaseMass,
             cruiseFraction, _offshoreKelpDensity * _propeller.Grip);
-        Vector2 force = drive.Net + windForce;
+        float waveResistance = BoatDrive.BowWaveResistance(AheadThroughWaterSpeed, _buoyancy.BowWaveLoad, Mass);
+        Vector2 force = drive.Net + windForce - forward * waveResistance;
         Vector2 travel = (velocity + force * (delta / Mass)) * delta;
         float steering = Mooring == BoatMooring.TiedToBuoy ? 0f :
             (BoatDrive.YawRate(AheadThroughWaterSpeed, input, _propeller.Grip) - yawRate) * (RudderResponse * _buoyancy.YawInertia);

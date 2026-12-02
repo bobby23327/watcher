@@ -409,12 +409,21 @@ public partial class KeeperDeviceControlsTest
         Require(bend < (pointing ? 22f : 27f), "The wrist must continue the line of the working forearm.");
         Require(!pointing || elbow.Y < hand.Origin.Y - .075f, "The pressing elbow should hang below the hand.");
         if (pointing) CheckIndexCurve(rig, -hand.Basis.X.Normalized());
+        CheckSeatedFootrest(rig);
+    }
+
+    private void CheckSeatedFootrest(Skeleton3D rig)
+    {
+        const float SoleContactTolerance = .014f;
+        var footrest = Boat.GetNode<CollisionShape3D>("HelmFootrest");
+        var extent = ((BoxShape3D)footrest.Shape).Size * .5f;
+        var toFootrest = footrest.GetGlobalTransformInterpolated().AffineInverse() * rig.GetGlobalTransformInterpolated();
         foreach (string bone in new[] { "BootL", "BootR" })
         {
             int boot = rig.FindBone(bone);
-            var sole = rig.GetBoneGlobalPose(boot) * (Vector3.Down * rig.GetBoneGlobalRest(boot).Origin.Y);
-            var deck = Boat.GetGlobalTransformInterpolated().AffineInverse() * (rig.GetGlobalTransformInterpolated() * sole);
-            Require(Mathf.Abs(deck.Y - Boat.DeckProfile.FloorAt(deck.Z).Y) < .014f, "Both seated soles must reach the cockpit floor.");
+            var sole = toFootrest * (rig.GetBoneGlobalPose(boot) * (Vector3.Down * rig.GetBoneGlobalRest(boot).Origin.Y));
+            Require(Mathf.Abs(sole.Y - extent.Y) < SoleContactTolerance && Mathf.Abs(sole.X) < extent.X && Mathf.Abs(sole.Z) < extent.Z,
+                $"The seated {bone} sole must rest on the helm footrest, got {sole} in footrest space.");
         }
     }
 

@@ -28,7 +28,7 @@ rings = 0
 material = SubResource("Enamel")
 top_radius = 0.081
 bottom_radius = 0.091
-height = 0.64
+height = 0.82
 radial_segments = 8
 rings = 0
 
@@ -52,17 +52,17 @@ scale = Vector3(1.22, 1, 0.89)
 mesh = SubResource("Foot")
 
 [node name="Column" type="MeshInstance3D" parent="."]
-position = Vector3(0, 0.345, 0)
+position = Vector3(0, 0.435, 0)
 scale = Vector3(1.22, 1, 0.89)
 mesh = SubResource("Column")
 
 [node name="Gate" type="MeshInstance3D" parent="."]
-position = Vector3(0, 0.671, 0)
+position = Vector3(0, 0.851, 0)
 scale = Vector3(1.22, 1, 0.89)
 mesh = SubResource("Gate")
 
 [node name="Travel" type="Node3D" parent="."]
-position = Vector3(0, 0.677, 0)
+position = Vector3(0, 0.857, 0)
 
 [node name="Handle" parent="Travel" instance=ExtResource("handle")]
 

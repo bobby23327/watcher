@@ -11,8 +11,9 @@ public partial class VoyagePatrol : AsyncSceneTest
     private const string Tie = "voyage_tie";
     private const string Tune = "voyage_beacon";
     private const string Forward = "survey_forward";
-    private const string Reverse = "survey_back";
     private const string Port = "survey_left";
+    private const string PadPort = "patrol_pad_left", PadStarboard = "patrol_pad_right";
+    private const string PadForward = "patrol_pad_forward", PadReverse = "patrol_pad_back";
     private const string Starboard = "survey_right";
     private const string Surface = "survey_rise";
     private const float SpawnClearance = 0.10f;
@@ -52,6 +53,7 @@ public partial class VoyagePatrol : AsyncSceneTest
             Input.ActionRelease(Forward);
             Input.ActionRelease(Port);
             Input.ActionRelease(Starboard);
+            SetMovement(Vector2.Zero);
             if (GodotObject.IsInstanceValid(_game)) _game.QueueFree();
             string path = ProjectSettings.GlobalizePath(_savePath);
             File.Delete(path);
@@ -81,8 +83,8 @@ public partial class VoyagePatrol : AsyncSceneTest
         Require(!Voyage.Boat.ContinuousCd, "The rising deck must carry the walking player.");
         await Tap(Use);
         await WaitFor(() => Player.Piloting, "Second interaction should take the helm after boarding.");
-        Require(Voyage.Boat.ContinuousCd, "Taking the helm must restore continuous hull collision detection.");
         await WaitFor(() => !Player.PresentingBoatTransfer, "Taking the helm did not settle.");
+        Require(Voyage.Boat.ContinuousCd, "Taking the helm must restore continuous hull collision detection.");
         CheckHelmSightline();
         await CheckWheelTravel();
         await Tap(Tie);
@@ -160,7 +162,7 @@ public partial class VoyagePatrol : AsyncSceneTest
 
     private void CheckHelmSightline()
     {
-        const float HelmEyeAboveWaterlineMeters = 1.80f;
+        const float HelmEyeAboveWaterlineMeters = 1.98f;
         const float EyeHeightToleranceMeters = 0.015f;
         const float MaximumEyeToReceiverMeters = 0.70f;
         const float MinimumHorizonGap = 0.06f;
@@ -170,7 +172,8 @@ public partial class VoyagePatrol : AsyncSceneTest
         var eye = Player.Lens;
         float eyeHeight = Voyage.Boat.ToLocal(eye.GlobalPosition).Y;
         Require(Mathf.Abs(eyeHeight - HelmEyeAboveWaterlineMeters) < EyeHeightToleranceMeters,
-            $"The pilot's eye should be 1.80m above the launch waterline, got {eyeHeight:F3}m.");
+            $"The pilot's eye should be {HelmEyeAboveWaterlineMeters:F2}m above the launch waterline, got {eyeHeight:F3}m.");
+        CheckForwardWindowClearance(eye.GlobalPosition);
         Require(eye.GlobalPosition.DistanceTo(receiver.GlobalPosition) < MaximumEyeToReceiverMeters,
             "The bearing receiver must remain within arm's reach.");
         var ahead = eye.GlobalPosition - Voyage.Boat.GlobalBasis.Z * 100f;
@@ -183,6 +186,23 @@ public partial class VoyagePatrol : AsyncSceneTest
         }
         var wheel = Voyage.Boat.GetNode<MeshInstance3D>("Deck/Launch/SteeringWheel");
         Require(eye.IsPositionInFrustum(wheel.GlobalPosition), "The wheel hub is outside the seated pilot's view.");
+    }
+
+    private void CheckForwardWindowClearance(Vector3 eye)
+    {
+        const float MinimumSillClearanceMeters = 0.08f;
+        const float NearWaterDepressionDegrees = 17f;
+        var boat = Voyage.Boat;
+        var pane = boat.GetNode<BoatWindscreen>("Deck/Windshield");
+        var fromWorld = pane.GlobalTransform.AffineInverse();
+        var localEye = fromWorld * eye;
+        var towardWater = Vector3.Forward.Rotated(Vector3.Right, -Mathf.DegToRad(NearWaterDepressionDegrees));
+        var ray = fromWorld.Basis * (boat.GlobalBasis * towardWater);
+        Require(localEye.Z > 0f && ray.Z < 0f, "The forward sightline must approach the windscreen from inside the cabin.");
+        var hit = localEye - ray * (localEye.Z / ray.Z);
+        var halfPane = BoatWindscreen.PaneSize * 0.5f;
+        Require(Mathf.Abs(hit.X) < halfPane.X && hit.Y < halfPane.Y && hit.Y + halfPane.Y >= MinimumSillClearanceMeters,
+            "The seated pilot's near-water sightline should clear the lower window frame.");
     }
 
     private async Task CheckIslandBearings()
@@ -249,14 +269,14 @@ public partial class VoyagePatrol : AsyncSceneTest
         await Ticks(2);
         float turning = angle();
         Input.ActionRelease(Starboard);
-        Input.ActionPress(Port, 0.7f);
+        Input.ActionPress(PadPort, 0.7f);
         float target = WheelLockDegrees * Player.ReadControlAxes().X;
         await Ticks(1);
         Require(angle() > turning, "Reversing in motion should first brake the moving wheel.");
         await Ticks(WheelSettleTicks);
         Require(target is < 0f and > -WheelLockDegrees && Mathf.Abs(angle() - target) < 0.1f,
             "Partial helm input should settle at its requested angle.");
-        Input.ActionRelease(Port);
+        Input.ActionRelease(PadPort);
         await Ticks(WheelSettleTicks);
     }
 
@@ -275,12 +295,13 @@ public partial class VoyagePatrol : AsyncSceneTest
         Input.ActionRelease(Forward);
         float demand = Voyage.Boat.LeverDemand;
         await SampleSeatedFrames();
+        var visibleEye = Player.Lens.GetGlobalTransformInterpolated().Origin;
         TogglePatrolMenu();
         var start = Voyage.Boat.GlobalTransform;
         Require(Paused, "The patrol menu must pause a coasting hull before capturing the backdrop.");
         var pauseMenu = _game.GetNode<CanvasLayer>("PatrolBreak");
         await WaitFor(() => pauseMenu.Visible, "The patrol menu did not appear after capturing the backdrop.");
-        await SampleSeatedFrames();
+        await SampleSeatedFrames(visibleEye);
         Require(Voyage.Boat.GlobalTransform.IsEqualApprox(start), "The coasting hull moved in the pause menu.");
         TogglePatrolMenu();
         await SampleSeatedFrames();
@@ -298,21 +319,22 @@ public partial class VoyagePatrol : AsyncSceneTest
         Root.PushInput(new InputEventKey { PhysicalKeycode = Key.Escape, Pressed = false });
     }
 
-    private async Task SampleSeatedFrames()
+    private async Task SampleSeatedFrames(Vector3? frozenEye = null)
     {
         const int SamplePhysicsTicks = 18;
         ulong finish = Engine.GetPhysicsFrames() + SamplePhysicsTicks;
-        do await CheckNextSeatedFrame();
+        do await CheckNextSeatedFrame(frozenEye);
         while (Engine.GetPhysicsFrames() < finish);
     }
 
-    private async Task CheckNextSeatedFrame()
+    private async Task CheckNextSeatedFrame(Vector3? frozenEye)
     {
         const float MaxTrackingError = 0.015f;
         await ToSignal(CreateTimer(0), SceneTreeTimer.SignalName.Timeout);
         var seat = Voyage.Boat.Seat;
         Require(Player.GetParent() == seat && Player.Lens.GetParentNode3D() == Player, "The pilot and view must be mounted in the seat slot.");
-        float eyeError = Player.Lens.GlobalPosition.DistanceTo(seat.ToGlobal(SeatedEyes));
+        // The pause backdrop latches the last interpolated view while the hull freezes at its physics pose.
+        float eyeError = Player.Lens.GlobalPosition.DistanceTo(frozenEye ?? seat.ToGlobal(SeatedEyes));
         float bodyError = Player.GlobalPosition.DistanceTo(seat.GlobalPosition);
         Require(bodyError < MaxTrackingError && eyeError < MaxTrackingError,
             $"Seated pilot detached from the hull. Body error {bodyError:F3}m, eye error {eyeError:F3}m.");
@@ -375,6 +397,7 @@ public partial class VoyagePatrol : AsyncSceneTest
 
     private async Task CheckSavedHelm()
     {
+        await WaitFor(() => !Voyage.IsSavePending, "The reboarding transfer did not settle before saving.");
         var saved = Voyage.GlobalPlayerPosition;
         var clock = _game.Station.Clock;
         var storage = new VoyageStorage(_savePath);
@@ -453,16 +476,26 @@ public partial class VoyagePatrol : AsyncSceneTest
     private async Task CruiseToLegacyBerth(VoyageBerth berth)
     {
         const float ApproachLength = 24f;
-        MoveBoatAtGlobal(berth.Boat.X, berth.Boat.Z + ApproachLength, 0f);
+        const float InitialHeadingErrorDegrees = 12f;
+        Require(_game.Station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Could not stage the legacy steering check.");
+        MoveBoatAtGlobal(berth.Boat.X, berth.Boat.Z + ApproachLength, Mathf.DegToRad(InitialHeadingErrorDegrees));
         await WaitFor(() => CoastReady(berth), "The translated legacy terrain and facilities did not stream.");
         try
         {
+            await WaitForLegacyHelm();
             await PilotLegacyApproach(new(berth.Boat.X, berth.Boat.Z));
         }
         finally
         {
             SetMovement(Vector2.Zero);
         }
+    }
+
+    private async Task WaitForLegacyHelm()
+    {
+        SetMovement(Vector2.Zero);
+        await WaitFor(() => Voyage.AllowsHandInput, "The legacy approach did not return helm control.");
+        await Ticks(1);
     }
 
     private async Task PilotLegacyApproach(Vector2 mooring)
@@ -480,6 +513,7 @@ public partial class VoyagePatrol : AsyncSceneTest
         float nearest = float.PositiveInfinity;
         while (Engine.GetPhysicsFrames() < deadline)
         {
+            if (!Voyage.AllowsHandInput) await WaitForLegacyHelm();
             Require(Player.Piloting, "Legacy approach lost the helm.");
             var point = BoatChartPoint();
             float range = mooring.DistanceTo(point);
@@ -525,17 +559,16 @@ public partial class VoyagePatrol : AsyncSceneTest
 
     internal static void SetMovement(Vector2 axes)
     {
-        Input.ActionRelease(Port);
-        Input.ActionRelease(Starboard);
-        Input.ActionRelease(Forward);
-        Input.ActionRelease(Reverse);
+        Input.ActionRelease(PadPort);
+        Input.ActionRelease(PadStarboard);
+        Input.ActionRelease(PadForward);
+        Input.ActionRelease(PadReverse);
         if (axes.IsZeroApprox()) return;
-        // ReadAxes uses GetVector's circular deadzone, including when the test uses analog action strengths.
-        float deadzone = (InputMap.ActionGetDeadzone(Port) + InputMap.ActionGetDeadzone(Starboard)
-            + InputMap.ActionGetDeadzone(Forward) + InputMap.ActionGetDeadzone(Reverse)) * 0.25f;
+        // Reconstruct stick travel so the input still describes the requested movement after the circular deadzone.
+        const float deadzone = ControlPreferences.DefaultMovementDeadzone;
         var input = axes.Normalized() * Mathf.Lerp(deadzone, 1f, Mathf.Min(axes.Length(), 1f));
-        if (input.X != 0f) Input.ActionPress(input.X < 0f ? Port : Starboard, Mathf.Abs(input.X));
-        if (input.Y != 0f) Input.ActionPress(input.Y < 0f ? Forward : Reverse, Mathf.Abs(input.Y));
+        if (input.X != 0f) Input.ActionPress(input.X < 0f ? PadPort : PadStarboard, Mathf.Abs(input.X));
+        if (input.Y != 0f) Input.ActionPress(input.Y < 0f ? PadForward : PadReverse, Mathf.Abs(input.Y));
     }
 
     private Vector2 BoatChartPoint()
@@ -551,7 +584,8 @@ public partial class VoyagePatrol : AsyncSceneTest
         var boat = Voyage.Boat;
         return $"Powered LEGACY approach exceeded {seconds}s of simulation. Nearest {nearest:F2}m, " +
             $"offset {point - mooring}, velocity {boat.VelocityXZ}, yaw {Mathf.RadToDeg(boat.GlobalRotation.Y):F1}°, " +
-            $"charted depth {depth:F2}m, tide {_game.Station.Ocean.Sea.TideLevel:F2}m.";
+            $"charted depth {depth:F2}m, tide {_game.Station.Ocean.Sea.TideLevel:F2}m, " +
+            $"axes {Player.ReadControlAxes()}, lever {boat.LeverDemand:F2}, engine {boat.Engine.Mode}, helm control {Voyage.AllowsHandInput}.";
     }
 
     private bool IsAtQuay(VoyageBerth berth)

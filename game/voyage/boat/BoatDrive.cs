@@ -12,6 +12,7 @@ internal static class BoatDrive
     private const float ForwardLinearDrag = 0.0375f;
     private const float ForwardQuadraticDrag = 0.0149f;
     private const float DisplacementQuadraticFactor = 1.22f;
+    private const float BowWaveDragPerSquareSpeed = 0.0875f;
     private const float ReverseLinearDrag = 0.25f;
     private const float ReverseQuadraticDrag = 0.15f;
     private const float LinearLeverPower = 0.30f;
@@ -63,6 +64,13 @@ internal static class BoatDrive
         if (ahead < 0f) return ahead * (ReverseLinearDrag - ReverseQuadraticDrag * ahead);
         float quadratic = ForwardQuadraticDrag * Mathf.Lerp(DisplacementQuadraticFactor, 1f, planingBlend);
         return ahead * (ForwardLinearDrag + quadratic * ahead);
+    }
+
+    internal static float BowWaveResistance(float ahead, float bowWaveLoad, float mass)
+    {
+        // The hull spends forward momentum climbing a steep, wetted face before it reaches the crest.
+        float speed = Mathf.Max(0f, ahead);
+        return BowWaveDragPerSquareSpeed * speed * speed * bowWaveLoad * mass;
     }
 
     // Steady still-water lever setting for route fixtures, with a submerged propeller.

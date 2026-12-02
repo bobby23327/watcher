@@ -35,7 +35,7 @@ size = Vector3(0.11, 0.026, 0.012)
 script = ExtResource("windscreen")
 
 [node name="Wiper" type="Node3D" parent="."]
-position = Vector3(-0.44, -0.745, -0.012)
+position = Vector3(-0.44, -0.9091523, -0.012)
 rotation = Vector3(0, 0, 1.8675023)
 physics_interpolation_mode = 2
 
@@ -57,10 +57,10 @@ position = Vector3(0.74, 0, -0.010)
 mesh = SubResource("BladeBracket")
 
 [node name="Friction" type="AudioStreamPlayer3D" parent="."]
-position = Vector3(-0.10, -0.20, -0.02)
+position = Vector3(-0.10, -0.3641523, -0.02)
 max_distance = 9.0
 
 [node name="Relay" type="AudioStreamPlayer3D" parent="."]
-position = Vector3(-0.44, -0.745, 0.03)
+position = Vector3(-0.44, -0.9091523, 0.03)
 volume_db = -24.0
 max_distance = 9.0
