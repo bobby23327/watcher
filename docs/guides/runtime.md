@@ -37,6 +37,14 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 「操作」页提供鼠标与手柄视角灵敏度、上下反转、摇杆死区和核心动作绑定。可同时触发的动作才检查冲突。设置捕获和游戏动作共用绑定来源，界面返回入口固定保留。松键后才能在巡视中重新触发已中断的操作。[操作设置](../../game/settings/ControlsSettingsPage.cs)
 
+### 生命值与紧张度
+
+[KeeperVitals](../../architecture/Watcher.Domain/Keeper/KeeperVitals.cs) 持有 0 到 100 的生命值。正式巡视从已有滑动接触取落地前相对速度，陆地和浅水触底统一在 5.5 m/s 以上开始扣血，14 m/s 达到一次扣满的上限。指定安全点在 WATCH 值班室床铺上。港边旧箱的急救敷料恢复 25 点生命并消耗一件，具体治疗量由物品配置。[玩家接触](../../game/PlayerContact.cs) · [玩家状态接入](../../game/PatrolPlayer.Vitals.cs)
+
+[KeeperTension](../../architecture/Watcher.Domain/Keeper/KeeperTension.cs) 汇总伤势下限、落水余波和剧情输入，输出归一化强度与主因。伤势在 60% 生命以下逐渐增加紧张度，25% 及以下保持拉满。重复落水刷新短暂余波。剧情可以调用 `SetStoryLevel` 设置持续压力。自语按主因选词并沿用原有冷却，持物动作读取强度。[自语](../../game/narrative/PlayerRemarks.cs) · [手部表现](../../game/keeper/KeeperHandMotion.cs)
+
+[KeeperHealthOverlay](../../game/ui/injury/KeeperHealthOverlay.cs) 在健康安静时关闭绘制，受伤时使用一个无需读取屏幕的边缘遮罩。短时血量读数与暂停页采用相同百分比。独立的 [EyeTransition](../../game/ui/injury/EyeTransition.cs) 支持闭眼、保持和睁眼。归零时由 [Main](../../game/Main.KeeperVitals.cs) 交接布娃娃和眼位，等航程落位后睁眼并交回控制。落点持续受阻时可重试或不保存并退出。开启减晕时保持原视角，用淡入淡出表达睁闭眼。[布娃娃](../../game/keeper/KeeperRagdoll.cs) · [正式流程回归](../../tests/KeeperDefeatTest.cs)
+
 ### 玩家交互
 
 玩家每次按下交互键后，在物理步复核屏幕提示选中的目标。按住登船键只登船一次。推门与举镜持续到松键、入水或离开可操作状态。船上测向与岸上工位共用键盘 B，工位只接受当前巡视玩家从可操作一侧发出的输入。打开菜单、设置或调试面板会取消待执行和持续交互。持键返回巡视时须先松开，再发起下一次操作。[玩家交互](../../game/PatrolInteraction.cs) · [船上交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [工位](../../world/island/window_facilities/FacilityBench.cs)

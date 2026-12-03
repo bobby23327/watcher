@@ -10,7 +10,7 @@ public partial class HandheldItem : Node3D
 
     [Export] public HeldItemRigProfile Profile { get; set; }
     [Export] public string ItemLabel { get; set; }
-    internal string DisplayLabel => string.IsNullOrWhiteSpace(ItemLabel) ? Name.ToString() : ItemLabel;
+    internal virtual string DisplayLabel => string.IsNullOrWhiteSpace(ItemLabel) ? Name.ToString() : ItemLabel;
     internal KeeperItemId? VoyageItemId => SceneFilePath switch
     {
         ItemScenes + "marine_radio.tscn" => KeeperItemId.MarineRadio,
@@ -22,10 +22,10 @@ public partial class HandheldItem : Node3D
         ItemScenes + "salvage/fuse_box.tscn" => KeeperItemId.FuseBox,
         ItemScenes + "salvage/spanner.tscn" => KeeperItemId.Spanner,
         ItemScenes + "salvage/biscuit_tin.tscn" => KeeperItemId.BiscuitTin,
+        ItemScenes + "salvage/field_dressing.tscn" => KeeperItemId.FieldDressing,
         _ => null,
     };
-    internal bool CanDropAsSalvage => VoyageItemId is
-        KeeperItemId.SpareValve or KeeperItemId.FuseBox or KeeperItemId.Spanner or KeeperItemId.BiscuitTin;
+    internal bool CanDropAsSalvage => VoyageItemId is { } id && id.IsSalvage();
     internal Marker3D HookGrip { get; private set; }
     [Signal] public delegate void UseChangedEventHandler(bool pressed);
     public bool IsUsing { get; private set; }

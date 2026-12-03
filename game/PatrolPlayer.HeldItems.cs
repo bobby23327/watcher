@@ -8,6 +8,17 @@ public partial class PatrolPlayer
     internal float HeldMagnification => _viewingScope?.Magnification ?? 1f;
     internal float TelescopeRaise => _viewingScope?.Raise ?? 0f;
 
+    internal bool HandleHeldTreatment(KeeperHand hand)
+    {
+        if (Hands.GetHeld(hand) is not HealthTreatmentItem treatment) return false;
+        if (!CanInspectHooks || InspectingHooks || !HasCurrentFloor || Vitals.IsDown ||
+            !HandActions.IsFree(hand) || !Hands.CanConsumeTreatment(hand, treatment)) return true;
+        bool healed = Vitals.TryHeal(treatment.HealthPoints);
+        if (healed) Hands.ConsumeTreatment(hand, treatment);
+        _interaction?.PresentTreatmentResult(healed);
+        return true;
+    }
+
     internal bool CanStartHeldUse(KeeperHand hand) =>
         Hands.GetHeld(hand) is not TelescopeItem scope || CanRaiseTelescope(scope, hand);
 

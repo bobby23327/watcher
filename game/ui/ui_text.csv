@@ -199,3 +199,14 @@ UI_VOYAGE_TIE_UNAVAILABLE,系缆前请起锚并低速驶近泊位,Raise the anch
 UI_VOYAGE_TIED,已系缆  ·  更新安全泊位,Tied up  ·  Safe berth updated.
 UI_VOYAGE_DESTINATION,目标岛 {0},Destination {0}
 UI_VOYAGE_SOUNDING,回声测深  ·  水深 {0:F1} 米,Echo sounder  ·  Depth {0:F1} m
+UI_KEEPER_HEALTH,生命值 {0}%,Health {0}%
+UI_KEEPER_REST_AT_COT,在床铺休息,Rest on the cot
+UI_KEEPER_RESTED,休息后恢复了全部生命值,Restored to full health
+UI_ITEM_FIELD_DRESSING,急救敷料（恢复 {0} 点生命）,Field dressing (+{0} health)
+UI_TREATMENT_USED,已处理伤口,Wounds treated
+UI_TREATMENT_FULL_HEALTH,没有需要处理的伤口,No wounds to treat
+UI_KEEPER_REMARK_BOUNDARY_CALM,到航区边界了。该转向了。,Chart limit. Time to turn back.
+UI_KEEPER_REMARK_BOUNDARY_HURT,撑住。得先把船掉个头。,Steady. Get the boat turned around.
+UI_KEEPER_REMARK_BOUNDARY_STORY,快转向。这时候不能再往外走了。,Turn now. We can't go any farther out.
+UI_KEEPER_REMARK_BOUNDARY_CALM_2,再往前就出海图了。回去吧。,The chart ends here. Head back.
+UI_KEEPER_REMARK_BOUNDARY_CALM_3,这边到头了。找个地方掉头。,That's as far as we go. Find room to turn.

@@ -52,6 +52,11 @@ public partial class Main
 
     private void RequestVoyageExit()
     {
+        if (Player.Vitals.IsDown || _session == Session.KeeperDefeat)
+        {
+            GetTree().Quit();
+            return;
+        }
         if (!VoyageExitOpen) AttemptVoyageExit();
     }
 
@@ -128,7 +133,7 @@ public partial class Main
 
     private void RefreshVoyageExitState()
     {
-        SetPhysicsProcess(_session == Session.ReturningToBerth || WaitingForExitSettlement);
+        UpdateSessionPhysics();
         ApplyPatrolActivity();
         SyncWorldPause();
         ApplyMouseMode();

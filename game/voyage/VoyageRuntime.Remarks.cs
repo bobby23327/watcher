@@ -22,6 +22,6 @@ internal sealed partial class VoyageRuntime
             !_boundary.TryPredictSideDistance(point, hullVelocity, out float distance) || distance > BoundaryRemarkMeters)
             return;
         _boundaryRemarkEmitted = true;
-        if (!Remarks.TryEmit(PlayerRemarkKind.VoyageBoundary)) _boundaryRemarkEmitted = false;
+        if (!Remarks.TryEmit(PlayerRemarkKind.VoyageBoundary, _player.Vitals.Tension.Current)) _boundaryRemarkEmitted = false;
     }
 }

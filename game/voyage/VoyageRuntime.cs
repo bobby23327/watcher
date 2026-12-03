@@ -54,7 +54,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     internal VoyagePosition ChartPosition(Vector3 local) => _frame.ChartPosition(local);
     internal Vector3 LocalPosition(Vector3 chart) => _frame.LocalPosition(chart);
-    internal void ShowSalvageNotice(string message) => NotifyPlayer(message);
+    internal void ShowInteractionNotice(string message) => NotifyPlayer(message);
 
     internal void Configure(Main main, VoyageOpeningPlan.Departure departure, ResourcePreloader opening)
     {
@@ -77,6 +77,7 @@ internal sealed partial class VoyageRuntime : Node3D
         PrepareOffshore(departure.Saved);
         PrepareSupplySources();
         PrepareSaveClock();
+        PrepareKeeperRest();
         BindVoyageAudio();
         PrepareInterface();
         _lastBerth = _chart.HomeBerth;
@@ -176,12 +177,14 @@ internal sealed partial class VoyageRuntime : Node3D
 
     public override void _ExitTree()
     {
+        DiscardKeeperRestore();
         if (IsInstanceValid(_player)) _player.DetachVoyage(this);
         ReleaseOffshorePresentation();
         ReleaseObstacles();
         ReleaseBoatEffects();
         ReleaseSupplySources();
         ReleaseSaveClock();
+        ReleaseKeeperRest();
         _watchVisuals?.Dispose();
         _stationDetail?.SetNear(true);
         _stationDetail?.SetHelm(false);

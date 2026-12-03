@@ -7,7 +7,16 @@ using System.Linq;
 
 public sealed partial record KeeperVoyageState
 {
-    private static readonly int ItemCount = Enum.GetValues<KeeperItemId>().Length;
+    private static readonly KeeperItemId[] AllItems = Enum.GetValues<KeeperItemId>();
+    private static readonly KeeperItemId[] OriginalItems = AllItems.Where(id => !id.IsTreatment()).ToArray();
+
+    internal KeeperVoyageState WithStartingTreatments()
+    {
+        if (Items.Length == AllItems.Length) return this;
+        var treatments = AllItems.Where(id => id.IsTreatment() && Items.All(item => item.Id != id))
+            .Select(id => new KeeperSavedItem(id, KeeperItemLocation.Box));
+        return this with { Items = Items.Concat(treatments).ToArray() };
+    }
 
     internal void Validate()
     {
@@ -19,8 +28,8 @@ public sealed partial record KeeperVoyageState
 
     private void ValidateItems()
     {
-        if (Items == null || Items.Length != ItemCount)
-            throw new InvalidDataException($"The saved keeper inventory requires exactly {ItemCount} items.");
+        if (Items == null || Items.Length < OriginalItems.Length || Items.Length > AllItems.Length)
+            throw new InvalidDataException($"The saved keeper inventory requires exactly {OriginalItems.Length} original items and may include newer treatments.");
         var ids = new HashSet<KeeperItemId>();
         foreach (var item in Items)
         {
@@ -31,6 +40,8 @@ public sealed partial record KeeperVoyageState
             ValidateDevice(item);
             if (item.Drop is { } drop) ValidateDrop(item.Id, drop);
         }
+        if (OriginalItems.Any(id => !ids.Contains(id)))
+            throw new InvalidDataException("The saved keeper inventory is missing an original item.");
     }
 
     private static void ValidatePlacement(KeeperSavedItem item)
@@ -53,10 +64,12 @@ public sealed partial record KeeperVoyageState
 
     private void ValidateBox(KeeperSavedItem item)
     {
-        bool salvage = item.Id is KeeperItemId.SpareValve or KeeperItemId.FuseBox or KeeperItemId.Spanner or KeeperItemId.BiscuitTin;
+        bool salvage = item.Id.IsSalvage();
         bool inBox = item.Location == KeeperItemLocation.Box;
         if ((inBox && !salvage) || (!BoxOpen && salvage && !inBox))
             throw new InvalidDataException($"The saved keeper item {item.Id} conflicts with the rusted box and its seal.");
+        if (item.Location == KeeperItemLocation.Consumed && !item.Id.IsTreatment())
+            throw new InvalidDataException($"The saved keeper item {item.Id} is not a consumable treatment.");
     }
 
     private static void ValidateDevice(KeeperSavedItem item)

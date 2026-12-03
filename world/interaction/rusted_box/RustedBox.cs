@@ -24,6 +24,9 @@ public partial class RustedBox : StaticBody3D, IKeeperHandAction
     private readonly record struct SalvageSlot(StringName Name, Transform3D Pose);
     private readonly Dictionary<string, SalvageSlot> _slots = new(StringComparer.Ordinal);
     private readonly List<HandheldItem> _contents = new();
+    private readonly Dictionary<HandheldItem, string> _itemFocusIds = new();
+    private string _focusId;
+    private float _itemRadiusFromLip;
     private Node3D _lid, _wedge, _storage;
     private Transform3D _wedgeRest;
     private AudioStreamPlayer3D _creak, _snap, _scrape;
@@ -57,6 +60,7 @@ public partial class RustedBox : StaticBody3D, IKeeperHandAction
                 throw new InvalidOperationException($"{item.Name} in {Name} needs a unique salvage scene.");
             RequireHookable(item);
             _contents.Add(item);
+            _itemRadiusFromLip = Mathf.Max(_itemRadiusFromLip, item.GlobalPosition.DistanceTo(LipPoint));
         }
         if (_contents.Count == 0) throw new InvalidOperationException($"{Name} holds no salvage.");
     }
@@ -81,19 +85,29 @@ public partial class RustedBox : StaticBody3D, IKeeperHandAction
         foreach (var voice in new[] { _creak, _snap, _scrape }) AddChild(voice);
     }
 
-    internal void BindAudio(ImmersionAudio audio)
+    internal void BindPatrol(ImmersionAudio audio, string focusId)
     {
         ArgumentNullException.ThrowIfNull(audio);
+        ArgumentException.ThrowIfNullOrWhiteSpace(focusId);
+        _focusId = focusId;
+        IndexItemFocus();
         _audio = audio;
         foreach (var voice in new[] { _creak, _snap, _scrape }) voice.Bus = audio.LocalBus;
     }
 
     internal bool Holds(HandheldItem item) => _contents.Contains(item);
 
+    private void IndexItemFocus()
+    {
+        _itemFocusIds.Clear();
+        foreach (var item in _contents) _itemFocusIds.Add(item, $"{_focusId}/{item.Name}");
+    }
+
     internal void Surrender(HandheldItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
         if (!_contents.Remove(item)) throw new ArgumentException($"{item.DisplayLabel} is not in {Name}.", nameof(item));
+        _itemFocusIds.Remove(item);
         if (_contents.Count == 0) ShowLabel(null);
     }
 
@@ -110,6 +124,7 @@ public partial class RustedBox : StaticBody3D, IKeeperHandAction
             item.ResetPhysicsInterpolation();
             _contents.Add(item);
         }
+        IndexItemFocus();
         State = open ? RustedBoxState.Open : RustedBoxState.Closed;
         (_popped, _lidVelocity, LidSettled) = (open, 0, true);
         _lid.Rotation = new(open ? LidStop : 0, 0, 0);

@@ -12,6 +12,7 @@ public partial class Main : IslandVisit
         Logbook,
         ReturningToBerth,
         Opening,
+        KeeperDefeat,
     }
 
     [Export] public bool EnableVoyage { get; set; }
@@ -52,6 +53,7 @@ public partial class Main : IslandVisit
         var departure = PrepareDeparture(assets);
         BindPlayer();
         BindSettings();
+        BindKeeperVitals();
         BindPresentation();
         BindMenus();
         BindWindow();
@@ -98,6 +100,7 @@ public partial class Main : IslandVisit
         AddChild(_voyage);
         _voyage.BindInvestigation(_investigation);
         _voyage.Configure(this, departure, assets);
+        _voyage.Remarks.Emitted += PresentKeeperRemark;
         RegisterChartDebugLocations();
     }
 
@@ -162,6 +165,7 @@ public partial class Main : IslandVisit
     public override void _PhysicsProcess(double delta)
     {
         if (_session == Session.ReturningToBerth && _voyage.TryFinishMenuRecovery()) SetSession(Session.PauseMenu);
+        if (_session == Session.KeeperDefeat) StepKeeperDefeat((float)delta);
         AdvanceVoyageExit(delta);
     }
 
@@ -171,6 +175,7 @@ public partial class Main : IslandVisit
     {
         ReleaseVoyageExitWindow();
         ReleaseOpeningDraw();
+        ReleaseKeeperVitals();
         ReleasePresentation();
         if (IsInstanceValid(Player))
         {
@@ -210,7 +215,7 @@ public partial class Main : IslandVisit
     private void ApplySession(Session next, Session previous)
     {
         _session = next;
-        SetPhysicsProcess(next == Session.ReturningToBerth || WaitingForExitSettlement);
+        UpdateSessionPhysics();
         _breakPanel.Visible = next == Session.PauseMenu;
         if (previous != Session.CapturingPause || next != Session.PauseMenu) ApplyPatrolActivity();
         SyncWorldPause();
@@ -221,6 +226,7 @@ public partial class Main : IslandVisit
         if (next == Session.PauseMenu)
         {
             RefreshSaveCardPack();
+            RefreshKeeperHealth();
             FocusPauseMenu(previous);
         }
     }
@@ -228,9 +234,12 @@ public partial class Main : IslandVisit
     private static bool UsesPauseBackdrop(Session session) =>
         session is Session.PauseMenu or Session.CapturingPause or Session.Settings or Session.Logbook;
 
+    private void UpdateSessionPhysics() =>
+        SetPhysicsProcess(_session is Session.ReturningToBerth or Session.KeeperDefeat || WaitingForExitSettlement);
+
     private void ApplyPatrolActivity()
     {
-        bool active = !VoyageExitOpen && (_session == Session.Patrol || HasDebugControl);
+        bool active = !VoyageExitOpen && _session != Session.KeeperDefeat && (_session == Session.Patrol || HasDebugControl);
         bool waves = !VoyageExitOpen && (active || _session == Session.Opening);
         Station.Ocean.Sea.SetPatrolWaves(waves, Station.Ocean.WeatherSeed, Player.Lens);
         if (_voyage != null) _voyage.SetPlayerActive(active);
@@ -313,6 +322,7 @@ public partial class Main : IslandVisit
 
     private bool HandleSessionKey(Key key, InputEventKey keyboard = null)
     {
+        if (_session == Session.KeeperDefeat) return true;
         if (_session == Session.CapturingPause)
         {
             if (key != Key.Escape) return false;

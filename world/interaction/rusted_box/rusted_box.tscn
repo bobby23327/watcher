@@ -8,6 +8,7 @@
 [ext_resource type="PackedScene" path="res://game/keeper/items/salvage/fuse_box.tscn" id="fuses"]
 [ext_resource type="PackedScene" path="res://game/keeper/items/salvage/spanner.tscn" id="spanner"]
 [ext_resource type="PackedScene" path="res://game/keeper/items/salvage/biscuit_tin.tscn" id="tin"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/salvage/field_dressing.tscn" id="dressing"]
 
 [sub_resource type="BoxShape3D" id="tray"]
 size = Vector3(0.70, 0.62, 0.42)
@@ -75,5 +76,9 @@ rotation = Vector3(1.5707963, 0, 0.12)
 
 [node name="BiscuitTin" parent="Contents" instance=ExtResource("tin")]
 position = Vector3(0.21, 0.74, -0.02)
+
+[node name="FieldDressing" parent="Contents" instance=ExtResource("dressing")]
+position = Vector3(-0.249, 0.651, 0.13)
+rotation = Vector3(0, 0, -1.5707963)
 
 [editable path="Model"]

@@ -31,7 +31,8 @@ public sealed record VoyagePlayerState(
     [property: JsonRequired] float Pitch,
     [property: JsonRequired] VoyageSaveVelocity Velocity,
     [property: JsonRequired] bool Driving,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageDeckFeet? DeckFeet = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageDeckFeet? DeckFeet = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] float? Health = null);
 
 public sealed record VoyageBoatState(
     [property: JsonRequired] VoyageSavePosition Position,
@@ -101,7 +102,8 @@ public sealed record VoyageEnvironmentState(
     double WaveSeconds = 0d,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageStoryTimeState? StoryTime = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageCloudWallState? CloudWall = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageHillState? OceanHills = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageHillState? OceanHills = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OffshoreWeatherResume? WeatherResume = null);
 
 public sealed record VoyageCloudWallState(
     [property: JsonRequired] float FromDegrees,
@@ -123,4 +125,9 @@ public sealed record VoyageSnapshot(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageJournalState? Journal = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OffshoreVoyageState? Offshore = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] KeeperVoyageState? Keeper = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageSupplyState? Supplies = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageSupplyState? Supplies = null)
+{
+    internal OffshoreWeatherResume? FormalWeatherResume => Environment.WeatherResume ?? Offshore?.WeatherResume;
+}
+
+internal sealed record VoyageKeeperCheckpoint(VoyageSnapshot Snapshot, long PunchSequence = 0);

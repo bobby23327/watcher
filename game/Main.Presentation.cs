@@ -89,6 +89,7 @@ public partial class Main
         _confirmRecovery.OkButtonText = UiText.Label("UI_CONFIRM_RETURN");
         _confirmRecovery.CancelButtonText = UiText.Label("UI_CANCEL");
         GetNode<Label>("%PauseTitle").Text = UiText.Label("UI_PAUSED");
+        RefreshKeeperHealth();
         foreach (var (button, key) in new[] { ("%Resume", "UI_RESUME"), ("%Settings", "UI_SETTINGS"),
             ("%SaveAndExit", "UI_SAVE_AND_EXIT"), ("%RecoverVoyage", "UI_RECOVERY"), ("%Tools", "UI_DEBUG"),
             ("%Logbook", "UI_LOGBOOK") })
@@ -106,6 +107,7 @@ public partial class Main
         Player.ShowButtonHints = preferences.ShowButtonHints;
         Player.ApplyInterfaceTextSize(preferences);
         Player.ApplyCameraComfort(preferences.Camera);
+        ApplyKeeperHealthPreferences(preferences);
         Station.Ocean.SetReducedFlashes(preferences.ReduceFlashes);
     }
 
@@ -232,6 +234,7 @@ public partial class Main
     {
         bool patrol = !VoyageExitOpen && _session == Session.Patrol && !HasDebugControl && !_mouseCaptureSuspended;
         _presentation.SetPresenting(patrol);
+        _keeperHealthOverlay?.SetPresenting(patrol || _session == Session.KeeperDefeat);
         _presentation.SetReading(_session == Session.Logbook);
         _environmentCaptions.SetPresenting(patrol && !(_receiver?.IsListening ?? false));
         _receiver?.SetPaused(!patrol && _session != Session.ReturningToBerth);

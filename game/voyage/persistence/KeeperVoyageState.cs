@@ -3,10 +3,18 @@ using System.Text.Json.Serialization;
 
 public enum KeeperItemId
 {
-    MarineRadio, Lantern, Keys, Telescope, Marlinspike, SpareValve, FuseBox, Spanner, BiscuitTin,
+    MarineRadio, Lantern, Keys, Telescope, Marlinspike, SpareValve, FuseBox, Spanner, BiscuitTin, FieldDressing,
 }
 
-public enum KeeperItemLocation { Box, Held, Stowed, Parked, Hook, Suspended, Dropped }
+public enum KeeperItemLocation { Box, Held, Stowed, Parked, Hook, Suspended, Dropped, Consumed }
+
+internal static class KeeperItemKinds
+{
+    internal static bool IsTreatment(this KeeperItemId id) => id == KeeperItemId.FieldDressing;
+
+    internal static bool IsSalvage(this KeeperItemId id) => id.IsTreatment() ||
+        id is KeeperItemId.SpareValve or KeeperItemId.FuseBox or KeeperItemId.Spanner or KeeperItemId.BiscuitTin;
+}
 
 public sealed partial record KeeperVoyageState(
     [property: JsonRequired] bool BoxOpen,

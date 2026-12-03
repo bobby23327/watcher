@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Watcher.Domain.Keeper;
 
 public partial class VoyageBoundaryTest : AsyncSceneTest
 {
@@ -55,12 +56,18 @@ public partial class VoyageBoundaryTest : AsyncSceneTest
         emitter.Emitted += received.Add;
         foreach (string line in new[] { FirstLine, SecondLine, ThirdLine, FirstLine })
         {
-            Require(emitter.TryEmit(Kind) && received[^1] == new PlayerRemark(Kind, line), "Remark rotation skipped a stable line ID.");
+            Require(emitter.TryEmit(Kind) && received[^1].Kind == Kind && received[^1].LineId == line,
+                "Remark rotation skipped a stable line ID.");
             emitter.Advance(CooldownSeconds - 1d);
             int count = received.Count;
             Require(!emitter.TryEmit(Kind) && received.Count == count, "The same kind was emitted before its 90-second cooldown.");
             emitter.Advance(1d);
         }
+        Require(emitter.TryEmit(Kind, new(1f, TensionSource.Injury)) && received[^1].TranslationKey == "UI_KEEPER_REMARK_BOUNDARY_HURT",
+            "Critical injury did not select an injury-specific line.");
+        emitter.Advance(CooldownSeconds);
+        Require(emitter.TryEmit(Kind, new(1f, TensionSource.Story)) && received[^1].TranslationKey == "UI_KEEPER_REMARK_BOUNDARY_STORY",
+            "Full story tension did not select a story-specific line.");
     }
 
     private async Task OpenPatrol()
@@ -177,7 +184,7 @@ public partial class VoyageBoundaryTest : AsyncSceneTest
     }
 
     private void RequireLine(int count, string line) =>
-        Require(_remarks.Count == count && _remarks[^1] == new PlayerRemark(PlayerRemarkKind.VoyageBoundary, line),
+        Require(_remarks.Count == count && _remarks[^1].Kind == PlayerRemarkKind.VoyageBoundary && _remarks[^1].LineId == line,
             $"Expected {count} boundary remarks ending with {line}, got {string.Join(", ", _remarks)}.");
 
     private static void Require(bool condition, string message)

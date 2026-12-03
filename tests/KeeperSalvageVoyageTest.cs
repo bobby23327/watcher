@@ -34,7 +34,7 @@ public partial class KeeperSalvageVoyageTest : WatchStartupTest
             await CheckDeckSalvage();
         }
         finally { await ClosePatrol(); }
-        GD.Print("Keeper salvage passed keyboard and pad drop, format 16, standing pickup, buoyancy, diving exclusion, surface pickup, origin rebase and deck continuation.");
+        GD.Print("Keeper salvage passed keyboard and pad drop, locker continuation, standing pickup, buoyancy, diving exclusion, surface pickup, origin rebase and deck continuation.");
         Quit();
     }
 
@@ -52,9 +52,10 @@ public partial class KeeperSalvageVoyageTest : WatchStartupTest
         Require(radio is MarineRadioItem, "Expected a radio in the left hand.");
         await Tap(StowLeft);
         await Until(() => Hands.GetHeld(KeeperHand.Left) == null, "The left hand was not emptied by stowing.");
-        await AimAt(box.Contents[0].GlobalPosition);
-        await Until(() => Player.InteractionFocus.Kind == PatrolInteractionKind.TakeBoxItem, "No visible locker salvage.");
-        var item = (HandheldItem)GodotObject.InstanceFromId(Player.InteractionFocus.TargetId);
+        var item = box.Contents.Single(candidate => candidate.VoyageItemId == KeeperItemId.BiscuitTin);
+        await AimAt(item.GlobalPosition);
+        await Until(() => Player.InteractionFocus.Kind == PatrolInteractionKind.TakeBoxItem &&
+            Player.InteractionFocus.TargetId == item.GetInstanceId(), "The biscuit tin was not reachable in the open locker.");
         await Tap(Interact);
         Require(Hands.GetHeld(KeeperHand.Left) == item && !box.Holds(item), "The empty hand did not take the item.");
         Require(Player.CaptureKeeper().Items.Any(row => row.Id == KeeperItemId.MarineRadio &&
@@ -78,7 +79,8 @@ public partial class KeeperSalvageVoyageTest : WatchStartupTest
 
     private async Task ValidateResumedDrop(KeeperItemId id)
     {
-        Require(Locker.OpenForSave && Locker.Contents.Count == 3, "Format 16 did not restore the open locker and its contents.");
+        Require(Locker.OpenForSave && Locker.Contents.Count == 4 && Locker.Contents.Any(item => item is HealthTreatmentItem),
+            "The voyage did not restore the open locker and its remaining contents.");
         Require(Capture(id).Location == KeeperItemLocation.Dropped, "Pickup state was duplicated or lost on continuation.");
         var body = BodyOf(id);
         var at = body.GlobalPosition;

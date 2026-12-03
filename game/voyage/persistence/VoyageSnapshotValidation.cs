@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Watcher.Domain.Environment;
+using Watcher.Domain.Keeper;
 
 internal static class VoyageSnapshotValidation
 {
@@ -30,6 +31,9 @@ internal static class VoyageSnapshotValidation
         ValidatePlayer(snapshot.Player);
         ValidateBoat(snapshot.Boat);
         ValidateEnvironment(snapshot.Environment);
+        if (snapshot.Environment.WeatherResume is { } formal && snapshot.Offshore?.WeatherResume is { } legacy && formal != legacy)
+            throw new InvalidDataException("The saved environment and offshore weather snapshots disagree.");
+        snapshot.FormalWeatherResume?.Validate();
         snapshot.Journal?.Validate();
         snapshot.Supplies?.Validate();
         if (snapshot.Offshore is { } offshore) ValidateOffshore(offshore);
@@ -45,6 +49,7 @@ internal static class VoyageSnapshotValidation
         RequireBerth(chart, snapshot.LastSafeBerthId, "safe berth");
         if (!Enum.IsDefined((WeatherPreset)snapshot.Environment.WeatherPreset))
             throw new InvalidDataException($"Unknown weather preset {snapshot.Environment.WeatherPreset}.");
+        snapshot.FormalWeatherResume?.RequireProgram();
         if (snapshot.Boat.Mooring == VoyageSaveMooring.Tied)
             RequireBerth(chart, snapshot.Boat.TiedBerthId, "tied berth");
         if (snapshot.Boat.Mooring == VoyageSaveMooring.Anchored)
@@ -76,7 +81,6 @@ internal static class VoyageSnapshotValidation
             throw new InvalidDataException("The saved offshore boat or canister progress is invalid.");
         ValidateCollectedIds(offshore.CollectedIds);
         ValidateRetiringItems(offshore.RetiringItems, offshore.CollectedIds);
-        offshore.WeatherResume?.Validate();
     }
 
     private static bool IsElapsedTime(double seconds) => double.IsFinite(seconds) && seconds >= 0;
@@ -113,7 +117,6 @@ internal static class VoyageSnapshotValidation
     {
         foreach (var item in offshore.RetiringItems)
             RequireInChart(bounds, item.ChartX, item.ChartZ, "retiring offshore item position");
-        offshore.WeatherResume?.RequireProgram();
     }
 
     private static void RequireMooringBuoy(VoyageChart chart, VoyageBuoyMooringState mooring)
@@ -153,6 +156,8 @@ internal static class VoyageSnapshotValidation
             throw new InvalidDataException("The saved player pitch is outside the vertical look range.");
         if (player.DeckFeet is { } feet && (player.Driving || !SurveyBoat.IsDeckContactOffset(feet.LocalPosition)))
             throw new InvalidDataException("The saved deck feet require an on-foot player within reach of the hull.");
+        if (player.Health is { } health && (!float.IsFinite(health) || health is <= 0f or > KeeperVitals.FullHealth))
+            throw new InvalidDataException("A saved player requires finite, positive health within the keeper's health range.");
     }
 
     private static void ValidateBoat(VoyageBoatState boat)

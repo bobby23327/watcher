@@ -227,6 +227,7 @@ internal sealed class KeeperHandInput
     private static void ApplyUse(PatrolPlayer player, KeeperHand hand, bool pressed)
     {
         bool handled = player.HandleBoatHookUse(hand, pressed) || player.HandleHelmUse(hand, pressed);
+        if (pressed && !handled) handled = player.HandleHeldTreatment(hand);
         if (!pressed || !handled && player.CanStartHeldUse(hand)) player.Hands.SetUsing(hand, pressed);
     }
 }

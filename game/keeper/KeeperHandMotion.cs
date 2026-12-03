@@ -24,6 +24,7 @@ internal sealed class KeeperHandMotion
     internal float Effort => _effort;
     internal PatrolExposure Exposure { get; private set; }
     private float _time, _followYaw, _lag, _effort, _tremor;
+    private const float TensionTremorGain = .38f;
     private Vector3 _lastSpeed, _localWind, _localAcceleration, _flowPhase;
     private bool _physicsReady, _hadFloor;
     private uint _placement, _helmHullPlacement;
@@ -144,7 +145,8 @@ internal sealed class KeeperHandMotion
         _followYaw = player.VoyageYaw + _lag;
         float exertion = player.CurrentMovement is Move.Climbing or Move.Sprinting ? 1 : 0;
         _effort = Mathf.MoveToward(_effort, exertion, dt * (exertion > 0 ? .15f : .09f));
-        _tremor = Mathf.Clamp(player.HandExposure.Breath + .5f*_effort, 0, 1);
+        float tension = player.VitalityEnabled ? player.Vitals.Tension.Current.Level : 0f;
+        _tremor = Mathf.Clamp(player.HandExposure.Breath + .5f * _effort + TensionTremorGain * tension, 0, 1);
     }
 
     internal Transform3D Carry(KeeperHand hand, HandheldItem item)

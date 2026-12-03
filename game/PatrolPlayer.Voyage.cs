@@ -120,7 +120,8 @@ public partial class PatrolPlayer
     {
         if (Piloting) return;
         GlobalPosition += shift;
-        Lens.GlobalPosition += shift;
+        if (_defeatRagdoll is { Active: true }) _defeatRagdoll.Shift(shift);
+        else Lens.GlobalPosition += shift;
         _lastEye = _lastEye.Shift(shift.Y);
         _currentEye = _currentEye.Shift(shift.Y);
         ResetPhysicsInterpolation();

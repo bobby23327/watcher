@@ -8,12 +8,12 @@ public partial class RustedBox
 
     internal Vector3 LipPoint => ToGlobal(_wedgeRest.Origin);
 
-    internal PatrolInteractionChoice Choice(PatrolPlayer player, string stableId, KeeperHand? spikeHand)
+    internal PatrolInteractionChoice Choice(PatrolPlayer player, KeeperHand? spikeHand)
     {
         ArgumentNullException.ThrowIfNull(player);
-        if (State == RustedBoxState.Open) return ItemChoice(player, stableId);
+        if (State == RustedBoxState.Open) return ItemChoice(player);
         if (spikeHand is not { } hand || State != RustedBoxState.Closed) return default;
-        var aim = PryAim(player, stableId);
+        var aim = PryAim(player, _focusId);
         return TryPryTool(player, hand, aim, out _) ? aim : default;
     }
 
@@ -25,12 +25,14 @@ public partial class RustedBox
             CanSeeItem(player, ItemAim(player, item, ""), item.GlobalPosition);
     }
 
-    private PatrolInteractionChoice ItemChoice(PatrolPlayer player, string stableId)
+    private PatrolInteractionChoice ItemChoice(PatrolPlayer player)
     {
+        float range = ItemReach + _itemRadiusFromLip;
+        if (player.Lens.GlobalPosition.DistanceSquaredTo(LipPoint) > range * range) return default;
         PatrolInteractionChoice best = default;
         foreach (var item in _contents)
         {
-            var aim = ItemAim(player, item, $"{stableId}/{item.Name}");
+            var aim = ItemAim(player, item, _itemFocusIds[item]);
             if (aim.Outranks(best) && CanSeeItem(player, aim, item.GlobalPosition)) best = aim;
         }
         return best;

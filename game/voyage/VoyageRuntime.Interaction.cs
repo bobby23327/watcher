@@ -47,6 +47,8 @@ internal sealed partial class VoyageRuntime
     {
         var clock = PunchClockChoice();
         if (clock.Outranks(choice)) choice = clock;
+        var rest = KeeperRestChoice();
+        if (rest.Outranks(choice)) choice = rest;
         var drop = SupplyDropChoice();
         return drop.Outranks(choice) ? drop : choice;
     }
@@ -144,6 +146,7 @@ internal sealed partial class VoyageRuntime
             case Kind.OpenOffshoreCanister: OpenOffshoreCanister(); break;
             case Kind.RepairOffshoreHull: RepairOffshoreHull(); break;
             case Kind.PunchSaveClock: PunchSaveClock(target); break;
+            case Kind.RestAtCot: RestAtCot(target); break;
             case Kind.TakeSupplyDrop: TakeSupplyDrop(target); break;
             case Kind.TuneBearing: TuneBeacon(); break;
             case Kind.RetryPlacement:

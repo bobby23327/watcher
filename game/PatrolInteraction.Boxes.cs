@@ -9,7 +9,7 @@ internal sealed partial class PatrolBoxSalvage : IDisposable
     private readonly PatrolPlayer _player;
     private readonly WatchStation _station;
     private readonly Action<Node3D> _forget;
-    private readonly Dictionary<RustedBox, string> _boxes = new();
+    private readonly HashSet<RustedBox> _boxes = new();
     private readonly ScopedSceneNodes _scope;
     private readonly KeeperSalvageWorld _drops;
     private RustedBox _labelled;
@@ -62,7 +62,7 @@ internal sealed partial class PatrolBoxSalvage : IDisposable
     {
         get
         {
-            foreach (var box in _boxes.Keys)
+            foreach (var box in _boxes)
                 if (box.State == RustedBoxState.Prying) return true;
             return false;
         }
@@ -74,10 +74,10 @@ internal sealed partial class PatrolBoxSalvage : IDisposable
         var best = _drops.Choice();
         if (_player.CurrentMedium == SurveyWalker.Medium.Surface) return best;
         var spike = SpikeHand();
-        foreach (var (box, stableId) in _boxes)
+        foreach (var box in _boxes)
         {
             if (box.IsQueuedForDeletion()) continue;
-            var choice = box.Choice(_player, stableId, spike);
+            var choice = box.Choice(_player, spike);
             if (choice.Outranks(best)) best = choice;
         }
         return best;
@@ -147,13 +147,13 @@ internal sealed partial class PatrolBoxSalvage : IDisposable
 
     private void Report(string key)
     {
-        if (_voyage != null) _voyage.ShowSalvageNotice(UiText.Label(key));
+        if (_voyage != null) _voyage.ShowInteractionNotice(UiText.Label(key));
         else _station.Audio.CaptionKey(key, _player.GlobalPosition, AcousticCaptionPriority.Interaction);
     }
 
     private RustedBox OwnerOf(HandheldItem item)
     {
-        foreach (var box in _boxes.Keys)
+        foreach (var box in _boxes)
             if (box.Holds(item)) return box;
         throw new InvalidOperationException($"{item.DisplayLabel} is not salvage in any locker.");
     }
@@ -172,15 +172,15 @@ internal sealed partial class PatrolBoxSalvage : IDisposable
     {
         _pendingDrop = null;
         _player.CancelSalvagePickup();
-        foreach (var box in _boxes.Keys) box.Abort();
+        foreach (var box in _boxes) box.Abort();
         Present(default);
     }
 
     private void Register(Node node)
     {
         var box = (RustedBox)node;
-        box.BindAudio(_station.Audio);
-        _boxes.Add(box, _station.GetPathTo(node).ToString());
+        box.BindPatrol(_station.Audio, _station.GetPathTo(node).ToString());
+        if (!_boxes.Add(box)) throw new InvalidOperationException($"{box.Name} is already registered for patrol.");
     }
 
     private void Remove(Node node)

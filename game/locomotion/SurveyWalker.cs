@@ -133,7 +133,7 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
         {
             _groundGrace = 0.0f;
             _jumpBuffer = 0.0f;
-            Swim(horizontal, input.Fast, input.Lift, WaterDepth, delta);
+            Swim(horizontal, input.Fast, input.Lift, WaterDepth, grounded, delta);
         }
         _placed = false;
         AdvanceGait(!horizontal.IsZeroApprox(), input.Fast, delta);
@@ -203,7 +203,7 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
         _gait.TryAdvance(false, 0, 0, out _);
     }
 
-    private void Swim(Vector3 direction, bool fast, float verticalInput, float depth, float delta)
+    private void Swim(Vector3 direction, bool fast, float verticalInput, float depth, bool grounded, float delta)
     {
         var speed = fast ? FastSwimSpeed : SwimSpeed;
         var target = direction * speed;
@@ -216,20 +216,27 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
             target.Y = Mathf.Clamp((depth - WaterlineAtChest) * FloatResponse, -MaxFloatSpeed, MaxFloatSpeed);
         }
         Velocity = Velocity.Lerp(target, 1.0f - Mathf.Exp(-WaterDragPerSecond * delta));
-        MoveWithContacts(true);
+        MoveWithContacts(grounded, animateLanding: false);
     }
 
-    private void MoveWithContacts(bool wasGrounded)
+    protected virtual bool MeasuresSupportImpact => false;
+    protected virtual void OnSupportImpact(float speed) { }
+
+    private void MoveWithContacts(bool wasGrounded, bool animateLanding = true)
     {
         var incoming = Velocity;
         MoveAndSlide();
-        bool landed = !wasGrounded && IsOnFloor();
+        bool touchedDown = !wasGrounded && IsOnFloor();
+        bool landed = touchedDown && animateLanding;
         FootContact? floor = (landed || BearsWeight) && FootContacts.TryFloor(this, out var support) ? support : null;
         UpdateSupport(floor);
         if (landed)
             Landed?.Invoke(Mathf.Max(0, (GetPlatformVelocity() - incoming).Dot(UpDirection)));
         FootContact? landing = landed ? floor : null;
+        float impact = 0f;
+        bool measureImpact = MeasuresSupportImpact && touchedDown;
         for (int i = 0; i < GetSlideCollisionCount(); i++)
-            PlayerContact.Dispatch(this, GetSlideCollision(i), incoming, ref landing);
+            impact = Mathf.Max(impact, PlayerContact.Dispatch(this, GetSlideCollision(i), incoming, measureImpact, ref landing));
+        if (impact > 0f) OnSupportImpact(impact);
     }
 }

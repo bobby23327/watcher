@@ -8,9 +8,10 @@ internal sealed class KeeperSalvageWorld : IDisposable
     private const float PickupReach = 1.5f, PickupFacing = .80f;
     private const float DeckContactAllowance = .06f, DeckRestSpeed = .3f;
 
-    private sealed class Drop(KeeperSalvageBody body)
+    private sealed class Drop(KeeperItemId id, KeeperSalvageBody body)
     {
         public KeeperSalvageBody Body { get; } = body;
+        public string FocusId { get; } = $"salvage/{id}";
         public KeeperSavedDrop Frozen;
     }
 
@@ -57,7 +58,7 @@ internal sealed class KeeperSalvageWorld : IDisposable
 
     private Drop Register(KeeperItemId id, KeeperSalvageBody body, HandheldItem item)
     {
-        var drop = new Drop(body);
+        var drop = new Drop(id, body);
         _drops.Add(id, drop);
         _root.AddChild(body);
         body.AddCollisionExceptionWith(_player);
@@ -152,10 +153,10 @@ internal sealed class KeeperSalvageWorld : IDisposable
     internal PatrolInteractionChoice Choice()
     {
         PatrolInteractionChoice best = default;
-        foreach (var (id, drop) in _drops)
+        foreach (var drop in _drops.Values)
         {
             if (drop.Frozen != null) continue;
-            var choice = Aim(id, drop.Body);
+            var choice = Aim(drop);
             if (Reachable(choice, drop.Body) && choice.Outranks(best)) best = choice;
         }
         return best;
@@ -164,11 +165,11 @@ internal sealed class KeeperSalvageWorld : IDisposable
     internal bool CanTake(HandheldItem item) =>
         item.VoyageItemId is { } id && _drops.TryGetValue(id, out var drop) &&
         drop.Frozen == null && ReferenceEquals(drop.Body.Item, item) &&
-        Reachable(Aim(id, drop.Body), drop.Body);
+        Reachable(Aim(drop), drop.Body);
 
-    private PatrolInteractionChoice Aim(KeeperItemId id, KeeperSalvageBody body) =>
-        PatrolInteractionChoice.Aim(PatrolInteractionKind.TakeLooseItem, body.Item, body.GlobalPosition,
-            _player.Lens, $"salvage/{id}");
+    private PatrolInteractionChoice Aim(Drop drop) =>
+        PatrolInteractionChoice.Aim(PatrolInteractionKind.TakeLooseItem, drop.Body.Item, drop.Body.GlobalPosition,
+            _player.Lens, drop.FocusId);
 
     private bool Reachable(PatrolInteractionChoice choice, KeeperSalvageBody body)
     {

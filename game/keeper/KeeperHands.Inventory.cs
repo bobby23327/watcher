@@ -5,6 +5,27 @@ using System.Linq;
 
 public partial class KeeperHands
 {
+    private readonly List<HandheldItem> _consumed = new();
+
+    internal bool CanConsumeTreatment(KeeperHand hand, HealthTreatmentItem item) =>
+        item != null && HoldsAssignedItem(hand, item);
+
+    internal void ConsumeTreatment(KeeperHand hand, HealthTreatmentItem item)
+    {
+        if (!CanConsumeTreatment(hand, item)) throw new InvalidOperationException($"The {hand} hand cannot consume this treatment.");
+        var consumed = Unequip(hand);
+        RestoreParked(_slots[Slot(hand)]);
+        StoreConsumed(consumed);
+    }
+
+    private void StoreConsumed(HandheldItem item)
+    {
+        if (item is not HealthTreatmentItem) throw new InvalidOperationException($"{item.Name} is not a treatment.");
+        // The same instance may be repopulated by an earlier checkpoint.
+        _suspendedMount.AddChild(item);
+        _consumed.Add(item);
+    }
+
     internal IEnumerable<HandheldItem> OwnedKeeperItems()
     {
         foreach (var slot in _slots)
@@ -14,6 +35,7 @@ public partial class KeeperHands
         }
         foreach (var item in _hookItems)
             if (item != null) yield return item;
+        foreach (var item in _consumed) yield return item;
     }
 
     internal IEnumerable<KeeperSavedItem> CaptureKeeperItems()
@@ -22,6 +44,7 @@ public partial class KeeperHands
             foreach (var entry in CaptureHand(hand)) yield return entry;
         foreach (var hook in ChestHooks.All)
             if (OnHook(hook) is { } item) yield return CaptureItem(item, KeeperItemLocation.Hook, hook: hook);
+        foreach (var item in _consumed) yield return CaptureItem(item, KeeperItemLocation.Consumed);
     }
 
     private IEnumerable<KeeperSavedItem> CaptureHand(KeeperHand hand)
@@ -67,6 +90,7 @@ public partial class KeeperHands
             _slots[index] = new SlotState { Socket = slot.Socket, Reserved = slot.Reserved };
         }
         Array.Clear(_hookItems);
+        _consumed.Clear();
         HoldGateOpen(null);
         foreach (var item in items) DetachItem(item);
     }
@@ -100,6 +124,11 @@ public partial class KeeperHands
         if (item.VoyageItemId != entry.Id || item.GetParent() != null || item.IsQueuedForDeletion())
             throw new ArgumentException($"Restore {entry.Id} with its detached scene instance.", nameof(item));
         item.BindMarkers();
+        if (entry.Location == KeeperItemLocation.Consumed)
+        {
+            StoreConsumed(item);
+            return;
+        }
         if (entry.Location == KeeperItemLocation.Hook) HangItem(entry.Hook.Value, item, false);
         else RestoreCarry(entry, item);
         item.Immerse(_immersed);

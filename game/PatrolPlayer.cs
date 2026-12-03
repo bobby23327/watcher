@@ -50,7 +50,7 @@ public partial class PatrolPlayer : SurveyWalker
     private EyeSample _lastEye, _currentEye;
     protected override float CurrentEyeHeight => Piloting ? HelmEyeHeight : _ground.EyeLevel;
     internal bool DebugInputBlocked => _debugInput != DebugInput.Available;
-    internal bool HasControlInput => _controlsEnabled && !DebugInputBlocked;
+    internal bool HasControlInput => _controlsEnabled && !DebugInputBlocked && (!VitalityEnabled || !Vitals.IsDown);
     internal bool InteractionRetryOffered => _interaction?.RetryOffered == true;
 
     public override void _Ready()
@@ -235,8 +235,9 @@ public partial class PatrolPlayer : SurveyWalker
         }
         _view.Reset();
         _controls.Reset();
-        if (!IsDebugFlying) _storm?.SetControlled(active);
-        if (!Piloting && !IsDebugFlying)
+        bool ragdollOwnsLens = _defeatRagdoll?.Active == true;
+        if (!IsDebugFlying && !ragdollOwnsLens) _storm?.SetControlled(active);
+        if (!Piloting && !IsDebugFlying && !ragdollOwnsLens)
         {
             ResetEyeHistory();
             PresentNeutral();
@@ -306,6 +307,7 @@ public partial class PatrolPlayer : SurveyWalker
         if (CanAcceptHandInput && !InspectingHooks && !UsingHelmPanel) _handInput.Advance(deltaSeconds, this);
         if (_interaction is { HasVoyage: false }) StepInteractions();
         float delta = (float)deltaSeconds;
+        AdvanceTension(delta);
         if (Piloting) StepHelm(delta);
         else StepOnFoot(delta);
         StepBoatTransfer(delta);
@@ -358,7 +360,9 @@ public partial class PatrolPlayer : SurveyWalker
     public override void AdvanceMotion(LocomotionInput input, float delta)
     {
         Vector3 before = GlobalPosition;
+        var previousMedium = CurrentMedium;
         base.AdvanceMotion(input, delta);
+        ObserveWaterEntry(previousMedium);
         CurrentMovement = MovingState(input);
         Vector3 travel = GlobalPosition - before - GetPlatformVelocity() * delta;
         bool supported = CurrentMedium == Medium.Land && IsOnFloor();
@@ -407,7 +411,7 @@ public partial class PatrolPlayer : SurveyWalker
         bool motionChanged = Comfort.ReducedMotion != comfort.ReducedMotion;
         Comfort = comfort;
         if (motionChanged) _storm?.ApplyCameraComfort();
-        if (!IsDebugFlying) Lens.Fov = BaseVerticalFov;
+        if (!IsDebugFlying && _defeatRagdoll?.Active != true) Lens.Fov = BaseVerticalFov;
     }
 
     private void SampleEye(float delta)

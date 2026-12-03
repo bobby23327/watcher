@@ -22,6 +22,7 @@ internal sealed partial class PatrolBoxSalvage
         if (state == null) return null;
         _scope.Flush();
         state.Validate();
+        state = state.WithStartingTreatments();
         var box = SavedBox();
         var items = _player.Hands.OwnedKeeperItems().Concat(box.Contents).Concat(_drops.Items()).ToDictionary(IdOf);
         if (state.Items.Length != items.Count || state.Items.Any(item => !items.ContainsKey(item.Id)))
@@ -37,7 +38,7 @@ internal sealed partial class PatrolBoxSalvage
     }
 
     private RustedBox SavedBox() => _boxes.Count == 1
-        ? _boxes.Keys.Single()
+        ? _boxes.Single()
         : throw new InvalidOperationException("A keeper voyage requires exactly one authored salvage locker.");
 
     private static KeeperItemId IdOf(HandheldItem item) => item.VoyageItemId ??

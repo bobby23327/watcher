@@ -8,7 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 
-public sealed class VoyageStorage
+public sealed partial class VoyageStorage
 {
     public const string DefaultPath = "user://voyage.json";
     private const int MaximumSaveBytes = 64 * 1024;
@@ -67,7 +67,11 @@ public sealed class VoyageStorage
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasDeckFeet = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement KeeperBaseSchemaVersion = default,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement WrappedSchemaVersion = default,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement SupplyBaseSchemaVersion = default);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement SupplyBaseSchemaVersion = default,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement VitalsBaseSchemaVersion = default,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? KeeperPunchSequence = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool KeeperCheckpointUsesResume = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageSnapshot? KeeperCheckpoint = null);
 
     private readonly record struct BaseHeader(int? SchemaVersion, int? EnvironmentSchema = null);
 
@@ -107,13 +111,15 @@ public sealed class VoyageStorage
         catch (UnauthorizedAccessException error) { return Result(VoyageSaveSource.Primary, VoyageLoadStatus.Unavailable, null, error.Message); }
     }
 
-    public void Save(VoyageSnapshot snapshot)
+    public void Save(VoyageSnapshot snapshot) => Save(snapshot, checkpoint: null, punch: false);
+
+    private VoyageKeeperCheckpoint? Save(VoyageSnapshot snapshot, VoyageKeeperCheckpoint? checkpoint, bool punch)
     {
         VoyageSnapshotValidation.ValidateStructure(snapshot);
         VoyageSnapshotValidation.ValidateChart(snapshot, _chart);
         using var gate = new Mutex(false, _fileGateName);
         EnterFileGate(gate);
-        try { Write(snapshot); }
+        try { return Write(snapshot, checkpoint, punch); }
         finally { gate.ReleaseMutex(); }
     }
 
@@ -138,21 +144,25 @@ public sealed class VoyageStorage
         string detail = $"{primary.Detail} {backup.Detail}";
         if (backup.HasSnapshot)
             return new(VoyageLoadStatus.RecoveredBackup, backup.Source, backup.Version, detail,
-                backup.Snapshot, backup.LegacySupplySeed);
+                backup.Snapshot, backup.LegacySupplySeed, backup.KeeperCheckpoint);
         var failure = SelectFailure(primary, backup);
         return new(failure.Status, failure.Source, failure.Version, detail);
     }
 
-    private void Write(VoyageSnapshot snapshot)
+    private VoyageKeeperCheckpoint? Write(VoyageSnapshot snapshot, VoyageKeeperCheckpoint? checkpoint, bool punch)
     {
         Directory.CreateDirectory(_directory);
+        var files = ReadWritableFiles(keepCheckpoint: checkpoint != null);
+        var next = SelectCheckpoint(snapshot, checkpoint, files, punch);
+        ValidateCheckpointForWrite(snapshot, next);
         string pending = NewPendingPath();
         bool published = false;
         try
         {
-            WritePending(pending, snapshot);
-            PublishSave(pending);
+            WritePending(pending, snapshot, next);
+            PublishSave(pending, files);
             published = true;
+            return next;
         }
         finally
         {
@@ -160,25 +170,31 @@ public sealed class VoyageStorage
         }
     }
 
-    private void PublishSave(string pending)
+    private readonly record struct SaveFiles(VoyageLoadResult Primary, byte[] PrimaryBytes,
+        VoyageLoadResult Backup, byte[] BackupBytes);
+
+    private SaveFiles ReadWritableFiles(bool keepCheckpoint)
     {
         // Recheck both files under the same gate as replacement so an earlier load cannot authorize rotation.
         var primary = Read(VoyageSaveSource.Primary, out var primaryBytes);
         if (primary.RequiresProtection)
             throw new VoyageProtectedSaveException(primary.Status, primary.Detail);
         RequireReadable(primary);
-        if (primary.HasSnapshot)
+        if (!primary.HasSnapshot && !keepCheckpoint) return new(primary, primaryBytes, default, []);
+        var backup = Read(VoyageSaveSource.Backup, out var backupBytes);
+        RequireReadable(backup);
+        return new(primary, primaryBytes, backup, backupBytes);
+    }
+
+    private void PublishSave(string pending, SaveFiles files)
+    {
+        if (files.Primary.HasSnapshot && !files.Backup.RequiresProtection)
         {
-            var backup = Read(VoyageSaveSource.Backup, out var backupBytes);
-            RequireReadable(backup);
-            if (!backup.RequiresProtection)
-            {
-                ArchiveIfIncompatible(backup, backupBytes);
-                File.Replace(pending, _primaryPath, BackupPath);
-                return;
-            }
+            ArchiveIfIncompatible(files.Backup, files.BackupBytes);
+            File.Replace(pending, _primaryPath, BackupPath);
+            return;
         }
-        ArchiveIfIncompatible(primary, primaryBytes);
+        ArchiveIfIncompatible(files.Primary, files.PrimaryBytes);
         File.Move(pending, _primaryPath, overwrite: true);
     }
 
@@ -223,17 +239,17 @@ public sealed class VoyageStorage
 
     private string NewPendingPath() => $"{_primaryPath}.{Guid.NewGuid():N}.tmp";
 
-    private static void WritePending(string path, VoyageSnapshot snapshot)
+    private static void WritePending(string path, VoyageSnapshot snapshot, VoyageKeeperCheckpoint? checkpoint)
     {
         using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         // Older strict readers inspect the schema header before deserializing the snapshot.
-        JsonSerializer.Serialize(stream, Wrap(snapshot), Format);
-        if (stream.Length > (snapshot.Offshore == null ? MaximumSaveBytes : MaximumOffshoreSaveBytes))
+        JsonSerializer.Serialize(stream, WrapKeeperVitals(snapshot, checkpoint), Format);
+        if (stream.Length > SaveByteLimit(snapshot, checkpoint))
             throw new InvalidDataException("The voyage snapshot exceeds its storage limit.");
         stream.Flush(flushToDisk: true);
     }
 
-    private static Envelope Wrap(VoyageSnapshot snapshot)
+    private static Envelope WrapSupplies(VoyageSnapshot snapshot)
     {
         var envelope = WrapWithHillWeatherStrength(snapshot);
         return snapshot.Supplies == null ? envelope : envelope with
@@ -341,18 +357,18 @@ public sealed class VoyageStorage
             return Result(source, VoyageLoadStatus.FutureVersion, version, version.HasValue
                 ? "Snapshot was written by a newer version."
                 : "Snapshot was written by a newer version outside the supported integer range.");
-        if (bytes.Length > MaximumOffshoreSaveBytes || (oversized && !PotentialOffshoreSchema(schema)))
+        if (bytes.Length > HeaderByteLimit(schema) || (oversized && !MayExceedCoastalSize(schema)))
             return OversizedCandidate(source, version);
         if (version is not { } number)
             throw new InvalidDataException("The voyage snapshot requires an integer version.");
-        return DecodeEnvelope(source, WithoutPreamble(bytes), number, oversized);
+        return DecodeEnvelope(source, WithoutPreamble(bytes), number, bytes.Length);
     }
 
     private static bool InspectSnapshotHeader(ReadOnlySpan<byte> bytes, out long? version, out int? schema)
     {
         var prefix = bytes[..Math.Min(bytes.Length, MaximumSaveBytes + 1)];
         if (InspectFutureVersion(WithoutPreamble(prefix), out version, out schema)) return true;
-        return bytes.Length > prefix.Length && PotentialOffshoreSchema(schema) &&
+        return bytes.Length > prefix.Length && MayExceedCoastalSize(schema) &&
             InspectFutureVersion(WithoutPreamble(bytes), out version, out schema);
     }
 
@@ -363,7 +379,7 @@ public sealed class VoyageStorage
     private static ReadOnlySpan<byte> WithoutPreamble(ReadOnlySpan<byte> bytes) =>
         bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[Encoding.UTF8.Preamble.Length..] : bytes;
 
-    private VoyageLoadResult DecodeEnvelope(VoyageSaveSource source, ReadOnlySpan<byte> json, long version, bool oversized)
+    private VoyageLoadResult DecodeEnvelope(VoyageSaveSource source, ReadOnlySpan<byte> json, long version, int byteCount)
     {
         if (version != (int)VoyageCoastRevision.OriginalWatch && version != (int)WriteVersion)
             return Result(source, VoyageLoadStatus.UnsupportedVersion, version, "Unsupported snapshot version.");
@@ -373,17 +389,18 @@ public sealed class VoyageStorage
                 or HullMotionSchemaVersion or HillSwellSchemaVersion or HillSwellHullMotionSchemaVersion
                 or BuoyMooringSchemaVersion or InvestigationSchemaVersion or DeckSchemaVersion
                 or BoatEquipmentSchemaVersion or OffshoreSchemaVersion or PropulsionSchemaVersion
-                or KeeperSchemaVersion or HillWeatherStrengthSchemaVersion or SupplySchemaVersion))
+                or KeeperSchemaVersion or HillWeatherStrengthSchemaVersion or SupplySchemaVersion or KeeperVitalsSchemaVersion))
             return Result(source, VoyageLoadStatus.UnsupportedVersion, schema, "Unsupported snapshot schema.");
         if (envelope.Snapshot == null)
             throw new InvalidDataException("The voyage snapshot body is missing.");
-        if (oversized && (envelope.Snapshot.Offshore == null || !PotentialOffshoreSchema(envelope.SchemaVersion)))
+        var checkpoint = ReadKeeperCheckpoint(envelope);
+        if (byteCount > SaveByteLimit(envelope.Snapshot, checkpoint))
             return OversizedCandidate(source, version);
         VoyageSnapshotValidation.ValidateStructure(envelope.Snapshot);
         ValidateStateHeader(envelope);
         int? legacySeed = envelope.Snapshot.Supplies == null
             ? BinaryPrimitives.ReadInt32LittleEndian(SHA256.HashData(json)) & int.MaxValue : null;
-        return PrepareCandidate(source, envelope, legacySeed);
+        return PrepareCandidate(source, envelope, legacySeed, checkpoint);
     }
 
     private static Envelope UnwrapSupplies(Envelope envelope)
@@ -428,7 +445,7 @@ public sealed class VoyageStorage
 
     private static void ValidateStateHeader(Envelope envelope)
     {
-        envelope = UnwrapKeeperHeader(UnwrapHillWeatherStrength(UnwrapSupplies(envelope)));
+        envelope = UnwrapKeeperHeader(UnwrapHillWeatherStrength(UnwrapSupplies(UnwrapKeeperVitals(envelope))));
         if (ValidatePropulsionHeader(envelope)) return;
         if (ValidateOffshoreHeader(envelope)) return;
         if (envelope.SchemaVersion == BoatEquipmentSchemaVersion || IsLegacyEquipment(envelope))
@@ -620,7 +637,7 @@ public sealed class VoyageStorage
     private static byte[] ReadBounded(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        var bytes = new byte[Math.Min(stream.Length, MaximumOffshoreSaveBytes + 1)];
+        var bytes = new byte[Math.Min(stream.Length, MaximumKeeperSaveBytes + 1)];
         stream.ReadExactly(bytes);
         return bytes;
     }
@@ -639,7 +656,7 @@ public sealed class VoyageStorage
             if (!reader.Read()) return false;
             if (legacyKey || schemaKey)
             {
-                int supported = legacyKey ? (int)WriteVersion : SupplySchemaVersion;
+                int supported = legacyKey ? (int)WriteVersion : KeeperVitalsSchemaVersion;
                 if (IsNewerVersion(ref reader, supported, out var number))
                 {
                     version = number;
@@ -670,22 +687,30 @@ public sealed class VoyageStorage
         return true;
     }
 
-    private VoyageLoadResult PrepareCandidate(VoyageSaveSource source, Envelope envelope, int? legacySeed)
+    private VoyageLoadResult PrepareCandidate(VoyageSaveSource source, Envelope envelope, int? legacySeed,
+        VoyageKeeperCheckpoint? checkpoint)
     {
         var migrated = WatchCoastMigration.Restore(envelope.Snapshot, envelope.Version, _chart.HomeBerth);
-        try { VoyageSnapshotValidation.ValidateChart(migrated, _chart); }
+        try
+        {
+            VoyageSnapshotValidation.ValidateChart(migrated, _chart);
+            if (checkpoint != null && !ReferenceEquals(checkpoint.Snapshot, migrated))
+                VoyageSnapshotValidation.ValidateChart(checkpoint.Snapshot, _chart);
+        }
         catch (InvalidDataException error)
         {
             return Result(source, VoyageLoadStatus.InvalidContent, (int)envelope.Version, error.Message);
         }
-        return Result(source, VoyageLoadStatus.Loaded, (int)envelope.Version, "Snapshot is recoverable.", migrated, legacySeed);
+        return Result(source, VoyageLoadStatus.Loaded, (int)envelope.Version, "Snapshot is recoverable.", migrated,
+            legacySeed, checkpoint);
     }
 
     private VoyageLoadResult Result(VoyageSaveSource source, VoyageLoadStatus status, long? version, string detail,
-        VoyageSnapshot? snapshot = null, int? legacySeed = null)
+        VoyageSnapshot? snapshot = null, int? legacySeed = null, VoyageKeeperCheckpoint? checkpoint = null)
     {
         string revision = version is { } number ? $"version {number}" : "version unknown";
-        return new(status, source, version, $"{source} voyage '{PathFor(source)}' ({revision}): {detail}", snapshot, legacySeed);
+        return new(status, source, version, $"{source} voyage '{PathFor(source)}' ({revision}): {detail}", snapshot,
+            legacySeed, checkpoint);
     }
 
     private string PathFor(VoyageSaveSource source) => source == VoyageSaveSource.Primary ? _primaryPath : BackupPath;

@@ -28,6 +28,13 @@ internal sealed class SupplyInventory
         lock (_gate) return _state;
     }
 
+    internal void Restore(VoyageSupplyState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        state.Validate();
+        lock (_gate) _state = state;
+    }
+
     internal SupplyBoxState ReadBox(string sourceId)
     {
         RequireValidSource(sourceId);

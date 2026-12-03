@@ -1,0 +1,45 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/keeper/items/HealthTreatmentItem.cs" id="item"]
+[ext_resource type="Script" path="res://game/keeper/items/HeldItemRigProfile.cs" id="rig"]
+
+[sub_resource type="StandardMaterial3D" id="wrapping"]
+albedo_color = Color(0.79, 0.76, 0.64, 1)
+roughness = 0.92
+
+[sub_resource type="CylinderMesh" id="dressing"]
+material = SubResource("wrapping")
+top_radius = 0.031
+bottom_radius = 0.031
+height = 0.09
+radial_segments = 12
+rings = 0
+
+[sub_resource type="Resource" id="fit"]
+script = ExtResource("rig")
+Grip = 5
+GripRadius = 0.031
+AboveGrip = 0.045
+BelowGrip = 0.045
+CarryOffsetFromEye = Vector3(0.24, -0.22, -0.35)
+
+[node name="FieldDressing" type="Node3D"]
+script = ExtResource("item")
+HealthPoints = 25.0
+ItemLabelKey = &"UI_ITEM_FIELD_DRESSING"
+Profile = SubResource("fit")
+
+[node name="Wrap" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+mesh = SubResource("dressing")
+
+[node name="LeftGrip" type="Marker3D" parent="."]
+
+[node name="RightGrip" type="Marker3D" parent="."]
+rotation = Vector3(0, 0, -1.5707963)
+
+[node name="StowGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.045, 0)
+
+[node name="HookGrip" type="Marker3D" parent="."]
+position = Vector3(0, 0.045, 0)

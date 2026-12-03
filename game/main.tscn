@@ -53,6 +53,11 @@ unique_name_in_owner = true
 theme_type_variation = &"SeaInkTitle"
 text = "暂停巡视"
 
+[node name="KeeperHealth" type="Label" parent="PatrolBreak/Menu/Actions"]
+unique_name_in_owner = true
+visible = false
+mouse_filter = 2
+
 [node name="Resume" type="Button" parent="PatrolBreak/Menu/Actions"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(285, 45)

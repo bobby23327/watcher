@@ -1,3 +1,4 @@
+#nullable enable
 using Godot;
 using System;
 
@@ -16,7 +17,7 @@ internal static class WatchCoastMigration
         if (!moveBoat && !moveWalker) return snapshot;
 
         var boat = moveBoat ? TiedBoat(home, snapshot.Boat.Equipment) : snapshot.Boat;
-        var player = moveWalker ? OnDock(home) : snapshot.Player;
+        var player = moveWalker ? OnDock(home) with { Health = snapshot.Player.Health } : snapshot.Player;
         if (moveBoat && player.Driving)
             player = player with { Position = boat.Position, Velocity = default, Yaw = boat.Yaw };
         return snapshot with { Boat = boat, Player = player,

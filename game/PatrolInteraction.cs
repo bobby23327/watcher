@@ -8,6 +8,7 @@ internal enum PatrolInteractionKind
     PushDoor, Anchor, Tie, TuneBearing, OperateBench,
     TakeBoatHook, ReturnBoatHook, ReadBuoyLocker, ListenRadio, RecordRadio,
     OpenOffshoreCanister, RepairOffshoreHull, PryRustedBox, TakeBoxItem, TakeLooseItem, PunchSaveClock, TakeSupplyDrop,
+    RestAtCot,
 }
 
 internal readonly record struct PatrolFocus(PatrolInteractionKind Kind, ulong TargetId, StringName Action, bool Engaged);
@@ -32,7 +33,7 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
             PatrolInteractionKind.TakeBoatHook or PatrolInteractionKind.ReturnBoatHook or PatrolInteractionKind.ReadBuoyLocker or
             PatrolInteractionKind.ListenRadio or PatrolInteractionKind.RecordRadio or
             PatrolInteractionKind.PryRustedBox or PatrolInteractionKind.TakeBoxItem or PatrolInteractionKind.TakeLooseItem or
-            PatrolInteractionKind.PunchSaveClock or PatrolInteractionKind.TakeSupplyDrop => HasLiveTarget,
+            PatrolInteractionKind.PunchSaveClock or PatrolInteractionKind.TakeSupplyDrop or PatrolInteractionKind.RestAtCot => HasLiveTarget,
         _ => false,
     };
 
@@ -170,6 +171,9 @@ internal sealed class PatrolInteraction : IDisposable
         _use.Focus.Kind is PatrolInteractionKind.RetryPlacement or PatrolInteractionKind.RetryGeometry;
 
     internal bool HandleBoatHookUse(KeeperHand hand, bool pressed) => _voyage?.HandleBoatHookUse(hand, pressed) == true;
+
+    internal void PresentTreatmentResult(bool healed) =>
+        _voyage?.ShowInteractionNotice(UiText.Label(healed ? "UI_TREATMENT_USED" : "UI_TREATMENT_FULL_HEALTH"));
 
     internal void AttachVoyage(VoyageRuntime voyage)
     {

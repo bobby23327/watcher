@@ -156,6 +156,9 @@ metadata/fixture_id = &"coffee"
 position = Vector3(1.12, 0.006, 0.55)
 rotation = Vector3(0, -0.122173, 0)
 
+[node name="RestPoint" type="Marker3D" parent="IronBed"]
+position = Vector3(-0.405, 0.57, 0)
+
 [node name="CoalStove" parent="." instance=ExtResource("m10")]
 position = Vector3(-1.86, 0, -0.61)
 rotation = Vector3(0, 0.314159, 0)
