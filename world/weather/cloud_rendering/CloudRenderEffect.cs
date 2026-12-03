@@ -12,6 +12,9 @@ public partial class CloudRenderEffect : CompositorEffect
         SpatiotemporalBlueNoise,
     }
 
+    [Flags]
+    private enum TransientLight { None = 0, Discharge = 1, WallBeacon = 2 }
+
     // Matches TRACE_* in cloud_camera.gdshaderinc.
     internal enum TraceMode
     {
@@ -261,8 +264,10 @@ public partial class CloudRenderEffect : CompositorEffect
         CloudShaderSource.Copy(values[72..], frame.Beam.Axis);
         CloudShaderSource.Copy(values[76..], frame.Beam.Radiance);
         float wallTravel = current.Weather.Wall.Z - previous.Weather.Wall.Z;
+        var light = frame.Weather.Discharge ? TransientLight.Discharge : TransientLight.None;
+        if (frame.Beam.Active && frame.Weather.Wall.W > 0f) light |= TransientLight.WallBeacon;
         CloudShaderSource.Copy(values[80..], new(wallTravel * current.Weather.Wall.X, wallTravel * current.Weather.Wall.Y,
-            accumulate ? 1f : 0f, frame.Weather.Discharge ? 1f : 0f));
+            accumulate ? 1f : 0f, (float)light));
     }
 
     private static float CloudLightingLimitKm(Vector3 observer, Vector3 lens)

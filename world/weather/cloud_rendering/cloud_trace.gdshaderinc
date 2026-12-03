@@ -26,6 +26,7 @@ void record_rain_end(float distance_km, float opacity) {
 }
 
 bool trace_discharge = false;
+bool trace_wall_beacon = false;
 
 #include "res://world/weather/maritime_sky.gdshaderinc"
 #include "res://world/weather/solar_cloud_projection.gdshaderinc"
@@ -210,6 +211,7 @@ float jitter_sample(ivec2 pixel) {
 
 void trace_cloud(ivec2 pixel, HalfPixelView view, bool discharge, out vec4 color, out vec4 geometry) {
 	trace_discharge = discharge && discharge_published();
+	trace_wall_beacon = discharge && wall_beacon_published();
 	float limit_km = min(view.scene_km, CLOUD_VISIBLE_KM);
 	cloud_jitter = jitter_sample(pixel);
 	vec3 eye = view.origin * WORLD_TO_KM;
@@ -219,7 +221,7 @@ void trace_cloud(ivec2 pixel, HalfPixelView view, bool discharge, out vec4 color
 	if (rain_end_km > 0.0) {
 		// The integration endpoint replaces the front in history. The fresh optical moment
 		// still supplies the point on the lighthouse beam before the rain enters history.
-		if (color.a > VISIBLE_CLOUD_ALPHA && front_km < min(view.scene_km, view_lighting.z)) {
+		if (!wall_history(age) && color.a > VISIBLE_CLOUD_ALPHA && front_km < min(view.scene_km, view_lighting.z)) {
 			vec3 point = view.origin + view.ray * (front_km / WORLD_TO_KM);
 			color.rgb += beacon_radiance.rgb * (2.0 * color.a * beacon_irradiance(point, beacon_lens, beacon_axis, false));
 		}
@@ -359,5 +361,5 @@ void main() {
 	}
 	if (!inside) { return; }
 	store_history(pixel, color, geometry);
-	if (phase_pixel && discharge_published()) { store_discharge(pixel); }
+	if (phase_pixel && transient_light_published()) { store_discharge(pixel); }
 }

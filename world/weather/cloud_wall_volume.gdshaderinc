@@ -665,6 +665,33 @@ vec2 wall_foreground_rain(vec3 eye, vec3 ray, vec2 body, float limit_km) {
 	return wall_rain_hit(eye, ray, wall_halfspace(rain_span, WALL_RAIN_TOP_KM - eye.y, -ray.y));
 }
 
+#ifdef CLOUD_COMPUTE
+vec3 wall_beacon_scatter(vec3 point, vec3 ray, vec3 normal) {
+	const float SHADOW_PATH_KM = 0.24;
+	vec3 to_lamp = beacon_lens.xyz * WORLD_TO_KM - point;
+	float energy = beacon_irradiance(point / WORLD_TO_KM, beacon_lens, beacon_axis, false);
+	if (energy <= 0.0) return vec3(0.0);
+	vec3 source = normalize(to_lamp);
+	float density = 5.0 * wall_flash_depth(point, source * min(SHADOW_PATH_KM, length(to_lamp)));
+	float face = smoothstep(-0.30, 0.75, dot(normal, source));
+	float phase = 0.45 + 0.55 * min(3.0, cloud_hg(dot(ray, source), 0.54));
+	return 3.8 * energy * beacon_radiance.rgb * mix(0.12, 1.15, face) * phase * exp(-density);
+}
+
+vec3 wall_beacon_light(vec3 eye, vec3 ray, WallViewHit hit, vec2 rain, float body_weight, vec3 normal) {
+	if (!trace_wall_beacon) return vec3(0.0);
+	vec3 light = vec3(0.0);
+	if (body_weight > 0.0 && hit.shading_km < view_lighting.z) {
+		light += body_weight * wall_beacon_scatter(eye + ray * hit.shading_km, ray, normal);
+	}
+	if (rain.y > 0.0 && rain.x < view_lighting.z) {
+		vec3 point = (eye + ray * rain.x) / WORLD_TO_KM;
+		light += rain.y * beacon_radiance.rgb * beacon_irradiance(point, beacon_lens, beacon_axis, false);
+	}
+	return light;
+}
+#endif
+
 vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, out float depth_km) {
 	vec2 span = wall_cloud_bounds(eye, ray, limit_km);
 	WallViewHit hit = wall_cloud_hit(eye, ray, span);
@@ -691,8 +718,10 @@ vec4 cloud_wall_layer(vec3 eye, vec3 ray, float limit_km, out float depth_km) {
 	float transmitted;
 	vec4 layer = maritime_fog_layer(vec4(color, opacity), eye, ray, depth_km, fog_depth_scale, transmitted);
 	float visibility = cloud_wall_front.w * wall_distant_visibility(depth_km);
-	if (discharge_active()) {
-		emit_wall_discharge(layer.rgb, wall_discharge_scatter(eye, ray, hit, rain, body_normal) * transmitted, visibility);
-	}
+	vec3 local_light = discharge_active() ? wall_discharge_scatter(eye, ray, hit, rain, body_normal) : vec3(0.0);
+#ifdef CLOUD_COMPUTE
+	local_light += wall_beacon_light(eye, ray, hit, rain, body_weight, body_normal);
+#endif
+	emit_wall_discharge(layer.rgb, local_light * transmitted, visibility);
 	return layer * visibility;
 }

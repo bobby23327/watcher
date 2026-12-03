@@ -6,11 +6,11 @@ layout(std140, set=0, binding=0) uniform CloudCamera {
 	vec4 previous_eye_m;
 	vec4 flow_km; // Deck XZ, convective cell XZ.
 	vec4 temporal; // Checkerboard phase, blue-noise time slice, blue-noise mode, orthographic projection.
-	vec4 view_lighting; // Background energy, sun shafts enabled, cloud beam cutoff km, trace mode.
+	vec4 view_lighting; // Background energy, primary view (sun shafts enabled), cloud beam cutoff km, trace mode.
 	vec4 beacon_lens;
 	vec4 beacon_axis;
 	vec4 beacon_radiance;
-	vec4 history_control; // Cloud wall XZ travel km since the prior view, accumulation enabled, discharge published.
+	vec4 history_control; // Cloud wall XZ travel km, accumulation enabled, transient light flags.
 };
 
 #ifdef CLOUD_MSAA
@@ -28,12 +28,24 @@ const int TRACE_CHECKERBOARD = 0;
 const int TRACE_FULL = 1;
 const int TRACE_PROGRESSIVE = 2;
 
+bool primary_cloud_view() {
+	return view_lighting.y > 0.0;
+}
+
 int trace_mode() {
 	return int(view_lighting.w + 0.5);
 }
 
 bool discharge_published() {
-	return history_control.w > 0.5;
+	return (int(history_control.w) & 1) != 0;
+}
+
+bool wall_beacon_published() {
+	return (int(history_control.w) & 2) != 0;
+}
+
+bool transient_light_published() {
+	return history_control.w > 0.0;
 }
 
 ivec2 scene_size() {
