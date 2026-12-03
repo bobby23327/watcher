@@ -16,23 +16,36 @@ internal sealed class WaterContactAtlas
 
     internal WaterContactAtlas(Node owner)
     {
-        var shader = GD.Load<Shader>("res://world/weather/water_contact_height.gdshader")
-            ?? throw new InvalidOperationException("The water contact height shader is missing.");
-        var material = new ShaderMaterial { Shader = shader };
-        Upper = MakeView(owner, "UpperContact");
-        Lower = MakeView(owner, "LowerContact");
+        var material = new ShaderMaterial { Shader = LoadHeightShader() };
+        Upper = MakeView("UpperContact");
+        Lower = MakeView("LowerContact");
+        owner.AddChild(Upper);
+        owner.AddChild(Lower);
         _top = new(Upper, material, mirrorVertically: false);
         _bottom = new(Lower, material, mirrorVertically: true);
     }
 
-    private static SubViewport MakeView(Node owner, string name)
+    internal static (SubViewport View, Shader Shader) CreateWarmupView(Vector2I size)
     {
-        var view = new SubViewport { Name = name, Disable3D = true, UseHdr2D = true, TransparentBg = true,
-            GuiDisableInput = true,
-            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
-        owner.AddChild(view);
-        return view;
+        var shader = LoadHeightShader();
+        var view = MakeView("WaterContactHeight");
+        view.Size = size;
+        // The atlas uses a triangle array with heights in UV, which has a different Canvas key from a rectangle.
+        var draw = new HeightDraw(view, new ShaderMaterial { Shader = shader }, mirrorVertically: false);
+        draw.Add(Vector2.Zero, Vector3.Zero);
+        draw.Add(Vector2.Zero, new Vector3((float)size.X / TileSide, 0f, 0f));
+        draw.Add(Vector2.Zero, new Vector3(0f, 0f, (float)size.Y / TileSide));
+        draw.QueueRedraw();
+        return (view, shader);
     }
+
+    private static Shader LoadHeightShader() => GD.Load<Shader>("res://world/weather/water_contact_height.gdshader")
+        ?? throw new InvalidOperationException("The water contact height shader is missing.");
+
+    private static SubViewport MakeView(string name) => new() {
+        Name = name, Disable3D = true, UseHdr2D = true, TransparentBg = true,
+        GuiDisableInput = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
+    };
 
     internal void Draw(List<WaterContactCapture.ContactBody> bodies)
     {

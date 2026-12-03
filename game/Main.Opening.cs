@@ -94,13 +94,29 @@ public partial class Main
 
     private async Task DrawOpeningAuxiliaryViews()
     {
+        var uiWarmup = RenderingServer.GetCurrentRenderingDriverName() == "d3d12" ? PrepareOpeningUiWarmup() : null;
         await DrawOpeningAuxiliaryFrame("opening_auxiliary_frame_drawn");
         if (!IsInsideTree()) return;
+        uiWarmup?.QueueFree();
         Station.Ocean.DeferStartupSkyCapture = false;
         await DrawOpeningAuxiliaryFrame("opening_sky_frame_drawn");
         if (!IsInsideTree()) return;
         _submersion.DeferDryStartupCapture = false;
         await DrawOpeningAuxiliaryFrame("opening_waterline_frame_drawn");
+    }
+
+    private Node2D PrepareOpeningUiWarmup()
+    {
+        // Draw with the root viewport's Canvas state under the opaque Backdrop.
+        var warmup = new Node2D { Name = "OpeningUiWarmup", ZIndex = -1 };
+        foreach (var material in new[] { SeaInkAssets.Ink, new ShaderMaterial { Shader = SeaInkAssets.Brass } })
+        {
+            var surface = SeaInkAssets.Surface(material);
+            surface.Size = Vector2.One;
+            warmup.AddChild(surface);
+        }
+        _openingCover.AddChild(warmup);
+        return warmup;
     }
 
     private async Task DrawOpeningAuxiliaryFrame(string phase)

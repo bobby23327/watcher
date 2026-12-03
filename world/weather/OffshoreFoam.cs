@@ -30,10 +30,12 @@ public partial class OffshoreFoam : Node
     {
         _ocean = GetParent<Ocean>();
         _water = (ShaderMaterial)_ocean.MaterialOverride;
-        _transport = GD.Load<Shader>("res://world/weather/offshore_foam_transport.gdshader")
-            ?? throw new InvalidOperationException("The offshore foam transport shader is missing.");
+        _transport = LoadWaveTransport();
         EnsureEnabledTargets();
     }
+
+    internal static Shader LoadWaveTransport() => GD.Load<Shader>("res://world/weather/offshore_foam_transport.gdshader")
+        ?? throw new InvalidOperationException("The offshore foam transport shader is missing.");
 
     internal void ConfigureLevels(OffshoreFoamCoverage coverage, bool contactsEnabled)
     {

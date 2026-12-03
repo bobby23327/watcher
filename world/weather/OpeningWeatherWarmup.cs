@@ -1,21 +1,22 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 internal partial class OpeningWeatherWarmup : Node
 {
     private enum DrawStage { Cover, VoxelGi, Weather, Complete }
     private const string VoxelGiSeedPath = "res://world/lighting/bounce/SummitShoulder.res";
     private static readonly bool TraceRendering = Array.IndexOf(OS.GetCmdlineUserArgs(), "--render-stages") >= 0;
+    private static readonly Vector2I OffshoreWarmupSize = new(2, 2);
 
     private DrawStage _stage;
     private bool _frameDrawn;
     private ulong _queuedAt;
     private VoxelGIData _voxelGiSeed;
     private RegionalGraphicsWarmup _voxelGi;
-    private SubViewport _shoreFoam;
-    private SubViewport _seaSky;
-    // Godot's resource cache is weak. The live sea must still find this shader after the probes are freed.
-    private Shader _skyShader;
+    private SubViewport[] _weatherTargets = [];
+    // The live sea must find the same shader resources after the loading targets are freed.
+    private readonly List<Shader> _weatherShaders = [];
 
     internal bool Complete => _stage == DrawStage.Complete;
 
@@ -25,19 +26,37 @@ internal partial class OpeningWeatherWarmup : Node
             throw new InvalidOperationException($"Missing the opening VoxelGI resource at {VoxelGiSeedPath}.") : null;
         var warmup = new OpeningWeatherWarmup { Name = "OpeningWeatherWarmup", _voxelGiSeed = seed };
         if (prepareWeatherCanvas && DisplayServer.GetName() != "headless") warmup.AddWeatherTargets();
-        if (seed == null && warmup._shoreFoam == null) warmup._stage = DrawStage.Complete;
+        if (seed == null && warmup._weatherTargets.Length == 0) warmup._stage = DrawStage.Complete;
         return warmup;
     }
 
     private void AddWeatherTargets()
     {
         var foam = FoamTransport.TransportShader ?? throw new InvalidOperationException("The shore foam transport shader is missing.");
-        _skyShader = SeaSkyCapturePass.LoadShader();
-        _shoreFoam = FoamTransport.CreateField(FoamTransport.FieldSize, foam, out _);
-        _shoreFoam.Name = "ShoreFoam";
-        _seaSky = SeaSkyReflection.CreateRawView("SeaSky", new ShaderMaterial { Shader = _skyShader }, out _);
-        AddChild(_shoreFoam);
-        AddChild(_seaSky);
+        var sky = SeaSkyCapturePass.LoadShader();
+        var wave = OffshoreFoam.LoadWaveTransport();
+        var band = OffshoreFoam.LoadBandTransport();
+        var film = OffshoreFoam.LoadContactTransport();
+        var contact = WaterContactAtlas.CreateWarmupView(OffshoreWarmupSize);
+        _weatherShaders.AddRange([sky, wave, band, film, contact.Shader]);
+        _weatherTargets = [
+            FoamField("ShoreFoam", FoamTransport.FieldSize, foam),
+            SeaSkyReflection.CreateRawView("SeaSky", new ShaderMaterial { Shader = sky }, out _),
+            contact.View,
+            FoamField("FarWave", OffshoreWarmupSize, wave, "offshore_foam_domain"),
+            FoamField("BandFilms", OffshoreWarmupSize, band, "band_domain"),
+            FoamField("ContactFilm", OffshoreWarmupSize, film)
+        ];
+        foreach (var target in _weatherTargets) AddChild(target);
+    }
+
+    private static SubViewport FoamField(string name, Vector2I size, Shader shader, string domain = null)
+    {
+        var field = FoamTransport.CreateField(size, shader, out var material);
+        // These shaders reconstruct a position by dividing by the domain's inverse width.
+        if (domain != null) material.SetShaderParameter(domain, new Vector4(0f, 0f, 1f, 0f));
+        field.Name = name;
+        return field;
     }
 
     public override void _Ready()
@@ -72,12 +91,11 @@ internal partial class OpeningWeatherWarmup : Node
     private void BeginWeather()
     {
         if (_voxelGi != null) FinishVoxelGi();
-        if (_shoreFoam == null) { Finish(); return; }
+        if (_weatherTargets.Length == 0) { Finish(); return; }
         // The stock Canvas renderer also needs a draw while the patrol loads on its worker.
         _stage = DrawStage.Weather;
         if (TraceRendering) _queuedAt = Time.GetTicksUsec();
-        _shoreFoam.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-        _seaSky.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        foreach (var target in _weatherTargets) target.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 
     private void FinishVoxelGi()
@@ -90,8 +108,8 @@ internal partial class OpeningWeatherWarmup : Node
 
     private void FinishWeather()
     {
-        _shoreFoam.QueueFree();
-        _seaSky.QueueFree();
+        foreach (var target in _weatherTargets) target.QueueFree();
+        _weatherTargets = [];
         if (TraceRendering)
             GD.Print($"Opening weather Canvas start_us={_queuedAt} duration_us={Time.GetTicksUsec() - _queuedAt}");
         Finish();

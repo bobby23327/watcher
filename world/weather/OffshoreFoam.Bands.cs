@@ -20,12 +20,10 @@ public partial class OffshoreFoam
         _water.SetShaderParameter(BandHistory, _bands.Texture);
     }
 
-    private HistoryTargets CreateBandTargets()
-    {
-        var shader = GD.Load<Shader>("res://world/weather/offshore_band_transport.gdshader")
-            ?? throw new InvalidOperationException("The band film transport shader is missing.");
-        return new HistoryTargets(this, shader, "BandFilms", BandSide);
-    }
+    private HistoryTargets CreateBandTargets() => new(this, LoadBandTransport(), "BandFilms", BandSide);
+
+    internal static Shader LoadBandTransport() => GD.Load<Shader>("res://world/weather/offshore_band_transport.gdshader")
+        ?? throw new InvalidOperationException("The band film transport shader is missing.");
 
     private void ClearNear()
     {

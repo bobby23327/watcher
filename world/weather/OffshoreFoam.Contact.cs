@@ -38,12 +38,10 @@ public partial class OffshoreFoam
         _water.SetShaderParameter(ContactHistory, _contactHistory);
     }
 
-    private HistoryTargets CreateContactTargets()
-    {
-        var shader = GD.Load<Shader>("res://world/weather/offshore_contact_transport.gdshader")
-            ?? throw new InvalidOperationException("The contact film transport shader is missing.");
-        return new HistoryTargets(this, shader, "ContactFilm");
-    }
+    private HistoryTargets CreateContactTargets() => new(this, LoadContactTransport(), "ContactFilm");
+
+    internal static Shader LoadContactTransport() => GD.Load<Shader>("res://world/weather/offshore_contact_transport.gdshader")
+        ?? throw new InvalidOperationException("The contact film transport shader is missing.");
 
     private void ClearContactFilm()
     {
