@@ -25,10 +25,11 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         VerifyOffshoreSwellTarget();
         VerifyMaximumWindSea();
         var landfall = LoadProcess("storm_landfall");
+        var offshore = LoadProcess("storm_offshore");
         VerifyLocalReplay(landfall);
         VerifyFormalWeatherResume(landfall);
         VerifyGlobalCover();
-        VerifyTracks(landfall, LoadProcess("storm_offshore"));
+        VerifyTracks(landfall, offshore);
         VerifyLocalInfluence();
         VerifyStageEffect();
         VerifyRejectedTransition();
@@ -44,6 +45,11 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         VerifyAtmosphericTakeover();
         VerifyGustCoordinates();
         VerifyOutflowSpeedLimit();
+        VerifyFormalCellLife(landfall, 90f, 150f);
+        VerifyFormalCellLife(offshore, 90f, 150f);
+        VerifyFormalCellLife(LoadProcess("coastal_shower"), 45f, 75f);
+        VerifyMammatusRadius(landfall);
+        VerifyLeasedCellExpiry();
         _weather.ResumeAutomatic();
         Require(_weather.ControlMode == WeatherControlMode.Automatic && _weather.CurrentStage != null,
             "Returning to automatic weather left the scene without a process.");
@@ -57,6 +63,40 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
 
     private static WeatherProcess LoadProcess(string name) =>
         GD.Load<WeatherProcess>($"res://world/weather/processes/{name}.tres");
+
+    private void VerifyFormalCellLife(WeatherProcess process, float formation, float dissipation)
+    {
+        double lifetime = process.Stages.TakeWhile(stage => stage.Cell != WeatherCellKind.None).Sum(stage => stage.DurationSeconds);
+        _weather.PlayProcess(process, ReplaySeed);
+        var start = Cloud;
+        Require(start.Z == 0f, $"{process.DisplayName} starts with an opaque cell.");
+        Advance(formation / 2);
+        var building = Cloud;
+        Require(building.Z is > 0f and < 1f && (building.X != start.X || building.Y != start.Y),
+            "A developing cell must gain opacity and travel.");
+        Advance(formation / 2);
+        Require(Cloud.Z > 0.99f, "The cell did not reach maturity.");
+        Advance(lifetime - formation - dissipation / 2);
+        var departing = Cloud;
+        var evolution = _sky.GetShaderParameter("storm_evolution").AsVector4();
+        Require(departing.Z is > 0f and < 0.8f && evolution.Z < 0.8f, "Rain did not weaken before the cloud dispersed.");
+        Advance(dissipation / 2 - 1);
+        Require(Cloud.Z < 0.01f && (Cloud.X != departing.X || Cloud.Y != departing.Y),
+            "The cell did not continue moving while dissipating.");
+        Advance(1);
+        Require(Cloud.Z == 0f, "A retired cell survived the recovery boundary.");
+    }
+
+    private void VerifyMammatusRadius(WeatherProcess process)
+    {
+        _weather.PlayProcess(process, ReplaySeed);
+        Advance(process.Stages.Take(3).Sum(stage => stage.DurationSeconds));
+        Require(Mathf.IsEqualApprox(FirstPatch.Z, 14f), "The radius snapped on the departure boundary.");
+        Advance(15);
+        Require(FirstPatch.Z is > 11f and < 14f, "The departing footprint did not interpolate.");
+        Advance(32);
+        Require(Mathf.IsEqualApprox(FirstPatch.Z, 11f), "The departing footprint missed its authored radius.");
+    }
 
     private void VerifyOffshoreSwellTarget()
     {

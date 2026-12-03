@@ -34,8 +34,8 @@ internal sealed class MammatusCoverage
     internal const int MaxPatches = 4;
     private const float KilometresPerMetre = 0.001f;
     private const float FrontDistanceScaleKm = 2.8f;
-    private const float FrontExtent = 1.30f;
-    private const float FrontFeather = 0.13f;
+    private const float FrontExtent = 1.44f;
+    private const float FrontFeather = 0.30f;
     private const float FrontRippleAmplitude = 0.12f;
     private static readonly Vector2 FrontRipplePerKm = new(0.83f, 1.24f);
     private static readonly StringName Front = "mammatus_cover";

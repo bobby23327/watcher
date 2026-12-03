@@ -2,11 +2,14 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Watcher.Domain.Weather;
 
 public partial class Weather
 {
     private const double FormalWarmupWindStepSeconds = 1d;
     private const int MaximumFormalWarmupWindSlices = 2048;
+    private const float DefaultMammatusFrontTransitionSeconds = 30f;
+    private const float DefaultMammatusPatchTransitionSeconds = 45f;
     [Export] public Godot.Collections.Array<WeatherProcess> Processes { get; set; } = new();
     [Export] public WeatherPreviewCatalog PreviewCatalog { get; set; }
     public Godot.Collections.Array<WeatherPreview> Previews => PreviewCatalog.Entries;
@@ -29,8 +32,8 @@ public partial class Weather
     private Action<double> _advanceSlice;
     private bool HasProcess => _director?.CurrentProcess != null && ControlMode != WeatherControlMode.PresetPreview;
     private AirConditions _stageAir;
-    private CoverageTransition _stageCover, _localStageCover;
-    private float _patchRadiusMeters;
+    private CoverageTransition _stageCover, _localStageCover, _patchRadius;
+    private float _patchCellVisibility;
     private Vector2 _patchCenterMeters;
     internal bool HasWindInfluences => _influences.HasWind || NaturalWindVaries;
     internal bool HasSpatialAir => CellRain || CloudWallStrength > 0f || NaturalWindVaries || _influences.HasLocalAir;
@@ -199,7 +202,7 @@ public partial class Weather
         _cloudWind.Rebase(-_voyageOrigin * WeatherKilometresPerMetre);
         _lightning = CreateDischarges();
         _clearingCell = default;
-        _stageCover = _localStageCover = default;
+        ResetStageCoverage();
         ApplyWeather(Vector2.Zero);
     }
 
@@ -211,7 +214,7 @@ public partial class Weather
         bool first = _director.StageIndex == 0;
         bool preview = ControlMode == WeatherControlMode.PresetPreview;
         if (first && _restoringFormalProgram) ResetFormalWeatherAppearance();
-        if (preview && first) _stageCover = _localStageCover = default;
+        if (preview && first) ResetStageCoverage();
         _activeStage = stage;
         var cell = CellPreset(stage.Cell);
         _stageAir = stage.Air.Value;
@@ -251,14 +254,31 @@ public partial class Weather
         else _lightning.Reset(_activeStage.OpeningDischarge);
         var process = _director.Program;
         var origin = new Vector2(GlobalPosition.X, GlobalPosition.Z) * 0.001f;
-        _cloudWind.SetCourse(cell, target, origin, process.SpawnDistanceKm, process.CrossTrackKm, _director.PlacementSeed, process.CourseWind);
+        _cloudWind.SetCourse(cell, target, origin, process.SpawnDistanceKm, process.CrossTrackKm,
+            _director.PlacementSeed, process.CourseWind, ControlMode == WeatherControlMode.PresetPreview, StageCellLifetime(process));
+    }
+
+    private double StageCellLifetime(CompiledWeatherProcess process)
+    {
+        var kind = _activeStage.Cell;
+        double lifetime = 0;
+        for (int i = _director.StageIndex; i < process.Stages.Count && process.Stages[i].Cell == kind; i++)
+        {
+            if (i == process.Stages.Count - 1 && process.Schedule.Completion == ProgramCompletion.HoldFinalStage)
+                return double.PositiveInfinity;
+            lifetime += process.Stages[i].Duration;
+        }
+        return lifetime;
     }
 
     private void CaptureClearingCell()
     {
         if (_clearingCell.Z == 0 && _lightning.IsLightingCloud &&
             ActiveCell.Preset is WeatherPreset.Supercell or WeatherPreset.Thundershower)
+        {
             _clearingCell = _air.Clouds.GetShaderParameter("storm_cell").AsVector4();
+            _clearingCellEvolution = ActiveCell.CellEvolution with { Z = 0f };
+        }
     }
 
     private void InvalidateCloudMaps()
@@ -271,39 +291,54 @@ public partial class Weather
     private void UpdateCoverage(float delta)
     {
         var stage = _activeStage;
-        float fadeSeconds = stage is { CoverageTransitionSeconds: > 0 } ? stage.CoverageTransitionSeconds : TransitionSeconds;
         float global = stage?.Mammatus == MammatusScope.Global ? stage.MammatusStrength : 0;
         bool attached = stage?.Mammatus == MammatusScope.Cell;
-        float globalCover = _stageCover.Advance(global, delta, fadeSeconds);
-        float localCover = _localStageCover.Advance(attached ? stage.MammatusStrength : 0, delta, fadeSeconds);
-        if (attached)
-        {
-            _patchCenterMeters = _cloudWind.CenterKm * 1000f;
-            _patchRadiusMeters = stage.MammatusRadiusKm * 1000f;
-        }
+        float authoredSeconds = stage?.CoverageTransitionSeconds ?? 0f;
+        float frontSeconds = authoredSeconds > 0f ? authoredSeconds : DefaultMammatusFrontTransitionSeconds;
+        float patchSeconds = authoredSeconds > 0f ? authoredSeconds : DefaultMammatusPatchTransitionSeconds;
+        float globalCover = _stageCover.Advance(global, delta, frontSeconds);
+        if (attached) UpdateAttachedPatch(stage, delta, patchSeconds);
+        float localCover = _localStageCover.Advance(attached ? stage.MammatusStrength : 0f, delta, patchSeconds) * _patchCellVisibility;
         int count = _influences.GetMammatus(_patches, out float eventCover);
         if (localCover > 0)
-            _patches[count++] = new MammatusPatch(_patchCenterMeters, _patchRadiusMeters, localCover);
+            _patches[count++] = new MammatusPatch(_patchCenterMeters, _patchRadius.Value, localCover);
         bool changed = _coverage.Publish(_air.Clouds, Mathf.Max(eventCover, globalCover), _patches.AsSpan(0, count));
         if (changed && delta == 0) InvalidateCloudMaps();
     }
 
-    private struct CoverageTransition
+    private void UpdateAttachedPatch(CompiledWeatherStage stage, float delta, float seconds)
     {
-        private float _from, _target, _value, _elapsed;
+        float radius = stage.MammatusRadiusKm * 1000f;
+        if (_localStageCover.Value == 0f) _patchRadius = new(radius);
+        _patchRadius.Advance(radius, delta, seconds);
+        _patchCenterMeters = _cloudWind.CenterKm * 1000f;
+        _patchCellVisibility = _cloudWind.CellVisibility;
+    }
+
+    private void ResetStageCoverage()
+    {
+        _stageCover = _localStageCover = _patchRadius = default;
+        _patchCellVisibility = 0f;
+    }
+
+    private struct CoverageTransition(float value)
+    {
+        private float _from = value, _target = value, _elapsed, _duration;
+        internal float Value { get; private set; } = value;
 
         internal float Advance(float target, float seconds, float duration)
         {
             if (target != _target)
             {
-                _from = _value;
+                _from = Value;
                 _target = target;
-                _elapsed = 0;
+                _elapsed = 0f;
+                _duration = duration;
             }
-            if (_value == target) return target;
-            _elapsed = Mathf.Min(duration, _elapsed + seconds);
-            _value = Mathf.Lerp(_from, target, _elapsed / duration);
-            return _value;
+            if (Value == target) return target;
+            _elapsed = Mathf.Min(_duration, _elapsed + seconds);
+            Value = Mathf.Lerp(_from, target, _elapsed / _duration);
+            return Value;
         }
     }
 

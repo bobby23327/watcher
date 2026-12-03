@@ -205,7 +205,7 @@ public partial class VoyageSeaContinuity : AsyncSceneTest
         Root.AddChild(weather);
         weather.Sea.EnableVoyage();
         CheckWallFormation(weather);
-        using var cell = weather.SpawnStormCell(WeatherCellKind.Thundershower, FarSurvey, 80f, 3175);
+        using var cell = weather.SpawnStormCell(WeatherCellKind.Thundershower, FarSurvey, 80f, 3175, StormCellStart.Mature);
         var area = WeatherArea.Circle(HullPoint, 12f, 4f);
         using var influence = weather.AddInfluence(new(area, 60f, rain: RainInfluence.Override(ScriptedRainRate), fadeInSeconds: 0));
         var station = EnginePoint(FarSurvey, 3f);

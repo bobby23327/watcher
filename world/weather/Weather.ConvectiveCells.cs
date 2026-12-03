@@ -2,6 +2,8 @@ using Godot;
 using System;
 using System.Collections.Generic;
 
+public enum StormCellStart { Forming, Mature }
+
 public partial class Weather
 {
     // The process always keeps its own cell in addition to these independently leased systems.
@@ -72,14 +74,17 @@ public partial class Weather
         }
     }
 
-    public IDisposable SpawnStormCell(WeatherCellKind kind, Vector2 centerMeters, double durationSeconds, int seed)
+    public IDisposable SpawnStormCell(WeatherCellKind kind, Vector2 centerMeters, double durationSeconds, int seed,
+        StormCellStart start = StormCellStart.Forming)
     {
         if (!Enum.IsDefined(kind) || kind == WeatherCellKind.None) throw new ArgumentOutOfRangeException(nameof(kind));
         if (!centerMeters.IsFinite()) throw new ArgumentOutOfRangeException(nameof(centerMeters));
         if (!double.IsFinite(durationSeconds) || durationSeconds <= 0) throw new ArgumentOutOfRangeException(nameof(durationSeconds));
+        if (!Enum.IsDefined(start)) throw new ArgumentOutOfRangeException(nameof(start));
         if (_stormEvents.Count == MaxEventStorms) throw new InvalidOperationException($"A station supports {MaxEventStorms} concurrent gameplay storms.");
         var cell = new CloudWind(BackgroundAir);
-        cell.SetCourse(CellPreset(kind), RegionalAir, centerMeters * WeatherKilometresPerMetre, 0, 0, seed);
+        cell.SetCourse(CellPreset(kind), RegionalAir, centerMeters * WeatherKilometresPerMetre, 0, 0, seed,
+            mature: start == StormCellStart.Mature, lifetime: durationSeconds);
         var discharges = CreateDischarges();
         discharges.Reseed(seed);
         var storm = new StormEvent(this, cell, discharges, durationSeconds, checked(++_rainEventId));

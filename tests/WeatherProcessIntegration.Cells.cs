@@ -9,12 +9,29 @@ public partial class WeatherProcessIntegration
         _weather.SetWindOverride(0, 0);
     }
 
+    private void VerifyLeasedCellExpiry()
+    {
+        BeginCalmBackground();
+        using var lease = _weather.SpawnStormCell(WeatherCellKind.Thundershower, Vector2.Zero, 120, 516);
+        Require(Cloud.Z == 0f && _weather.Conditions.RainRate == 0f, "A leased shower skipped formation.");
+        Advance(20);
+        float developing = _weather.Conditions.RainRate;
+        Advance(40);
+        float mature = _weather.Conditions.RainRate;
+        Require(developing > 0 && developing < mature && mature >= 23f, "Leased shower rain did not increase during formation.");
+        Advance(45);
+        Require(Cloud.Z > 0f && _weather.Conditions.RainRate < developing, "Leased rain persisted at full strength until expiry.");
+        Advance(15);
+        Require(_weather.EventStormCount == 0 && Cloud.Z == 0f && _weather.Conditions.RainRate == 0f,
+            "The expired lease still affected atmospheric state.");
+    }
+
     private void VerifyConcurrentStorms()
     {
         BeginCalmBackground();
         Vector2 west = new(-2400, 0), east = -west;
-        using var left = _weather.SpawnStormCell(WeatherCellKind.Thundershower, west, 12, 3161);
-        using var right = _weather.SpawnStormCell(WeatherCellKind.Thundershower, east, 60, 7211);
+        using var left = _weather.SpawnStormCell(WeatherCellKind.Thundershower, west, 12, 3161, StormCellStart.Mature);
+        using var right = _weather.SpawnStormCell(WeatherCellKind.Thundershower, east, 60, 7211, StormCellStart.Mature);
         Require(_weather.EventStormCount == 2 && _sky.GetShaderParameter("storm_neighbor_count").AsInt32() == 1,
             "Both local showers must appear in the sky.");
         Require(_weather.RainRateAt(Vector3.Left * 2400) >= 23 && _weather.RainRateAt(Vector3.Right * 2400) >= 23 &&
@@ -36,8 +53,8 @@ public partial class WeatherProcessIntegration
     private void VerifyOutflowCoupling()
     {
         BeginCalmBackground();
-        using var left = _weather.SpawnStormCell(WeatherCellKind.Thundershower, Vector2.Left * 120, 120, 43);
-        using var right = _weather.SpawnStormCell(WeatherCellKind.Thundershower, Vector2.Right * 120, 120, 112);
+        using var left = _weather.SpawnStormCell(WeatherCellKind.Thundershower, Vector2.Left * 120, 120, 43, StormCellStart.Mature);
+        using var right = _weather.SpawnStormCell(WeatherCellKind.Thundershower, Vector2.Right * 120, 120, 112, StormCellStart.Mature);
         float initial = _weather.RainRateAt(Vector3.Zero);
         for (int i = 0; i < 30; i++) _weather._Process(1);
         float undercut = _weather.RainRateAt(Vector3.Zero);
@@ -51,7 +68,7 @@ public partial class WeatherProcessIntegration
         _weather._Process(_weather.TransitionSeconds);
         var sample = Vector3.Right * 2500;
         var baseline = _weather.WindAt(sample);
-        using var local = _weather.SpawnStormCell(WeatherCellKind.Thundershower, Vector2.Zero, 60, 717);
+        using var local = _weather.SpawnStormCell(WeatherCellKind.Thundershower, Vector2.Zero, 60, 717, StormCellStart.Mature);
         var isolated = _weather.WindAt(sample);
         Require(isolated.Velocity.DistanceTo(baseline.Velocity) > 4f && _weather.SampleAt(sample).Wind == isolated,
             $"An isolated storm should contribute its own outflow, got {isolated.Velocity - baseline.Velocity}.");
@@ -69,7 +86,7 @@ public partial class WeatherProcessIntegration
         _weather._Process(_weather.TransitionSeconds);
         using var west = _weather.SpawnStormCell(WeatherCellKind.Thundershower, Vector2.Left * 11000, 60, 197);
         using var east = _weather.SpawnStormCell(WeatherCellKind.Thundershower, Vector2.Right * 11000, 60, 339);
-        using var local = _weather.SpawnStormCell(WeatherCellKind.Thundershower, Vector2.Zero, 0.25, 831);
+        using var local = _weather.SpawnStormCell(WeatherCellKind.Thundershower, Vector2.Zero, 0.25, 831, StormCellStart.Mature);
         Require(_weather.Conditions.RainRate > 23f, "The short-lived storm must be wet at the island.");
         bool handled = false;
         void EndOtherStorms(AirConditions air)

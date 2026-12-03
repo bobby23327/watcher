@@ -56,19 +56,23 @@ public partial class MammatusCoverageTest : AsyncSceneTest
 
     private async Task VerifyMovingFront(SubViewport view, ShaderMaterial material, MammatusPatch[] patches)
     {
-        _coverage.Publish(material, 0.4f, []);
-        Check(CoverAt(Vector2.Zero) == 0f, "Cloud front reached the island before 40% progress");
+        _coverage.Publish(material, 0.34f, []);
+        Check(CoverAt(Vector2.Zero) == 0f, "The leading edge reached the island too early");
         await VerifyMask(view, [], true);
         _coverage.Publish(material, 0.6f, []);
-        Check(CoverAt(Vector2.Zero) == 1f, "Cloud front has not covered the island at 60% progress");
+        Check(CoverAt(Vector2.Zero) is > 0f and < 1f, "The widened cloud edge should still be crossing the island");
         await VerifyMask(view, [], true);
-        _coverage.Publish(material, 0.5f, patches);
+        _coverage.Publish(material, 0.66f, []);
+        Check(CoverAt(Vector2.Zero) == 1f, "The trailing part of the edge has not covered the island");
+        await VerifyMask(view, [], true);
+        _coverage.Publish(material, 0.5f, []);
         float first = CoverAt(Vector2.Zero);
-        await VerifyMask(view, patches, true);
+        await VerifyMask(view, [], true);
         _driftKm = -_driftKm;
         _cellAxis = -_cellAxis;
         SetCloudWind(material);
         Check(Mathf.Abs(CoverAt(Vector2.Zero) - first) > 0.2f, "Moving the cloud field did not change island cover");
+        _coverage.Publish(material, 0.5f, patches);
         await VerifyMask(view, patches, true);
     }
 
