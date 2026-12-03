@@ -38,10 +38,10 @@ public partial class LunarCycleTest : AsyncSceneTest
         var preview = clock.Daylight.SunDirection;
         clock.ClearDaylightPreview();
         float noon = AltitudeAt(12);
-        Require(noon is > 58 and < 65 && clock.SunDirection().IsEqualApprox(preview),
-            "Solar noon and its preview must share the high daytime arc.");
-        Require(morning is > 25 and < 35 && Mathf.IsEqualApprox(morning, AltitudeAt(15)),
-            "Midmorning and midafternoon must pass between the coastal and overhead light.");
+        Require(Mathf.IsEqualApprox(noon, 35f) && clock.SunDirection().IsEqualApprox(preview),
+            "Solar noon and its preview must share the 35-degree daytime arc.");
+        Require(morning is > 18 and < 20 && Mathf.IsEqualApprox(morning, AltitudeAt(15)),
+            "Midmorning and midafternoon must pass through the lower shoulders of the daytime arc.");
         Require(AltitudeAt(16.95) > 0 && AltitudeAt(17.05) < 0 && clock.SunDirection().X < 0,
             "The sun must set on the western coast near 17:00.");
     }

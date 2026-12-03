@@ -57,6 +57,7 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _Ready()
     {
         Lens = GetNode<Camera3D>("Lens");
+        _onFootLensAttributes = Lens.Attributes;
         _keeper = GetNode<KeeperBody>("Keeper");
         Hands = GetNode<KeeperHands>("Keeper/Hands");
         _hookHint = GetNode<Label>("HookPrompts/Hint");
@@ -181,6 +182,7 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _ExitTree()
     {
         if (_changingMount) return;
+        SetHelmNavigationFocus(false);
         if (IsDebugFlying) ResetDebugFlight();
         CloseChestHooks();
         CloseHelmPanel();

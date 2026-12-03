@@ -28,7 +28,8 @@ public partial class IslandClock : Node
     private LunarCycleMode _moonMode;
     public static readonly float Latitude = Mathf.DegToRad(61.0f);
     public static readonly float AutumnDeclination = Mathf.DegToRad(-8.0f);
-    private static readonly float NoonArcLift = Mathf.DegToRad(40f);
+    private static readonly float NoonAltitude = Mathf.DegToRad(35f);
+    private static readonly float NoonArcLift = NoonAltitude - (Mathf.Pi / 2f - Latitude + AutumnDeclination);
     private static readonly float HorizonHourCosine = -Mathf.Tan(Latitude) * Mathf.Tan(AutumnDeclination);
     [Export(PropertyHint.Range, "0.0,23.99,0.01")]
     public float ArrivalHour { get; set; } = SolarNoon;

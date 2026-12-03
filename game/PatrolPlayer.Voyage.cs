@@ -17,6 +17,8 @@ public partial class PatrolPlayer
     private static readonly float HelmEffortLean = Mathf.DegToRad(1.2f);
     internal static readonly float HelmLookLimit = Mathf.DegToRad(85f);
     private Marker3D _helm;
+    private CameraAttributes _onFootLensAttributes;
+    private CameraAttributesPractical _helmNavigationOptics;
     private Node _onFootParent;
     private bool _changingMount;
     private float _boatLookYaw;
@@ -57,6 +59,7 @@ public partial class PatrolPlayer
         MountUnder(helm);
         _helm = helm;
         _helmBoat = boat;
+        SetHelmNavigationFocus(true);
         _controls.ReleaseHeld();
         SeedHorizon();
         ReleaseHelmGrips();
@@ -71,6 +74,22 @@ public partial class PatrolPlayer
         Lens.Transform = SeatedView();
         Lens.Fov = BaseVerticalFov;
         ResetPhysicsInterpolation();
+    }
+
+    private void SetHelmNavigationFocus(bool navigating)
+    {
+        if (navigating == (_helmNavigationOptics != null)) return;
+        if (!navigating)
+        {
+            Lens.Attributes = _onFootLensAttributes;
+            _helmNavigationOptics = null;
+            return;
+        }
+        var source = _onFootLensAttributes ?? Lens.GetWorld3D().CameraAttributes;
+        if (source is not CameraAttributesPractical { DofBlurFarEnabled: true } focus) return;
+        _helmNavigationOptics = (CameraAttributesPractical)focus.Duplicate();
+        _helmNavigationOptics.DofBlurFarEnabled = false;
+        Lens.Attributes = _helmNavigationOptics;
     }
 
     private void SetHelmLook(Marker3D helm, float yaw, float pitch)
@@ -95,6 +114,7 @@ public partial class PatrolPlayer
     private void LeaveHelm()
     {
         if (_onFootParent == null) return;
+        SetHelmNavigationFocus(false);
         CloseHelmPanel();
         _panelReach = _reachSpeed = 0;
         _panelViewWeight = 0;
@@ -137,6 +157,7 @@ public partial class PatrolPlayer
     private void StepHelm(float delta)
     {
         AdvanceHelmPanel(delta);
+        SetHelmNavigationFocus(!UsingHelmPanel && _panelViewWeight == 0f);
         if (HasControlInput && !UsingHelmPanel) Turn(_controls.LookDelta(delta), _controls.InvertPadY);
         AdvanceHorizon(delta);
         AdvanceHelmEffort(delta);
