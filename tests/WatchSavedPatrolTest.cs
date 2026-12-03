@@ -22,30 +22,19 @@ public partial class WatchSavedPatrolTest : WatchStartupTest
         try
         {
             await OpenFromStartup();
-            await AwaitLanding();
             var home = Game.Voyage.Chart.HomeBerth;
-            Require(Player.GlobalPosition.DistanceTo(home.Land) < 0.6f, "Recovered feet missed the WATCH dock.");
-            Require(Game.Voyage.Boat.Mooring == BoatMooring.Tied &&
-                new Vector2(Game.Voyage.Boat.Position.X, Game.Voyage.Boat.Position.Z).DistanceTo(new(home.Boat.X, home.Boat.Z)) < 0.5f,
-                "The restored workboat missed the new WATCH mooring.");
-            Require(Mathf.Abs((float)Station.Clock.Hour - 9.5f) < 0.1f, "Recovery replaced the saved local time.");
-            Require(Game.Voyage.SaveNow(), "Could not save the recovered F5 patrol.");
-            var saved = new VoyageStorage(SavePath).Load();
-            Require(saved.CoastRevision == VoyageCoastRevision.WindowWatch && saved.Snapshot.LastSafeBerthId == home.Id,
-                "Patrol save did not persist the new WATCH coast.");
-            GD.Print($"F5 resumed a version-one WATCH patrol at {Player.GlobalPosition}; boat at {Game.Voyage.Boat.Position}.");
+            var launchStart = VoyageOpeningPlan.LaunchWaterPosition(home);
+            Require(!Game.Voyage.RestoredSavedLanding && Player.GlobalPosition.DistanceTo(home.Land) < 0.6f,
+                "A retired mooring save did not start a fresh patrol at WATCH.");
+            Require(Game.Voyage.Boat.Mooring == BoatMooring.Anchored &&
+                new Vector2(Game.Voyage.Boat.Position.X, Game.Voyage.Boat.Position.Z).DistanceTo(new(launchStart.X, launchStart.Z)) < 0.65f,
+                "The fresh launch must float at its initial anchor.");
+            Require(File.ReadAllText(ProjectSettings.GlobalizePath(SavePath)) == OriginalWatchSave,
+                "Starting the new patrol changed bytes of the retired save before saving.");
+            GD.Print("F5 started a fresh anchored patrol with a legacy mooring save present.");
         }
         finally { await ClosePatrol(); }
         Quit();
     }
 
-    private async Task AwaitLanding()
-    {
-        for (int tick = 0; tick < Engine.PhysicsTicksPerSecond * 3; tick++)
-        {
-            await ToSignal(this, SignalName.PhysicsFrame);
-            if (Player.IsOnFloor() && Mathf.Abs((float)Station.Clock.Hour - 9.5f) < 0.1f) return;
-        }
-        throw new InvalidDataException($"Saved patrol did not land at its original hour. Feet {Player.GlobalPosition}, hour {Station.Clock.Hour}.");
-    }
 }

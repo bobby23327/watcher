@@ -124,14 +124,13 @@ internal partial class UiPresentationHub : CanvasLayer
     {
         string action = UiText.Label(focus.Kind switch
         {
-            PatrolInteractionKind.Board => "UI_BOARD",
             PatrolInteractionKind.TakeHelm => "UI_HELM",
-            PatrolInteractionKind.StepAshore => "UI_STEP_ASHORE",
+            PatrolInteractionKind.LowerAnchor => "UI_WINDLASS_LOWER",
+            PatrolInteractionKind.RaiseAnchor => "UI_WINDLASS_RAISE",
             PatrolInteractionKind.PushDoor => "UI_PUSH_DOOR",
             PatrolInteractionKind.OperateBench => "UI_OPERATE_BENCH",
             PatrolInteractionKind.TakeBoatHook => "UI_TAKE_BOAT_HOOK",
             PatrolInteractionKind.ReturnBoatHook => "UI_RETURN_BOAT_HOOK",
-            PatrolInteractionKind.ReadBuoyLocker => "UI_READ_BUOY_LOCKER",
             PatrolInteractionKind.OpenOffshoreCanister => "UI_OPEN_OFFSHORE_CANISTER",
             PatrolInteractionKind.RepairOffshoreHull => "UI_REPAIR_OFFSHORE_HULL",
             PatrolInteractionKind.ListenRadio => "UI_LISTEN_RADIO",
@@ -152,8 +151,7 @@ internal partial class UiPresentationHub : CanvasLayer
     {
         PatrolInteractionKind.OperateBench => 1,
         PatrolInteractionKind.PushDoor => 3,
-        PatrolInteractionKind.Board or PatrolInteractionKind.StepAshore or
-            PatrolInteractionKind.TakeBoatHook or PatrolInteractionKind.ReturnBoatHook => 2,
+        PatrolInteractionKind.TakeBoatHook or PatrolInteractionKind.ReturnBoatHook => 2,
         _ => 0,
     };
 

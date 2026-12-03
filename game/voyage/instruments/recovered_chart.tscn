@@ -64,7 +64,7 @@ font = SubResource("Press")
 font_size = 42
 outline_size = 0
 modulate = Color(0.43, 0.16, 0.10, 1)
-text = "KW MOOR"
+text = "KW MARK"
 
 [node name="Coordinates" type="Label3D" parent="."]
 position = Vector3(0.102, 0.034, 0.0009)

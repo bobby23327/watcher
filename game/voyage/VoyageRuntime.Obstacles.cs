@@ -94,8 +94,8 @@ internal sealed partial class VoyageRuntime
         if (IsInstanceValid(_station.Audio) && _station.Audio.IsInsideTree()) _station.Audio.SetRadioInterference(0f);
     }
 
-    private bool SavedHullBlocked(VoyageBoatState boat, Transform3D pose) =>
-        boat.Mooring != VoyageSaveMooring.Tied && _obstacleStreaming.HasPhysicalObstacle(_frame.ChartPoint(Xz(pose.Origin))) &&
+    private bool SavedHullBlocked(Transform3D pose) =>
+        _obstacleStreaming.HasPhysicalObstacle(_frame.ChartPoint(Xz(pose.Origin))) &&
         HullIntersectsObstacles(pose);
 
     private bool HullIntersectsObstacles(Transform3D pose)

@@ -2,6 +2,7 @@
 
 [ext_resource type="PackedScene" path="res://world/harbour/models/station_jetty.gltf" id="jetty"]
 [ext_resource type="Script" path="res://world/voyage/legacy_watch/LegacyLandingBody.cs" id="body"]
+[ext_resource type="Script" path="res://game/locomotion/PatrolLadder.cs" id="climb"]
 
 [ext_resource type="Resource" path="res://world/interaction/wood.tres" id="footfalls"]
 
@@ -26,7 +27,7 @@ height = 0.166
 radius = 0.348
 
 [sub_resource type="BoxShape3D" id="QuayLadder"]
-size = Vector3(0.044, 2.22, 0.54)
+size = Vector3(0.044, 1.98, 0.54)
 
 [node name="WatchStationMooring" type="Node3D"]
 
@@ -61,7 +62,7 @@ Shapes = Array[Shape3D]([
 ShapePoses = Array[Transform3D]([
 	Transform3D(0.139341444, 0.990244389, 0, -0.990244389, 0.139341444, 0, 0, 0, 1, -5.02, 0.7, 34.23),
 	Transform3D(-0.129836068, 0.991535485, 0, -0.991535485, -0.129836068, 0, 0, 0, 1, -5.02, 0.7, 40.74),
-	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.95, 0.58, 38.11),
+	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.95, 0.46, 38.11),
 	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.06, -1.98, 34),
 	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.34, -1.98, 34),
 	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.06, -1.98, 37.5),
@@ -72,6 +73,18 @@ ShapePoses = Array[Transform3D]([
 	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.25, 1.92, 35.25),
 	Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.25, 1.92, 39.75)
 ])
+
+[node name="QuayLadder" type="Node3D" parent="."]
+position = Vector3(-4.57, -1.58, 38.11)
+rotation = Vector3(0, 1.5707963, 0)
+script = ExtResource("climb")
+Height = 3.03
+LowerLanding = 1
+BottomLanding = Vector3(0, 0, 0.24)
+TopLandingOffset = Vector3(0, 0, -0.84)
+RungSpacing = 0.29
+RungStart = 0.87
+EntryReach = 0.9
 
 [node name="BerthLanding" type="Marker3D" parent="."]
 position = Vector3(-6.2, 1.45, 37)

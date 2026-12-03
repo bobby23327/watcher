@@ -28,7 +28,7 @@ public partial class SurveyBoat
     {
         bool permitThrust = pilotActive && !holdPosition && Mooring == BoatMooring.Free && nearby;
         bool preview = pilotActive && nearby && !holdPosition && Mooring != BoatMooring.Free;
-        float steeringSpeed = Mooring == BoatMooring.Tied ? 0f : AheadThroughWaterSpeed;
+        float steeringSpeed = Mooring == BoatMooring.Free ? AheadThroughWaterSpeed : 0f;
         _helmControl.Step(intent, permitThrust, steeringSpeed, delta, preview);
         var drive = new Vector2(_helmControl.Steering, _helmControl.Throttle);
         StepForces(delta, drive, nearby, holdPosition, walker, mechanicalHelm: true);

@@ -56,12 +56,12 @@ internal sealed class KeeperLocomotionAnimation(PatrolPlayer player, KeeperMotio
     private KeeperBaseMotion SelectMode()
     {
         if (player.Piloting) return KeeperBaseMotion.Helm;
+        if (player.CurrentMovement == Move.Climbing) return KeeperBaseMotion.Ladder;
         if (player.CurrentMedium != SurveyWalker.Medium.Land) return KeeperBaseMotion.Water;
         return player.CurrentMovement switch
         {
             Move.Standing or Move.Walking or Move.Sprinting or Move.Crouching => KeeperBaseMotion.Ground,
             Move.Airborne => KeeperBaseMotion.Air,
-            Move.Climbing => KeeperBaseMotion.Ladder,
             _ => throw new InvalidOperationException($"Unexpected land motion {player.CurrentMovement}."),
         };
     }

@@ -51,6 +51,7 @@ public partial class PatrolPlayer : SurveyWalker
     protected override float CurrentEyeHeight => Piloting ? HelmEyeHeight : _ground.EyeLevel;
     internal bool DebugInputBlocked => _debugInput != DebugInput.Available;
     internal bool HasControlInput => _controlsEnabled && !DebugInputBlocked && (!VitalityEnabled || !Vitals.IsDown);
+    internal bool IsClimbing => _climb?.Active == true;
     internal bool InteractionRetryOffered => _interaction?.RetryOffered == true;
 
     public override void _Ready()
@@ -127,7 +128,7 @@ public partial class PatrolPlayer : SurveyWalker
     }
 
     private bool CanAcceptHandInput =>
-        HasControlInput && !PresentingBoatTransfer && (_interaction?.AllowsHandInput ?? true);
+        HasControlInput && !PresentingBoatTransfer && !IsClimbing && (_interaction?.AllowsHandInput ?? true);
 
     internal void CancelInteractions()
     {
@@ -336,22 +337,31 @@ public partial class PatrolPlayer : SurveyWalker
         _ground.SetCrouch(land && !_climb.Active && crouch, delta);
         bool fast = moving && !InspectingHooks && _controls.ReadFast(axes, land) && (!land || !_ground.Crouched);
         _storm?.SamplePhysics(delta);
-        if (Climb(axes, land, delta))
+        if (Climb(axes, delta))
         {
-            CurrentMovement = Movement.Climbing;
+            CurrentMovement = IsClimbing ? Movement.Climbing : MovingState(LocomotionInput.Neutral);
             _view.Reset();
         }
         else AdvanceMotion(MoveInput(axes, fast), delta);
         SampleEye(delta);
     }
 
-    private bool Climb(Vector2 axes, bool land, float delta)
+    private bool Climb(Vector2 axes, float delta)
     {
-        if (!land || _ground.Crouched) return false;
-        bool entering = !_climb.Active;
-        bool climbed = _climb.Advance(-axes.Y, HasControlInput && !PresentingBoatTransfer && _controls.JustPressed("patrol_climb"), delta);
-        if (entering && climbed) ReleaseFloorForClimb();
-        return climbed;
+        bool entering = !IsClimbing;
+        if (entering && _ground.Crouched) return false;
+        bool grip = HasControlInput && !PresentingBoatTransfer && _controls.JustPressed("patrol_climb");
+        if (!_climb.Advance(-axes.Y, grip, delta)) return false;
+        if (entering && IsClimbing)
+        {
+            ReleaseFloorForClimb();
+            _ground.Reset();
+            CancelInteractions();
+        }
+        var previous = CurrentMedium;
+        ObserveClimbWater();
+        ObserveWaterEntry(previous);
+        return true;
     }
 
     private LocomotionInput MoveInput(Vector2 axes, bool fast)

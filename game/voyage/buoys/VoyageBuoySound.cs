@@ -8,7 +8,6 @@ internal sealed class VoyageBuoySamples(AcousticBank bank)
     internal AcousticCue Horn { get; } = bank.Require("buoy.route.horn");
     internal AcousticCue Intake { get; } = bank.Require("buoy.route.intake");
     internal AcousticCue Drum { get; } = bank.Require("buoy.route.drum");
-    internal AcousticCue Chain { get; } = bank.Require("buoy.route.chain");
     internal AcousticCue Rubber { get; } = bank.Require("buoy.route.fender");
 }
 
@@ -24,7 +23,7 @@ internal sealed class VoyageBuoySound
     private readonly bool _playbackEnabled = AcousticPlayback.Enabled;
     private readonly BuoyVoice _primary, _secondary, _contact;
     private bool _sampled;
-    private float _height, _heaveSpeed, _tilt, _clapperAngle, _clapperSpeed, _lastTension;
+    private float _height, _heaveSpeed, _tilt, _clapperAngle, _clapperSpeed;
     private float _nextPrimary, _nextSecondary, _nextContact;
 
     internal VoyageBuoySound(Node3D body, VoyageBuoyKind kind, VoyageBuoySamples bank,
@@ -36,11 +35,11 @@ internal sealed class VoyageBuoySound
         _audio = audio;
         (_primary, _secondary, _contact) = kind switch
         {
-            VoyageBuoyKind.BellLight => (CreateVoice("BellVoice", bank.Bell, 32f), null, null),
+            VoyageBuoyKind.BellLight => (CreateVoice("BellVoice", bank.Bell, 32f), (BuoyVoice)null, (BuoyVoice)null),
             VoyageBuoyKind.WhistleSpar => (CreateVoice("HornVoice", bank.Horn, 42f),
                 CreateVoice("IntakeVoice", bank.Intake, 5f), null),
             VoyageBuoyKind.MooringDrum => (CreateVoice("DrumVoice", bank.Drum, 8f),
-                CreateVoice("ChainVoice", bank.Chain, 7f), CreateVoice("FenderVoice", bank.Rubber, 3f)),
+                null, CreateVoice("FenderVoice", bank.Rubber, 3f)),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
@@ -55,7 +54,7 @@ internal sealed class VoyageBuoySound
         if (_contact != null) _audio.Voices.Stop(_contact.Player);
     }
 
-    internal void Advance(float delta, bool deadCalm, Vector2 wind, Vector3 listener, SurveyBoat boat, float tension, float time)
+    internal void Advance(float delta, bool deadCalm, Vector2 wind, Vector3 listener, SurveyBoat boat, float time)
     {
         float height = _body.GlobalPosition.Y;
         float tilt = _body.GlobalBasis.X.Normalized().Y;
@@ -65,7 +64,7 @@ internal sealed class VoyageBuoySound
             _height = height;
             _tilt = tilt;
             _heaveSpeed = 0f;
-            _clapperAngle = _clapperSpeed = _lastTension = 0f;
+            _clapperAngle = _clapperSpeed = 0f;
             _nextPrimary = _nextSecondary = _nextContact = time;
         }
         float lastSpeed = _heaveSpeed;
@@ -75,11 +74,10 @@ internal sealed class VoyageBuoySound
         {
             case VoyageBuoyKind.BellLight: SwingClapper(tilt, delta, time, windGain); break;
             case VoyageBuoyKind.WhistleSpar: AirPressure(lastSpeed, deadCalm, time, windGain); break;
-            case VoyageBuoyKind.MooringDrum: DrumSounds(lastSpeed, boat, tension, time); break;
+            case VoyageBuoyKind.MooringDrum: DrumSounds(lastSpeed, boat, time); break;
         }
         _height = height;
         _tilt = tilt;
-        _lastTension = tension;
     }
 
     private void SwingClapper(float tilt, float delta, float time, float windGain)
@@ -123,17 +121,12 @@ internal sealed class VoyageBuoySound
         }
     }
 
-    private void DrumSounds(float lastSpeed, SurveyBoat boat, float tension, float time)
+    private void DrumSounds(float lastSpeed, SurveyBoat boat, float time)
     {
         if (lastSpeed > -0.56f && _heaveSpeed <= -0.56f && time >= _nextPrimary)
         {
             Play(_primary, Mathf.Clamp(-_heaveSpeed * 0.57f, 0.2f, 1f), -6f);
             _nextPrimary = time + 0.6f;
-        }
-        if (tension > 0.29f && (tension - _lastTension > 0.025f || _lastTension <= 0.29f) && time >= _nextSecondary)
-        {
-            Play(_secondary, tension, -6f);
-            _nextSecondary = time + 1.18f;
         }
         if (time >= _nextContact && AtFender(boat))
         {

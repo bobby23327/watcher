@@ -13,7 +13,6 @@ internal sealed class OffshorePlacement
     private const float RockSampleStep = 5f;
     private const float RockSiteSpacing = 28f;
     private const int RockSiteLimit = 16;
-    internal const string ChartBuoyId = "watch-kittiwake-mooring";
     private readonly VoyageChart _chart;
     private readonly WorldHydrographyMap _map;
     private Vector2[] _sealSites;
@@ -22,9 +21,6 @@ internal sealed class OffshorePlacement
     {
         _chart = chart;
         _map = chart.Hydrography ?? throw new InvalidDataException("North Reach requires its hydrography map.");
-        foreach (var mark in chart.BuoyLayout.Placements)
-            if (mark.Id == ChartBuoyId && mark.Kind == VoyageBuoyKind.MooringDrum) return;
-        throw new InvalidDataException($"The recovered chart requires a sea mooring named '{ChartBuoyId}'.");
     }
 
     internal IReadOnlyList<Vector2> SealSites => _sealSites ??= FindSealSites();

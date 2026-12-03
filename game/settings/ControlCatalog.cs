@@ -6,7 +6,7 @@ internal enum ControlCommand
 {
     Forward, Back, Left, Right, Fast, Crouch, Climb, Rise, Dive, Interact, Equipment,
     Inspect, SwapHands, StowLeft, StowRight, UseLeft, UseRight,
-    Anchor, Tie, HelmPress, FilterNext, FilterPrevious,
+    HelmPress, FilterNext, FilterPrevious,
 }
 
 [Flags]
@@ -63,7 +63,7 @@ internal static class ControlCatalog
         Direction(ControlCommand.Right, "survey_right", "patrol_pad_digital_right", Key.D),
         Split(ControlCommand.Fast, "survey_fast", "patrol_pad_sprint", Traversal, Key.Shift, JoyButton.LeftStick),
         Shared(ControlCommand.Crouch, "patrol_crouch", ControlContext.OnFoot | ControlContext.Hooks | ControlContext.Telescope, Key.Ctrl, JoyButton.B),
-        Shared(ControlCommand.Climb, "patrol_climb", ControlContext.OnFoot | ControlContext.Hooks | ControlContext.Telescope, Key.F, JoyButton.Y, BindingBehavior.Tap),
+        Shared(ControlCommand.Climb, "patrol_climb", Traversal | ControlContext.Hooks, Key.F, JoyButton.Y, BindingBehavior.Tap),
         Split(ControlCommand.Rise, "survey_rise", "patrol_pad_rise", Traversal | ControlContext.Hooks, Key.Space, JoyButton.A),
         Split(ControlCommand.Dive, "survey_descend", "patrol_pad_dive", ControlContext.Water, Key.Q, JoyButton.B),
         Shared(ControlCommand.Interact, Interact, Working, Key.E, JoyButton.X),
@@ -74,8 +74,6 @@ internal static class ControlCatalog
         Shared(ControlCommand.StowRight, "keeper_stow_right", Working, Key.Key2, JoyButton.DpadRight),
         MouseAction(ControlCommand.UseLeft, UseLeft, Working | ControlContext.Hooks, MouseButton.Left, ControlBinding.Trigger(JoyAxis.TriggerLeft)),
         MouseAction(ControlCommand.UseRight, UseRight, Working | ControlContext.Hooks, MouseButton.Right, ControlBinding.Trigger(JoyAxis.TriggerRight)),
-        Shared(ControlCommand.Anchor, "voyage_anchor", ControlContext.Deck | ControlContext.Driving | ControlContext.Telescope, Key.R, JoyButton.Y, BindingBehavior.Tap),
-        Shared(ControlCommand.Tie, "voyage_tie", ControlContext.Deck | ControlContext.Driving | ControlContext.Telescope, Key.T, JoyButton.RightShoulder, BindingBehavior.Tap),
         MouseAction(ControlCommand.HelmPress, HelmPress, ControlContext.HelmPanel, MouseButton.Left, ControlBinding.Button(JoyButton.A)),
         MouseAction(ControlCommand.FilterNext, FilterNext, ControlContext.Telescope, MouseButton.WheelUp, ControlBinding.Button(JoyButton.DpadUp), BindingBehavior.Tap),
         MouseAction(ControlCommand.FilterPrevious, FilterPrevious, ControlContext.Telescope, MouseButton.WheelDown, ControlBinding.Button(JoyButton.DpadDown), BindingBehavior.Tap),
@@ -95,10 +93,9 @@ internal static class ControlCatalog
     internal static bool CanShare(BindingSlot a, BindingSlot b, ControlBinding binding)
     {
         if (a.Device != b.Device || (a.Action.Context & b.Action.Context) == 0) return true;
-        // The original Y and D-pad-up shortcuts use target priority or the active optical view.
+        // D-pad up belongs to the active optical view while the telescope is raised.
         if (binding != a.Default || binding != b.Default) return false;
         return (a.Action.Command, b.Action.Command) is
-            (ControlCommand.Climb, ControlCommand.Anchor) or (ControlCommand.Anchor, ControlCommand.Climb) or
             (ControlCommand.SwapHands, ControlCommand.FilterNext) or (ControlCommand.FilterNext, ControlCommand.SwapHands);
     }
 

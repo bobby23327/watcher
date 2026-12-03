@@ -11,7 +11,6 @@ internal sealed partial class VoyageBuoyVisuals
     private static readonly Color Steel = new(0.10f, 0.13f, 0.13f);
     private readonly VoyageBuoyPlacement _placement;
     private readonly Node3D _flowVane;
-    private readonly Node3D _lockerLid;
     private readonly Node3D _clapper;
     private readonly VoyageBuoyChain _chain;
     private readonly VoyageBuoyLight _light;
@@ -27,7 +26,6 @@ internal sealed partial class VoyageBuoyVisuals
         _draft = Pick(random, -0.035f, 0.035f) * VoyageBuoyPlacement.ModelScale;
         if (placement.Kind == VoyageBuoyKind.BellLight) _clapper = body.GetNode<Node3D>("Clapper");
         else if (placement.Kind == VoyageBuoyKind.WhistleSpar) _flowVane = body.GetNode<Node3D>("FlowVane");
-        else _lockerLid = body.GetNode<Node3D>("LockerLid");
         ApplyVariation(body, random, assets);
         _light = new VoyageBuoyLight(body, placement, flashOffset, assets.Signal);
         _chain = new VoyageBuoyChain(body);
@@ -62,14 +60,6 @@ internal sealed partial class VoyageBuoyVisuals
     {
         if (_clapper != null) _clapper.Rotation = new(0f, 0f, angle);
     }
-
-    internal void OpenLocker()
-    {
-        if (_lockerLid == null) throw new InvalidOperationException("A mooring buoy must have a hinged locker.");
-        _lockerLid.Rotation = new Vector3(1.22f, 0, 0);
-    }
-
-    internal Vector3 LockerPosition => _lockerLid.GlobalPosition;
 
     private void ApplyVariation(AnimatableBody3D body, Random random, VoyageBuoyAssets assets)
     {

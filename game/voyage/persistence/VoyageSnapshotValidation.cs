@@ -173,6 +173,8 @@ internal static class VoyageSnapshotValidation
         if (boat.Mooring == VoyageSaveMooring.Tied && string.IsNullOrWhiteSpace(boat.TiedBerthId))
             throw new InvalidDataException("A tied boat requires a berth identifier.");
         ValidateBuoyMooring(boat);
+        if (boat.HullCondition is < 0 or > SurveyBoat.MaximumHullCondition)
+            throw new InvalidDataException("The saved hull condition is outside its valid range.");
         if (boat.Propulsion is { } fault && !fault.Resolve().IsValid)
             throw new InvalidDataException("The saved propulsion stage or duration is invalid.");
         if (boat.Motion is { } motion &&
@@ -212,7 +214,8 @@ internal static class VoyageSnapshotValidation
         }
         var mooring = boat.BuoyMooring;
         if (mooring == null || string.IsNullOrWhiteSpace(mooring.LayoutRevision) || string.IsNullOrWhiteSpace(mooring.BuoyId) ||
-            !float.IsFinite(mooring.RopeLength) || mooring.RopeLength is < SurveyBoat.MinimumBuoyRopeLength or > SurveyBoat.MaximumBuoyRopeLength)
+            !float.IsFinite(mooring.RopeLength) ||
+            mooring.RopeLength is < VoyageBuoyMooringState.MinimumRopeLength or > VoyageBuoyMooringState.MaximumRopeLength)
             throw new InvalidDataException("A buoy-moored boat needs a layout revision, buoy identifier and valid rope length.");
         if (boat.Motion == null || boat.TiedBerthId != null || boat.AnchorLength != 0f || boat.AnchorX != 0d || boat.AnchorZ != 0d)
             throw new InvalidDataException("A buoy-moored boat requires hull motion and an exclusive buoy tether.");

@@ -62,7 +62,7 @@ public partial class VoyageStorageRecoveryTest
         {
             Mooring = VoyageSaveMooring.TiedToBuoy,
             AnchorX = 0d, AnchorZ = 0d, AnchorLength = 0f,
-            BuoyMooring = new(layout.Revision, drum.Id, SurveyBoat.MinimumBuoyRopeLength),
+            BuoyMooring = new(layout.Revision, drum.Id, VoyageBuoyMooringState.MinimumRopeLength),
         };
         var moored = snapshot with { Boat = boat };
         CheckJournalEnvelope(moored, VoyageStorage.BuoyMooringSchemaVersion,

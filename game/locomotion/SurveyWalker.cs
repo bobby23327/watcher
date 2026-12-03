@@ -196,12 +196,15 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
 
     protected void ReleaseFloorForClimb()
     {
+        SupportingBody = null;
         ChangeSupport(null);
         _jumpBuffer = 0;
         _groundGrace = 0;
         _placed = true;
         _gait.TryAdvance(false, 0, 0, out _);
     }
+
+    protected void ObserveClimbWater() => _water.Observe(SampleDepth(), LocomotionInput.Neutral, hasFloor: false);
 
     private void Swim(Vector3 direction, bool fast, float verticalInput, float depth, bool grounded, float delta)
     {

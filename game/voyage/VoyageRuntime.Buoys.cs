@@ -21,7 +21,7 @@ internal sealed partial class VoyageRuntime
     {
         if (layout == null || path != VoyageStorage.DefaultPath) return path;
         string revision = obstacleRevision == null ? layout.Revision : $"{layout.Revision}-{obstacleRevision}";
-        return $"user://voyage-{revision}.json";
+        return $"user://voyage-anchor-{revision}.json";
     }
 
     internal void SetBuoysForReplay(bool enabled) => _buoys.SetEnabled(enabled);

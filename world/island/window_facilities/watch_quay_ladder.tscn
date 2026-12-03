@@ -1,0 +1,54 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/locomotion/PatrolLadder.cs" id="climb"]
+[ext_resource type="Material" path="res://game/voyage/boat/fitting_hardware.tres" id="iron"]
+
+[sub_resource type="CylinderMesh" id="IronTube"]
+material = ExtResource("iron")
+top_radius = 0.022
+bottom_radius = 0.022
+height = 1.0
+radial_segments = 10
+rings = 0
+
+[sub_resource type="MultiMesh" id="LadderIronwork"]
+transform_format = 1
+mesh = SubResource("IronTube")
+instance_count = 13
+buffer = PackedFloat32Array(
+	1, 0, 0, -0.25, 0, 2.25, 0, 2.175, 0, 0, 1, -0.38,
+	1, 0, 0, 0.25, 0, 2.25, 0, 2.175, 0, 0, 1, -0.38,
+	0, 0.5, 0, 0, -1, 0, 0, 1.16, 0, 0, 1, -0.38,
+	0, 0.5, 0, 0, -1, 0, 0, 1.45, 0, 0, 1, -0.38,
+	0, 0.5, 0, 0, -1, 0, 0, 1.74, 0, 0, 1, -0.38,
+	0, 0.5, 0, 0, -1, 0, 0, 2.03, 0, 0, 1, -0.38,
+	0, 0.5, 0, 0, -1, 0, 0, 2.32, 0, 0, 1, -0.38,
+	0, 0.5, 0, 0, -1, 0, 0, 2.61, 0, 0, 1, -0.38,
+	0, 0.5, 0, 0, -1, 0, 0, 2.90, 0, 0, 1, -0.38,
+	1, 0, 0, -0.25, 0, 0.1, 0.862, 3.35, 0, -0.17, 0.507, -0.465,
+	1, 0, 0, 0.25, 0, 0.1, 0.862, 3.35, 0, -0.17, 0.507, -0.465,
+	1, 0, 0, -0.25, 0, -0.32, 0.271, 3.24, 0, -0.09, -0.963, -0.595,
+	1, 0, 0, 0.25, 0, -0.32, 0.271, 3.24, 0, -0.09, -0.963, -0.595
+)
+
+[sub_resource type="BoxShape3D" id="LadderCollision"]
+size = Vector3(0.54, 2.03, 0.044)
+
+[node name="QuayLadder" type="Node3D"]
+script = ExtResource("climb")
+Height = 3.08
+LowerLanding = 1
+BottomLanding = Vector3(0, 0, 0.24)
+TopLandingOffset = Vector3(0, 0.048, -0.84)
+RungSpacing = 0.29
+RungStart = 0.87
+EntryReach = 0.9
+
+[node name="Ironwork" type="MultiMeshInstance3D" parent="."]
+multimesh = SubResource("LadderIronwork")
+
+[node name="Mount" type="StaticBody3D" parent="."]
+
+[node name="LadderCollision" type="CollisionShape3D" parent="Mount"]
+position = Vector3(0, 2.065, -0.38)
+shape = SubResource("LadderCollision")

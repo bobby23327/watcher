@@ -1,15 +1,14 @@
 using Godot;
 using System;
 
-internal enum KeeperBoatAction { BoardQuay, BoardLadder, SitAtHelm, LeaveHelm }
+internal enum KeeperBoatAction { SitAtHelm, LeaveHelm }
 
 internal readonly record struct KeeperBoatView(Transform3D Body, Transform3D Eye);
 
 internal struct KeeperBoatTransfer
 {
-    private const float LadderLipClearance = .09f;
-    private const float StepClearance = .085f, LadderStepClearance = .20f;
-    private const float TopRungHeight = .70f, RungPalmSeparation = .25f, RungRadius = .029f;
+    private const float StepClearance = .085f;
+    private const float MinimumSeconds = .72f;
     private const float SeatBraceRadius = .023f;
     private const float StepLength = .44f, TransferSpeed = 1.65f, MaximumSeconds = 2.75f;
     private const int MinimumSteps = 2, MaximumSteps = 12;
@@ -18,50 +17,32 @@ internal struct KeeperBoatTransfer
     private float _split, _duration, _previous, _elapsed;
     private int _steps;
     private uint _placement;
-    private KeeperHandContact? _leftBrace, _rightBrace;
+    private KeeperHandContact _helmBrace;
 
     internal SurveyBoat Boat { get; private set; }
     internal KeeperBoatAction Action { get; private set; }
     internal bool Active => Boat != null;
     internal bool Valid => GodotObject.IsInstanceValid(Boat) && Boat.IsInsideTree() && Boat.PlacementSerial == _placement;
 
-    internal KeeperBoatTransfer(SurveyBoat boat, KeeperBoatAction action, KeeperBoatView start, KeeperBoatView finish, Marker3D ladder)
+    internal KeeperBoatTransfer(SurveyBoat boat, KeeperBoatAction action, KeeperBoatView start, KeeperBoatView finish)
     {
         Boat = boat ?? throw new ArgumentNullException(nameof(boat));
         Action = action;
         _placement = boat.PlacementSerial;
         _start = start;
         _finish = finish;
-        (_via, _split) = Route(boat, action, ladder);
+        _via = boat.HelmAisle.Position;
+        _split = action switch
+        {
+            KeeperBoatAction.SitAtHelm => .64f,
+            KeeperBoatAction.LeaveHelm => .36f,
+            _ => throw new ArgumentOutOfRangeException(nameof(action)),
+        };
         float distance = start.Body.Origin.DistanceTo(_via) + _via.DistanceTo(finish.Body.Origin);
-        _duration = Mathf.Clamp(distance / TransferSpeed, MinimumSeconds(action), MaximumSeconds);
+        _duration = Mathf.Clamp(distance / TransferSpeed, MinimumSeconds, MaximumSeconds);
         _steps = Mathf.Clamp(Mathf.CeilToInt(distance / (StepLength * 2)) * 2, MinimumSteps, MaximumSteps);
-        (_leftBrace, _rightBrace) = GripSupports(boat, action, ladder);
-    }
-
-    private static float MinimumSeconds(KeeperBoatAction action) => action switch
-    {
-        KeeperBoatAction.BoardQuay => .48f,
-        KeeperBoatAction.BoardLadder => .90f,
-        KeeperBoatAction.SitAtHelm or KeeperBoatAction.LeaveHelm => .72f,
-        _ => throw new ArgumentOutOfRangeException(nameof(action)),
-    };
-
-    private static (Vector3 Position, float Split) Route(SurveyBoat boat, KeeperBoatAction action,
-        Marker3D ladder) => action switch
-    {
-        KeeperBoatAction.BoardQuay => (LadderLip(boat, ladder ?? throw new ArgumentNullException(nameof(ladder))), .57f),
-        KeeperBoatAction.BoardLadder => (LadderLip(boat, ladder ?? throw new ArgumentNullException(nameof(ladder))), .53f),
-        KeeperBoatAction.SitAtHelm => (boat.HelmAisle.Position, .64f),
-        KeeperBoatAction.LeaveHelm => (boat.HelmAisle.Position, .36f),
-        _ => throw new ArgumentOutOfRangeException(nameof(action)),
-    };
-
-    private static Vector3 LadderLip(SurveyBoat boat, Marker3D ladder)
-    {
-        var rung = ladder.Position;
-        var rim = boat.DeckProfile.RimAt(rung.Z);
-        return new(rung.X, rim.Y + LadderLipClearance, rung.Z);
+        var palm = KeeperArmSolver.SurfaceBasis(KeeperHand.Left, Vector3.Up, Vector3.Left);
+        _helmBrace = new(new(palm, boat.HelmBrace.Position), KeeperGrip.Palm, SeatBraceRadius, 0f);
     }
 
     internal bool Advance(float delta)
@@ -87,7 +68,6 @@ internal struct KeeperBoatTransfer
         float weight = Window(progress, 0f, .15f, .85f, 1f);
         if (Action == KeeperBoatAction.SitAtHelm) weight *= 1f - PoseBlend(progress);
         else if (Action == KeeperBoatAction.LeaveHelm) weight *= PoseBlend(progress);
-        else if (Action == KeeperBoatAction.BoardLadder) weight *= Mathf.SmoothStep(_split, .80f, progress);
         float cycle = progress * _steps * Mathf.Pi;
         return new(weight * Mathf.Sin(cycle), weight * Mathf.Abs(Mathf.Cos(cycle)));
     }
@@ -133,9 +113,8 @@ internal struct KeeperBoatTransfer
         float swing = step - index;
         var target = Plant(index, standPoint, start, finish);
         float lift = Mathf.Sin(Mathf.Pi * swing);
-        float clearance = Action == KeeperBoatAction.BoardLadder ? LadderStepClearance : StepClearance;
         var sole = planted.InterpolateWith(target, Mathf.SmoothStep(0f, 1f, swing));
-        sole.Origin.Y += clearance * lift * lift;
+        sole.Origin.Y += StepClearance * lift * lift;
         return new(toRig * sole, 0f);
     }
 
@@ -144,7 +123,7 @@ internal struct KeeperBoatTransfer
         if (step < 0) return _start.Body * start.Sole;
         if (step >= _steps - 2) return _finish.Body * finish.Sole;
         var station = BodyAt((step + 1.5f) / _steps);
-        if (Action is KeeperBoatAction.SitAtHelm or KeeperBoatAction.LeaveHelm) station.Origin.Y = _via.Y;
+        station.Origin.Y = _via.Y;
         return station.TranslatedLocal(standPoint);
     }
 
@@ -152,36 +131,10 @@ internal struct KeeperBoatTransfer
     {
         KeeperBoatAction.SitAtHelm => Window(progress, .20f, .49f, .66f, .90f),
         KeeperBoatAction.LeaveHelm => Window(progress, .05f, .28f, .39f, .65f),
-        KeeperBoatAction.BoardQuay => Window(progress, .31f, .48f, .62f, .80f),
-        KeeperBoatAction.BoardLadder => Window(progress, .05f, .24f, .52f, .80f),
         _ => 0f,
     };
 
-    internal KeeperHandContact? Brace(KeeperHand hand) => hand == KeeperHand.Left ? _leftBrace : _rightBrace;
-
-    private static (KeeperHandContact? Left, KeeperHandContact? Right) GripSupports(
-        SurveyBoat boat, KeeperBoatAction action, Marker3D ladder)
-    {
-        return action switch
-        {
-            KeeperBoatAction.BoardQuay or KeeperBoatAction.BoardLadder =>
-                (Rung(KeeperHand.Left, ladder), Rung(KeeperHand.Right, ladder)),
-            KeeperBoatAction.SitAtHelm or KeeperBoatAction.LeaveHelm => (new KeeperHandContact(
-                new(KeeperArmSolver.SurfaceBasis(KeeperHand.Left, Vector3.Up, Vector3.Left), boat.HelmBrace.Position),
-                KeeperGrip.Palm, SeatBraceRadius, 0f), null),
-            _ => throw new ArgumentOutOfRangeException(nameof(action)),
-        };
-    }
-
-    private static KeeperHandContact Rung(KeeperHand hand, Marker3D ladder)
-    {
-        var rung = ladder.Position;
-        float side = Mathf.Sign(rung.X);
-        float handSide = hand == KeeperHand.Left ? -1f : 1f;
-        var palm = KeeperArmSolver.SurfaceBasis(hand, Vector3.Up, -side * Vector3.Right);
-        return new(new(palm, new(rung.X, TopRungHeight, rung.Z + side * handSide * RungPalmSeparation * .5f)),
-            KeeperGrip.Cylinder, RungRadius, 0f);
-    }
+    internal KeeperHandContact? Brace(KeeperHand hand) => hand == KeeperHand.Left ? _helmBrace : null;
 
     private static float Window(float phase, float start, float arrive, float release, float end) =>
         Mathf.SmoothStep(start, arrive, phase) * (1f - Mathf.SmoothStep(release, end, phase));

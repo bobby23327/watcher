@@ -5,9 +5,8 @@ using System.Threading.Tasks;
 internal sealed class StartupInputProbe(SceneTree tree, Main game)
 {
     private const string SideStep = "survey_right";
-    private const string Interact = "patrol_interact";
     private const float StepMeters = 0.1f;
-    private const float DeckTolerance = 0.7f;
+    private const float LadderEntrySubmersion = 0.16f;
     private const float DriveThrottle = 0.9f;
     private const ulong InputTimeoutMs = 60000;
 
@@ -24,17 +23,24 @@ internal sealed class StartupInputProbe(SceneTree tree, Main game)
         }, "Starting footsteps did not move the player along the quay.");
     }
 
-    internal Task<ulong> Board()
+    internal async Task<ulong> Board()
     {
-        var deck = game.Voyage.Boat.DeckExit;
-        bool ReachedDeck() => game.Player.GlobalPosition.DistanceTo(deck.GlobalPosition) < DeckTolerance;
-        if (ReachedDeck()) throw new InvalidOperationException("Boarding must begin on the quay.");
-        return PressUntil(Interact, ReachedDeck, "The interaction input did not board the moored launch.");
+        var boat = game.Voyage.Boat;
+        if (game.Player.Piloting || !game.Player.IsOnFloor() || boat.Mooring != BoatMooring.Anchored)
+            throw new InvalidOperationException("The boarding probe requires the opening quay and anchored launch.");
+        var ladder = boat.GetNode<PatrolLadder>("Deck/PortClimbLadder");
+        VoyagePatrol.PlaceBesideLadder(game, ladder, SurveyWalker.WaterlineAtChest + LadderEntrySubmersion);
+        await WaitFor(() => game.Player.CurrentMedium != SurveyWalker.Medium.Land, "The player did not enter the harbour water.");
+        await VoyagePatrol.ClimbAboard(tree, game, ladder);
+        ulong boardedAt = Time.GetTicksMsec();
+        await ConfirmBoarded();
+        VoyagePatrol.PlaceAtHelmApproach(game);
+        return boardedAt;
     }
 
     internal async Task ConfirmBoarded()
     {
-        await WaitFor(() => !game.Player.PresentingBoatTransfer &&
+        await WaitFor(() => !game.Player.IsClimbing && !game.Player.PresentingBoatTransfer &&
             FootContacts.TryFloor(game.Player, out var floor) && floor.Collider == game.Voyage.Boat,
             "The player must finish the transfer and stand on the original launch.");
     }

@@ -11,8 +11,8 @@ public partial class VoyageRouteReplay
     private const float SeawardHeadingDot = 0.20f;
     private const float BerthAlignment = 22f;
     private const float BerthApproach = 10f;
-    private const float BuoyReplayMooringRadius = 2.9f;
-    private const float BuoyReplayMooringSpeed = 0.72f;
+    private const float BuoyReplayAnchorRadius = 2.9f;
+    private const float BuoyReplayAnchorSpeed = 0.72f;
     private const float LegacyHandoffStartFromGate = 1_024f;
     private const float LegacyHandoffEndFromGate = 400f;
 
@@ -34,16 +34,21 @@ public partial class VoyageRouteReplay
             await ApproachFromOutboard(route, berth);
             return;
         }
+        await RunBakedSailingPassage(route, berth);
+    }
+
+    private async Task RunBakedSailingPassage(VoyageBuoyRoute route, VoyageBerth berth)
+    {
         var homeApproach = WatchPierApproach();
         Report($"Baked route {route.Id}, {route.Centerline.Length} open-water points, buoys enabled {!HasOption("without-buoys")}.");
         await RunLeg("watch_channel_out", homeApproach, HarbourArrival);
         await FollowPoints(route.Id + "_out", route.Centerline, GateArrival);
-        await DockBakedRoute(berth);
+        await AnchorAtRouteEnd(berth);
         if (!HasOption("round-trip")) return;
-        await ReplayTie();
+        Boat.SetAnchor(false);
         await FollowPoints(route.Id + "_return", route.Centerline.Reverse().ToArray(), GateArrival);
         await RunLeg("watch_channel_in", homeApproach, HarbourArrival);
-        await DockBakedRoute(Runtime.Chart.HomeBerth);
+        await AnchorAtRouteEnd(Runtime.Chart.HomeBerth);
     }
 
     private async Task ApproachFromOutboard(VoyageBuoyRoute route, VoyageBerth berth)
@@ -51,7 +56,7 @@ public partial class VoyageRouteReplay
         const float TurningRunIn = 42f;
         PlaceOutboardOfGate(route, TurningRunIn);
         await RunLeg(route.Id + "_gate", route.Centerline[^1], GateArrival);
-        await DockBakedRoute(berth);
+        await AnchorAtRouteEnd(berth);
     }
 
     private async Task RunLegacyHandoff(VoyageBuoyRoute route)
@@ -118,33 +123,42 @@ public partial class VoyageRouteReplay
             await RunLeg($"{label}_{index + 1}", points[index], tolerance);
     }
 
-    private async Task DockBakedRoute(VoyageBerth berth)
+    private async Task AnchorAtRouteEnd(VoyageBerth berth)
     {
         var point = new Vector2(berth.Boat.X, berth.Boat.Z);
         await AlignForBerth(berth, point);
         await ApproachBerthPoint(berth.Id + "_berth_approach", point, BerthApproach);
         StartSampling();
         float elapsed = 0f;
-        while (BoatPoint().DistanceTo(point) > BuoyReplayMooringRadius || Boat.VelocityXZ.Length() > BuoyReplayMooringSpeed)
+        while (BoatPoint().DistanceTo(point) > BuoyReplayAnchorRadius || Boat.VelocityXZ.Length() > BuoyReplayAnchorSpeed)
         {
             if (elapsed > DepartureTimeoutSeconds)
             {
                 PrintLeg(berth.Id + "_berth_stop_timeout", elapsed);
-                throw new TimeoutException($"Cannot dock at {berth.Id} from {BoatPoint()}.");
+                throw new TimeoutException($"Cannot slow to anchor off {berth.Id} from {BoatPoint()}.");
             }
-            var controls = ControlToward(point, BuoyReplayMooringRadius);
-            float distance = BoatPoint().DistanceTo(point);
-            DriveInput(distance <= BuoyReplayMooringRadius ? Vector2.Zero :
-                new Vector2(controls.X, Mathf.Sign(controls.Y) * Mathf.Min(Mathf.Abs(controls.Y), Mathf.Clamp(distance * 0.061f, 0.08f, 0.6f))));
+            DriveInput(AnchorApproachControl(point));
             await NextFrame();
             elapsed += (float)_game.GetProcessDeltaTime();
             RecordFrame();
         }
         if (_frameMs.Count > 0) PrintLeg(berth.Id + "_berth_stop", elapsed);
         DriveInput(Vector2.Zero);
-        await ReplayTie();
-        if (Boat.Mooring != BoatMooring.Tied) throw new InvalidOperationException($"Could not moor at {berth.Id}.");
-        Report($"Baked route moored at {berth.Id}, approach {elapsed:F1} simulated seconds.");
+        VoyagePatrol.LowerAnchorInPlace(Boat);
+        Report($"Baked route anchored off {berth.Id} at {BoatPoint()}, approach {elapsed:F1} simulated seconds.");
+        await ToSignal(_tree, SceneTree.SignalName.PhysicsFrame);
+        await NextFrame();
+    }
+
+    private Vector2 AnchorApproachControl(Vector2 point)
+    {
+        const float LeverRatePerMeter = 0.061f;
+        const float MinimumLeverRate = 0.08f, MaximumLeverRate = 0.6f;
+        float distance = BoatPoint().DistanceTo(point);
+        if (distance <= BuoyReplayAnchorRadius) return new(0f, VoyagePatrol.LeverRate(Boat, 0f));
+        var controls = ControlToward(point, BuoyReplayAnchorRadius);
+        float leverRate = Mathf.Clamp(distance * LeverRatePerMeter, MinimumLeverRate, MaximumLeverRate);
+        return new(controls.X, Mathf.Sign(controls.Y) * Mathf.Min(Mathf.Abs(controls.Y), leverRate));
     }
 
     private async Task AlignForBerth(VoyageBerth berth, Vector2 point)
@@ -159,18 +173,6 @@ public partial class VoyageRouteReplay
 
     private Task ApproachBerthPoint(string label, Vector2 point, float arrival) => BoatPoint().DistanceTo(point) <= arrival
         ? Task.CompletedTask : RunLeg(label, point, arrival, DepartureTimeoutSeconds);
-
-    private async Task ReplayTie()
-    {
-        foreach (bool pressed in new[] { true, false })
-        {
-            using var input = new InputEventAction { Action = "voyage_tie", Pressed = pressed };
-            Input.ParseInputEvent(input);
-            Input.FlushBufferedEvents();
-            await ToSignal(_tree, SceneTree.SignalName.PhysicsFrame);
-            await NextFrame();
-        }
-    }
 
     private async Task RunBuoyProbes()
     {

@@ -73,15 +73,13 @@ internal sealed partial class VoyageRuntime : Node3D
         PrepareWorld(departure, opening);
         PrepareBoat(opening);
         PrepareBuoys(opening);
-        PrepareBuoyMooring();
+        PrepareBoatHook();
         PrepareOffshore(departure.Saved);
         PrepareSupplySources();
         PrepareSaveClock();
         PrepareKeeperRest();
         BindVoyageAudio();
         PrepareInterface();
-        _lastBerth = _chart.HomeBerth;
-        _tiedBerth = _lastBerth.Id;
         _player.ConfigureWater(PlayerWaterHeight);
         _player.AttachVoyage(this);
         OpenSavedVoyage(departure.Saved);
@@ -129,7 +127,12 @@ internal sealed partial class VoyageRuntime : Node3D
         _boat.BindAudio(_station.Audio);
         _boat.Configure(SampleBoatWater, SoundHullDepth, Sea.SampleVoyageHeight, Sea.SampleRenderedHeight);
         PrepareObstacleBoat();
-        _boat.Tie(_chart.HomeBerth.Boat, _chart.HomeBerth.Yaw);
+        var start = _chart.HomeBerth;
+        var afloat = VoyageOpeningPlan.LaunchWaterPosition(start);
+        _boat.Place(afloat, start.Yaw, Vector2.Zero, BoatMooring.Anchored, Xz(afloat), SurveyBoat.ShelteredAnchorSwing);
+        _windlass = _boat.GetNode<AnchorWindlass>("Deck/AnchorWindlass");
+        _windlass.BindAudio(_station.Audio);
+        CancelAnchorHold();
         Sea.BindVoyageHull(_boat);
         PrepareBoatEffects();
     }
@@ -210,7 +213,7 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         PresentIslandHlod((float)seconds);
         PresentBoatEffects((float)seconds);
-        PresentBuoyMooring();
+        PresentBoatHook();
         PresentOffshore((float)seconds);
         PresentObstacleEffects((float)seconds);
     }
@@ -241,10 +244,10 @@ internal sealed partial class VoyageRuntime : Node3D
         FlushSupplySources();
         var block = FindApproachBlock(velocity, delta);
         SetApproachBlock(block);
-        _buoys.Step(delta, _player.Lens.GlobalPosition, _boat, TiedBuoyId, BuoyMooringTension);
+        _buoys.Step(delta, _player.Lens.GlobalPosition, _boat);
         StepOffshore(delta);
         _player.StepInteractions();
-        StepBuoyMooring(delta);
+        StepBoatHook(delta);
         AdvanceBoat(delta, block.IsBlocked && _player.Piloting);
         PresentVoyage(playerGlobal, delta);
     }
@@ -295,7 +298,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _buoys.SetOrigin(_frame.Origin);
         RebaseOffshore(shift);
         RebaseSupplyTimbers(shift);
-        ResetBuoyMooringInterpolation();
+        ResetBoatHookInterpolation();
         _voyageGulls.Rebase(shift);
     }
 
@@ -474,7 +477,7 @@ internal sealed partial class VoyageRuntime : Node3D
         string prompt = "";
         if (HasPatrolInput) prompt = PatrolStatus();
         else if (!_playerActive && _pending != null)
-            prompt = _player.ShowButtonHints ? "正在准备安全泊位…  ·  Esc / Start 返回菜单" : "正在准备安全泊位…  ·  可返回菜单";
+            prompt = _player.ShowButtonHints ? "正在准备 WATCH 起点…  ·  Esc / Start 返回菜单" : "正在准备 WATCH 起点…  ·  可返回菜单";
         if (_noticeTime > 0f && !_player.DebugInputBlocked) prompt = prompt.Length == 0 ? _notice : _notice + "\n" + prompt;
         if (_hint.Text != prompt) _hint.Text = prompt;
     }
@@ -495,8 +498,8 @@ internal sealed partial class VoyageRuntime : Node3D
 
     private string BoatHookGuidance()
     {
-        if (!CarryingBoatHook || _boat.Mooring != BoatMooring.Free) return "";
-        string aim = ControlText.Local("瞄准系泊环", "Aim at the mooring ring");
+        if (!CarryingBoatHook || _flotsam == null) return "";
+        string aim = ControlText.Local("瞄准来物的回收点", "Aim at a salvage point");
         if (!_player.ShowButtonHints) return aim;
         string use = ControlPrompt.For(ControlCatalog.UseLeft, _player.PromptDevice);
         return aim + ControlText.Local($"  ·  按住 {use} 伸出船钩", $"  ·  Hold {use} to extend the boat hook");

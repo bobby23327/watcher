@@ -614,7 +614,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
             AnchorX = 0d, AnchorZ = 0d,
             TiedBerthId = null,
             Motion = new(0.2f, -0.1f, new(0.03f, 0.08f, 0.01f)),
-            BuoyMooring = new(layout.Revision, buoy.Id, SurveyBoat.MinimumBuoyRopeLength),
+            BuoyMooring = new(layout.Revision, buoy.Id, VoyageBuoyMooringState.MinimumRopeLength),
             Equipment = VoyageBoatEquipmentState.Default with { BilgeLiters = 18f, DefrostEnabled = true },
         };
         var environment = _primary.Environment with

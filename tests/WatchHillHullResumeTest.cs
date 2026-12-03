@@ -162,8 +162,10 @@ public partial class WatchHillHullResumeTest : WatchStartupTest
             await ToSignal(this, SignalName.PhysicsFrame);
         }
         Require(Game.Voyage.SaveNow(), "The safe-berth placement did not permit a save.");
-        var tied = Storage.Load().Snapshot.Boat;
-        Require(tied.Mooring == VoyageSaveMooring.Tied && tied.Motion == null && !Player.Piloting,
-            "Safe-berth recovery restored the underway hill motion.");
+        var anchored = Storage.Load().Snapshot.Boat;
+        var start = VoyageOpeningPlan.LaunchWaterPosition(Game.Voyage.Chart.HomeBerth);
+        Require(anchored.Mooring == VoyageSaveMooring.Anchored && !Player.Piloting &&
+            new Vector2((float)anchored.AnchorX, (float)anchored.AnchorZ).DistanceTo(new(start.X, start.Z)) < .01f,
+            "WATCH recovery did not set the launch anchor at the opening position.");
     }
 }

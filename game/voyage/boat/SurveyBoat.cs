@@ -23,11 +23,10 @@ public partial class SurveyBoat : RigidBody3D
     private const float SoundingStrideMeters = 0.08f;
     private const int ClearanceSearchSteps = 5;
     private const string SoundingPointsMeta = "sounding_points";
-    private const float MaximumAnchorDepth = 16f;
-    private const float MinimumAnchorScope = 3f;
-    private const float AnchorScopeRatio = 1.8f;
-    private const float MaximumAnchoringSpeed = 0.7f;
-    private const float AnchorSoundingSpacing = 0.5f;
+    internal const float ShallowShelterDepth = 4f;
+    internal const float ShelteredAnchorSwing = 0.65f;
+    private const float OpenWaterAnchorSwing = 8f;
+    private const float FullScopeDepth = 16f;
     private const float RudderResponse = 16f;
 
     private Func<Vector2, BoatWater> _sample;
@@ -79,7 +78,6 @@ public partial class SurveyBoat : RigidBody3D
         DeckExit = GetNode<Marker3D>("Deck/DeckExit");
         PortLadder = GetNode<Marker3D>("Deck/PortLadder");
         StarboardLadder = GetNode<Marker3D>("Deck/StarboardLadder");
-        MooringCleat = GetNode<Marker3D>("Deck/BowMooringCleat");
         BearingReceiver = GetNode<IslandBearingReceiver>("Deck/IslandBearingReceiver");
         Panel = GetNode<HelmPanel>("Deck/HelmPanel");
         BindDeckDevices();
@@ -258,8 +256,8 @@ public partial class SurveyBoat : RigidBody3D
         float waveResistance = BoatDrive.BowWaveResistance(AheadThroughWaterSpeed, _buoyancy.BowWaveLoad, Mass);
         Vector2 force = drive.Net + windForce - forward * waveResistance;
         Vector2 travel = (velocity + force * (delta / Mass)) * delta;
-        float steering = Mooring == BoatMooring.TiedToBuoy ? 0f :
-            (BoatDrive.YawRate(AheadThroughWaterSpeed, input, _propeller.Grip) - yawRate) * (RudderResponse * _buoyancy.YawInertia);
+        float steering = (BoatDrive.YawRate(AheadThroughWaterSpeed, input, _propeller.Grip) - yawRate) *
+            (RudderResponse * _buoyancy.YawInertia);
         var moments = nearby ? DriveMoments(pose, drive, Vector2.Zero) + heel : Vector3.Zero;
         float retention = Mathf.Max(0f, 1f - AngularDamp * delta);
         float angularResponse = YawResponse(pose.Basis, retention, delta);
@@ -374,43 +372,23 @@ public partial class SurveyBoat : RigidBody3D
 
     public bool TryAnchor()
     {
-        if (Mooring is not (BoatMooring.Free or BoatMooring.Anchored)) return false;
-        if (Mooring == BoatMooring.Anchored)
+        if (Mooring == BoatMooring.Tied) return false;
+        SetAnchor(Mooring != BoatMooring.Anchored);
+        return true;
+    }
+
+    internal void SetAnchor(bool lower)
+    {
+        if (!lower)
         {
             Release();
-            return true;
+            return;
         }
-        if (VelocityXZ.LengthSquared() > MaximumAnchoringSpeed * MaximumAnchoringSpeed) return false;
         var at = Xz(GlobalPosition);
-        float depth = SoundingDepth(at);
-        if (depth < DraftWithClearance || depth > MaximumAnchorDepth) return false;
-        float scope = Mathf.Max(MinimumAnchorScope, depth * AnchorScopeRatio);
-        if (!HasSwingRoom(at, scope)) return false;
-        Mooring = BoatMooring.Anchored;
+        float scope = Mathf.SmoothStep(ShallowShelterDepth, FullScopeDepth, SoundingDepth(at));
         AnchorXZ = at;
-        AnchorLength = scope;
-        return true;
-    }
-
-    private bool HasSwingRoom(Vector2 at, float scope)
-    {
-        // Translation by the chain scope and rotation of the hull can reach this disk in any direction.
-        float reach = scope + _hullSoundingRadius;
-        int rings = Mathf.CeilToInt(reach / AnchorSoundingSpacing);
-        for (int i = rings; i > 0; i--)
-            if (!IsSwingRingClear(at, reach * i / rings)) return false;
-        return true;
-    }
-
-    private bool IsSwingRingClear(Vector2 at, float radius)
-    {
-        int samples = Mathf.CeilToInt(Mathf.Tau * radius / AnchorSoundingSpacing);
-        for (int i = 0; i < samples; i++)
-        {
-            var offset = Vector2.FromAngle(Mathf.Tau * i / samples) * radius;
-            if (SoundingDepth(at + offset) < DraftWithClearance) return false;
-        }
-        return true;
+        AnchorLength = Mathf.Lerp(ShelteredAnchorSwing, OpenWaterAnchorSwing, scope);
+        Mooring = BoatMooring.Anchored;
     }
 
     private float SoundingDepth(Vector2 at)
@@ -429,7 +407,6 @@ public partial class SurveyBoat : RigidBody3D
         Mooring = BoatMooring.Free;
         AnchorXZ = Vector2.Zero;
         AnchorLength = 0f;
-        ClearBuoyTether();
     }
 
     public void Halt()
@@ -448,13 +425,11 @@ public partial class SurveyBoat : RigidBody3D
     {
         if (!pose.IsFinite() || !linear.IsFinite() || !angular.IsFinite() || !anchor.IsFinite())
             throw new ArgumentException("Boat pose and velocity must be finite.");
-        if (!Enum.IsDefined(mooring) || mooring == BoatMooring.TiedToBuoy)
-            throw new ArgumentOutOfRangeException(nameof(mooring), "Place the hull before connecting a buoy tether.");
+        if (!Enum.IsDefined(mooring)) throw new ArgumentOutOfRangeException(nameof(mooring));
         if (!float.IsFinite(anchorLength) || anchorLength < 0f || (mooring == BoatMooring.Anchored && anchorLength == 0f))
             throw new ArgumentOutOfRangeException(nameof(anchorLength));
         if (!IsNodeReady()) throw new InvalidOperationException("Add the boat to the world before placing it.");
         Mooring = mooring;
-        ClearBuoyTether();
         AnchorXZ = mooring == BoatMooring.Free ? Vector2.Zero : anchor;
         AnchorLength = mooring == BoatMooring.Anchored ? anchorLength : 0f;
         SetPositionHold(mooring == BoatMooring.Tied);

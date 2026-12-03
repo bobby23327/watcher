@@ -25,10 +25,9 @@ internal sealed partial class VoyageRuntime
     private HullMotion? _departureMotion;
     private float _loadingSeconds;
     private bool _openingAtDefaultQuay;
-    private VoyageBerth _lastBerth;
-    private string _tiedBerth;
     internal SupplyInventory Supplies { get; private set; }
-    internal bool IsSavePending => _pending != null || _player.PresentingBoatTransfer || _player.Vitals.Health <= 0f;
+    internal bool IsSavePending => _pending != null || _player.PresentingBoatTransfer ||
+        _player.IsClimbing || _player.Vitals.Health <= 0f;
 
     private void PrepareSupplyInventory(VoyageLoadResult saved) =>
         Supplies = new(saved.HasSnapshot ? saved.Snapshot.Supplies : null, saved.LegacySupplySeed);
@@ -164,7 +163,7 @@ internal sealed partial class VoyageRuntime
     private VoyageSnapshot CreateSnapshot(VoyageSupplyState supplies = null)
     {
         var offshore = CaptureOffshore();
-        return new(CapturePlayer(), CaptureBoat(), _lastBerth.Id, CaptureEnvironment(offshore?.WeatherResume),
+        return new(CapturePlayer(), CaptureBoat(), _chart.HomeBerth.Id, CaptureEnvironment(offshore?.WeatherResume),
             VoyageJournalState.Capture(_investigation), offshore, _player.CaptureKeeper(), supplies ?? Supplies.Capture());
     }
 
@@ -190,19 +189,17 @@ internal sealed partial class VoyageRuntime
         var rotation = _boat.GlobalBasis.Orthonormalized().GetEuler();
         var velocity = _boat.LinearVelocity;
         var motion = CaptureHullMotion(rotation);
-        var tether = TiedBuoyId == null ? null : new VoyageBuoyMooringState(_chart.BuoyLayout.Revision, TiedBuoyId, _boat.BuoyRopeLength);
-        var anchor = tether == null ? _frame.ChartPosition(new Vector3(_boat.AnchorXZ.X, 0f, _boat.AnchorXZ.Y)) : default;
+        var anchor = AnchorDown ? _frame.ChartPosition(new Vector3(_boat.AnchorXZ.X, 0f, _boat.AnchorXZ.Y)) : default;
         return new(SavePosition(_boat.GlobalPosition), rotation.Y, new(velocity.X, motion == null ? 0f : velocity.Y, velocity.Z),
-            ToSaveMooring(_boat.Mooring), anchor.X, anchor.Z, _boat.AnchorLength, _tiedBerth, motion, tether, CaptureBoatEquipment(),
-            VoyagePropulsionState.Capture(_boat.HazardFault));
+            AnchorDown ? VoyageSaveMooring.Anchored : VoyageSaveMooring.Free, anchor.X, anchor.Z, _boat.AnchorLength, null,
+            motion, Equipment: CaptureBoatEquipment(), Propulsion: VoyagePropulsionState.Capture(_boat.HazardFault),
+            HullCondition: _boat.HullCondition);
     }
 
     private VoyageHullMotionState CaptureHullMotion(Vector3 rotation)
     {
-        if (_boat.Mooring == BoatMooring.Tied) return null;
         var spin = _boat.AngularVelocity;
-        if (_boat.Mooring != BoatMooring.TiedToBuoy && Mathf.IsZeroApprox(rotation.X) &&
-            Mathf.IsZeroApprox(rotation.Z) && spin.IsZeroApprox() &&
+        if (Mathf.IsZeroApprox(rotation.X) && Mathf.IsZeroApprox(rotation.Z) && spin.IsZeroApprox() &&
             Mathf.IsZeroApprox(_boat.LinearVelocity.Y)) return null;
         return new(rotation.X, rotation.Z, new(spin.X, spin.Y, spin.Z));
     }
@@ -297,11 +294,17 @@ internal sealed partial class VoyageRuntime
 
     private VoyageSnapshot AtSafeBerth(VoyageSnapshot snapshot)
     {
-        var berth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
+        var start = _chart.HomeBerth;
+        var boat = VoyageOpeningPlan.AnchorAtLaunchStart(start) with
+        {
+            Equipment = snapshot.Boat.Equipment,
+            Propulsion = snapshot.Boat.Propulsion,
+            HullCondition = snapshot.Boat.HullCondition,
+        };
         return snapshot with
         {
-            Player = WatchCoastMigration.OnDock(berth) with { Health = snapshot.Player.Health },
-            Boat = WatchCoastMigration.TiedBoat(berth, snapshot.Boat.Equipment),
+            Player = WatchCoastMigration.OnDock(start) with { Health = snapshot.Player.Health },
+            Boat = boat,
         };
     }
 
@@ -349,7 +352,7 @@ internal sealed partial class VoyageRuntime
         var feet = deckFeet is { } deck ? hull * deck.LocalPosition : Local(snapshot.Player.Position);
         bool hasRoom = snapshot.Player.Driving
             || (deckFeet.HasValue ? HasDeckStandingRoom(hull, feet) : _player.HasStandingRoom(feet));
-        if (!hasRoom || SavedHullBlocked(snapshot.Boat, hull))
+        if (!hasRoom || SavedHullBlocked(hull))
         {
             DiscardKeeperRestore();
             HandleBlockedPlacement(placement);
@@ -400,6 +403,8 @@ internal sealed partial class VoyageRuntime
         ReturnBoatHook();
         RestoreBoat(snapshot.Boat, hull);
         RestoreOffshore(snapshot.Offshore);
+        _boat.RestoreOffshoreCondition(snapshot.Boat.HullCondition ?? snapshot.Offshore?.BoatCondition ??
+            SurveyBoat.MaximumHullCondition, snapshot.Offshore?.PropellerFouling ?? 0f);
         RestorePlayer(snapshot.Player, feet, snapshot.Boat.Yaw);
         keeper?.Apply();
         if (placement.Intent != PlacementIntent.Recovery)
@@ -411,8 +416,6 @@ internal sealed partial class VoyageRuntime
 
     private void FinishPlacement(Placement placement)
     {
-        var snapshot = placement.Snapshot;
-        _lastBerth = VoyageSnapshotValidation.RequireBerth(_chart, snapshot.LastSafeBerthId, "safe berth");
         RestoredSavedLanding = placement.Intent == PlacementIntent.Resume;
         // Older saves have no opening state. Keep their settled equipment and voyage at a safe berth.
         _keeperCheckpoint ??= new(AtSafeBerth(CreateSnapshot()));
@@ -477,25 +480,17 @@ internal sealed partial class VoyageRuntime
 
     private void RestoreBoat(VoyageBoatState state, Transform3D hull)
     {
-        _tiedBerth = state.TiedBerthId;
         RestoreBoatEquipment(state.Equipment ?? VoyageBoatEquipmentState.Default);
         _boat.RestoreHazardFault(state.Propulsion?.Resolve() ?? default);
-        if (state.Mooring == VoyageSaveMooring.Tied)
-        {
-            _boat.PlaceHull(hull, Vector3.Zero, Vector3.Zero, BoatMooring.Tied, Xz(hull.Origin), 0f);
-            return;
-        }
-        var anchor = new Vector2((float)(state.AnchorX - _frame.Origin.X), (float)(state.AnchorZ - _frame.Origin.Y));
+        bool anchored = state.Mooring == VoyageSaveMooring.Anchored;
+        var anchor = anchored ? new Vector2((float)(state.AnchorX - _frame.Origin.X),
+            (float)(state.AnchorZ - _frame.Origin.Y)) : Vector2.Zero;
         var velocity = state.Velocity;
         var spin = state.Motion?.AngularVelocity ?? default;
         _boat.PlaceHull(hull, new(velocity.X, state.Motion == null ? 0f : velocity.Y, velocity.Z), new(spin.X, spin.Y, spin.Z),
-            FromSaveMooring(state.Mooring), anchor, state.AnchorLength);
-        if (state.BuoyMooring is { } tether)
-        {
-            _buoys.SeekMooring(tether.BuoyId);
-            _boat.TieToBuoy(tether.BuoyId, tether.RopeLength);
-        }
-        else if (state.Motion != null && state.Mooring == VoyageSaveMooring.Free) _boat.RestoreCruisingState();
+            anchored ? BoatMooring.Anchored : BoatMooring.Free, anchor, state.AnchorLength);
+        if (!anchored && state.Motion != null) _boat.RestoreCruisingState();
+        CancelAnchorHold();
     }
 
     private void RestorePlayer(VoyagePlayerState state, Vector3 feet, float savedHullYaw)
@@ -544,20 +539,4 @@ internal sealed partial class VoyageRuntime
     internal Vector3 LocalSalvagePosition(VoyageSavePosition position) => Local(position);
     private static Vector2 Xz(VoyageSavePosition position) => new((float)position.X, (float)position.Z);
 
-    private static VoyageSaveMooring ToSaveMooring(BoatMooring mooring) => mooring switch
-    {
-        BoatMooring.Free => VoyageSaveMooring.Free,
-        BoatMooring.Anchored => VoyageSaveMooring.Anchored,
-        BoatMooring.Tied => VoyageSaveMooring.Tied,
-        BoatMooring.TiedToBuoy => VoyageSaveMooring.TiedToBuoy,
-        _ => throw new ArgumentOutOfRangeException(nameof(mooring)),
-    };
-
-    private static BoatMooring FromSaveMooring(VoyageSaveMooring mooring) => mooring switch
-    {
-        VoyageSaveMooring.Free or VoyageSaveMooring.TiedToBuoy => BoatMooring.Free,
-        VoyageSaveMooring.Anchored => BoatMooring.Anchored,
-        VoyageSaveMooring.Tied => BoatMooring.Tied,
-        _ => throw new ArgumentOutOfRangeException(nameof(mooring)),
-    };
 }

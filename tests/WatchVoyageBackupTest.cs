@@ -205,7 +205,7 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
         await Tap("patrol_interact");
         await AwaitPlacement();
         Require(Player.GlobalPosition.DistanceTo(home.Land) < 0.6f, "The blocked voyage missed the safe berth.");
-        Require(Game.Voyage.Boat.Mooring == BoatMooring.Tied, "The blocked voyage did not restore a tied boat.");
+        Require(Game.Voyage.Boat.Mooring == BoatMooring.Anchored, "The blocked voyage did not restore an anchored boat.");
         RequireBackupClock();
         RequireSavedEnvironment();
     }
@@ -233,7 +233,7 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
     }
 
     private static VoyageSnapshot HomeSnapshot(VoyageBerth berth) =>
-        new(WatchCoastMigration.OnDock(berth), WatchCoastMigration.TiedBoat(berth), berth.Id, BackupEnvironment);
+        new(WatchCoastMigration.OnDock(berth), VoyageOpeningPlan.AnchorAtLaunchStart(berth), berth.Id, BackupEnvironment);
 
     private async Task AwaitPlacement()
     {

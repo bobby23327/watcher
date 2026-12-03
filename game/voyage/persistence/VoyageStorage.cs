@@ -10,6 +10,7 @@ using System.Threading;
 
 public sealed partial class VoyageStorage
 {
+    internal enum BoatFormat { Historical, AnchorOnly }
     public const string DefaultPath = "user://voyage.json";
     private const int MaximumSaveBytes = 64 * 1024;
     private const int MaximumOffshoreSaveBytes = 256 * 1024;
@@ -79,11 +80,12 @@ public sealed partial class VoyageStorage
     private readonly string _directory;
     private readonly string _fileGateName;
     private readonly VoyageChart _chart;
+    private readonly BoatFormat _boatFormat;
     private string BackupPath => _primaryPath + ".bak";
 
     public VoyageStorage(string path = DefaultPath) : this(path, null) { }
 
-    internal VoyageStorage(string path, VoyageChart? chart)
+    internal VoyageStorage(string path, VoyageChart? chart, BoatFormat boatFormat = BoatFormat.Historical)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         _primaryPath = Path.GetFullPath(path.StartsWith("user://", StringComparison.Ordinal)
@@ -96,6 +98,7 @@ public sealed partial class VoyageStorage
         var pathKey = OperatingSystem.IsWindows() ? _primaryPath.ToUpperInvariant() : _primaryPath;
         _fileGateName = "Watcher.Voyage." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(pathKey)));
         _chart = chart ?? VoyageChart.Load();
+        _boatFormat = boatFormat;
     }
 
     public VoyageLoadResult Load()
@@ -116,7 +119,7 @@ public sealed partial class VoyageStorage
     private VoyageKeeperCheckpoint? Save(VoyageSnapshot snapshot, VoyageKeeperCheckpoint? checkpoint, bool punch)
     {
         VoyageSnapshotValidation.ValidateStructure(snapshot);
-        VoyageSnapshotValidation.ValidateChart(snapshot, _chart);
+        ValidateChart(snapshot);
         using var gate = new Mutex(false, _fileGateName);
         EnterFileGate(gate);
         try { return Write(snapshot, checkpoint, punch); }
@@ -690,12 +693,14 @@ public sealed partial class VoyageStorage
     private VoyageLoadResult PrepareCandidate(VoyageSaveSource source, Envelope envelope, int? legacySeed,
         VoyageKeeperCheckpoint? checkpoint)
     {
-        var migrated = WatchCoastMigration.Restore(envelope.Snapshot, envelope.Version, _chart.HomeBerth);
+        var migrated = _boatFormat == BoatFormat.Historical
+            ? WatchCoastMigration.Restore(envelope.Snapshot, envelope.Version, _chart.HomeBerth)
+            : envelope.Snapshot;
         try
         {
-            VoyageSnapshotValidation.ValidateChart(migrated, _chart);
+            ValidateChart(migrated);
             if (checkpoint != null && !ReferenceEquals(checkpoint.Snapshot, migrated))
-                VoyageSnapshotValidation.ValidateChart(checkpoint.Snapshot, _chart);
+                ValidateChart(checkpoint.Snapshot);
         }
         catch (InvalidDataException error)
         {
@@ -703,6 +708,15 @@ public sealed partial class VoyageStorage
         }
         return Result(source, VoyageLoadStatus.Loaded, (int)envelope.Version, "Snapshot is recoverable.", migrated,
             legacySeed, checkpoint);
+    }
+
+    private void ValidateChart(VoyageSnapshot snapshot)
+    {
+        if (_boatFormat == BoatFormat.AnchorOnly &&
+            (snapshot.Boat.Mooring is not (VoyageSaveMooring.Free or VoyageSaveMooring.Anchored) ||
+             snapshot.Boat.TiedBerthId != null))
+            throw new InvalidDataException("The anchor voyage requires a free or anchored boat.");
+        VoyageSnapshotValidation.ValidateChart(snapshot, _chart);
     }
 
     private VoyageLoadResult Result(VoyageSaveSource source, VoyageLoadStatus status, long? version, string detail,

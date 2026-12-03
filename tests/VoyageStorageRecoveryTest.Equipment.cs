@@ -80,7 +80,7 @@ public partial class VoyageStorageRecoveryTest
             Mooring = VoyageSaveMooring.TiedToBuoy, TiedBerthId = null,
             AnchorX = 0d, AnchorZ = 0d, AnchorLength = 0f,
             Motion = new(0.04f, -0.10f, new(0.02f, 0.03f, 0.04f)),
-            BuoyMooring = new(layout.Revision, drum.Id, SurveyBoat.MinimumBuoyRopeLength),
+            BuoyMooring = new(layout.Revision, drum.Id, VoyageBuoyMooringState.MinimumRopeLength),
         };
         var journal = new InvestigationJournal();
         journal.RecordStationSeven(821);

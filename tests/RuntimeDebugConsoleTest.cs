@@ -9,8 +9,6 @@ using System.Threading.Tasks;
 public partial class RuntimeDebugConsoleTest : AsyncSceneTest
 {
     private const string Interact = "patrol_interact";
-    private const string Anchor = "voyage_anchor";
-    private const string Tie = "voyage_tie";
     private const string ManualSaveTime = "13:37";
     private const string ExitSaveTime = "06:42";
     private const string NativeWarning = "Runtime debug console logger test warning";
@@ -684,23 +682,19 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
 
     private async Task CheckHeldInteractions(SurveyBoat boat)
     {
-        SetAction(Tie, true);
         Press(Key.Quoteleft);
         SetAction(Interact, true);
-        SetAction(Anchor, true);
         try
         {
             await Ticks(SampleTicks);
-            Require(Player.Piloting && boat.Mooring == BoatMooring.Tied, "Opening the console allowed a queued helm interaction.");
+            Require(Player.Piloting && boat.Mooring == BoatMooring.Anchored, "Opening the console allowed a queued helm interaction.");
             Press(Key.Escape);
             await Ticks(SampleTicks);
-            Require(Player.Piloting && boat.Mooring == BoatMooring.Tied, "Closing the console applied a held interaction.");
+            Require(Player.Piloting && boat.Mooring == BoatMooring.Anchored, "Closing the console applied a held interaction.");
         }
         finally
         {
             SetAction(Interact, false);
-            SetAction(Anchor, false);
-            SetAction(Tie, false);
         }
     }
 

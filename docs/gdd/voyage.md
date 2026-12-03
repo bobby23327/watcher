@@ -4,7 +4,7 @@
 
 ## 北海区海图
 
-北海区使用 16 × 16 公里海图。首次巡视在 WATCH，默认测向目的地是南方约 1.5 公里的 Kittiwake。玩家也可以切换 `LEGACY`，前往西南约 1.4 公里的旧双岛。驶近海图外缘的最后 40 米时，能量屏障逐渐显现，接触会激起局部涟漪。海图 X 向东、Z 向南，每处岛岸登记呼号、登陆点、泊位、测深和场景资源。[海图资源](../../world/voyage/north_reach.tres) · [海岸定义](../../world/voyage/VoyageCoastDefinition.cs) · [边界](../guides/voyage.md#海图边界)
+北海区使用 16 × 16 公里海图。首次巡视在 WATCH，默认测向目的地是南方约 1.5 公里的 Kittiwake。玩家也可以切换 `LEGACY`，前往西南约 1.4 公里的旧双岛。驶近海图外缘的最后 40 米时，能量屏障逐渐显现，接触会激起局部涟漪。海图 X 向东、Z 向南，每处岛岸登记呼号、登岸点、航道进近点、测深和场景资源。[海图资源](../../world/voyage/north_reach.tres) · [海岸定义](../../world/voyage/VoyageCoastDefinition.cs) · [边界](../guides/voyage.md#海图边界)
 
 | 岸区 | 海上识别 | 上岸后 |
 | --- | --- | --- |
@@ -12,19 +12,19 @@
 | Kittiwake | 北岸码头、沙岸与信号瞭望站。 | 可停靠，从码头或西侧沙岸登陆，沿步道抵达信号站。 |
 | LEGACY | 旧双岛轮廓和原有塔桥组合。 | 可沿玄武岩巡检路登塔、走悬索木桥或至副岛瞭望坪。 |
 
-浮标沿两条以 WATCH 为起点的支线布设。出海口共用琥珀灯，Kittiwake 用绿灯单闪，LEGACY 用红灯双闪。雾钟提供方位参考，气笛立柱提示险边并用尾板示流。每条支线中段有一座轮胎系泊筒。[航标和灯质](../guides/voyage.md#watch-航标网)
+浮标沿两条以 WATCH 为起点的支线布设。出海口共用琥珀灯，Kittiwake 用绿灯单闪，LEGACY 用红灯双闪。雾钟提供方位参考，气笛立柱提示险边并用尾板示流。每条支线中段有一座轮胎浮筒。[航标和灯质](../guides/voyage.md#watch-航标网)
 
-**验收场景**。从 WATCH 按测向仪指针出港，分别航抵两个目的地。靠泊后再切回 WATCH，检查呼号、相对方位、近岸测深及上岸通路。[航线回归](../../tests/VoyagePatrol.cs) · [海图资源回归](../../world/voyage/authoring/VoyageContentTest.cs)
+**验收场景**。从 WATCH 按测向仪指针出港，分别航抵两个目的地。进入岸外水域后再切回 WATCH，检查呼号、相对方位、近岸测深及上岸通路。[航线回归](../../tests/VoyagePatrol.cs) · [海图资源回归](../../world/voyage/authoring/VoyageContentTest.cs)
 
 航线侧面可看见钻井平台和混凝土堡垒。平台提供可从艇上穿过的高处甲板，堡垒背浪侧可低速稳舵。外海还有断桥轴线、静态坝口及倾覆巨轮。礁区提供拱门、潮起潮落的浅脊、仪表干扰和周期喷发。灯质、雾钟和水面预警帮助玩家自主选择驶近、等待、退出或沿原航线继续。[北海区巨构与礁险](../guides/voyage.md#北海区巨构与礁险)
 
 ## 工作艇与驾驶台
 
-`VoyageRuntime` 管理登船、入座、离座、解缆、系缆和锚。玩家可以在甲板走动或入水后从船尾两侧任一舷梯返回。驾驶位的连续油门通过键盘、摇杆或实体拖杆改变，释放输入后保留杆位。转向由玩家操控。仪表模式允许一边驾驶一边操作面板。发动机按钮可熄火或从空挡启动，其他实体设备包括测向、测深、雨刮、除雾、舱底泵、手摇探照灯和拉绳雾笛。[交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [实体设备用法](../guides/voyage.md#驾驶台)
+`VoyageRuntime` 管理实体锚机和舵位。WATCH 开局时工作艇已在水中下锚。守望员沿码头梯下水，从工作艇尾部任一侧舷梯爬上甲板。右舷前甲板的锚机用红灯表示锚已下放，用绿灯表示锚已收回。长按交互键收放锚，船在当前位置停留，保留风浪造成的起伏和回旋。驾驶席仍用交互键入座和离座。[锚机](../../game/voyage/boat/anchor_windlass.tscn) · [操作指南](../guides/voyage.md#玩法与航线概况)
 
-**验收场景**。从岸上分两次操作登船和入座，解缆推进、回中转舵、倒车、下锚、起锚和再系缆。核对仪表期间推进、离座后灯态及落水再登船。[驾驶台回归](../../tests/KeeperDeviceControlsTest.cs) · [船艇回归](../../tests/SurveyBoatTest.cs)
+**验收场景**。从 WATCH 码头下梯到水里，沿舷梯上船，核对锚机短按与长按、灯态和链条。起锚后回中转舵、倒车，低速到任意位置下锚并检查船体仍随浪运动。[正式交互回归](../../tests/WatchPlayerInteractionTest.cs) · [船艇回归](../../tests/SurveyBoatTest.cs)
 
-遇到轮胎筒时，玩家低速靠近，在前甲板实际用挠钩勾住顶环。接合后船首受缆绳约束，仍随浪起伏和有限回转。临时系泊可以存读，回泊仍以最近的岛屿泊位为准。[挠钩系泊回归](../../tests/BuoyMooringTest.cs)
+轮胎浮筒作为近海定位参照。挠钩用于外海打捞。潮位修正水深在 4 米以内时船体免受拍浪磨损，可下锚并在后甲板入口检修。
 
 ## 船体、水线与航行反馈
 
@@ -40,8 +40,8 @@
 
 ## 存档续玩与回泊
 
-WATCH 值班台可用打卡机手动保存并继续巡航，成功时扣除一张卡。暂停菜单或关窗免费保存当前位置并退出。暂停菜单可另行确认返回最近系缆的安全泊位。航程快照记录人船海图位置和运动、设备和系泊状态、天气与时间、调查记录、卡片余额及补给箱进度。续玩保留船体运动，油门从空挡开始。存档读取依次校验主档与备份，适用时迁移旧版 WATCH 海岸落点。主档保存采用同目录原子替换，受保护版本保留原文件。[快照字段](../../game/voyage/persistence/VoyageSnapshot.cs) · [读写和备份](../../game/voyage/persistence/VoyageStorage.cs) · [航程存档规则](../guides/voyage.md#航程存档)
+WATCH 值班台可用打卡机手动保存并继续巡航，成功时扣除一张卡。暂停菜单或关窗免费保存当前位置并退出。暂停菜单可返回 WATCH 开局位置。锚泊航程使用新存档槽，记录人船位置和运动、工作艇锚状态和船况、设备、天气、调查和补给进度。续玩保留船体运动，油门从空挡开始。主档保存采用同目录原子替换，受保护版本保留原文件。[快照字段](../../game/voyage/persistence/VoyageSnapshot.cs) · [读写和备份](../../game/voyage/persistence/VoyageStorage.cs) · [航程存档规则](../guides/voyage.md#航程存档)
 
-恢复须等落点区域碰撞就绪。原落点受阻时尝试安全泊位，同步存档中的环境。安全泊位也受阻时保留待恢复状态。主动回泊可取消，受阻或超时会提示原因并允许从原位置继续或重试。符合条件的外海驾驶档可先恢复操船，远景分批呈现。[落位与回泊](../../game/voyage/VoyageRuntime.Persistence.cs) · [外海续航](../../game/voyage/OffshoreVoyageOpening.cs)
+恢复须等落点区域碰撞就绪。原落点受阻时尝试返回 WATCH 开局位置，同步存档中的环境。该处也受阻时保留待恢复状态。主动返回 WATCH 可取消，受阻或超时可从原位置继续或重试。符合条件的外海驾驶档可先恢复操船，远景分批呈现。[落位与回泊](../../game/voyage/VoyageRuntime.Persistence.cs) · [外海续航](../../game/voyage/OffshoreVoyageOpening.cs)
 
-**验收场景**。分别在岸上、驾驶中和靠泊时存读，覆盖损坏主档、旧岸迁移、阻挡落点、取消回泊和外海续航。[存档回归](../../tests/VoyageStorageRecoveryTest.cs) · [旧岸迁移回归](../../tests/WatchCoastMigrationTest.cs) · [外海续航回归](../../tests/WatchOffshoreResumeTest.cs)
+**验收场景**。分别在岸上、驾驶中和锚泊时存读，覆盖损坏主档、旧岸迁移、阻挡落点、取消回泊和外海续航。[存档回归](../../tests/VoyageStorageRecoveryTest.cs) · [旧岸迁移回归](../../tests/WatchCoastMigrationTest.cs) · [外海续航回归](../../tests/WatchOffshoreResumeTest.cs)

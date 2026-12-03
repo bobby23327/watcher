@@ -36,7 +36,7 @@ internal sealed partial class VoyageRuntime
         best = default;
         if (_flotsam == null) return false;
         Vector3 eye = _player.Lens.GlobalPosition;
-        float distance = RingSearchReach * RingSearchReach;
+        float distance = SalvageHookReach * SalvageHookReach;
         foreach (var item in _flotsam.Items)
         {
             if (item.Kind == FlotsamKind.Kelp || !ResolveOffshoreHook(item.Id, out var candidate)) continue;
@@ -111,7 +111,7 @@ internal sealed partial class VoyageRuntime
     {
         if (_repairParts == RepairCapacity)
         {
-            NotifyPlayer("修补料已满  ·  先在泊位使用船上的材料");
+            NotifyPlayer("修补料已满  ·  可在浅水下锚检修");
             return;
         }
         _flotsam.Collect(id, kind);
@@ -122,13 +122,13 @@ internal sealed partial class VoyageRuntime
 
     private PatrolInteractionChoice OffshoreDeckChoice()
     {
-        if (_flotsam == null) return default;
-        if (_pendingCanister != 0 && _hoistElapsed >= HoistSeconds && Near(_recoveredCanister.GlobalPosition, RecoveredObjectReach))
+        if (_flotsam != null && _pendingCanister != 0 && _hoistElapsed >= HoistSeconds &&
+            Near(_recoveredCanister.GlobalPosition, RecoveredObjectReach))
             return AimAt(Kind.OpenOffshoreCanister, _recoveredCanister, _recoveredCanister.GlobalPosition, "drift-canister");
-        if (_boat.Mooring != BoatMooring.Tied || _boat.HullCondition >= 100) return default;
         var mount = _boat.DeckExit;
         Vector3 at = mount.GlobalPosition + Vector3.Up * 0.5f;
-        if (!Near(at, RecoveredObjectReach)) return default;
+        if (_boat.HullCondition >= SurveyBoat.MaximumHullCondition || !Near(at, RecoveredObjectReach) || !CanRepairHull())
+            return default;
         return AimAt(Kind.RepairOffshoreHull, mount, at, "hull-repair");
     }
 
@@ -145,21 +145,14 @@ internal sealed partial class VoyageRuntime
         NotifyPlayer("挂筒内的手绘补丁已夹到驾驶台海图上");
     }
 
-    private void InspectOffshoreBuoyLocker()
-    {
-        _buoys.OpenLocker(TiedBuoyId);
-        if (_canisterProgress == OffshoreCanisterProgress.Unfound || TiedBuoyId != OffshorePlacement.ChartBuoyId) return;
-        _canisterProgress = OffshoreCanisterProgress.RecordRead;
-        NotifyPlayer("前任值守员的记录  ·  东侧风暴背流会留下漂木。沿灯标回航，靠泊前再核一次测深。");
-        _noticeTime = 8f;
-    }
+    private bool CanRepairHull() => AnchorDown && SoundBoatDepth(Xz(_boat.GlobalPosition)) <= SurveyBoat.ShallowShelterDepth;
 
     private void RepairOffshoreHull()
     {
-        if (_boat.Mooring != BoatMooring.Tied) throw new InvalidOperationException("Hull repairs require an island berth.");
+        if (!CanRepairHull()) throw new InvalidOperationException("Hull repairs require anchoring in shallow water.");
         if (_boat.HullCondition < BasicCondition)
             _boat.RepairOffshoreHull(BasicCondition - _boat.HullCondition);
-        else if (_boat.HullCondition < 100 && _repairParts > 0)
+        else if (_boat.HullCondition < SurveyBoat.MaximumHullCondition && _repairParts > 0)
         {
             _boat.RepairOffshoreHull(RepairPerPart);
             _repairParts--;

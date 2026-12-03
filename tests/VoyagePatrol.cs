@@ -8,7 +8,7 @@ public partial class VoyagePatrol : AsyncSceneTest
     private const string GameScene = "res://game/main.tscn";
     private const string HomeLandingScene = "res://world/voyage/island/watch_berth.tscn";
     private const string Use = "patrol_interact";
-    private const string Tie = "voyage_tie";
+    private const string Climb = "patrol_climb";
     private const string Tune = "voyage_beacon";
     private const string Forward = "survey_forward";
     private const string Port = "survey_left";
@@ -16,11 +16,16 @@ public partial class VoyagePatrol : AsyncSceneTest
     private const string PadForward = "patrol_pad_forward", PadReverse = "patrol_pad_back";
     private const string Starboard = "survey_right";
     private const string Surface = "survey_rise";
-    private const float SpawnClearance = 0.10f;
     private const float OpenWaterPathX = 21f;
     private const float ArrivalTolerance = 0.7f;
-    private const float SwimPlacementDepth = 1.4f;
-    private const float LadderSideClearance = 0.5f;
+    private const float BelowEyeClearance = 0.18f;
+    private const float ClimbLandingTolerance = 0.35f;
+    private const float LegacyAnchorRadius = 14f;
+    private const float LegacyAnchorSpeed = 0.75f;
+    private const float AimSouthOfLegacyApproach = 1.25f;
+    private const int InputDispatchTicks = 2;
+    private const int ClimbBudgetSeconds = 8;
+    private const int LegacyApproachSeconds = 30;
     private const float WheelLockDegrees = 108f;
     private const int WheelSettleTicks = 45;
     private static readonly Vector3 SeatedEyes = Vector3.Up * 1.10f;
@@ -36,16 +41,8 @@ public partial class VoyagePatrol : AsyncSceneTest
         try
         {
             await OpenPatrol();
-            await BoardAtHome();
-            await CheckIslandBearings();
-            await CheckCoastingHelm();
-            await SwimAndReboard();
-            await CheckSavedHelm();
-            await CheckDestination();
-            await CheckLegacyBerth();
-            await ReboardLegacy();
-            await CheckBoundary();
-            GD.Print("Voyage patrol passed boarding, driving, rebasing, swimming, receiver tuning, resume, both destination moorings, and world boundary.");
+            await CheckSailingRoute();
+            GD.Print("Voyage patrol passed driving, rebasing, swim boarding, receiver tuning, anchored arrivals, WATCH recovery, resume, and world boundary.");
             Quit();
         }
         finally
@@ -62,6 +59,19 @@ public partial class VoyagePatrol : AsyncSceneTest
         }
     }
 
+    private async Task CheckSailingRoute()
+    {
+        await DepartHome();
+        await CheckIslandBearings();
+        await CheckCoastingHelm();
+        await SwimAndReboard();
+        await CheckSavedHelm();
+        await CheckDestination();
+        await CheckLegacyBerth();
+        await DepartLegacy();
+        await CheckBoundary();
+    }
+
     private async Task OpenPatrol()
     {
         _game = GD.Load<PackedScene>(GameScene).Instantiate<Main>();
@@ -71,25 +81,27 @@ public partial class VoyagePatrol : AsyncSceneTest
         await Ticks(3);
     }
 
-    private async Task BoardAtHome()
+    private async Task DepartHome()
     {
         var berth = Voyage.Chart.HomeBerth;
         await WaitFor(() => CoastReady(berth), "Home berth did not load.");
         CheckBerthHullClearance(berth);
-        Player.PlaceVoyager(berth.Land + Vector3.Up * SpawnClearance, berth.Yaw, 0f, Vector3.Zero);
-        await Ticks(3);
-        await Tap(Use);
-        Require(Player.GlobalPosition.DistanceTo(Voyage.Boat.DeckExit.GlobalPosition) < ArrivalTolerance, "Boarding missed the deck.");
+        Require(Voyage.Boat.Mooring == BoatMooring.Anchored, "The WATCH opening must start with the anchor lowered.");
+        PlaceAtHelmApproach(_game);
+        await Ticks(InputDispatchTicks);
         Require(!Voyage.Boat.ContinuousCd, "The rising deck must carry the walking player.");
-        await Tap(Use);
-        await WaitFor(() => Player.Piloting, "Second interaction should take the helm after boarding.");
-        await WaitFor(() => !Player.PresentingBoatTransfer, "Taking the helm did not settle.");
+        await EnterHelm();
         Require(Voyage.Boat.ContinuousCd, "Taking the helm must restore continuous hull collision detection.");
         CheckHelmSightline();
         await CheckWheelTravel();
-        await Tap(Tie);
-        Require(Voyage.Boat.Mooring == BoatMooring.Free, "The home mooring did not release.");
+        Voyage.Boat.SetAnchor(false);
         await CruiseFromHome();
+    }
+
+    private async Task EnterHelm()
+    {
+        await Tap(Use);
+        await WaitFor(() => Player.Piloting && !Player.PresentingBoatTransfer, "Helm entry did not settle.");
     }
 
     private async Task CruiseFromHome()
@@ -210,7 +222,7 @@ public partial class VoyagePatrol : AsyncSceneTest
         const float MidPassageZ = 850f;
         var receiver = Voyage.Boat.BearingReceiver;
         var pointer = receiver.GetNode<Node3D>("Housing/BearingPointer");
-        Require(receiver.GetNode<Label3D>("Callsign").Text == "KITTIWAKE", "Departure should tune the destination island.");
+        Require(Callsign == "KITTIWAKE", "Departure should tune the destination island.");
         foreach (float yaw in new[] { -Mathf.Pi / 2f, Mathf.Pi / 2f })
         {
             MoveBoatAtGlobal(0f, MidPassageZ, yaw);
@@ -218,15 +230,21 @@ public partial class VoyagePatrol : AsyncSceneTest
             Require(Mathf.Abs(Mathf.AngleDifference(yaw, pointer.Rotation.Z)) < Mathf.DegToRad(2),
                 "The receiver did not distinguish port and starboard when crossing the island bearing.");
         }
+        await TuneBearing(Voyage.Chart.Coasts[2], pointer);
+        await TuneBearing(Voyage.Chart.Coasts[0], pointer);
+        await TuneBearing(Voyage.Chart.Coasts[1], pointer);
+    }
+
+    private string Callsign => Voyage.Boat.BearingReceiver.GetNode<Label3D>("Callsign").Text;
+
+    private async Task TuneBearing(VoyageCoastDefinition coast, Node3D pointer)
+    {
+        const float BearingToleranceDegrees = 2f;
         await Tap(Tune);
-        Require(receiver.GetNode<Label3D>("Callsign").Text == "LEGACY", "Helm tuning did not find the old twin islands.");
-        var boat = Voyage.Boat.GlobalPosition;
-        var toLegacy = Voyage.Chart.Coasts[2].Center - Voyage.Origin - new Vector2(boat.X, boat.Z);
-        float legacyBearing = BoatDrive.Forward(Voyage.Boat.GlobalRotation.Y).AngleTo(toLegacy);
-        Require(Mathf.Abs(Mathf.AngleDifference(legacyBearing, pointer.Rotation.Z)) < Mathf.DegToRad(2f),
-            "The LEGACY receiver bearing did not point to the charted old twin islands.");
-        await Tap(Tune);
-        Require(receiver.GetNode<Label3D>("Callsign").Text == "KITTIWAKE", "Helm tuning did not wrap to Kittiwake.");
+        Require(Callsign == coast.BeaconCallsign, $"Receiver should tune {coast.BeaconCallsign}, got {Callsign}.");
+        float bearing = BoatDrive.Forward(Voyage.Boat.GlobalRotation.Y).AngleTo(coast.Center - BoatChartPoint());
+        Require(Mathf.Abs(Mathf.AngleDifference(-bearing, pointer.Rotation.Z)) < Mathf.DegToRad(BearingToleranceDegrees),
+            $"The {Callsign} receiver bearing did not point to its charted island.");
     }
 
     private async Task CheckWheelTravel()
@@ -243,7 +261,7 @@ public partial class VoyagePatrol : AsyncSceneTest
         Require(Mathf.Abs(Angle() + WheelLockDegrees) < .1f, "Port helm did not reach its opposite lock.");
         Input.ActionRelease(Port);
         await Ticks(WheelSettleTicks);
-        Require(Mathf.Abs(Angle() + WheelLockDegrees) < .5f, "A berthed wheel must stay loosely at the released angle.");
+        Require(Mathf.Abs(Angle() + WheelLockDegrees) < .5f, "A stationary wheel must stay loosely at the released angle.");
         await CheckWheelReversal(Angle);
     }
 
@@ -342,35 +360,73 @@ public partial class VoyagePatrol : AsyncSceneTest
 
     private async Task SwimAndReboard()
     {
+        LowerAnchorInPlace(Voyage.Boat);
         Voyage.Boat.Halt();
-        await Tap(Use);
-        Require(!Player.Piloting, "The player could not leave the helm in open water.");
+        await LeaveHelm();
         Require(Player.GetParent() == _game && Player.Lens.TopLevel, "Leaving the slot must restore the on-foot hierarchy.");
-        var inWater = SwimBesideLadder();
-        inWater.Y = _game.Station.SeaHeightAt(new(inWater.X, inWater.Z)) - SwimPlacementDepth;
-        Player.PlaceVoyager(inWater, Mathf.Pi, 0f, Vector3.Zero);
-        await Ticks(2);
-        Require(Player.CurrentMedium != SurveyWalker.Medium.Land, "Open-water swimmer was treated as walking.");
-        await SurfaceNearLadder();
-        float ladderDistance = Player.GlobalPosition.DistanceTo(Voyage.Boat.StarboardLadder.GlobalPosition);
-        bool deckClear = Player.HasStandingRoom(Voyage.Boat.DeckExit.GlobalPosition);
-        await Tap(Use);
-        Require(Player.GlobalPosition.DistanceTo(Voyage.Boat.DeckExit.GlobalPosition) < ArrivalTolerance,
-            $"Could not climb aboard from the water. Ladder distance {ladderDistance:F2} m, deck clear {deckClear}.");
-        await Tap(Use);
-        await WaitFor(() => Player.Piloting, "The pilot could not return to the helm after climbing aboard.");
+        var ladder = Voyage.Boat.GetNode<PatrolLadder>("Deck/StarboardClimbLadder");
+        PlaceBesideLadder(_game, ladder, SurveyWalker.EyeHeight + BelowEyeClearance);
+        await Ticks(InputDispatchTicks);
+        Require(Player.CurrentMedium == SurveyWalker.Medium.Diving, "The open-water fixture must begin underwater.");
+        await SurfaceNearLadder(ladder);
+        await ClimbAboard(this, _game, ladder);
+        PlaceAtHelmApproach(_game);
+        await Ticks(InputDispatchTicks);
+        await EnterHelm();
+        Voyage.Boat.SetAnchor(false);
     }
 
-    private Vector3 SwimBesideLadder()
+    private async Task LeaveHelm()
     {
-        var starboard = (Voyage.Boat.GlobalBasis.X with { Y = 0f }).Normalized();
-        return Voyage.Boat.StarboardLadder.GlobalPosition + starboard * LadderSideClearance;
+        await Tap(Use);
+        await WaitFor(() => !Player.Piloting && !Player.PresentingBoatTransfer, "Helm exit did not settle on deck.");
     }
 
-    private async Task SurfaceNearLadder()
+    internal static void PlaceBesideLadder(Main game, PatrolLadder ladder, float depth)
     {
-        const float BoardingDistance = 2.0f;
+        var feet = ladder.LandingFeet(PatrolLadder.End.Bottom);
+        feet.Y = game.Station.SeaHeightAt(new(feet.X, feet.Z)) - depth;
+        var outward = ladder.GlobalBasis.Z;
+        game.Player.PlaceVoyager(feet, Mathf.Atan2(outward.X, outward.Z), 0f, Vector3.Zero);
+    }
+
+    internal static void PlaceAtHelmApproach(Main game)
+    {
+        var boat = game.Voyage.Boat;
+        var deck = boat.DeckExit.GlobalPosition;
+        var aim = (boat.Seat.GlobalPosition - deck - Vector3.Up * SurveyWalker.EyeHeight).Normalized();
+        game.Player.PlaceVoyager(deck, Mathf.Atan2(-aim.X, -aim.Z), Mathf.Asin(aim.Y), Vector3.Zero);
+    }
+
+    internal static async Task ClimbAboard(SceneTree tree, Main game, PatrolLadder ladder)
+    {
+        var player = game.Player;
+        Require(player.CurrentMedium != SurveyWalker.Medium.Land, "The climb must begin in the water.");
+        Input.ActionPress(Climb);
+        try
+        {
+            for (int i = 0; i < InputDispatchTicks; i++) await tree.ToSignal(tree, SignalName.PhysicsFrame);
+        }
+        finally { Input.ActionRelease(Climb); }
+        Require(player.IsClimbing, $"Could not engage {ladder.Name} from {player.GlobalPosition}.");
+        Input.ActionPress(Forward);
+        try
+        {
+            ulong deadline = Engine.GetPhysicsFrames() + (ulong)(ClimbBudgetSeconds * Engine.PhysicsTicksPerSecond);
+            while (player.IsClimbing && Engine.GetPhysicsFrames() < deadline)
+                await tree.ToSignal(tree, SignalName.PhysicsFrame);
+        }
+        finally { Input.ActionRelease(Forward); }
+        var landing = ladder.LandingFeet(PatrolLadder.End.Top);
+        Require(!player.IsClimbing && player.GlobalPosition.DistanceTo(landing) <= ClimbLandingTolerance,
+            $"The climb on {ladder.Name} ended at {player.GlobalPosition}, expected deck landing {landing}.");
+    }
+
+    private async Task SurfaceNearLadder(PatrolLadder ladder)
+    {
+        const float EntryAlignmentMeters = 0.5f;
         const float SwimCorrectionPerMeter = 0.6f;
+        const int SwimCorrectionTicks = 4;
         const int SurfaceBudgetSeconds = 6;
         ulong deadline = Engine.GetPhysicsFrames() + (ulong)(SurfaceBudgetSeconds * Engine.PhysicsTicksPerSecond);
         Input.ActionPress(Surface);
@@ -378,15 +434,14 @@ public partial class VoyagePatrol : AsyncSceneTest
         {
             while (Engine.GetPhysicsFrames() < deadline)
             {
-                float distance = Player.GlobalPosition.DistanceTo(Voyage.Boat.StarboardLadder.GlobalPosition);
-                if (Player.CurrentMedium == SurveyWalker.Medium.Surface && distance <= BoardingDistance) return;
-                var local = Player.GlobalBasis.Inverse() * (SwimBesideLadder() - Player.GlobalPosition);
+                var offset = ladder.LandingFeet(PatrolLadder.End.Bottom) - Player.GlobalPosition;
+                var local = Player.GlobalBasis.Inverse() * (offset with { Y = 0f });
+                if (Player.CurrentMedium == SurveyWalker.Medium.Surface && local.Length() <= EntryAlignmentMeters) return;
                 SetMovement(new Vector2(local.X, local.Z) * SwimCorrectionPerMeter);
-                await Ticks(4);
+                await Ticks(SwimCorrectionTicks);
             }
-            float remaining = Player.GlobalPosition.DistanceTo(Voyage.Boat.StarboardLadder.GlobalPosition);
-            throw new InvalidOperationException($"Swimmer could not reach the moving ladder. Range {remaining:F2}m, " +
-                $"water depth {Player.WaterDepth:F2}m, medium {Player.CurrentMedium}.");
+            throw new TimeoutException($"Could not surface near {ladder.Name} from {Player.GlobalPosition}. "
+                + $"Water depth {Player.WaterDepth:F2}m, medium {Player.CurrentMedium}.");
         }
         finally
         {
@@ -440,18 +495,23 @@ public partial class VoyagePatrol : AsyncSceneTest
 
     private async Task CheckDestination()
     {
+        const float OffshoreOffsetMeters = 3f;
         var berth = Voyage.Chart.Berths[1];
-        MoveBoatAtGlobal(berth.Boat.X, berth.Boat.Z - 3f, berth.Yaw);
+        MoveBoatAtGlobal(berth.Boat.X, berth.Boat.Z - OffshoreOffsetMeters, berth.Yaw);
         await WaitFor(() => CoastReady(berth), "Destination collision and facilities did not stream.");
         CheckBerthHullClearance(berth);
-        MoveBoatAtGlobal(berth.Boat.X, berth.Boat.Z, berth.Yaw);
-        await Tap(Tie);
-        Require(Voyage.Boat.Mooring == BoatMooring.Tied, "Destination mooring did not register.");
-        Require(Voyage.Boat.BearingReceiver.GetNode<Label3D>("Callsign").Text == "WATCH",
-            "Mooring at Kittiwake should tune the home island.");
+        string tuned = Callsign;
+        LowerAnchorInPlace(Voyage.Boat);
+        await Ticks(InputDispatchTicks);
+        Require(Callsign == tuned, "Anchoring off Kittiwake changed the selected bearing.");
+
+        var home = Voyage.Chart.HomeBerth;
         Voyage.RecoverToBerth();
-        await WaitFor(() => !Player.Piloting, "Recovery did not restore the destination quay.");
-        Require(Math.Abs(Voyage.GlobalPlayerPosition.Z - berth.Land.Z) < ArrivalTolerance, "Recovery returned to the wrong berth.");
+        await WaitFor(() => !Voyage.IsPlacing && IsAtQuay(home), "Recovery did not restore the WATCH quay.");
+        var start = VoyageOpeningPlan.LaunchWaterPosition(home);
+        Require(Voyage.Boat.Mooring == BoatMooring.Anchored &&
+            BoatChartPoint().DistanceTo(new(start.X, start.Z)) < ArrivalTolerance,
+            "Recovery did not place the anchored launch at the WATCH opening.");
     }
 
     private async Task CheckLegacyBerth()
@@ -460,17 +520,14 @@ public partial class VoyagePatrol : AsyncSceneTest
         Require(berth.Id == "legacy_watch", "The historic twin-island berth is missing.");
         await CruiseToLegacyBerth(berth);
         CheckBerthHullClearance(berth);
-        await Tap(Tie);
-        Require(Voyage.Boat.Mooring == BoatMooring.Tied, "The legacy berth could not be tied.");
-        Require(Voyage.Boat.BearingReceiver.GetNode<Label3D>("Callsign").Text == "WATCH",
-            "A legacy arrival should tune the return bearing to the main station.");
-        Voyage.RecoverToBerth();
-        await WaitFor(() => IsAtQuay(berth), "Recovery did not restore the legacy quay.");
-        Require(Voyage.SaveNow(), "Could not save a legacy voyage.");
+        LowerAnchorInPlace(Voyage.Boat);
+        var anchoredAt = BoatChartPoint();
+        Require(Voyage.SaveNow(), "Could not save the launch at anchor off LEGACY.");
         await ReopenSavedVoyage();
-        await WaitFor(() => IsAtQuay(berth), "The save did not restore the legacy quay.");
-        Require(Voyage.Boat.Mooring == BoatMooring.Tied && CoastReady(berth),
-            "The restored legacy berth lost its mooring or shore collision.");
+        await WaitFor(() => !Voyage.IsPlacing && Player.Piloting && CoastReady(berth),
+            "The save did not restore the helm and shore collision at LEGACY.");
+        Require(Voyage.Boat.Mooring == BoatMooring.Anchored && BoatChartPoint().DistanceTo(anchoredAt) < ArrivalTolerance,
+            "The saved launch lost its actual anchor location off LEGACY.");
     }
 
     private async Task CruiseToLegacyBerth(VoyageBerth berth)
@@ -498,38 +555,34 @@ public partial class VoyagePatrol : AsyncSceneTest
         await Ticks(1);
     }
 
-    private async Task PilotLegacyApproach(Vector2 mooring)
+    private async Task PilotLegacyApproach(Vector2 approach)
     {
-        const float MooringArrivalRadius = 2.5f;
-        const float MooringApproachSpeed = 0.75f;
-        const float AimSouthOfMooring = 1.25f;
         const int CourseUpdateTicks = 6;
-        const int ApproachBudgetSeconds = 30;
-        var aim = mooring + Vector2.Down * AimSouthOfMooring;
+        var aim = approach + Vector2.Down * AimSouthOfLegacyApproach;
         var boat = Voyage.Boat;
         int tickRate = Engine.PhysicsTicksPerSecond;
         ulong started = Engine.GetPhysicsFrames();
-        ulong deadline = started + (ulong)(tickRate * ApproachBudgetSeconds);
+        ulong deadline = started + (ulong)(tickRate * LegacyApproachSeconds);
         float nearest = float.PositiveInfinity;
         while (Engine.GetPhysicsFrames() < deadline)
         {
             if (!Voyage.AllowsHandInput) await WaitForLegacyHelm();
             Require(Player.Piloting, "Legacy approach lost the helm.");
             var point = BoatChartPoint();
-            float range = mooring.DistanceTo(point);
+            float range = approach.DistanceTo(point);
             nearest = Mathf.Min(nearest, range);
             float speed = boat.VelocityXZ.Length();
-            if (range < MooringArrivalRadius && speed <= MooringApproachSpeed)
+            if (range < LegacyAnchorRadius && speed <= LegacyAnchorSpeed)
             {
                 float seconds = (Engine.GetPhysicsFrames() - started) / (float)tickRate;
                 GD.Print($"Steered LEGACY approach reached {range:F2}m at {speed:F2}m/s in {seconds:F1}s.");
                 return;
             }
-            SetMovement(range < MooringArrivalRadius
-                ? new(0f, -LeverRate(Voyage.Boat, 0f)) : ApproachControls(aim - point));
+            SetMovement(range < LegacyAnchorRadius
+                ? new(0f, -LeverRate(boat, 0f)) : ApproachControls(aim - point));
             await Ticks(CourseUpdateTicks);
         }
-        throw new InvalidOperationException(LegacyApproachFailure(mooring, nearest, ApproachBudgetSeconds));
+        throw new TimeoutException(LegacyApproachFailure(approach, nearest, LegacyApproachSeconds));
     }
 
     private Vector2 ApproachControls(Vector2 offset)
@@ -546,6 +599,18 @@ public partial class VoyagePatrol : AsyncSceneTest
     }
 
     internal static float LeverRate(SurveyBoat boat, float target) => Mathf.Clamp(9f * (target - boat.LeverDemand), -1f, 1f);
+
+    internal static void LowerAnchorInPlace(SurveyBoat boat)
+    {
+        var pose = boat.GlobalTransform;
+        var velocity = boat.LinearVelocity;
+        var spin = boat.AngularVelocity;
+        boat.SetAnchor(true);
+        Require(boat.Mooring == BoatMooring.Anchored &&
+            boat.AnchorXZ.IsEqualApprox(new(pose.Origin.X, pose.Origin.Z)) &&
+            boat.GlobalTransform.IsEqualApprox(pose) && boat.LinearVelocity.IsEqualApprox(velocity) &&
+            boat.AngularVelocity.IsEqualApprox(spin), "Lowering the anchor must retain the live hull pose and momentum.");
+    }
 
     private Vector2 BoatDrift()
     {
@@ -577,13 +642,13 @@ public partial class VoyagePatrol : AsyncSceneTest
         return new Vector2(position.X, position.Z) + Voyage.Origin;
     }
 
-    private string LegacyApproachFailure(Vector2 mooring, float nearest, int seconds)
+    private string LegacyApproachFailure(Vector2 approach, float nearest, int seconds)
     {
         var point = BoatChartPoint();
         float depth = Voyage.Chart.DepthAt(point);
         var boat = Voyage.Boat;
         return $"Powered LEGACY approach exceeded {seconds}s of simulation. Nearest {nearest:F2}m, " +
-            $"offset {point - mooring}, velocity {boat.VelocityXZ}, yaw {Mathf.RadToDeg(boat.GlobalRotation.Y):F1}°, " +
+            $"offset {point - approach}, velocity {boat.VelocityXZ}, yaw {Mathf.RadToDeg(boat.GlobalRotation.Y):F1}°, " +
             $"charted depth {depth:F2}m, tide {_game.Station.Ocean.Sea.TideLevel:F2}m, " +
             $"axes {Player.ReadControlAxes()}, lever {boat.LeverDemand:F2}, engine {boat.Engine.Mode}, helm control {Voyage.AllowsHandInput}.";
     }
@@ -595,22 +660,14 @@ public partial class VoyagePatrol : AsyncSceneTest
         return !Player.Piloting && offset.Length() < ArrivalTolerance;
     }
 
-    private async Task ReboardLegacy()
+    private async Task DepartLegacy()
     {
-        await Tap(Use);
-        Require(Player.GlobalPosition.DistanceTo(Voyage.Boat.DeckExit.GlobalPosition) < ArrivalTolerance,
-            "Could not board from the restored legacy quay.");
-        await Tap(Use);
-        await WaitFor(() => Player.Piloting, "The legacy boat helm could not be retaken.");
-        await WaitFor(() => !Player.PresentingBoatTransfer, "The legacy helm motion did not settle.");
-        await Tap(Tie);
-        Require(Voyage.Boat.Mooring == BoatMooring.Free, "The legacy boat could not depart.");
-        await Tap(Tune);
-        Require(Voyage.Boat.BearingReceiver.GetNode<Label3D>("Callsign").Text == "KITTIWAKE",
-            "Helm tuning from legacy could not select Kittiwake.");
-        await Tap(Tune);
-        Require(Voyage.Boat.BearingReceiver.GetNode<Label3D>("Callsign").Text == "WATCH",
-            "Helm tuning from legacy could not select the main station.");
+        await LeaveHelm();
+        PlaceAtHelmApproach(_game);
+        await Ticks(InputDispatchTicks);
+        await EnterHelm();
+        Voyage.Boat.SetAnchor(false);
+        Require(Voyage.Boat.Mooring == BoatMooring.Free, "The launch could not raise anchor off LEGACY.");
     }
 
     private void CheckBerthHullClearance(VoyageBerth berth)
@@ -620,7 +677,7 @@ public partial class VoyagePatrol : AsyncSceneTest
         var pose = new Transform3D(new Basis(Vector3.Up, berth.Yaw), berth.Boat - new Vector3(origin.X, 0, origin.Y));
         using var contact = new KinematicCollision3D();
         if (Voyage.Boat.TestMove(pose, Vector3.Zero, contact, MinimumClearanceMeters, recoveryAsCollision: true))
-            throw new InvalidOperationException($"The moored hull intersects {(contact.GetCollider() as Node)?.GetPath()} at {berth.Id}, contact {contact.GetPosition()}.");
+            throw new InvalidOperationException($"The charted approach hull intersects {(contact.GetCollider() as Node)?.GetPath()} at {berth.Id}, contact {contact.GetPosition()}.");
     }
 
     private async Task CheckBoundary()

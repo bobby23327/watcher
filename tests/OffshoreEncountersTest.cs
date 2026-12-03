@@ -25,7 +25,6 @@ public sealed partial class OffshoreEncountersTest : AsyncSceneTest
             VerifyFogDriftBound();
             VerifyStormCycle();
             await VerifyHookAndChart();
-            await VerifyChartDestination();
             await VerifyMaintenance();
             VerifyStoredProgress();
         }
@@ -167,46 +166,6 @@ public sealed partial class OffshoreEncountersTest : AsyncSceneTest
         Require(Boat.Panel.RecoveredNavigation.Visible, "The recovered paper chart was not displayed at the helm.");
     }
 
-    private async Task VerifyChartDestination()
-    {
-        const string BuoyId = OffshorePlacement.ChartBuoyId;
-        var buoys = Voyage.GetNode<VoyageBuoys>("Buoys");
-        buoys.SeekMooring(BuoyId);
-        PlaceAtChartMooring(buoys);
-        Player.TakeHelm(Boat.Seat, Boat.Seat.GlobalRotation.Y, 0f);
-        await Ticks(12);
-        Voyage.ExecuteInteraction(PatrolInteractionKind.LeaveHelm);
-        await Ticks(4);
-        await GetHook();
-        PlaceAtChartMooring(buoys);
-        AimOnDeck(BowStance, buoys.RequireMooring(BuoyId).Position);
-        await Ticks(3);
-        await Tap(Hook, 30);
-        Require(Voyage.TiedBuoyId == BuoyId, "The chart's mooring drum could not be secured by the physical hook.");
-        var lid = buoys.RequireMooring(BuoyId).Body.GetNode<Node3D>("LockerLid");
-        AimOnDeck(BowStance, lid.GlobalPosition);
-        await Ticks(3);
-        var choice = Voyage.InteractionChoices().Use;
-        Require(choice.Kind == PatrolInteractionKind.ReadBuoyLocker,
-            $"Expected locker focus at {Player.Lens.GlobalPosition.DistanceTo(lid.GlobalPosition):F2} m, found {choice.Kind}.");
-        float closed = lid.Rotation.X;
-        await Tap(Interact, 2);
-        Require(!Mathf.IsEqualApprox(lid.Rotation.X, closed), "E did not open the chart's mooring locker.");
-    }
-
-    private void PlaceAtChartMooring(VoyageBuoys buoys)
-    {
-        const float LaunchToRing = 7.9f;
-        const string BuoyId = OffshorePlacement.ChartBuoyId;
-        var ring = buoys.RequireMooring(BuoyId);
-        var lockerOffset = buoys.LockerPosition(BuoyId) - ring.Position;
-        var outward = (lockerOffset with { Y = 0f }).Normalized();
-        var at = ring.Position + outward * LaunchToRing;
-        at.Y = _game.Station.SeaHeightAt(new(at.X, at.Z));
-        float yaw = Mathf.Atan2(outward.X, outward.Z);
-        Boat.Place(at, yaw, new(ring.Velocity.X, ring.Velocity.Z), BoatMooring.Free, Vector2.Zero, 0f);
-    }
-
     private async Task EnterFixtureWater()
     {
         Vector3 local = Voyage.LocalPosition(new(OffshoreBoat.X, 0, OffshoreBoat.Y));
@@ -273,12 +232,10 @@ public sealed partial class OffshoreEncountersTest : AsyncSceneTest
     private async Task VerifyMaintenance()
     {
         var berth = Voyage.Chart.HomeBerth;
-        Voyage.ExecuteInteraction(PatrolInteractionKind.Tie);
         Boat.Place(Voyage.LocalPosition(berth.Boat), berth.Yaw, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0);
         Player.TakeHelm(Boat.Seat, berth.Yaw, 0f);
         await Ticks(8);
-        Voyage.ExecuteInteraction(PatrolInteractionKind.Tie);
-        Require(Boat.Mooring == BoatMooring.Tied, "The returning boat could not secure the home berth.");
+        Boat.SetAnchor(true);
         Voyage.ExecuteInteraction(PatrolInteractionKind.LeaveHelm);
         await Ticks(4);
         Boat.RestoreOffshoreCondition(5, 0f);
@@ -295,7 +252,7 @@ public sealed partial class OffshoreEncountersTest : AsyncSceneTest
         var result = new VoyageStorage(path, Voyage.Chart).Load();
         var state = result.Snapshot?.Offshore;
         Require(state != null && state.BoatCondition == 85 && state.RepairParts == 0, "Repairs did not survive the voyage snapshot.");
-        Require(state.CanisterProgress == OffshoreCanisterProgress.RecordRead &&
+        Require(state.CanisterProgress == OffshoreCanisterProgress.ChartRecovered &&
             Array.IndexOf(state.CollectedIds, 101UL) >= 0 && Array.IndexOf(state.CollectedIds, 102UL) >= 0,
             "Recovered items and the chart were not saved together.");
     }

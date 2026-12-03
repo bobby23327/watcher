@@ -245,7 +245,7 @@ public partial class KeeperBody : Node3D
 
     private KeeperHandContact? Contact(KeeperHand hand, bool immersed)
     {
-        if (immersed) { _player.HandActions.Release(hand); return null; }
+        if (immersed && !_player.IsClimbing) { _player.HandActions.Release(hand); return null; }
         if (_player.TryGetDeviceHand(hand, out var contact))
         {
             _player.HandActions.Release(hand);

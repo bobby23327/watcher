@@ -285,9 +285,9 @@ public partial class KeeperEquipmentTest : WatchStartupTest
 
     private async Task CheckHelm()
     {
-        await Tap("patrol_interact");
-        await Until(() => !Player.Piloting && Player.GlobalPosition.DistanceTo(Game.Voyage.Boat.DeckExit.GlobalPosition) < .7f,
-            "The first E did not board.");
+        var boat = Game.Voyage.Boat;
+        Player.PlaceVoyager(boat.DeckExit.GlobalPosition, boat.GlobalRotation.Y, 0f, Vector3.Zero);
+        await ToSignal(this, SignalName.PhysicsFrame);
         await Tap("patrol_interact");
         await FinishBoatTransfer();
         await Until(() => Player.Piloting, "E from deck did not reach the helm.");

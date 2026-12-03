@@ -75,13 +75,13 @@ public partial class WatchVoyageSaveTest : WatchStartupTest
         try
         {
             await OpenFromStartup();
-            await Tap("patrol_interact");
-            await FinishBoatTransfer();
+            var boat = Game.Voyage.Boat;
+            Player.PlaceVoyager(boat.DeckExit.GlobalPosition, boat.GlobalRotation.Y, 0f, Vector3.Zero);
+            await ToSignal(this, SignalName.PhysicsFrame);
             await Tap("patrol_interact");
             await FinishBoatTransfer();
             Require(Player.Piloting, "The save-and-exit fixture did not take the helm.");
-            await Tap("voyage_tie");
-            Require(Game.Voyage.Boat.Mooring == BoatMooring.Free, "The save-and-exit fixture did not leave its mooring.");
+            boat.SetAnchor(false);
             using var pause = new InputEventKey { PhysicalKeycode = Key.Escape, Pressed = true };
             Input.ParseInputEvent(pause);
             Input.FlushBufferedEvents();

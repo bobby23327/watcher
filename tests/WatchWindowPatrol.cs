@@ -55,8 +55,9 @@ public partial class WatchWindowPatrol : WatchStartupTest
         var dock = Game.Voyage.Chart.HomeBerth;
         Require(Player.IsOnFloor() && Player.GlobalPosition.DistanceTo(dock.Land) < 2f,
             $"New patrol did not spawn safely at the interior harbour: {Player.GlobalPosition}, berth {dock.Land}.");
-        Require(Game.Voyage.Boat.Mooring == BoatMooring.Tied && XzDistance(Game.Voyage.Boat.GlobalPosition, dock.Boat) < 1f,
-            "The voyage launch is missing from the active WATCH berth.");
+        var afloat = VoyageOpeningPlan.LaunchWaterPosition(dock);
+        Require(Game.Voyage.Boat.Mooring == BoatMooring.Anchored && XzDistance(Game.Voyage.Boat.GlobalPosition, afloat) < 1f,
+            "The voyage launch is missing from the WATCH opening water.");
     }
 
     private async Task WalkToLantern()

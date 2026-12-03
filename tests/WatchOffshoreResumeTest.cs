@@ -256,7 +256,7 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
             await ToSignal(this, SignalName.PhysicsFrame);
         }
         var home = Game.Voyage.Chart.HomeBerth;
-        Require(!Player.Piloting && Game.Voyage.Boat.Mooring == BoatMooring.Tied &&
+        Require(!Player.Piloting && Game.Voyage.Boat.Mooring == BoatMooring.Anchored &&
             Player.GlobalPosition.DistanceTo(home.Land) < 0.7f && Station.GetNode<Harbour>("Harbour").Visible,
             "A safe-berth return must restore the near harbour, tied boat, and land position.");
     }

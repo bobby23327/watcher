@@ -8,8 +8,9 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
 {
     private const int SettleTicks = 6;
     private const int HeldTicks = 24;
-    private const float DeckTolerance = 0.7f;
-    private const float LadderSideOffset = 0.58f;
+    private const int WindlassHoldTicks = 100;
+    private const int ClimbTimeoutTicks = 280;
+    private const float SwimArrivalMeters = .36f;
     private const float SwimmingDepth = SurveyWalker.WaterlineAtChest + 0.16f;
     private const string PressureResult = "油压正常";
     private readonly bool _captureTransfer = OS.GetCmdlineUserArgs().Contains("--capture-transfer");
@@ -27,12 +28,12 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
             Require(Station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Cannot select calm interaction conditions.");
             if (!args.Contains("--bench-only"))
             {
-                await CheckHeldBoarding();
-                await CheckHelmAndQuay();
-                await MoveBoatToOpenWater();
-                await CheckLadder(Boat.PortLadder, Vector3.Left);
+                await CheckHarbourLadder();
+                await CheckBoatLadder("PortClimbLadder", swimFromQuay: true);
+                await CheckHelm();
                 await CheckForedeckPassage();
-                await CheckLadder(Boat.StarboardLadder, Vector3.Right);
+                await MoveBoatToOpenWater();
+                await CheckBoatLadder("StarboardClimbLadder");
             }
             if (!args.Contains("--boarding-only")) await CheckWalkingInteractions();
         }
@@ -41,48 +42,28 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         Quit();
     }
 
-    private async Task CheckHeldBoarding()
+    private async Task CheckHarbourLadder()
     {
         await Ticks(SettleTicks);
-        var boarding = Game.Voyage.InteractionChoices().Use;
-        Require(boarding.Kind == PatrolInteractionKind.Board, "The berth must offer boarding.");
-        await AimAt(boarding.Target.GlobalPosition);
-        await Ticks(SettleTicks);
-        RequireFocus(PatrolInteractionKind.Board, boarding.Target, "patrol_interact");
-        float fov = Player.Lens.Fov;
-        var eye = BoatViewPoint(Player.Lens);
-        SendKey(Key.E, true);
-        try
-        {
-            await Ticks(2);
-            await CheckBoatTransfer(KeeperBoatAction.BoardQuay, eye);
-            await Ticks(HeldTicks);
-            Require(!Player.Piloting && Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < DeckTolerance,
-                "One E press from the F5 berth must land on deck.");
-            Require(Player.HeldMagnification == 1f && Mathf.IsEqualApprox(Player.Lens.Fov, fov),
-                $"Holding E after boarding changed the lens. FOV {Player.Lens.Fov:F2} vs {fov:F2}.");
-            await CheckBoardingAliases();
-        }
-        finally { SendKey(Key.E, false); }
+        Require(Boat.Mooring == BoatMooring.Anchored && !Player.Piloting, "The launch must start anchored.");
+        Require(!InputMap.HasAction("voyage_tie") && !InputMap.HasAction("voyage_anchor"),
+            "Legacy boat shortcuts are still mapped.");
+        var quay = GetNodesInGroup(PatrolLadder.GroupName).OfType<PatrolLadder>()
+            .Single(ladder => ladder.Name == "QuayLadder" && ladder.GlobalPosition.DistanceTo(Player.GlobalPosition) < 5f);
+        await AimAt(Player.Lens.GlobalPosition + quay.GlobalBasis.Z);
+        var start = Player.GlobalPosition;
+        await Tap("patrol_interact");
+        Require(Player.GlobalPosition.DistanceTo(start) < .15f, "E transferred the keeper from the quay.");
+        await Climb(quay, ascend: false);
+        Require(Player.CurrentMedium != SurveyWalker.Medium.Land, "The quay ladder did not lead into the water.");
+        await AimAt(Player.Lens.GlobalPosition - quay.GlobalBasis.Z);
+        await Climb(quay, ascend: true);
+        Require(Player.CurrentMedium == SurveyWalker.Medium.Land, "The quay ladder did not return the swimmer to land.");
+        await AimAt(Player.Lens.GlobalPosition + quay.GlobalBasis.Z);
+        await Climb(quay, ascend: false);
     }
 
-    private async Task CheckBoardingAliases()
-    {
-        SendKey(Key.E, true, echo: true);
-        SendPad(JoyButton.X, true);
-        try
-        {
-            await Ticks(SettleTicks);
-            Require(!Player.Piloting, "An echo or second device repeated the held E action.");
-            SendKey(Key.E, false);
-            SendKey(Key.E, true);
-            await Ticks(SettleTicks);
-            Require(!Player.Piloting, "Releasing E rearmed the held controller binding.");
-        }
-        finally { SendPad(JoyButton.X, false); }
-    }
-
-    private async Task CheckHelmAndQuay()
+    private async Task CheckHelm()
     {
         await Ticks(SettleTicks);
         var away = Player.Lens.GlobalPosition - Boat.Seat.GlobalPosition;
@@ -103,13 +84,6 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         await Ticks(SettleTicks);
         await CheckHeldHelmKey(expectedPiloting: true);
         await CheckHeldHelmKey(expectedPiloting: false);
-        var dock = Game.Voyage.Chart.HomeBerth.Land;
-        await AimAt(dock);
-        await Ticks(SettleTicks);
-        RequireFocus(PatrolInteractionKind.StepAshore, Boat, "patrol_interact");
-        TapKey(Key.E);
-        await Ticks(SettleTicks);
-        Require(Player.GlobalPosition.DistanceTo(dock) < DeckTolerance, "E did not land at the quay.");
     }
 
     private async Task CheckHeldHelmKey(bool expectedPiloting)
@@ -136,18 +110,57 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         string initial = callsign.Text;
         await TapPad(JoyButton.LeftShoulder);
         Require(callsign.Text != initial && Player.Piloting, "The controller bearing button did not retune the receiver.");
-        Player.ShowButtonHints = false;
         TapKey(Key.R);
+        TapKey(Key.T);
         await Ticks(SettleTicks);
-        Require(Boat.Mooring == BoatMooring.Tied && VoyageHint.Text.Contains("无法下锚"), "R bypassed the tied hull's anchor rule.");
+        Require(Boat.Mooring == BoatMooring.Anchored, "An old key shortcut changed the anchor.");
         CheckCaptureSuppression();
-        Player.ShowButtonHints = true;
-        TapKey(Key.T);
+    }
+
+    private async Task CheckWindlass()
+    {
+        var windlass = Boat.GetNode<AnchorWindlass>("Deck/AnchorWindlass");
+        await AimAt(windlass.ControlPosition);
         await Ticks(SettleTicks);
-        Require(Boat.Mooring == BoatMooring.Free, "T failed to release the lines.");
-        TapKey(Key.T);
+        RequireFocus(PatrolInteractionKind.RaiseAnchor, windlass, "patrol_interact");
+        await TapPad(JoyButton.X);
+        Require(Boat.Mooring == BoatMooring.Anchored, "A short interact press raised the anchor.");
+        await HoldWindlass(BoatMooring.Free);
+        CheckWindlassLamp(windlass, "Panel/StowedLens");
+        if (_captureTransfer) await CaptureState("anchor-raised");
         await Ticks(SettleTicks);
-        Require(Boat.Mooring == BoatMooring.Tied, "T failed to tie at the berth.");
+        RequireFocus(PatrolInteractionKind.LowerAnchor, windlass, "patrol_interact");
+        await HoldWindlass(BoatMooring.Anchored);
+        CheckWindlassLamp(windlass, "Panel/DeployedLens");
+        if (_captureTransfer) await CaptureState("anchor-lowered");
+    }
+
+    private async Task HoldWindlass(BoatMooring expected)
+    {
+        SendKey(Key.E, true);
+        try
+        {
+            for (int tick = 0; tick < WindlassHoldTicks; tick++)
+            {
+                var before = Boat.GlobalPosition;
+                await Ticks(1);
+                if (Boat.Mooring != expected) continue;
+                if (expected == BoatMooring.Anchored)
+                    Require(Boat.AnchorXZ.DistanceTo(new(before.X, before.Z)) < .15f,
+                        $"The anchor shifted away from the drop position {before} to {Boat.AnchorXZ}.");
+                await Ticks(WindlassHoldTicks - tick);
+                Require(Boat.Mooring == expected, "The same hold repeated the anchor command.");
+                return;
+            }
+            throw new TimeoutException($"The windlass stayed {Boat.Mooring} when asked for {expected}. Focus {Player.InteractionFocus}.");
+        }
+        finally { SendKey(Key.E, false); }
+    }
+
+    private static void CheckWindlassLamp(AnchorWindlass windlass, string path)
+    {
+        var lens = (StandardMaterial3D)windlass.GetNode<MeshInstance3D>(path).MaterialOverride;
+        Require(lens.EmissionEnergyMultiplier > 0f, $"{path} did not light after the anchor moved.");
     }
 
     private void CheckCaptureSuppression()
@@ -169,21 +182,75 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         await Ticks(SettleTicks);
     }
 
-    private async Task CheckLadder(Marker3D ladder, Vector3 outward)
+    private async Task CheckBoatLadder(string name, bool swimFromQuay = false)
     {
-        var feet = ladder.GlobalPosition + (Boat.GlobalBasis * outward) * LadderSideOffset;
-        feet.Y = Station.SeaHeightAt(new(feet.X, feet.Z)) - SwimmingDepth;
-        Player.PlaceVoyager(feet, Boat.GlobalRotation.Y, 0f, Vector3.Zero);
-        await AimAt(ladder.GlobalPosition);
+        var ladder = Boat.GetNode<PatrolLadder>($"Deck/{name}");
+        if (swimFromQuay) await SwimTo(ladder);
+        else
+        {
+            var feet = ladder.LandingFeet(PatrolLadder.End.Bottom);
+            feet.Y = Station.SeaHeightAt(new(feet.X, feet.Z)) - SwimmingDepth;
+            Player.PlaceVoyager(feet, Boat.GlobalRotation.Y, 0f, Vector3.Zero);
+        }
+        await AimAt(Player.Lens.GlobalPosition - ladder.GlobalBasis.Z);
         await Ticks(SettleTicks);
-        var use = Game.Voyage.InteractionChoices().Use;
-        Require(Player.CurrentMedium != SurveyWalker.Medium.Land && use.Kind == PatrolInteractionKind.Board && use.Target == ladder,
-            $"A swimmer beside {ladder.Name} must be offered that ladder. Medium {Player.CurrentMedium}.");
         CheckHooksUnavailable("while swimming");
-        RequireFocus(PatrolInteractionKind.Board, ladder, "patrol_interact");
-        await TapBoatTransfer(KeeperBoatAction.BoardLadder);
-        Require(Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < DeckTolerance,
-            $"The controller did not return the swimmer to the deck via {ladder.Name}.");
+        await Tap("patrol_interact");
+        Require(Player.CurrentMedium != SurveyWalker.Medium.Land, "E transferred a swimmer onto the launch.");
+        await Climb(ladder, ascend: true);
+        Require(Player.SupportingBody == Boat || Boat.SupportsDeckStance(Player.GlobalPosition),
+            $"The player did not reach the deck from {name}.");
+        if (!swimFromQuay)
+        {
+            await AimAt(Player.Lens.GlobalPosition + ladder.GlobalBasis.Z);
+            await Climb(ladder, ascend: false);
+            Require(Player.CurrentMedium != SurveyWalker.Medium.Land, "The ship ladder did not return the player to the water.");
+        }
+        Player.PlaceVoyager(Boat.DeckExit.GlobalPosition, Boat.Seat.GlobalRotation.Y, 0f, Vector3.Zero);
+        await Ticks(SettleTicks);
+    }
+
+    private async Task SwimTo(PatrolLadder ladder)
+    {
+        try
+        {
+            for (int tick = 0; tick < ClimbTimeoutTicks; tick++)
+            {
+                var offset = (ladder.LandingFeet(PatrolLadder.End.Bottom) - Player.GlobalPosition).Slide(Vector3.Up);
+                if (offset.LengthSquared() < SwimArrivalMeters * SwimArrivalMeters) return;
+                var local = Player.GlobalBasis.Inverse() * offset;
+                VoyagePatrol.SetMovement(new Vector2(local.X, local.Z) * 2f);
+                await Ticks(1);
+            }
+            throw new TimeoutException($"Could not swim from the quay to {ladder.Name} at {Player.GlobalPosition}.");
+        }
+        finally { VoyagePatrol.SetMovement(Vector2.Zero); }
+    }
+
+    private async Task Climb(PatrolLadder ladder, bool ascend)
+    {
+        string movement = ascend ? "survey_forward" : "survey_back";
+        await Tap("patrol_climb");
+        Require(Player.IsClimbing, $"Could not take hold of {ladder.Name} from {Player.GlobalPosition}. {LadderDiagnostic(ladder, ascend)}");
+        Input.ActionPress(movement);
+        try
+        {
+            for (int tick = 0; tick < ClimbTimeoutTicks && Player.IsClimbing; tick++) await Ticks(1);
+        }
+        finally { Input.ActionRelease(movement); }
+        await Ticks(SettleTicks);
+        Require(!Player.IsClimbing, $"The player could not finish climbing {ladder.Name} at {Player.GlobalPosition}.");
+    }
+
+    private string LadderDiagnostic(PatrolLadder ladder, bool ascend)
+    {
+        var end = ascend ? PatrolLadder.End.Bottom : PatrolLadder.End.Top;
+        float height = ascend ? Mathf.Clamp(ladder.LocalRiderFeet(Player.GlobalPosition).Y, 0f, ladder.Height) : ladder.Height;
+        var target = ladder.HasCrossing(end) ? ladder.CrossingTarget : ladder.RailAt(height);
+        using var hit = new KinematicCollision3D();
+        bool blocked = Player.TestMove(Player.GlobalTransform, target - Player.GlobalPosition, hit, Player.SafeMargin);
+        return $"Medium {Player.CurrentMedium}, input {Player.HasControlInput}, faces {ladder.FacesEntrance(Player, end, height)}, " +
+            $"entry {ladder.LandingFeet(end, height)}, target {target}, blocked {blocked} by {(blocked ? (hit.GetCollider() as Node)?.GetPath() : null)}.";
     }
 
     private async Task TapBoatTransfer(KeeperBoatAction action)
@@ -213,7 +280,7 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         {
             await Ticks(1);
             if (_captureTransfer && Player.PresentingBoatTransfer && Player.BoatTransfer.Progress(1f) >= .53f && _captures.Add(action))
-                await CaptureTransfer(action);
+                await CaptureState(action.ToString());
             var eye = BoatViewPoint(Player.Lens);
             float step = previous.DistanceTo(eye);
             if (step > peak) (peak, peakFrame) = (step, frames);
@@ -233,13 +300,13 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         finally { SendKey(Key.Tab, false); }
     }
 
-    private async Task CaptureTransfer(KeeperBoatAction action)
+    private async Task CaptureState(string state)
     {
         Require(RenderingServer.GetRenderingDevice() != null, "Boat transfer capture requires Forward+.");
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var frame = SdrReferenceCapture.Read(Root);
-        if (frame.SavePng($"res://.godot/keeper-boat-{action}.png") != Error.Ok)
-            throw new InvalidOperationException($"Could not capture {action}.");
+        if (frame.SavePng($"res://.godot/keeper-boat-{state}.png") != Error.Ok)
+            throw new InvalidOperationException($"Could not capture {state}.");
     }
 
     private Vector3 BoatViewPoint(Node3D node) => Boat.GetGlobalTransformInterpolated().AffineInverse()
@@ -253,6 +320,7 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
             foreach (var point in route) await WalkDeckTo(point);
             Require(Boat.ToLocal(Player.GlobalPosition).Y > .82f && Player.SupportingBody == Boat,
                 "The player must reach the raised foredeck on foot.");
+            await CheckWindlass();
             foreach (var point in route.Reverse().Skip(1)) await WalkDeckTo(point);
             var deckExit = Boat.ToLocal(Boat.DeckExit.GlobalPosition);
             await WalkDeckTo(new(deckExit.X, deckExit.Z));

@@ -9,6 +9,7 @@
 [ext_resource type="PackedScene" path="res://world/interaction/rusted_box/rusted_box.tscn" id="rusted_box"]
 [ext_resource type="PackedScene" path="res://world/interaction/supplies/breakable_supply_crate.tscn" id="supply_crate"]
 [ext_resource type="Resource" path="res://world/interaction/supplies/standard_crate_drops.tres" id="supply_drops"]
+[ext_resource type="PackedScene" path="res://world/island/window_facilities/watch_quay_ladder.tscn" id="quay_ladder"]
 
 [node name="Harbour" type="Node3D"]
 script = ExtResource("harbour")
@@ -21,6 +22,9 @@ position = Vector3(-30, 0, 53.5)
 
 [node name="DieselStation" parent="." instance=ExtResource("diesel")]
 position = Vector3(-69.5, 9, 32.7)
+
+[node name="QuayLadder" parent="." instance=ExtResource("quay_ladder")]
+position = Vector3(-42, -1.58, 52.42)
 
 [node name="SupplyJetty" type="Node3D" parent="."]
 position = Vector3(-42, 2.19, 46.45)

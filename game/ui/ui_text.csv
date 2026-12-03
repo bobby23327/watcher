@@ -3,19 +3,17 @@ UI_PAUSED,暂停巡视,Patrol paused
 UI_RESUME,继续巡视,Resume patrol
 UI_SETTINGS,设置,Settings
 UI_SAVE_VOYAGE,保存航程,Save voyage
-UI_RECOVERY,返回安全泊位,Return to safe berth
+UI_RECOVERY,返回 WATCH 起点,Return to WATCH
 UI_DEBUG,调试控制台,Debug console
 UI_CANCEL,取消,Cancel
 UI_CONFIRM_RETURN,返回,Return
-UI_RECOVERY_EXPLAIN,将你和小艇送回最近确认的安全泊位。,Return to the last confirmed safe berth with your launch.
-UI_BOARD,登上甲板,Board the launch
+UI_RECOVERY_EXPLAIN,将你和工作艇送回 WATCH 内港。工作艇会在水中下锚。,Return to WATCH inner harbour and anchor the launch.
 UI_HELM,驾驶小艇,Take the helm
-UI_STEP_ASHORE,跨回码头,Step ashore
 UI_PUSH_DOOR,推动风门,Push the storm door
 UI_OPERATE_BENCH,操作工位,Operate the workbench
 UI_TAKE_BOAT_HOOK,取下船钩,Take the boat hook
 UI_RETURN_BOAT_HOOK,放回船钩,Return the boat hook
-UI_READ_BUOY_LOCKER,查看浮标储物箱,Inspect the buoy locker
+UI_BOAT_HOOK_NO_SALVAGE,请在前甲板瞄准来物的回收点,Aim at a salvage point from the foredeck.
 UI_OPEN_OFFSHORE_CANISTER,打开挂筒,Open the canister
 UI_REPAIR_OFFSHORE_HULL,检查船况,Check the hull
 UI_PRY_RUSTED_BOX,撬开锈箱,Pry open the rusted box
@@ -179,24 +177,21 @@ UI_SAVE_CARD_PUNCHED,航程已保存，剩余 {0} 张存档卡。,Voyage saved. 
 UI_TAKE_SUPPLY_DROP,收取补给,Take supply
 UI_VOYAGE_CORRUPT_SAVE,无法读取航程存档，已从主岛开始,Could not read the voyage save. Started at the home island.
 UI_VOYAGE_SAVED,航程已保存,Voyage saved.
-UI_VOYAGE_RETRY_BERTH,{0}  ·  可在菜单重试返回安全泊位,{0}  ·  Retry returning to berth from the menu.
+UI_VOYAGE_RETRY_BERTH,{0}  ·  可在菜单重试返回 WATCH,{0}  ·  Retry returning to WATCH from the menu.
 UI_VOYAGE_LOADING_LANDING,正在载入巡视区域…,Loading the patrol area…
-UI_VOYAGE_BERTH_BLOCKED,安全泊位的落脚处受阻,The landing at the safe berth is blocked.
-UI_VOYAGE_BERTH_CANCELLED,已取消返回安全泊位,Return to berth cancelled.
+UI_VOYAGE_BERTH_BLOCKED,WATCH 起点的落脚处受阻,The landing at WATCH is blocked.
+UI_VOYAGE_BERTH_CANCELLED,已取消返回 WATCH,Return to WATCH cancelled.
 UI_VOYAGE_RESUME_WAIT,已暂停续航，存档仍在等待落位,Resuming is paused while the saved position is prepared.
-UI_VOYAGE_BERTH_RETURNED,已返回安全泊位,Returned to the safe berth.
-UI_VOYAGE_BERTH_RESUMED,已在安全泊位继续航程,Voyage resumed at the safe berth.
+UI_VOYAGE_BERTH_RETURNED,已返回 WATCH 起点,Returned to WATCH.
+UI_VOYAGE_BERTH_RESUMED,已在 WATCH 起点继续航程,Voyage resumed at WATCH.
 UI_VOYAGE_RESUMED_BACKUP,已读取上一份有效的航程存档,Resumed the last readable voyage save.
 UI_VOYAGE_RESUMED,航程已继续,Voyage resumed.
-UI_VOYAGE_BERTH_CLEAR_OBSTRUCTION,安全泊位的落脚处受阻，请移开障碍后重试,The safe berth is blocked. Clear the obstruction and try again.
-UI_VOYAGE_QUAY_BLOCKED,码头落脚处受阻,The landing on the quay is blocked.
+UI_VOYAGE_BERTH_CLEAR_OBSTRUCTION,WATCH 起点的落脚处受阻，请移开障碍后重试,The landing at WATCH is blocked. Clear the obstruction and try again.
 UI_VOYAGE_DECK_BLOCKED,甲板落脚处受阻,The landing on deck is blocked.
 UI_VOYAGE_ANCHOR_LOWERED,已下锚,Anchor lowered.
 UI_VOYAGE_ANCHOR_RAISED,已起锚,Anchor raised.
-UI_VOYAGE_ANCHOR_UNAVAILABLE,无法下锚。请解缆、降速并选择合适水深及回转空间。,Cannot anchor. Untie the boat and slow down where the depth and clearance allow it.
-UI_VOYAGE_UNTIED,已解缆,Moored line released.
-UI_VOYAGE_TIE_UNAVAILABLE,系缆前请起锚并低速驶近泊位,Raise the anchor and approach the berth slowly to tie up.
-UI_VOYAGE_TIED,已系缆  ·  更新安全泊位,Tied up  ·  Safe berth updated.
+UI_WINDLASS_LOWER,长按下锚,Hold to lower anchor
+UI_WINDLASS_RAISE,长按起锚,Hold to raise anchor
 UI_VOYAGE_DESTINATION,目标岛 {0},Destination {0}
 UI_VOYAGE_SOUNDING,回声测深  ·  水深 {0:F1} 米,Echo sounder  ·  Depth {0:F1} m
 UI_KEEPER_HEALTH,生命值 {0}%,Health {0}%

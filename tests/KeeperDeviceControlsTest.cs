@@ -29,14 +29,7 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
 
     private async Task CheckHelm()
     {
-        await Ticks(6);
-        await Tap(Use);
-        await Tap(Use);
-        Require(!Player.Piloting && Player.PresentingBoatTransfer,
-            $"A second E must queue the helm. Piloting {Player.Piloting}, transfer {Player.PresentingBoatTransfer}.");
-        await FinishBoatTransfer();
-        await Ticks(35);
-        Require(Player.Piloting, "Two distinct use presses must board the launch and take the helm.");
+        await EnterHelmFromDeck();
         var wheel = Boat.GetNode<Node3D>("Deck/Launch/SteeringWheel");
         var lever = ThrottleGripAnchor;
         var drive = Player.ReadHelm();
@@ -49,6 +42,28 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         await CheckAuxiliaryPanel();
         await CheckDeckGrips();
         await CheckHandDrive(wheel, lever);
+        await CheckReceiverGrip(wheel, lever);
+        await CheckWheelLock(wheel);
+        await CheckMovingWheel(wheel);
+        await Tap(Use);
+        await FinishBoatTransfer();
+        Require(!Player.Piloting, "After dismount the hand controls must be released.");
+    }
+
+    private async Task EnterHelmFromDeck()
+    {
+        const int DeckContactTicks = 6;
+        const int GripSettleTicks = 35;
+        VoyagePatrol.PlaceAtHelmApproach(Game);
+        await Ticks(DeckContactTicks);
+        await Tap(Use);
+        Require(Player.Piloting && Player.PresentingBoatTransfer, "E must start the animated transfer from deck to helm.");
+        await FinishBoatTransfer();
+        await Ticks(GripSettleTicks);
+    }
+
+    private async Task CheckReceiverGrip(Node3D wheel, Node3D lever)
+    {
         var receiver = Boat.BearingReceiver;
         await Tap(Service);
         await Ticks(8);
@@ -61,16 +76,12 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         }
         await Ticks(65);
         CheckAnchor(KeeperHand.Right, lever);
-        await CheckWheelLock(wheel);
-        await CheckMovingWheel(wheel);
-        await Tap(Use);
-        Require(!Player.Piloting, "After dismount the hand controls must be released.");
     }
 
     private async Task CheckMovingWheel(Node3D wheel)
     {
-        await Tap("voyage_tie");
-        Require(Boat.Mooring == BoatMooring.Free, "Release the launch before checking the moving helm.");
+        Boat.SetAnchor(false);
+        Require(Boat.Mooring == BoatMooring.Free, "Raise the anchor before checking the moving helm.");
         var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
         var throttle = new ThrottleGripProbe(rig, ThrottleGripAnchor);
         rig.SkeletonUpdated += throttle.Observe;
@@ -116,7 +127,7 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         var moved = Player.ReadHelm();
         Require(moved.Steering > .25f && moved.LeverTarget > .25f, $"Dragging the held wheel and lever gave {moved}.");
         Require(!idleWheel.IsEqualApprox(wheel.Basis) && !idleLever.IsEqualApprox(lever.GetParent<Node3D>().Basis),
-            "Helm drag must move both physical controls at the mooring.");
+            "Helm drag must move both physical controls at anchor.");
         CheckRim(wheel);
         CheckAnchor(KeeperHand.Right, lever);
         Input.ActionPress("survey_left");

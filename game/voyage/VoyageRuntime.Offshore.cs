@@ -184,7 +184,6 @@ internal sealed partial class VoyageRuntime
         if (_flotsam == null) return;
         _repairParts = state?.RepairParts ?? 0;
         _canisterProgress = state?.CanisterProgress ?? OffshoreCanisterProgress.Unfound;
-        _boat.RestoreOffshoreCondition(state?.BoatCondition ?? 100, state?.PropellerFouling ?? 0f);
         _flotsam.Reset(_worldSeed, state);
         _phenomena.Reset();
         Sea.SetSeaSurfaceModulation(default, 0f);

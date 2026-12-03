@@ -12,6 +12,8 @@ public partial class SurveyBoat
     private const float MinimumHullCruiseFraction = 0.45f;
     private const float HullImpactThreshold = 2.5f;
     private const int MaximumHullImpactDamage = 18;
+    internal const float WaveDamageThreshold = 0.78f;
+    private const int MaximumWaveImpactDamage = 4;
     private const int MaximumOffshoreContacts = 64;
     private const ulong ContactReportGraceTicks = 3;
     internal static readonly StringName OffshoreHardObstacleGroup = "offshore_hard_obstacle";
@@ -50,6 +52,16 @@ public partial class SurveyBoat
     {
         if (amount is < 0 or > MaximumHullCondition) throw new ArgumentOutOfRangeException(nameof(amount));
         HullCondition = Math.Min(MaximumHullCondition, HullCondition + amount);
+    }
+
+    internal void ApplyWaveSlamWear(float strength, float depth)
+    {
+        if (!float.IsFinite(strength) || strength is < 0f or > 1f)
+            throw new ArgumentOutOfRangeException(nameof(strength));
+        if (!float.IsFinite(depth)) throw new ArgumentOutOfRangeException(nameof(depth));
+        if (strength <= WaveDamageThreshold || depth <= ShallowShelterDepth) return;
+        float severity = Mathf.InverseLerp(WaveDamageThreshold, 1f, strength);
+        HullCondition = Math.Max(0, HullCondition - Mathf.CeilToInt(MaximumWaveImpactDamage * severity));
     }
 
     public void SetOffshoreEngineQuiet(bool quiet)

@@ -4,6 +4,7 @@ using System.Linq;
 
 public partial class VoyageOpeningPlan : Node
 {
+    private const float LaunchLadderClearance = 1.55f;
     internal sealed record Departure(string SavePath, VoyageChart Chart, VoyageStorage Storage,
         VoyageLoadResult Saved, Main.OpeningRoute Route);
 
@@ -40,7 +41,8 @@ public partial class VoyageOpeningPlan : Node
 
     internal static Departure Read(string savePath, VoyageChart chart, bool streamRegions)
     {
-        var storage = new VoyageStorage(VoyageRuntime.SavePathForLayout(savePath, chart.BuoyLayout, chart.ObstacleRevision), chart);
+        var storage = new VoyageStorage(VoyageRuntime.SavePathForLayout(savePath, chart.BuoyLayout, chart.ObstacleRevision),
+            chart, VoyageStorage.BoatFormat.AnchorOnly);
         var saved = storage.Load();
         var route = streamRegions && saved.HasSnapshot ? Classify(chart, saved.Snapshot) : Main.OpeningRoute.Harbour;
         return new(savePath, chart, storage, saved, route);
@@ -51,7 +53,7 @@ public partial class VoyageOpeningPlan : Node
         var hull = ChartHullLanding(chart, snapshot.Boat);
         var player = ChartPoint(snapshot.Player.Position);
         var focus = LandingFocus(snapshot.Player, hull, player);
-        if (snapshot.Player.Driving && snapshot.Boat.Mooring != VoyageSaveMooring.Tied &&
+        if (snapshot.Player.Driving &&
             IsOpenWater(chart, Xz(player)) && IsOpenWater(chart, Xz(focus)))
             return Main.OpeningRoute.Offshore;
         return WindowStationRegions.IsInOpeningLighthouse(focus) ? Main.OpeningRoute.Lighthouse : Main.OpeningRoute.CoastalResume;
@@ -63,16 +65,24 @@ public partial class VoyageOpeningPlan : Node
 
     internal static Transform3D ChartHullLanding(VoyageChart chart, VoyageBoatState state)
     {
-        if (state.Mooring == VoyageSaveMooring.Tied)
-        {
-            var berth = VoyageSnapshotValidation.RequireBerth(chart, state.TiedBerthId, "tied berth");
-            return new(new Basis(Vector3.Up, berth.Yaw), berth.Boat);
-        }
         var safe = VoyageBoundary.Constrain(chart.Bounds, Xz(ChartPoint(state.Position)), VoyageBoundary.FallbackClearance);
         var basis = state.Motion is { } motion
             ? Basis.FromEuler(new(motion.Pitch, state.Yaw, motion.Roll))
             : new Basis(Vector3.Up, state.Yaw);
         return new(basis, new Vector3(safe.X, state.Position.Y, safe.Y));
+    }
+
+    internal static Vector3 LaunchWaterPosition(VoyageBerth start)
+    {
+        var offshore = (start.Boat - start.Land).Slide(Vector3.Up).Normalized();
+        return start.Boat + offshore * LaunchLadderClearance;
+    }
+
+    internal static VoyageBoatState AnchorAtLaunchStart(VoyageBerth start)
+    {
+        var afloat = LaunchWaterPosition(start);
+        return new(new(afloat.X, afloat.Y, afloat.Z), start.Yaw, default, VoyageSaveMooring.Anchored,
+            afloat.X, afloat.Z, SurveyBoat.ShelteredAnchorSwing, null);
     }
 
     internal static Vector3 LandingFocus(VoyagePlayerState player, Transform3D hull, Vector3 feet)

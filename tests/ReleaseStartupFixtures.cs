@@ -36,9 +36,7 @@ public partial class ReleaseStartupFixtures : AsyncSceneTest
         var feet = tower * WindowTowerAccess.PorchLanding;
         float yaw = tower.Basis.Orthonormalized().GetEuler().Y;
         var player = new VoyagePlayerState(new(feet.X, feet.Y, feet.Z), yaw, 0f, default, Driving: false);
-        var boatPosition = berth.Boat;
-        var boat = new VoyageBoatState(new(boatPosition.X, boatPosition.Y, boatPosition.Z), berth.Yaw,
-            default, VoyageSaveMooring.Tied, boatPosition.X, boatPosition.Z, 0f, berth.Id);
+        var boat = VoyageOpeningPlan.AnchorAtLaunchStart(berth);
         return new(player, boat, berth.Id, new(MorningMinutes, (int)WeatherPreset.SeaBreeze));
     }
 

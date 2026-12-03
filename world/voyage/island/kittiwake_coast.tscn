@@ -16,6 +16,7 @@
 [ext_resource type="Resource" path="res://world/voyage/island/kittiwake_skylight.res" id="skylight_data"]
 [ext_resource type="PackedScene" path="res://world/interaction/supplies/breakable_supply_crate.tscn" id="supply_crate"]
 [ext_resource type="Resource" path="res://world/interaction/supplies/standard_crate_drops.tres" id="supply_drops"]
+[ext_resource type="Script" path="res://game/locomotion/PatrolLadder.cs" id="climb"]
 
 [sub_resource type="BoxShape3D" id="LandingDeckShape"]
 size = Vector3(2.4, 0.18, 16.5)
@@ -38,7 +39,7 @@ height = 0.166
 radius = 0.348
 
 [sub_resource type="BoxShape3D" id="QuayLadder"]
-size = Vector3(0.044, 2.22, 0.54)
+size = Vector3(0.044, 1.98, 0.54)
 
 [node name="KittiwakeCoast" type="Node3D"]
 script = ExtResource("coast")
@@ -91,8 +92,20 @@ rotation = Vector3(0, 0, -1.701)
 shape = SubResource("BerthingTire")
 
 [node name="WaterLadder" type="CollisionShape3D" parent="Structure"]
-position = Vector3(4.25, 0.58, -134.86)
+position = Vector3(4.25, 0.46, -134.86)
 shape = SubResource("QuayLadder")
+
+[node name="QuayLadder" type="Node3D" parent="Walkway"]
+position = Vector3(4.63, -1.58, -134.86)
+rotation = Vector3(0, 1.5707963, 0)
+script = ExtResource("climb")
+Height = 3.03
+LowerLanding = 1
+BottomLanding = Vector3(0, 0, 0.24)
+TopLandingOffset = Vector3(0, 0, -0.84)
+RungSpacing = 0.29
+RungStart = 0.87
+EntryReach = 0.9
 
 [node name="LandingDeck" type="CollisionShape3D" parent="Walkway"]
 position = Vector3(3, 1.36, -134.25)

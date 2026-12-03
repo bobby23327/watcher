@@ -1,9 +1,10 @@
 using Godot;
 using System;
+using End = PatrolLadder.End;
 
 internal sealed class PatrolClimb
 {
-    private enum Phase { Free, AlignToRail, Climb, StepOntoLanding }
+    private enum Phase { Free, CrossingTowardRail, TowardRail, OnRail, CrossingTowardLanding, TowardLanding }
     private enum Travel { Moving, Reached, Blocked }
     private const float PositionTolerance = 0.003f;
     private const float SupportProbeAbove = 0.12f;
@@ -13,7 +14,9 @@ internal sealed class PatrolClimb
     private readonly Godot.Collections.Array<Rid> _exclude = new();
     private Phase _phase;
     private PatrolLadder _ladder;
-    private PatrolLadder.End _end;
+    private End _end;
+    private float _terminalHeight, _railYaw;
+    private Vector3 _riderFeet;
     private Transform3D _landing;
     private Transform3D? _leftLedge, _rightLedge;
     private bool _searchedLedge;
@@ -29,7 +32,7 @@ internal sealed class PatrolClimb
     internal float RungPhase { get; private set; }
 
     internal float InterpolatedRungPhase => TrySample(out var sample)
-        ? sample.Rider.Origin.Y * Mathf.Pi / _ladder.RungSpacing : RungPhase;
+        ? _ladder.PhaseAt(sample.Rider.Origin.Y) : RungPhase;
 
     internal float FacingOffset
     {
@@ -58,8 +61,8 @@ internal sealed class PatrolClimb
         sample = default;
         if (!GodotObject.IsInstanceValid(_ladder) || !_ladder.IsInsideTree() || _ladder.IsQueuedForDeletion())
             return false;
-        bool transferring = _phase is Phase.AlignToRail or Phase.StepOntoLanding;
-        sample = _ladder.Sample(_owner.GetGlobalTransformInterpolated(), transferring, _end, _landing);
+        sample = _ladder.Sample(_owner.GetGlobalTransformInterpolated(), _phase != Phase.OnRail,
+            _end, _terminalHeight, _landing);
         return true;
     }
 
@@ -81,17 +84,46 @@ internal sealed class PatrolClimb
         if (!float.IsFinite(delta) || delta <= 0f) throw new ArgumentOutOfRangeException(nameof(delta));
         if (Active && !HasLiveLadder()) Reset();
         if (!Active && (!confirm || !TryEnter())) return false;
+        if (!FollowLadder())
+        {
+            Reset();
+            return false;
+        }
         var ladder = _ladder;
         _owner.Velocity = Vector3.Zero;
         switch (_phase)
         {
-            case Phase.AlignToRail: Align(delta); break;
-            case Phase.Climb: Climb(forward, delta); break;
-            case Phase.StepOntoLanding: StepOntoLanding(forward, delta); break;
+            case Phase.CrossingTowardRail or Phase.TowardRail: ApproachRail(delta); break;
+            case Phase.OnRail: TraverseRail(forward, delta); break;
+            case Phase.CrossingTowardLanding or Phase.TowardLanding: ApproachLanding(forward, delta); break;
         }
-        float height = ladder.ToLocal(_owner.GlobalPosition).Y;
-        if (Active && !_searchedLedge && height > ladder.Height - PatrolLadder.LedgeApproach) SampleLedge(ladder);
-        RungPhase = height * Mathf.Pi / ladder.RungSpacing;
+        RememberLocalPose(ladder);
+        return true;
+    }
+
+    private void RememberLocalPose(PatrolLadder ladder)
+    {
+        _riderFeet = ladder.LocalRiderFeet(_owner.GlobalPosition);
+        if (Active && !_searchedLedge && _riderFeet.Y > ladder.Height - PatrolLadder.LedgeApproach) SampleLedge(ladder);
+        RungPhase = ladder.PhaseAt(_riderFeet.Y);
+    }
+
+    private float RailYaw()
+    {
+        var back = _ladder.GlobalBasis.Z;
+        return Mathf.Atan2(back.X, back.Z);
+    }
+
+    private bool FollowLadder()
+    {
+        // Use the last rail-local pose so an idle rider follows hull motion and a chart rebase equally.
+        var target = _ladder.RiderTarget(_riderFeet);
+        float reach = _ladder.EntryReach;
+        if (_owner.GlobalPosition.DistanceSquaredTo(target) > reach * reach || TravelTo(target, reach) != Travel.Reached)
+            return false;
+        float yaw = RailYaw();
+        if (_railYaw != yaw) _owner.RotateY(Mathf.AngleDifference(_railYaw, yaw));
+        _railYaw = yaw;
         return true;
     }
 
@@ -104,13 +136,19 @@ internal sealed class PatrolClimb
 
     private bool HasLiveLadder() =>
         GodotObject.IsInstanceValid(_ladder) && _ladder.IsInsideTree() && !_ladder.IsQueuedForDeletion()
-        && ScopedSceneNodes.Contains(LadderScope(), _ladder);
+        && InLadderScope(LadderScope(), _ladder);
+
+    private static bool InLadderScope(Node scope, PatrolLadder ladder) =>
+        scope is Main { Voyage: { } voyage, Station: { } station }
+            ? ScopedSceneNodes.Contains(station, ladder) || ScopedSceneNodes.Contains(voyage, ladder)
+            : ScopedSceneNodes.Contains(scope, ladder);
 
     private Node LadderScope()
     {
         for (Node node = _owner.GetParent(); node != null; node = node.GetParent())
         {
             if (node is WatchStation) return node;
+            if (node is Main { Voyage: not null }) return node;
             if (node is IslandVisit visit) return visit.Station;
         }
         return _owner.GetParent();
@@ -118,44 +156,63 @@ internal sealed class PatrolClimb
 
     private bool TryEnter()
     {
-        if (_owner.CurrentMedium != SurveyWalker.Medium.Land || !HasSupport(_owner.GlobalPosition)) return false;
+        bool swimming = _owner.CurrentMedium != SurveyWalker.Medium.Land;
+        if (!swimming && !HasSupport(_owner.GlobalPosition)) return false;
         var scope = LadderScope();
         float nearest = float.PositiveInfinity;
         foreach (var node in _owner.GetTree().GetNodesInGroup(PatrolLadder.GroupName))
         {
             if (node is not PatrolLadder ladder || ladder.IsQueuedForDeletion()) continue;
-            if (!ScopedSceneNodes.Contains(scope, ladder)) continue;
-            ConsiderEnd(ladder, PatrolLadder.End.Bottom, ref nearest);
-            ConsiderEnd(ladder, PatrolLadder.End.Top, ref nearest);
+            if (!InLadderScope(scope, ladder)) continue;
+            ConsiderEnd(ladder, End.Bottom, swimming, ref nearest);
+            if (!swimming) ConsiderEnd(ladder, End.Top, swimming, ref nearest);
         }
         if (_ladder == null) return false;
         _landing = AtLanding(_owner.GlobalPosition);
-        _phase = Phase.AlignToRail;
+        _riderFeet = _ladder.LocalRiderFeet(_owner.GlobalPosition);
+        _railYaw = RailYaw();
+        _phase = _ladder.HasCrossing(_end) ? Phase.CrossingTowardRail : Phase.TowardRail;
         return true;
     }
 
-    private void ConsiderEnd(PatrolLadder ladder, PatrolLadder.End end, ref float nearest)
+    private void ConsiderEnd(PatrolLadder ladder, End end, bool swimming, ref float nearest)
     {
-        float distance = _owner.GlobalPosition.DistanceTo(ladder.LandingFeet(end));
-        if (distance > ladder.EntryReach || distance >= nearest || !ladder.FacesEntrance(_owner, end)) return;
-        if (!HasSupport(ladder.LandingFeet(end)) || !PathClear(ladder.RailEnd(end))) return;
+        if (swimming != ladder.OpensToWater(end)) return;
+        float height = swimming ? Mathf.Clamp(ladder.LocalRiderFeet(_owner.GlobalPosition).Y, 0f, ladder.Height)
+            : ladder.EndHeight(end);
+        var landing = ladder.LandingFeet(end, height);
+        float distance = _owner.GlobalPosition.DistanceSquaredTo(landing);
+        if (distance > ladder.EntryReach * ladder.EntryReach || distance >= nearest || !ladder.FacesEntrance(_owner, end, height)) return;
+        if (!swimming && !HasSupport(landing)) return;
+        if (!PathClear(ladder, end, ladder.RailAt(height))) return;
         nearest = distance;
         _ladder = ladder;
         _end = end;
+        _terminalHeight = height;
     }
 
-    private bool PathClear(Vector3 target)
+    private bool PathClear(PatrolLadder ladder, End end, Vector3 target)
     {
-        var motion = target - _owner.GlobalPosition;
+        var start = _owner.GlobalTransform;
+        if (!ladder.HasCrossing(end)) return PathClear(start, target);
+        var crossing = ladder.CrossingTarget;
+        if (!PathClear(start, crossing)) return false;
+        start.Origin = crossing;
+        return PathClear(start, target);
+    }
+
+    private bool PathClear(Transform3D start, Vector3 target)
+    {
+        var motion = target - start.Origin;
         return motion.LengthSquared() <= PositionTolerance * PositionTolerance
-            || !_owner.TestMove(_owner.GlobalTransform, motion, null, _owner.SafeMargin);
+            || !_owner.TestMove(start, motion, null, _owner.SafeMargin);
     }
 
     private bool HasSupport(Vector3 feet)
     {
         using var query = PhysicsRayQueryParameters3D.Create(feet + Vector3.Up * SupportProbeAbove,
             feet + Vector3.Down * SupportProbeBelow, _owner.CollisionMask, _exclude);
-        var hit = _owner.GetWorld3D().DirectSpaceState.IntersectRay(query);
+        using var hit = _owner.GetWorld3D().DirectSpaceState.IntersectRay(query);
         return hit.Count > 0 && hit["normal"].AsVector3().Dot(Vector3.Up) >= Mathf.Cos(_owner.FloorMaxAngle);
     }
 
@@ -163,48 +220,62 @@ internal sealed class PatrolClimb
     {
         var remaining = target - _owner.GlobalPosition;
         if (remaining.Length() <= PositionTolerance) return Travel.Reached;
-        var hit = _owner.MoveAndCollide(remaining.LimitLength(maxDistance), false, _owner.SafeMargin);
+        using var hit = _owner.MoveAndCollide(remaining.LimitLength(maxDistance), false, _owner.SafeMargin);
         if (_owner.GlobalPosition.DistanceTo(target) <= PositionTolerance) return Travel.Reached;
         return hit == null ? Travel.Moving : Travel.Blocked;
     }
 
-    private void Align(float delta)
+    private void ApproachRail(float delta)
     {
         const float alignRadiansPerSecond = 11f;
-        var railBack = _ladder.GlobalBasis.Z;
-        float facing = Mathf.Atan2(railBack.X, railBack.Z);
         var rotation = _owner.GlobalRotation;
-        rotation.Y = Mathf.RotateToward(rotation.Y, facing, alignRadiansPerSecond * delta);
+        rotation.Y = Mathf.RotateToward(rotation.Y, _railYaw, alignRadiansPerSecond * delta);
         _owner.GlobalRotation = rotation;
-        var travel = TravelTo(_ladder.RailEnd(_end), _ladder.TransferSpeed * delta);
-        if (travel == Travel.Reached) _phase = Phase.Climb;
-        else if (travel == Travel.Blocked && HasSupport(_owner.GlobalPosition)) Reset();
+        bool crossing = _phase == Phase.CrossingTowardRail;
+        var target = crossing ? _ladder.CrossingTarget : _ladder.RailAt(_terminalHeight);
+        var travel = TravelTo(target, _ladder.TransferSpeed * delta);
+        if (travel == Travel.Reached) _phase = crossing ? Phase.TowardRail : Phase.OnRail;
+        else if (travel == Travel.Blocked) Reset();
     }
 
-    private void Climb(float forward, float delta)
+    private void TraverseRail(float forward, float delta)
     {
         if (Mathf.IsZeroApprox(forward)) return;
-        var end = forward > 0 ? PatrolLadder.End.Top : PatrolLadder.End.Bottom;
-        float height = (_owner.GlobalPosition - _ladder.RailAt(0f)).Dot(_ladder.GlobalBasis.Y.Normalized());
-        float cadence = 1f - RungSpeedVariation * Mathf.Cos(Mathf.Tau * height / _ladder.RungSpacing);
-        var travel = TravelTo(_ladder.RailEnd(end), Mathf.Abs(forward) * _ladder.ClimbSpeed * cadence * delta);
-        if (travel != Travel.Reached || !HasSupport(_ladder.LandingFeet(end))) return;
-        if (!PathClear(_ladder.TransferEnd(end))) return;
-        _end = end;
-        _landing = AtLanding(_ladder.LandingFeet(end));
-        _phase = Phase.StepOntoLanding;
+        var end = forward > 0 ? End.Top : End.Bottom;
+        float height = Mathf.Clamp(_riderFeet.Y, 0f, _ladder.Height);
+        bool afloat = _ladder.OpensToWater(end) && _owner.WaterDepth >= SurveyWalker.WaterlineAtChest;
+        float target = afloat ? height : _ladder.EndHeight(end);
+        float cadence = 1f - RungSpeedVariation * Mathf.Cos(2f * _ladder.PhaseAt(height));
+        var travel = TravelTo(_ladder.RailAt(target), Mathf.Abs(forward) * _ladder.ClimbSpeed * cadence * delta);
+        if (travel == Travel.Reached) BeginLanding(end, target);
     }
 
-    private void StepOntoLanding(float forward, float delta)
+    private void BeginLanding(End end, float height)
     {
-        bool reversing = _end == PatrolLadder.End.Top ? forward < 0f : forward > 0f;
-        if (reversing || !HasSupport(_ladder.LandingFeet(_end)))
+        var feet = _ladder.LandingFeet(end, height);
+        if (!_ladder.OpensToWater(end) && !HasSupport(feet)) return;
+        if (!PathClear(_ladder, end, _ladder.TransferEnd(end, height))) return;
+        _end = end;
+        _terminalHeight = height;
+        _landing = AtLanding(feet);
+        _phase = _ladder.HasCrossing(end) ? Phase.CrossingTowardLanding : Phase.TowardLanding;
+    }
+
+    private void ApproachLanding(float forward, float delta)
+    {
+        bool crossing = _phase == Phase.CrossingTowardLanding;
+        var rollback = !crossing && _ladder.HasCrossing(_end) ? Phase.CrossingTowardRail : Phase.TowardRail;
+        if (_end == End.Top ? forward < 0f : forward > 0f)
         {
-            _phase = Phase.AlignToRail;
+            _phase = rollback;
             return;
         }
-        var travel = TravelTo(_ladder.TransferEnd(_end), _ladder.TransferSpeed * delta);
-        if (travel == Travel.Reached) Reset();
-        else if (travel == Travel.Blocked) _phase = Phase.AlignToRail;
+        var target = crossing ? _ladder.CrossingTarget : _ladder.TransferEnd(_end, _terminalHeight);
+        var travel = TravelTo(target, _ladder.TransferSpeed * delta);
+        if (travel == Travel.Blocked) _phase = rollback;
+        if (travel != Travel.Reached) return;
+        if (crossing) _phase = Phase.TowardLanding;
+        else if (_ladder.OpensToWater(_end) || HasSupport(_ladder.LandingFeet(_end, _terminalHeight))) Reset();
+        else _phase = rollback;
     }
 }

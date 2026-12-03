@@ -69,12 +69,12 @@ public partial class VoyageBuoysTest : WatchStartupTest
     private static void CheckRingRebase(VoyageBuoys marks, VoyageBuoyLayout layout)
     {
         var drum = layout.Placements.First(item => item.Kind == VoyageBuoyKind.MooringDrum);
-        var before = marks.RequireMooring(drum.Id);
+        var ring = marks.GetNode<Marker3D>($"Buoy_{drum.Label}/TopRing");
+        var before = ring.GlobalPosition;
         var origin = new Vector2(1024f, -1024f);
         marks.SetOrigin(origin);
-        var shifted = marks.RequireMooring(drum.Id);
-        Require(shifted.Position.DistanceTo(before.Position - new Vector3(origin.X, 0f, origin.Y)) < 0.002f &&
-            shifted.Velocity == before.Velocity, "Rebasing changed the chart anchor or introduced impulse in the ring.");
+        Require(ring.GlobalPosition.DistanceTo(before - new Vector3(origin.X, 0f, origin.Y)) < 0.002f,
+            "Rebasing changed the buoy ring's position relative to its chart anchor.");
         marks.SetOrigin(Vector2.Zero);
     }
 
@@ -85,11 +85,11 @@ public partial class VoyageBuoysTest : WatchStartupTest
         var remote = layout.Placements.MaxBy(mark => mark.Anchor.DistanceSquaredTo(quay));
         var body = marks.GetNode<AnimatableBody3D>("Buoy_" + remote.Label);
         Require(body.GetNodeOrNull<MultiMeshInstance3D>(ChainPath) == null, "A distant buoy assembled a hidden chain at the quay.");
-        marks.Step(SamplingStep, body.GlobalPosition + Vector3.Right * BeforeOldSwitch, launch, null, 0f);
+        marks.Step(SamplingStep, body.GlobalPosition + Vector3.Right * BeforeOldSwitch, launch);
         var chain = body.GetNodeOrNull<MultiMeshInstance3D>(ChainPath);
         Require(chain != null && chain.IsVisibleInTree() && chain.Multimesh.InstanceCount > 0,
             "The chain did not assemble when its buoy came into detailed range.");
-        marks.Step(SamplingStep, body.GlobalPosition + Vector3.Right * BeyondOldSwitch, launch, null, 0f);
+        marks.Step(SamplingStep, body.GlobalPosition + Vector3.Right * BeyondOldSwitch, launch);
         Require(!chain.IsVisibleInTree(), "The chain remained visible beyond its detailed range.");
     }
 
@@ -109,11 +109,11 @@ public partial class VoyageBuoysTest : WatchStartupTest
             var hull = body.GetNode<MeshInstance3D>(meshPath);
             var lamp = (MeshInstance3D)body.FindChild("Lamp", owned: false);
             var center = body.GlobalPosition;
-            marks.Step(SamplingStep, center + Vector3.Right * BeforeOldSwitch, launch, null, 0f);
+            marks.Step(SamplingStep, center + Vector3.Right * BeforeOldSwitch, launch);
             var pose = body.GlobalTransform;
-            marks.Step(SamplingStep, center + Vector3.Right * BeyondOldSwitch, launch, null, 0f);
+            marks.Step(SamplingStep, center + Vector3.Right * BeyondOldSwitch, launch);
             Require(body.GlobalTransform.IsEqualApprox(pose), $"{placement.Id} changed flotation pose at the old LOD boundary.");
-            marks.Step(SamplingStep, center + Vector3.Right * DistantView, launch, null, 0f);
+            marks.Step(SamplingStep, center + Vector3.Right * DistantView, launch);
             Require(hull.IsVisibleInTree() && lamp.IsVisibleInTree(), $"{placement.Id} lost its hull or lantern silhouette.");
             CheckModelScale(body);
         }

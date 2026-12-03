@@ -113,7 +113,7 @@ public partial class OceanHillVoyageRestoreTest : AsyncSceneTest
         var environment = new VoyageEnvironmentState(0d, (int)WeatherPreset.SeaBreeze, WaveSeconds: clock, OceanHills: hills);
         try
         {
-            storage.Save(new(WatchCoastMigration.OnDock(berth), WatchCoastMigration.TiedBoat(berth), berth.Id, environment));
+            storage.Save(new(WatchCoastMigration.OnDock(berth), VoyageOpeningPlan.AnchorAtLaunchStart(berth), berth.Id, environment));
             return storage.Load().Snapshot.Environment;
         }
         finally { File.Delete(path); }

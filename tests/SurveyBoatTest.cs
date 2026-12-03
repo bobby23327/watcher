@@ -53,7 +53,7 @@ public partial class SurveyBoatTest : SceneTree
             await VerifyShoal();
             await VerifyHazards();
             await VerifyAnchor();
-            VerifyChartedAnchorClearance();
+            VerifyShallowWaterProtection();
             await VerifyDetachedDrift();
             await VerifyDeck();
             _boat.QueueFree();
@@ -393,10 +393,10 @@ public partial class SurveyBoatTest : SceneTree
     {
         _seabed = Seabed.Shore;
         Place(new Vector3(0f, 0f, 24.70f));
-        Require(!_boat.TryAnchor(), "the larger hull needs clearance throughout its anchor swing");
+        Require(_boat.TryAnchor(), "shallows must allow anchoring in place");
         _seabed = Seabed.AnchorShoal;
         Place(new Vector3(0f, 0f, -28f));
-        Require(!_boat.TryAnchor(), "a submerged obstruction inside the swing disk prevents anchoring");
+        Require(_boat.TryAnchor(), "the depth sweep limits travel after anchoring");
         _seabed = Seabed.OpenWater;
         Place(new Vector3(0f, 0f, -28f));
         _flow = new Vector2(0.55f, 0f);
@@ -412,26 +412,25 @@ public partial class SurveyBoatTest : SceneTree
         _flow = Vector2.Zero;
     }
 
-    private void VerifyChartedAnchorClearance()
+    private void VerifyShallowWaterProtection()
     {
         var chart = VoyageChart.Load();
         var boat = GD.Load<PackedScene>(BoatScene).Instantiate<SurveyBoat>();
         Root.AddChild(boat);
-        const float RisingTideMeters = 0.70f;
         float tide = 0f;
         float DepthAt(Vector2 point) => chart.DestinationDepth(point) + tide;
         boat.Configure(point => new(0f, DepthAt(point), Vector2.Zero, Vector2.Zero), DepthAt);
-        var diagonalShoal = new Vector3(134.7171f, 0f, 1577.4452f);
-        const float EncounterYaw = -Mathf.Pi / 8f;
-        boat.Place(diagonalShoal, EncounterYaw, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);
-        Require(!boat.TryAnchor(), "the diagonal Kittiwake shoal prevents anchoring at mean tide");
-        tide = RisingTideMeters;
-        Require(boat.TryAnchor(), "rising tide clears the same shoal throughout the swing");
-
-        tide = 0f;
-        var safeApproach = new Vector3(5.8f, 0f, 1508f);
-        boat.Place(safeApproach, 0f, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);
-        Require(boat.TryAnchor(), "the charted Kittiwake approach retains a usable anchorage");
+        var shallowShoal = new Vector3(134.7171f, 0f, 1577.4452f);
+        boat.Place(shallowShoal, 0f, new Vector2(2f, 0f), BoatMooring.Free, Vector2.Zero, 0f);
+        Require(boat.TryAnchor() && boat.AnchorXZ == new Vector2(shallowShoal.X, shallowShoal.Z),
+            "Shallows accept the anchor without moving the hull.");
+        float depth = DepthAt(boat.AnchorXZ);
+        Require(depth <= SurveyBoat.ShallowShelterDepth, "The shallow test must start in protected water.");
+        boat.ApplyWaveSlamWear(1f, depth);
+        Require(boat.HullCondition == SurveyBoat.MaximumHullCondition, "A wave slam damaged the boat in shallow water.");
+        tide = SurveyBoat.ShallowShelterDepth + 1f;
+        boat.ApplyWaveSlamWear(1f, DepthAt(boat.AnchorXZ));
+        Require(boat.HullCondition < SurveyBoat.MaximumHullCondition, "Deep water did not expose the hull to strong slams.");
         boat.QueueFree();
     }
 

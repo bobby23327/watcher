@@ -5,8 +5,8 @@ using System.Threading.Tasks;
 
 public partial class WatchHarbourPassage : WatchStartupTest
 {
-    private const string Use = "patrol_interact", Tie = "voyage_tie";
-    private const float WaypointRadius = 4.5f, MooringRadius = 2.3f, MooringSpeed = 0.65f;
+    private const string Use = "patrol_interact";
+    private const float WaypointRadius = 4.5f, AnchoringRadius = 2.3f, AnchoringSpeed = 0.65f;
     private const float MaximumLegSeconds = 100f;
     private const float CruiseSpeed = 4.5f, TurningSpeed = 2.1f, MinimumBerthSpeed = 0.8f, MaximumBerthSpeed = 2.2f;
     private const float BerthSpeedPerMeter = 0.18f, MinimumAheadLever = 0.14f, BrakingLever = -0.30f;
@@ -21,21 +21,9 @@ public partial class WatchHarbourPassage : WatchStartupTest
         await OpenFromStartup();
         try
         {
-            var channel = ReadChannel();
             Require(Station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Cannot select calm passage conditions.");
             using var evidence = RouteCameraEvidence.Open(Game);
-            await ConfirmCamera(evidence, "quay");
-            await BoardFromDock();
-            await ConfirmCamera(evidence, "helm-departure");
-            foreach (var point in channel.Skip(1)) await DriveTo(Xz(point), false);
-            Require(_crossings == 1, $"Outbound voyage crossed the bridge span {_crossings} times.");
-            await ConfirmCamera(evidence, "open-channel");
-            foreach (var point in channel.Reverse().Skip(1)) await DriveTo(Xz(point), point == channel[0]);
-            Require(_crossings == 2, $"Return voyage missed the bridge span. Crossings: {_crossings}.");
-            await LandAtHome();
-            await ConfirmCamera(evidence, "quay-return");
-            GD.Print($"F5 WATCH sailed the complete harbour channel twice in {(float)_ticks / Engine.PhysicsTicksPerSecond:F2}s; " +
-                $"bridge crossings {_crossings}, player ashore {Player.GlobalPosition}, berth {Game.Voyage.Chart.HomeBerth.Id}.");
+            await SailRoundTrip(ReadChannel(), evidence);
         }
         finally
         {
@@ -43,6 +31,22 @@ public partial class WatchHarbourPassage : WatchStartupTest
             await ClosePatrol();
         }
         Quit();
+    }
+
+    private async Task SailRoundTrip(Vector3[] channel, RouteCameraEvidence evidence)
+    {
+        await ConfirmCamera(evidence, "quay");
+        await EnterHelmAndRaiseAnchor();
+        await ConfirmCamera(evidence, "helm-departure");
+        foreach (var point in channel.Skip(1)) await DriveTo(Xz(point), anchoring: false);
+        Require(_crossings == 1, $"Outbound voyage crossed the bridge span {_crossings} times.");
+        await ConfirmCamera(evidence, "open-channel");
+        foreach (var point in channel.Reverse().Skip(1)) await DriveTo(Xz(point), anchoring: point == channel[0]);
+        Require(_crossings == 2, $"Return voyage missed the bridge span. Crossings: {_crossings}.");
+        await AnchorAndLeaveHelm();
+        await ConfirmCamera(evidence, "deck-return");
+        GD.Print($"F5 WATCH sailed the harbour channel twice in {(float)_ticks / Engine.PhysicsTicksPerSecond:F2}s; " +
+            $"bridge crossings {_crossings}, launch anchored at {Boat.AnchorXZ}.");
     }
 
     private Vector3[] ReadChannel()
@@ -59,25 +63,20 @@ public partial class WatchHarbourPassage : WatchStartupTest
         return channel;
     }
 
-    private async Task BoardFromDock()
+    private async Task EnterHelmAndRaiseAnchor()
     {
-        Require(Boat.Mooring == BoatMooring.Tied && !Player.Piloting, "Fresh patrol should begin ashore with the boat tied.");
-        var hint = Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts").GetChildren().OfType<Label>().Single();
-        var departure = Player.GlobalPosition;
-        await Tap(Use);
-        Require(Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < 0.7f,
-            $"E from {departure} left feet {Player.GlobalPosition}, berth {Game.Voyage.Chart.HomeBerth.Land}, deck {Boat.DeckExit.GlobalPosition}, " +
-            $"clearance {Player.HasStandingRoom(Boat.DeckExit.GlobalPosition)}, hint '{hint.Text}'.");
+        Require(Boat.Mooring == BoatMooring.Anchored && !Player.Piloting,
+            "Fresh patrol should begin ashore with the anchor lowered.");
+        VoyagePatrol.PlaceAtHelmApproach(Game);
         await Tap(Use);
         await FinishBoatTransfer();
         Require(Player.Piloting, "E from deck failed to engage the helm.");
-        await Tap(Tie);
-        Require(Boat.Mooring == BoatMooring.Free, "T failed to release the harbour lines.");
+        Boat.SetAnchor(false);
     }
 
-    private async Task DriveTo(Vector2 target, bool mooring)
+    private async Task DriveTo(Vector2 target, bool anchoring)
     {
-        float arrival = mooring ? MooringRadius : WaypointRadius;
+        float arrival = anchoring ? AnchoringRadius : WaypointRadius;
         int start = _ticks;
         while (true)
         {
@@ -85,29 +84,29 @@ public partial class WatchHarbourPassage : WatchStartupTest
                 throw new TimeoutException($"Boat stalled at {Boat.GlobalPosition}, target {target}, yaw {Boat.RotationDegrees.Y:F1}.");
             var delta = target - Xz(Boat.GlobalPosition);
             bool inRange = delta.Length() <= arrival;
-            if (inRange && (!mooring || Boat.VelocityXZ.Length() <= MooringSpeed)) break;
-            VoyagePatrol.SetMovement(ChannelControl(delta, mooring, inRange));
+            if (inRange && (!anchoring || Boat.VelocityXZ.Length() <= AnchoringSpeed)) break;
+            VoyagePatrol.SetMovement(ChannelControl(delta, anchoring, inRange));
             await Step();
         }
         GD.Print($"Channel reached {target}, boat {Boat.GlobalPosition}, speed {Boat.VelocityXZ.Length():F2}m/s, tick {_ticks}.");
     }
 
-    private Vector2 ChannelControl(Vector2 offset, bool mooring, bool inRange)
+    private Vector2 ChannelControl(Vector2 offset, bool anchoring, bool inRange)
     {
         if (inRange) return new(0f, -VoyagePatrol.LeverRate(Boat, BrakingLever));
         float angle = Xz(-Boat.GlobalBasis.Z).AngleTo(offset);
-        float speed = ChannelSpeed(angle, offset.Length(), mooring);
+        float speed = ChannelSpeed(angle, offset.Length(), anchoring);
         float closingSpeed = Boat.VelocityXZ.Dot(offset.Normalized());
-        float lever = mooring && closingSpeed > speed + BrakingTolerance
+        float lever = anchoring && closingSpeed > speed + BrakingTolerance
             ? BrakingLever : Mathf.Max(MinimumAheadLever, BoatDrive.ThrottleForSpeed(speed));
         return new(Mathf.Clamp(angle * FullRudderGain, -1f, 1f), -VoyagePatrol.LeverRate(Boat, lever));
     }
 
-    private static float ChannelSpeed(float angle, float distance, bool mooring)
+    private static float ChannelSpeed(float angle, float distance, bool anchoring)
     {
         float speed = Mathf.Abs(angle) > Mathf.DegToRad(TurnThresholdDegrees) ? TurningSpeed : CruiseSpeed;
-        if (mooring)
-            speed = Mathf.Min(speed, Mathf.Clamp((distance - MooringRadius) * BerthSpeedPerMeter, MinimumBerthSpeed, MaximumBerthSpeed));
+        if (anchoring)
+            speed = Mathf.Min(speed, Mathf.Clamp((distance - AnchoringRadius) * BerthSpeedPerMeter, MinimumBerthSpeed, MaximumBerthSpeed));
         return speed;
     }
 
@@ -121,23 +120,14 @@ public partial class WatchHarbourPassage : WatchStartupTest
         _ticks++;
     }
 
-    private async Task LandAtHome()
+    private async Task AnchorAndLeaveHelm()
     {
         VoyagePatrol.SetMovement(Vector2.Zero);
-        for (int i = 0; i < 10 * Engine.PhysicsTicksPerSecond && Boat.VelocityXZ.Length() > MooringSpeed; i++) await Step();
-        await Tap(Tie);
-        Require(Boat.Mooring == BoatMooring.Tied, $"Returning T missed the mooring from {Boat.GlobalPosition}.");
+        VoyagePatrol.LowerAnchorInPlace(Boat);
         await Tap(Use);
-        Require(!Player.Piloting, "Returning E failed to leave the helm.");
         await FinishBoatTransfer();
-        var land = Game.Voyage.Chart.HomeBerth.Land;
-        await AimAt(land);
-        var toDock = Xz(land - Player.GlobalPosition).Normalized();
-        float facing = Xz(-Player.Lens.GlobalBasis.Z).Normalized().Dot(toDock);
-        GD.Print($"Returning deck: landing view cosine {facing:F3}, deck distance {Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition):F2}m.");
-        await Tap(Use);
-        Require(Xz(Player.GlobalPosition).DistanceTo(Xz(land)) < 0.65f && !Player.Piloting,
-            $"Returning E missed the quay at {land}, player {Player.GlobalPosition}.");
+        Require(!Player.Piloting && FootContacts.TryFloor(Player, out var floor) && floor.Collider == Boat,
+            $"Returning E missed the deck of the anchored launch, player {Player.GlobalPosition}.");
     }
 
     private static Vector2 Xz(Vector3 point) => new(point.X, point.Z);

@@ -94,12 +94,12 @@ public partial class VoyageBuoysTest
 
         // The headless test checks flotation. Keep its transform fixed here to measure geometry alone.
         var launch = Game.Voyage.Boat;
-        marks.Step(SamplingStep, near, launch, null, 0f);
+        marks.Step(SamplingStep, near, launch);
         var pose = body.GlobalTransform;
         body.ResetPhysicsInterpolation();
         await WaitForRender();
         using var before = Root.GetTexture().GetImage();
-        marks.Step(SamplingStep, far, launch, null, 0f);
+        marks.Step(SamplingStep, far, launch);
         body.GlobalTransform = pose;
         body.ResetPhysicsInterpolation();
         await WaitForRender();

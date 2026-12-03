@@ -44,7 +44,6 @@
   {"id":"StationRadioTest","phase":"logic","area":"controls","arguments":["--headless","--audio-driver","Dummy","--fixed-fps","60","--script","res://tests/StationRadioTest.cs"],"timeoutSeconds":150},
   {"id":"PatrolStormTest","phase":"logic","area":"controls","arguments":["--headless","--audio-driver","Dummy","--fixed-fps","60","--script","res://tests/PatrolStormTest.cs"],"timeoutSeconds":150},
   {"id":"VoyageBuoysTest","phase":"logic","area":"sailing","arguments":["--headless","--audio-driver","Dummy","--fixed-fps","60","--script","res://tests/VoyageBuoysTest.cs"],"timeoutSeconds":150},
-  {"id":"BuoyMooringTest","phase":"logic","area":"sailing","arguments":["--headless","--audio-driver","Dummy","--fixed-fps","60","--script","res://tests/BuoyMooringTest.cs"],"timeoutSeconds":150},
   {"id":"SurveyBoatTest","phase":"logic","area":"sailing","arguments":["--headless","--audio-driver","Dummy","--fixed-fps","60","--script","res://tests/SurveyBoatTest.cs"],"timeoutSeconds":150},
   {"id":"BoatDeckFloodTest","phase":"logic","area":"sailing","arguments":["--headless","--audio-driver","Dummy","--fixed-fps","60","--script","res://tests/BoatDeckFloodTest.cs"],"timeoutSeconds":150},
   {"id":"BoatHullWetnessTest","phase":"logic","area":"sailing","arguments":["--headless","--audio-driver","Dummy","--fixed-fps","60","--script","res://tests/BoatHullWetnessTest.cs"],"timeoutSeconds":150},

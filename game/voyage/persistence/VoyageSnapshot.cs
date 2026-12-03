@@ -46,7 +46,8 @@ public sealed record VoyageBoatState(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageHullMotionState? Motion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageBuoyMooringState? BuoyMooring = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageBoatEquipmentState? Equipment = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyagePropulsionState? Propulsion = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyagePropulsionState? Propulsion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? HullCondition = null);
 
 public sealed record VoyagePropulsionState(
     [property: JsonRequired] VoyageSavePropulsion Stage,
@@ -71,7 +72,11 @@ public sealed record VoyagePropulsionState(
 public sealed record VoyageBuoyMooringState(
     [property: JsonRequired] string LayoutRevision,
     [property: JsonRequired] string BuoyId,
-    [property: JsonRequired] float RopeLength);
+    [property: JsonRequired] float RopeLength)
+{
+    internal const float MinimumRopeLength = 2.5f;
+    internal const float MaximumRopeLength = 6f;
+}
 
 public sealed record VoyageBoatEquipmentState(
     [property: JsonRequired] bool EngineRunning,

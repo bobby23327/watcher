@@ -14,7 +14,6 @@ public partial class PatrolPauseTest : AsyncSceneTest
     private const double ClockTolerance = 1e-8;
     private const float DepartureSpeed = 1.2f;
     private const float MinimumResumedTravel = 0.15f;
-    private const float DeckArrivalMeters = 0.7f;
     private const float AftDeckJumpStation = 2.2f;
     private const int JumpAttempts = 3;
     private const int JumpIntervals = 48;
@@ -105,18 +104,16 @@ public partial class PatrolPauseTest : AsyncSceneTest
 
     private async Task BoardFromQuay()
     {
-        Require(Boat.Mooring == BoatMooring.Tied && !Player.Piloting, "Fresh patrol did not start at the tied launch.");
-        await Tap(Key.E);
-        Require(Player.GlobalPosition.DistanceTo(Boat.DeckExit.GlobalPosition) < DeckArrivalMeters,
-            "E at the WATCH quay did not board the launch.");
+        Require(Boat.Mooring == BoatMooring.Anchored && !Player.Piloting, "Fresh patrol did not start at the anchored launch.");
+        Player.PlaceVoyager(Boat.DeckExit.GlobalPosition, Boat.GlobalRotation.Y, 0f, Vector3.Zero);
+        await Ticks(2);
         await Tap(Key.E);
         await WaitFor(() => Player.Piloting && !Player.PresentingBoatTransfer, "E on deck did not complete the helm transfer.");
     }
 
     private async Task Depart()
     {
-        await Tap(Key.T);
-        Require(Boat.Mooring == BoatMooring.Free, "T did not release the mooring lines.");
+        Boat.SetAnchor(false);
         await HoldUntil(Key.W, () => Boat.VelocityXZ.Length() >= DepartureSpeed, "Holding W did not accelerate the free launch.");
     }
 

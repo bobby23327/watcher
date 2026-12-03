@@ -72,7 +72,7 @@ public sealed partial class VoyageStorage
         RequireCheckpointState(checkpoint.Snapshot);
         if (ReferenceEquals(resume, checkpoint.Snapshot)) return;
         VoyageSnapshotValidation.ValidateStructure(checkpoint.Snapshot);
-        VoyageSnapshotValidation.ValidateChart(checkpoint.Snapshot, _chart);
+        ValidateChart(checkpoint.Snapshot);
     }
 
     private static void RequireCheckpointState(VoyageSnapshot snapshot)

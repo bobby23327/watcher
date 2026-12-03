@@ -12,12 +12,12 @@ public partial class WatchVoyageDeckTest : WatchStartupTest
     {
         try
         {
-            await CheckDeckPlacement(BoatMooring.Tied);
+            await CheckDeckPlacement(BoatMooring.Anchored);
             await CheckDeckPlacement(BoatMooring.Free);
             await CheckBlockedDeck();
         }
         finally { await ClosePatrol(); }
-        GD.Print("F5 restored tied and free deck passengers and used the safe berth when the restored deck was blocked.");
+        GD.Print("F5 restored anchored and free deck passengers and returned to WATCH when the restored deck was blocked.");
         Quit();
     }
 
@@ -25,7 +25,7 @@ public partial class WatchVoyageDeckTest : WatchStartupTest
     {
         ClearSavedFixture();
         await OpenFromStartup();
-        if (mooring == BoatMooring.Free) Game.Voyage.ExecuteInteraction(PatrolInteractionKind.Tie);
+        if (mooring == BoatMooring.Free) Game.Voyage.Boat.SetAnchor(false);
         var (savedFeet, savedHeading) = SaveFromMovingDeck();
         await OpenFromStartup();
         await AwaitPlacement();

@@ -13,7 +13,7 @@ public partial class PatrolPauseTest
     private const float CeilingThicknessMeters = 0.20f;
     private const int CollisionRegistrationTicks = 2;
     private const string CrouchAction = "patrol_crouch";
-    private const string OffshoreBerthId = "kittiwake";
+    private const string RetiredReturnId = "kittiwake";
     private static readonly Vector2 OpenWaterPoint = new(21f, 420f);
     private Label RecoveryPrompt => Voyage.GetNode<CanvasLayer>("VoyagePrompts").GetChildren().OfType<Label>().Single();
 
@@ -41,7 +41,7 @@ public partial class PatrolPauseTest
         await BeginRecovery();
         await CheckRecoveredBerth(berth);
         Require(ReadSaveFile() == save, "Returning to the WATCH berth replaced the last valid save.");
-        await CheckFrozen(ReadSample(), "Tied launch after recovery");
+        await CheckFrozen(ReadSample(), "Anchored launch after recovery");
         await CheckCrouchedLanding(berth, save);
     }
 
@@ -69,10 +69,10 @@ public partial class PatrolPauseTest
     private async Task BoardForCrouchedLanding()
     {
         await Click(FindButton("%Resume"));
-        Voyage.ExecuteInteraction(PatrolInteractionKind.Board);
+        Player.PlaceVoyager(Boat.DeckExit.GlobalPosition, Boat.GlobalRotation.Y, 0f, Vector3.Zero);
         await WaitFor(() => FootContacts.TryFloor(Player, out var floor) && floor.Collider == Boat,
             "The player did not reach the deck to prepare the crouched recovery.");
-        Voyage.ExecuteInteraction(PatrolInteractionKind.Tie);
+        Boat.SetAnchor(false);
         Require(Boat.Mooring == BoatMooring.Free, "The crouched recovery did not start from a free launch.");
     }
 
@@ -139,6 +139,7 @@ public partial class PatrolPauseTest
         Require(!Player.Piloting && Player.BoatTransfer.Action == KeeperBoatAction.LeaveHelm,
             "The first E after releasing it in the confirmation dialog did not start leaving the helm.");
         await WaitFor(() => !Player.PresentingBoatTransfer, "Leaving the helm did not finish.");
+        await Ticks(2);
         await Tap(Key.E);
         await WaitFor(() => Player.Piloting && !Player.PresentingBoatTransfer,
             "The next E did not complete the helm transfer after closing the confirmation dialog.");
@@ -157,9 +158,9 @@ public partial class PatrolPauseTest
 
     private async Task CheckStreamingRecovery()
     {
-        var berth = Voyage.Chart.Berths.Single(point => point.Id == OffshoreBerthId);
+        var berth = Voyage.Chart.HomeBerth;
         string coastPath = Voyage.Chart.Coasts.Single(coast => coast.Id == berth.Id).CollisionAndTerrain;
-        await SaveOffshoreVoyage(berth);
+        await SaveOffshoreVoyage();
         string save = ReadSaveFile();
         var valid = ResourceLoader.Load<PackedScene>(coastPath)
             ?? throw new InvalidOperationException($"Cannot prepare the offshore recovery scene {coastPath}.");
@@ -176,11 +177,11 @@ public partial class PatrolPauseTest
         await BeginRecovery();
         await CheckRecoveredBerth(berth);
         Require(ReadSaveFile() == save, "The streaming retry replaced the last valid save.");
-        await CheckFrozen(ReadSample(), "Tied launch after streaming retry");
+        await CheckFrozen(ReadSample(), "Anchored launch after streaming retry");
         GC.KeepAlive(valid);
     }
 
-    private async Task SaveOffshoreVoyage(VoyageBerth berth)
+    private async Task SaveOffshoreVoyage()
     {
         var storage = new VoyageStorage(_savePath);
         var prior = storage.Load();
@@ -191,7 +192,7 @@ public partial class PatrolPauseTest
         await UnloadPatrol();
         storage.Save(snapshot with
         {
-            LastSafeBerthId = berth.Id,
+            LastSafeBerthId = RetiredReturnId,
             Boat = snapshot.Boat with { Position = boat, Velocity = default },
             Player = snapshot.Player with { Position = player, Velocity = default },
         });
@@ -244,7 +245,6 @@ public partial class PatrolPauseTest
         try
         {
             await Tap(Key.E);
-            await Tap(Key.T);
             await CheckRecoveryFailure(coastPath);
         }
         finally { SetInputKey(Key.W, false); }
@@ -311,10 +311,11 @@ public partial class PatrolPauseTest
         var boat = Voyage.ChartPosition(Boat.GlobalPosition);
         var landing = new Vector3((float)feet.X, feet.Y, (float)feet.Z);
         var mooring = new Vector2((float)boat.X, (float)boat.Z);
-        Require(Paused && !Player.Piloting && Root.GetCamera3D() == Player.Lens && Boat.Mooring == BoatMooring.Tied &&
+        var afloat = VoyageOpeningPlan.LaunchWaterPosition(berth);
+        Require(Paused && !Player.Piloting && Root.GetCamera3D() == Player.Lens && Boat.Mooring == BoatMooring.Anchored &&
             berth.LandingFeet.DistanceTo(landing) <= LandingToleranceMeters &&
-            new Vector2(berth.Boat.X, berth.Boat.Z).DistanceTo(mooring) <= LandingToleranceMeters,
-            $"Recovery did not return to {berth.Id} with the launch tied. Feet {landing}, mooring {mooring}, status '{RecoveryPrompt.Text}'.");
+            new Vector2(afloat.X, afloat.Z).DistanceTo(mooring) <= LandingToleranceMeters,
+            $"Recovery did not return to {berth.Id} with the launch anchored. Feet {landing}, launch {mooring}, status '{RecoveryPrompt.Text}'.");
     }
 
     private string ReadSaveFile() => File.ReadAllText(ProjectSettings.GlobalizePath(_savePath));
