@@ -670,7 +670,8 @@ vec3 water_sky_fill() {
 
 vec3 water_column_skylight() {
 	const vec3 CLEAR_DAY = vec3(0.78, 1.02, 1.18);
-	const vec3 OVERCAST_DAY = vec3(2.60, 0.69, 0.87);
+	// Limit the warm shift so bubble scattering keeps overcast crests cool.
+	const vec3 OVERCAST_DAY = vec3(1.0, 0.82, 0.90);
 	const vec3 TWILIGHT = vec3(1.48, 0.91, 0.86);
 	const vec3 NIGHT = vec3(0.68, 0.82, 1.0);
 	const float FULL_CLOUD_COLOR_SUN_ELEVATION = 0.20;
