@@ -41,6 +41,8 @@ internal sealed partial class VoyageRuntime
         if (clock.Outranks(choice)) choice = clock;
         var rest = KeeperRestChoice();
         if (rest.Outranks(choice)) choice = rest;
+        var flotsam = StrandedFlotsamChoice();
+        if (flotsam.Outranks(choice)) choice = flotsam;
         var drop = SupplyDropChoice();
         return drop.Outranks(choice) ? drop : choice;
     }
@@ -101,6 +103,7 @@ internal sealed partial class VoyageRuntime
             case Kind.PunchSaveClock: PunchSaveClock(target); break;
             case Kind.RestAtCot: RestAtCot(target); break;
             case Kind.TakeSupplyDrop: TakeSupplyDrop(target); break;
+            case Kind.TakeStrandedFlotsam: TakeStrandedFlotsam(target); break;
             case Kind.TuneBearing: TuneBeacon(); break;
             case Kind.RetryPlacement:
                 _loadingSeconds = 0f;

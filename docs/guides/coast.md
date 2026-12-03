@@ -75,6 +75,16 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 主海面按观察射线在近裁面处所处的介质选择可见界面。全干镜头显示水面上侧，全湿镜头显示水下侧，半浸没按四角水深逐像素选择。近裁面水深只用于同一眼点。[介质与相机绑定](../../world/weather/submersion/WaterlineView.cs) · [半浸没回归](../../tests/SeaViewMediumRenderTest.cs)
 
+### 半日潮与风暴来物
+
+正式航行的水位每天完成两个半日潮周期，每轮有一次高潮和低潮。North Reach 的 125 米二维流场将海图底流与连续的涨落潮流插值叠加。风暴结束时记录尾段风，每批的风漂随漂泊时间衰减。在固定海图坐标上用 8 环境秒的中点步预演路线，岸线截获后至少留一个半日潮周期，再按水位和离岸流判断复漂。 [潮位](../../world/weather/Ocean.Tides.cs) · [流场资源](../../world/voyage/north_reach_hydrography.tres) · [轨迹](../../game/voyage/offshore/flotsam/FlotsamDrift.cs)
+
+用 `offshore-encounters` 启用正式航行入口。只有正式风暴阶段结束才能投放，每个源区候选至多四件，每批避开距玩家或工作艇 850 米以内的位置。全海最多保留 36 条源记录，每渲染帧最多积分 40 步。完成的轨迹按经过的 512 米格索引，船周沿用最多 54 组显示、10 个近景对象的外海合批，岸上最多显示四件。海上用挠钩回收，退潮后可在岸上拾取，两者各给一份修补料。存档保存风暴状态和未回收的源记录。 [供给与分帧索引](../../game/voyage/offshore/flotsam/StormDriftField.cs) · [岸上交互](../../game/voyage/VoyageRuntime.StormDrift.cs)
+
+从仓库根目录运行 `& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageSurfaceCurrentTest.cs`。回归检查每日高潮与低潮次数、北侧潮流反向、四种潮相和四种风向的单日净迁移及各岸到达比例，并验证风暴释放、分帧恢复和领取去重。CPU 查询计时用于诊断。发行版在原生 1440p 下运行 `voyage-replay offshore-probe offshore-pair offshore-case=storm-drift native-1440`，同机对照无风暴流迹与 36 条满载流迹。 [回归](../../tests/VoyageSurfaceCurrentTest.cs) · [航行回放](voyage.md#release-性能复测与回放参数)
+
+运行 `& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/OffshoreEncountersTest.cs '--' offshore-fixture storm-drift-only`，验证岸上准星交互、修补料结算与存档去重。 [岸上实操回归](../../tests/OffshoreEncountersTest.StormDrift.cs)
+
 ### 主海面分块
 
 主海面使用海图固定的十二级规则栅格，最近一级格距 0.22 米，格距逐级翻倍。镜头选取一组嵌套覆盖窗口，外级留出内级已覆盖的面积。窗口边界对齐下一级的块边，选块和实例上传只在跨过窗口移动阈值时发生。一套 4×4 单元网格以一个批次绘制最多 1,884 块，共 60,288 个三角形。顶点按各自视图的保守位移范围跳过视锥外的波形计算。[块选择](../../world/weather/OceanTileLayout.cs) · [绘制批次](../../world/weather/OceanTileBatch.cs)

@@ -16,7 +16,8 @@ public sealed record OffshoreVoyageState(
     [property: JsonRequired] int RepairParts,
     [property: JsonRequired] float PropellerFouling,
     [property: JsonRequired] OffshoreCanisterProgress CanisterProgress,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OffshoreWeatherResume? WeatherResume = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OffshoreWeatherResume? WeatherResume = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OffshoreDriftState? Drift = null)
 {
     internal const int MaximumBoatCondition = 100;
     internal const int MaximumRepairParts = 3;
@@ -26,6 +27,21 @@ public sealed record OffshoreVoyageState(
     internal const int MaximumCollectedIds =
         StormChartCellsPerAxis * StormChartCellsPerAxis * MaximumCollectedPerCell + MaximumRetiringItems;
 }
+
+public sealed record OffshoreDriftState(
+    [property: JsonRequired] bool StormActive,
+    [property: JsonRequired] float WindX,
+    [property: JsonRequired] float WindZ,
+    [property: JsonRequired] OffshoreDriftSource[] Sources);
+
+public readonly record struct OffshoreDriftSource(
+    [property: JsonRequired] ulong Id,
+    [property: JsonRequired] double ReleasedAt,
+    [property: JsonRequired] float X,
+    [property: JsonRequired] float Z,
+    [property: JsonRequired] float WindX,
+    [property: JsonRequired] float WindZ,
+    [property: JsonRequired] double TideHour);
 
 public sealed record OffshoreRetiringItem(
     [property: JsonRequired] ulong Id,

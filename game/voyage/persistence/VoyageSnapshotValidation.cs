@@ -81,6 +81,23 @@ internal static class VoyageSnapshotValidation
             throw new InvalidDataException("The saved offshore boat or canister progress is invalid.");
         ValidateCollectedIds(offshore.CollectedIds);
         ValidateRetiringItems(offshore.RetiringItems, offshore.CollectedIds);
+        if (offshore.Drift is { } drift) ValidateDrift(drift, offshore.CollectedIds);
+    }
+
+    private static void ValidateDrift(OffshoreDriftState drift, ulong[] collected)
+    {
+        if (!float.IsFinite(drift.WindX) || !float.IsFinite(drift.WindZ) || drift.Sources == null ||
+            drift.Sources.Length > StormDriftField.Capacity)
+            throw new InvalidDataException("The saved storm drift exceeds its storage limit or contains invalid wind.");
+        var seen = new HashSet<ulong>();
+        foreach (var source in drift.Sources)
+        {
+            if (source.Id is 0 or ulong.MaxValue || !seen.Add(source.Id) || Array.BinarySearch(collected, source.Id) >= 0 ||
+                !IsElapsedTime(source.ReleasedAt) || !float.IsFinite(source.X) || !float.IsFinite(source.Z) ||
+                !float.IsFinite(source.WindX) || !float.IsFinite(source.WindZ) || !double.IsFinite(source.TideHour) ||
+                source.TideHour is < 0d or >= IslandClock.HoursPerDay)
+                throw new InvalidDataException("The saved storm drift source is invalid or was already collected.");
+        }
     }
 
     private static bool IsElapsedTime(double seconds) => double.IsFinite(seconds) && seconds >= 0;
@@ -117,6 +134,9 @@ internal static class VoyageSnapshotValidation
     {
         foreach (var item in offshore.RetiringItems)
             RequireInChart(bounds, item.ChartX, item.ChartZ, "retiring offshore item position");
+        if (offshore.Drift is not { } drift) return;
+        foreach (var source in drift.Sources)
+            RequireInChart(bounds, source.X, source.Z, "storm drift source position");
     }
 
     private static void RequireMooringBuoy(VoyageChart chart, VoyageBuoyMooringState mooring)

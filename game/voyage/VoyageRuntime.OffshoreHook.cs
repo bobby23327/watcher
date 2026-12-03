@@ -107,17 +107,18 @@ internal sealed partial class VoyageRuntime
         else RecoverRepairMaterial(target.Id, target.Kind);
     }
 
-    private void RecoverRepairMaterial(ulong id, FlotsamKind kind)
+    private bool RecoverRepairMaterial(ulong id, FlotsamKind kind)
     {
         if (_repairParts == RepairCapacity)
         {
             NotifyPlayer("修补料已满  ·  可在浅水下锚检修");
-            return;
+            return false;
         }
         _flotsam.Collect(id, kind);
         _repairParts++;
         PlayOffshoreCue(OffshoreCue.Repair, _player.GlobalPosition);
         NotifyPlayer($"已收回修补料  ·  {_repairParts}/{RepairCapacity}");
+        return true;
     }
 
     private PatrolInteractionChoice OffshoreDeckChoice()

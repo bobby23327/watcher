@@ -83,6 +83,7 @@ internal sealed partial class VoyageRuntime
         _offshoreFrame = CapturePhenomenonFrame(boat, near, throttle, delta);
         ObserveOffshoreStorm(_offshoreFrame.EnvironmentSeconds);
         _flotsam.Step(boat, _frame.Origin, _offshoreFrame.EnvironmentSeconds, delta, near, ProtectedOffshoreObject(), _pendingCanister);
+        StepStrandedFlotsam(_offshoreFrame.EnvironmentSeconds);
         _phenomena.Step(in _offshoreFrame);
         _boat.SetOffshoreKelpDensity(_flotsam.KelpDensity(ToChart(_boat.OffshorePropellerPosition)));
         PublishOffshoreWater(ToChart(boat));
@@ -113,6 +114,8 @@ internal sealed partial class VoyageRuntime
         var weather = _station.Ocean;
         bool formal = weather.ControlMode != WeatherControlMode.PresetPreview;
         bool squall = weather.CurrentStage?.Sea == WatchStation.SeaState.Squall;
+        _flotsam.Drift.ObserveStorm(formal, squall, _boatWind, now, _station.Clock.Hour, _worldSeed,
+            ToChart(_player.GlobalPosition), ToChart(_boat.GlobalPosition));
         _flotsam.ObserveStorm(formal, squall, Sea.WaveRmsMeters, elapsed, now, ProtectedOffshoreObject());
     }
 
@@ -167,6 +170,7 @@ internal sealed partial class VoyageRuntime
     private void RebaseOffshore(Vector3 shift)
     {
         _flotsam?.Rebase(shift);
+        _strandedFlotsam?.Rebase(shift);
         RebaseOffshoreSound(shift);
     }
 
@@ -185,6 +189,7 @@ internal sealed partial class VoyageRuntime
         _repairParts = state?.RepairParts ?? 0;
         _canisterProgress = state?.CanisterProgress ?? OffshoreCanisterProgress.Unfound;
         _flotsam.Reset(_worldSeed, state);
+        _strandedFlotsam?.Clear();
         _phenomena.Reset();
         Sea.SetSeaSurfaceModulation(default, 0f);
         _lastOffshoreEnvironmentSeconds = _station.Clock.PlaybackSeconds;
@@ -207,12 +212,15 @@ internal sealed partial class VoyageRuntime
         if (active) return;
         _boat.SetOffshoreKelpDensity(0f);
         _flotsam.Step(_boat.GlobalPosition, _frame.Origin, _station.Clock.PlaybackSeconds, 0f, false, 0, 0);
+        _strandedFlotsam?.Clear();
         Sea.SetSeaSurfaceModulation(default, 0f);
         ResetOffshorePresentation();
         _station.Audio.SetOffshoreFog(0f);
     }
 
     internal void SetOffshoreReplayItems(FlotsamVisualItem[] items) => _flotsam?.SetReplayItems(items);
+    internal void SetStormDriftReplay(OffshoreDriftState state) => _flotsam.Drift.Restore(state);
+    internal bool StormDriftReplayReady => !_flotsam.Drift.HasPendingTracks;
     internal bool TryOffshoreReplayHook(ulong id, out Vector3 at)
     {
         at = default;

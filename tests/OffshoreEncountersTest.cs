@@ -17,24 +17,31 @@ public sealed partial class OffshoreEncountersTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
+        bool driftOnly = Array.IndexOf(OS.GetCmdlineUserArgs(), "storm-drift-only") >= 0;
         try
         {
             await Open();
-            VerifyHydrography();
-            await VerifyRates();
-            VerifyFogDriftBound();
-            VerifyStormCycle();
-            await VerifyHookAndChart();
-            await VerifyMaintenance();
-            VerifyStoredProgress();
+            if (driftOnly) await VerifyStormDriftPickup();
+            else await VerifyExistingEncounters();
         }
         finally
         {
             Send(Hook, false);
             await Close();
         }
-        GD.Print("OffshoreEncountersTest passed: habitats, storm latch, rebased hook, chart and locker, dock repair and save.");
         Quit();
+    }
+
+    private async Task VerifyExistingEncounters()
+    {
+        VerifyHydrography();
+        await VerifyRates();
+        VerifyFogDriftBound();
+        VerifyStormCycle();
+        await VerifyHookAndChart();
+        await VerifyMaintenance();
+        VerifyStoredProgress();
+        GD.Print("OffshoreEncountersTest passed: habitats, storm latch, rebased hook, chart and locker, dock repair and save.");
     }
 
     private async Task Open()
