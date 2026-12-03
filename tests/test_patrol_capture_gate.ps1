@@ -17,6 +17,30 @@ $columns = @('frame', 'wall_ms', 'root_gpu_ms', 'video_bytes', 'wave_s', 'partic
 $setup = @{ fixture = 'res://tests/SouthShorePatrolAudit.gd'; scene = 'res://game/main.tscn'; scenario = 'storm';
     driver = 'd3d12'; size = '(1920, 1080)'; warmup_frames = 90; fixed_frame_clock = $true; frames = $frameCount }
 
+function Assert-CleanCheckoutIdentity {
+    $project = Join-Path $root 'checkout-identity'
+    [void][IO.Directory]::CreateDirectory($project)
+    & git -C $project init --quiet --template=
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create the audit checkout fixture.' }
+    $gitArguments = @('-C', $project, '-c', 'user.name=Watcher Test', '-c', 'user.email=watcher-test@example.invalid',
+        '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=.git/fixture-hooks',
+        'commit', '--quiet', '--allow-empty', '-m', 'Clean audit fixture')
+    & git @gitArguments
+    if ($LASTEXITCODE -ne 0) { throw 'Could not commit the audit checkout fixture.' }
+    $commit = Invoke-AuditGit $project @('rev-parse', '--verify', 'HEAD')
+    $identity = Get-AuditCheckoutIdentity $project $project $null
+    $emptyHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes('[]')))
+    if ($identity.commit -cne $commit -or $identity.dirty_files -ne 0 -or $identity.worktree_sha256 -cne $emptyHash) {
+        throw 'The audit did not identify a clean checkout.'
+    }
+    Set-Content -LiteralPath (Join-Path $project 'untracked-audit-fixture.txt') -Value 'report input'
+    $dirty = Get-AuditCheckoutIdentity $project $project $null
+    if ($dirty.commit -cne $commit -or $dirty.dirty_files -ne 1 -or $dirty.worktree_sha256 -ceq $emptyHash) {
+        throw 'The audit did not identify the new checkout content.'
+    }
+    Write-Output 'PASS clean checkout and untracked artifact identity'
+}
+
 function New-FixtureBuild([string] $Side, [string] $Commit) {
     $project = Join-Path $root "build-$Side"
     [void][IO.Directory]::CreateDirectory($project)
@@ -143,6 +167,7 @@ function Assert-TwoPairBudget {
     }
 }
 
+Assert-CleanCheckoutIdentity
 $baseline = New-FixtureBuild 'A' ('a' * 40)
 $candidate = New-FixtureBuild 'B' ('b' * 40)
 for ($i = 0; $i -lt $PatrolTrialLabels.Count; $i++) {

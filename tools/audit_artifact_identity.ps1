@@ -51,7 +51,7 @@ function Get-AuditCheckoutIdentity([string] $Project, [string] $Workspace, [stri
     $commit = Invoke-AuditGit $Project @('rev-parse', '--verify', 'HEAD')
     $tracked = Invoke-AuditGit $Project @('diff', '--no-ext-diff', '--name-only', '--no-renames', '-z', 'HEAD', '--')
     $untracked = Invoke-AuditGit $Project @('ls-files', '--others', '--exclude-standard', '-z')
-    [string[]]$changed = @($tracked, $untracked) -join "`0" -split "`0" | Where-Object { $_ }
+    [string[]]$changed = @(@($tracked, $untracked) -join "`0" -split "`0" | Where-Object { $_ })
     [array]::Sort($changed, [StringComparer]::Ordinal)
     $entries = foreach ($relative in $changed) {
         $path = Resolve-AuditWorkspacePath (Join-Path $Project $relative) $Workspace
