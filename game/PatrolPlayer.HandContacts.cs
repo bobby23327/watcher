@@ -49,7 +49,7 @@ public partial class PatrolPlayer
     internal bool TryGetDeviceHand(KeeperHand hand, out KeeperHandContact contact)
     {
         contact = default;
-        if (!HasControlInput) return false;
+        if (!HasControlInput || LeavingHelm) return false;
         if (_climb.Active) return _climb.TryRung(hand, out contact) && CanTouch(hand, contact);
         if (Piloting && DeckGripContact(hand, out contact)) return true;
         if (hand == KeeperHand.Right && Piloting && _panelReach > 0)

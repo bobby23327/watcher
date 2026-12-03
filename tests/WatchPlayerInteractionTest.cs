@@ -26,20 +26,100 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         try
         {
             Require(Station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Cannot select calm interaction conditions.");
-            if (!args.Contains("--bench-only"))
-            {
-                await CheckHarbourLadder();
-                await CheckBoatLadder("PortClimbLadder", swimFromQuay: true);
-                await CheckHelm();
-                await CheckForedeckPassage();
-                await MoveBoatToOpenWater();
-                await CheckBoatLadder("StarboardClimbLadder");
-            }
-            if (!args.Contains("--boarding-only")) await CheckWalkingInteractions();
+            if (args.Contains("--moving-helm-only")) await CheckUnderwayHelm();
+            else await CheckPatrolInteractions(args);
         }
         finally { await ClosePatrol(); }
         GD.Print("F5 interaction holds and menu ownership passed.");
         Quit();
+    }
+
+    private async Task CheckPatrolInteractions(string[] args)
+    {
+        if (!args.Contains("--bench-only"))
+        {
+            await CheckHarbourLadder();
+            await CheckBoatLadder("PortClimbLadder", swimFromQuay: true);
+            await CheckHelm();
+            await CheckForedeckPassage();
+            await MoveBoatToOpenWater();
+            await CheckBoatLadder("StarboardClimbLadder");
+        }
+        if (!args.Contains("--boarding-only")) await CheckWalkingInteractions();
+    }
+
+    private async Task CheckUnderwayHelm()
+    {
+        var offshore = Game.Voyage.LocalPosition(new(1936f, 0f, -915f));
+        offshore.Y = Station.SeaHeightAt(new(offshore.X, offshore.Z));
+        Boat.Place(offshore, 0f, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);
+        Player.TakeHelm(Boat.Seat, 0f, 0f);
+        for (int tick = 0; tick < Engine.PhysicsTicksPerSecond * 10; tick++)
+        {
+            await Ticks(1);
+            if (Player.HasControlInput && Game.Voyage.Origin != Vector2.Zero) break;
+        }
+        Require(Player.HasControlInput && Game.Voyage.Origin != Vector2.Zero,
+            $"The offshore helm is not available at {Boat.GlobalPosition}, origin {Game.Voyage.Origin}. {VoyageHint.Text}");
+
+        await CheckMovingHelmExit();
+        await CheckBlockedMovingHelmExit();
+    }
+
+    private async Task CheckMovingHelmExit()
+    {
+        var pose = new Transform3D(Basis.FromEuler(new(.15f, 0f, -.25f)), Boat.GlobalPosition);
+        var velocity = pose.Basis * Vector3.Forward * BoatDrive.CruiseMetersPerSecond + Vector3.Down * 2f;
+        Boat.PlaceHull(pose, velocity, new(.4f, -.35f, .5f), BoatMooring.Free, Vector2.Zero, 0f);
+        var departure = Boat.GlobalPosition;
+        TapKey(Key.E);
+        await Ticks(2);
+        Require(Player.PresentingBoatTransfer, $"E did not start leaving the moving helm. {VoyageHint.Text}");
+        await FinishBoatTransfer();
+        float distance = Boat.GlobalPosition.DistanceTo(departure);
+        Require(distance > 3f, $"The launch moved only {distance:F2} m during the helm exit.");
+        RequireMovingDeckContact();
+        for (int i = 0; i < Engine.PhysicsTicksPerSecond; i++)
+        {
+            await Ticks(1);
+            RequireMovingDeckContact();
+        }
+        GD.Print($"Moving helm exit: {distance:F2} m travelled during transfer, with sustained deck contact afterward.");
+    }
+
+    private async Task CheckBlockedMovingHelmExit()
+    {
+        Player.TakeHelm(Boat.Seat, Boat.Seat.GlobalRotation.Y, 0f);
+        TapKey(Key.E);
+        await Ticks(2);
+        Require(Player.Piloting && Player.PresentingBoatTransfer,
+            "The player must stay attached to the helm while waiting for a safe handoff.");
+
+        var blocker = new AnimatableBody3D { Position = Vector3.Up, SyncToPhysics = false };
+        blocker.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new(.65f, 1.45f, .65f) } });
+        Boat.DeckExit.AddChild(blocker);
+        await FinishBoatTransfer();
+        Require(Player.Piloting && VoyageHint.Text == UiText.Label("UI_VOYAGE_DECK_BLOCKED"),
+            "An obstacle arriving during the transfer must leave the player seated and prompt a retry.");
+        TapKey(Key.E);
+        await Ticks(2);
+        Require(Player.Piloting && !Player.PresentingBoatTransfer, "The blocked exit started another transfer.");
+
+        blocker.QueueFree();
+        await Ticks(SettleTicks);
+        TapKey(Key.E);
+        await Ticks(2);
+        Require(Player.PresentingBoatTransfer, "The exit could not be retried after clearing the deck.");
+        await FinishBoatTransfer();
+        RequireMovingDeckContact();
+    }
+
+    private void RequireMovingDeckContact()
+    {
+        var feet = Boat.ToLocal(Player.GlobalPosition);
+        Require(!Player.Piloting && Player.CurrentMedium == SurveyWalker.Medium.Land && Player.SupportingBody == Boat &&
+            feet.DistanceTo(Boat.DeckExit.Position) < .30f,
+            $"Moving helm exit lost deck contact: local feet {feet}, medium {Player.CurrentMedium}, velocity {Player.Velocity}.");
     }
 
     private async Task CheckHarbourLadder()

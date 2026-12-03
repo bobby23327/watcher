@@ -136,6 +136,8 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 三岛码头梯和两侧船梯使用通用 `PatrolLadder`。抓梯后 `W/S` 攀爬，手脚跟随梯档。水面交接随潮位，船梯的脚点跟随船体，跨舷两段均检查净空。坐下和离座使用船体局部动作，动作结束后恢复推进和步行。[攀爬](../../game/locomotion/PatrolClimb.cs) · [驾驶动作](../../game/keeper/KeeperBoatTransfer.cs) · [正式交互回归](../../tests/WatchPlayerInteractionTest.cs)
 
+离座过程中玩家仍随船运动。动作结束时以当前船姿复查驾驶席后方落点的船体支撑和站立净空，同一物理步接上移动甲板。落点受阻时保留驾驶席，可清理后重试。[离座交接](../../game/PatrolPlayer.BoatTransfer.cs) · [航行中离座回归](../../tests/WatchPlayerInteractionTest.cs)
+
 驾驶席眼位距设计水线 **1.98 米**。抬高的座椅和加高的窗框让视线越过仪表台和窗沿，便于看清船首附近的水面。入座时镜头向下 **17°**，画面同时保留前窗视野和方向盘。顶棚、窗框上沿和棚顶设备抬高 **0.32 米**，前窗下沿和雨刮支点保持原位。[驾驶视线回归](../../tests/VoyagePatrol.cs) · [窗格和棚顶碰撞回归](../../tests/SurveyBoatTest.Hull.cs)
 
 驾驶员双脚踩在驾驶台下的脚踏上。右手先开指松开油门，再抬腕、伸食指并略微前倾。指垫随按钮实际行程压到行程末端后触发，短暂停留再松开。退出面板时手腕沿原弧线退回，最后合指握住油门。期间左手保持在轮缘的同一个握点。[按键姿势](../../game/keeper/KeeperPanelMotion.cs) · [实际驾驶台回归](../../tests/KeeperDeviceControlsTest.Panel.cs) · [驾驶位姿势参考](../art-direction/helm-poses/README.md)
@@ -264,6 +266,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageBoundaryTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchPlayerInteractionTest.cs '--' --boarding-only
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchPlayerInteractionTest.cs '--' --moving-helm-only
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --fixed-fps 24 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --headless --script res://tests/SurveyBoatTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/BoatHullWetnessTest.cs

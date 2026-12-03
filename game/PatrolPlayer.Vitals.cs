@@ -11,6 +11,7 @@ public partial class PatrolPlayer
     {
         if (!Piloting) return;
         var seated = GlobalTransform;
+        ClearBoatTransfer();
         LeaveHelm();
         GlobalTransform = seated;
     }

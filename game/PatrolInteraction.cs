@@ -174,6 +174,8 @@ internal sealed class PatrolInteraction : IDisposable
     internal void PresentTreatmentResult(bool healed) =>
         _voyage?.ShowInteractionNotice(UiText.Label(healed ? "UI_TREATMENT_USED" : "UI_TREATMENT_FULL_HEALTH"));
 
+    internal void PresentBlockedHelmExit() => _voyage?.ShowInteractionNotice(UiText.Label("UI_VOYAGE_DECK_BLOCKED"));
+
     internal void AttachVoyage(VoyageRuntime voyage)
     {
         ArgumentNullException.ThrowIfNull(voyage);

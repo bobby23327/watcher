@@ -273,7 +273,7 @@ public partial class PatrolPauseTest : AsyncSceneTest
     private async Task EnterWater()
     {
         await Tap(Key.E);
-        Require(!Player.Piloting, "E did not leave the free launch's helm.");
+        await WaitFor(() => !Player.Piloting && !Player.PresentingBoatTransfer, "E did not leave the free launch's helm.");
         await HoldUntil(Key.S, () => Boat.ToLocal(Player.GlobalPosition).Z >= AftDeckJumpStation,
             "Walking aft did not clear the canopy for the swim.");
         await JumpFromAftDeck();
