@@ -70,7 +70,7 @@ internal sealed class WindscreenWiper(WiperSector sector)
     {
         float from = _phase;
         if (Moving) _phase = step >= (1f - _phase) * _halfCycle ? 1f : _phase + step / _halfCycle;
-        water.Advance(rain, step, _phase > from);
+        water.Advance(rain, step, new(from, _phase, _towardRight));
         if (!Moving) _parkWait = Mathf.Max(0f, _parkWait - step);
         if (_splashWait <= 0f) return;
         _splashWait = Mathf.Max(0f, _splashWait - step);

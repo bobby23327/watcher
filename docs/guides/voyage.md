@@ -140,6 +140,8 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 驾驶席眼位距设计水线 **1.98 米**。抬高的座椅和加高的窗框让视线越过仪表台和窗沿，便于看清船首附近的水面。入座时镜头向下 **17°**，画面同时保留前窗视野和方向盘。顶棚、窗框上沿和棚顶设备抬高 **0.32 米**，前窗下沿和雨刮支点保持原位。[驾驶视线回归](../../tests/VoyagePatrol.cs) · [窗格和棚顶碰撞回归](../../tests/SurveyBoatTest.Hull.cs)
 
+入座和驾驶台对准结束时用短弹簧过冲与机械声表现落位。船首抬起、俯冲和拍击时叠加受限的轻抬或下顿。查看驾驶台时景深焦点移向仪表。镜头稳定模式停用新增的角度和景深过渡。[驾驶镜头](../../game/PatrolPlayer.Voyage.cs) · [驾驶台对准](../../game/PatrolPlayer.HelmPanel.cs)
+
 驾驶员双脚踩在驾驶台下的脚踏上。右手先开指松开油门，再抬腕、伸食指并略微前倾。指垫随按钮实际行程压到行程末端后触发，短暂停留再松开。退出面板时手腕沿原弧线退回，最后合指握住油门。期间左手保持在轮缘的同一个握点。[按键姿势](../../game/keeper/KeeperPanelMotion.cs) · [实际驾驶台回归](../../tests/KeeperDeviceControlsTest.Panel.cs) · [驾驶位姿势参考](../art-direction/helm-poses/README.md)
 
 方向盘和油门随座椅抬高。右手从右侧包住油门杆头偏上的位置，拇指朝杆头顶端。空挡时手腕延续前臂方向，推拉时握点随杆头移动。驾驶回归在靠泊和航行时采样实际骨骼，检查手腕弯曲和手掌贴合。[油门握点](../../game/voyage/instruments/helm_throttle.tscn) · [驾驶动作回归](../../tests/KeeperDeviceControlsTest.cs) · [握柄模型源](../../world/harbour/model_source/bake_helm_lever.mjs)
@@ -179,7 +181,7 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 夜航启用舷灯、尾灯和暖色灯。棚顶探照灯的主灯束射程 **65 米**，连同固定船首补光一起开关。平静水面保留轻微的水体散射灯斑，浪面在合适的角度反出暖白高光。右舷船尾小绿灯每 **2 秒**亮 **0.35 秒**。启动马达、雨刮换向、泵起转和亮灯共用电气负荷，仪表和舱灯短暂变暗后回亮。[电气负荷](../../game/voyage/boat/equipment/BoatElectrical.cs) · [灯束与岸雾](lighting.md#四类空气与散射效果)
 
-前窗保持全透明，雨刮负载取决于迎面雨量和飞沫。棚顶和窗格按船的插值位姿遮挡舱内环境雨，后部敞开。前窗的尺寸和角度用于遮雨、碰撞和飞沫命中判定。[挡风玻璃](../../game/voyage/boat/windscreen/BoatWindscreen.cs) · [通透性回归](../../tests/BoatWindscreenRender.cs) · [雨棚回归](../../tests/LaunchRainCoverTest.cs)
+干燥前窗保持通透。迎雨及飞沫在前窗表面产生局部折射和水痕，雨刮按实际转角清扫。棚顶和窗格随船遮挡舱内环境雨，后部敞开。眼位进入雨棚时玩家镜片停止新增雨珠，残迹继续排干。[挡风玻璃](../../game/voyage/boat/windscreen/BoatWindscreen.cs) · [玻璃画面回归](../../tests/BoatWindscreenRender.cs) · [雨棚回归](../../tests/LaunchRainCoverTest.cs)
 
 正常航行时，贴水泡沫、细水束和水珠由两舷独立发出，随浪高、相对水速和风变化。水束大轮廓用带光流和六向受光的序列帧，细水珠继续按弹道运动。越浪飞沫在实际船首、双舷、船尾的舷缘采样，用越缘水高、上升速度与来浪坡度控制卷沫和水雾。喷溅受船壳遮挡，迁移原点时随整片海面平移。[船周破浪](../../game/voyage/boat/BoatBreakingSpray.cs) · [定向受光与图集](../tasks/boat-spray-relight.md)
 

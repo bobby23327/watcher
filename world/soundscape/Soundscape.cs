@@ -208,6 +208,9 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
 
     internal void MixWind(Camera3D eye, float delta)
     {
+        const float WheelhouseWindLossDb = 7f;
+        const float WheelhouseGustGain = 0.32f;
+        bool inWheelhouse = _immersion.ListenerRoom == AcousticRoom.Wheelhouse;
         var weather = Listener.Surface;
         var pose = eye.GetCameraTransform();
         var wind = weather.SampleAt(pose.Origin).Wind;
@@ -217,12 +220,14 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         _immersion.WindPanner.Pan = pan;
         float gale = Mathf.SmoothStep(HorizontalWind.FairSpeed, HorizontalWind.GaleSpeed, wind.Speed);
         float level = WindLevelDb(wind.Speed) + DiffuseWallLoss - 15f * _immersion.WaterMix;
+        if (inWheelhouse) level -= WheelhouseWindLossDb;
         float exposed = (_wallLoss == 0 ? 1f : 0.15f) * (1f - _immersion.WaterMix);
         float gust = weather.GustAt(pose.Origin);
         float blend = 1f - Mathf.Exp(-GainResponse * delta);
         MixPortal(_wind, _windPortal, level - gale * exposed * 4.5f, blend);
         float rush = -13f + gale * (8f + 4f * (gust - 0.5f));
-        _windwardGain = Mathf.Lerp(_windwardGain, Mathf.DbToLinear(level + rush) * exposed, blend);
+        float gustGain = exposed * (inWheelhouse ? WheelhouseGustGain : 1f);
+        _windwardGain = Mathf.Lerp(_windwardGain, Mathf.DbToLinear(level + rush) * gustGain, blend);
         // Godot pans a mono stem with gains 1-pan and 1+pan. Normalize their summed power.
         _windward.VolumeLinear = _windwardGain / Mathf.Sqrt(1f + pan * pan);
     }

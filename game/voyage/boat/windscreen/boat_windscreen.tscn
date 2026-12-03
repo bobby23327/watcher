@@ -1,6 +1,19 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://game/voyage/boat/windscreen/BoatWindscreen.cs" id="windscreen"]
+[ext_resource type="Shader" path="res://game/voyage/boat/windscreen/windscreen_drops.gdshader" id="wet_glazing"]
+
+[sub_resource type="ShaderMaterial" id="WetGlazing"]
+resource_local_to_scene = true
+shader = ExtResource("wet_glazing")
+
+[sub_resource type="QuadMesh" id="Drop"]
+size = Vector2(2, 2)
+
+[sub_resource type="MultiMesh" id="DropBatch"]
+resource_local_to_scene = true
+transform_format = 1
+mesh = SubResource("Drop")
 
 [sub_resource type="StandardMaterial3D" id="ArmMetal"]
 albedo_color = Color(0.038, 0.048, 0.047, 1)
@@ -33,6 +46,13 @@ size = Vector3(0.11, 0.026, 0.012)
 
 [node name="Windshield" type="Node3D"]
 script = ExtResource("windscreen")
+
+[node name="WetGlazing" type="MultiMeshInstance3D" parent="."]
+visible = false
+material_override = SubResource("WetGlazing")
+cast_shadow = 0
+visibility_range_end = 18.0
+multimesh = SubResource("DropBatch")
 
 [node name="Wiper" type="Node3D" parent="."]
 position = Vector3(-0.44, -0.9091523, -0.012)

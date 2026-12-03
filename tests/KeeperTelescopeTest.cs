@@ -17,12 +17,15 @@ public partial class KeeperTelescopeTest : WatchStartupTest
         if (OS.GetCmdlineUserArgs().Contains("--grade-only"))
         {
             await CheckPolarizerRender();
+            await CheckGlassEffectsRender();
             Quit();
             return;
         }
+        CheckCondensation();
         await OpenFromStartup();
         try
         {
+            Player.ApplyCameraComfort(Player.Comfort with { ReducedMotion = false });
             Require(Station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Cannot stage calm weather.");
             Require(Station.Clock.SetHour(14) == Error.Ok && Station.Clock.SetRateMultiplier(0) == Error.Ok, "Cannot stage daylight.");
             await Until(() => Game.Voyage.AllowsHandInput, "Voyage startup never released the patrol hand controls.");
@@ -37,9 +40,10 @@ public partial class KeeperTelescopeTest : WatchStartupTest
             await CheckDebugFlight();
             await CheckLower();
             CheckRestoreFilter();
+            await CheckFocusSweep();
         }
         finally { await ClosePatrol(); }
-        GD.Print("Telescope passed hook, raise, 6x lens, eyepiece, polarizer ring, look scale and lower checks.");
+        GD.Print("Telescope passed hook, 6x projection, eyepiece, refocus, mechanical settle, comfort and filter controls.");
         Quit();
     }
 
@@ -115,7 +119,7 @@ public partial class KeeperTelescopeTest : WatchStartupTest
         Use(true);
         await Frames(4);
         Require(_scope.IsUsing && _scope.Magnification is > 1 and < Magnified, "The telescope must ramp rather than snap to 6x.");
-        await Frames(30);
+        await CheckRaisePresentation();
         float expected = Mathf.RadToDeg(2 * Mathf.Atan(Mathf.Tan(Mathf.DegToRad(_baseFov) * .5f) / Magnified));
         Require(Mathf.IsEqualApprox(_scope.Magnification, Magnified) && Player.HeldMagnification == _scope.Magnification,
             $"A raised telescope reported x{_scope.Magnification}.");

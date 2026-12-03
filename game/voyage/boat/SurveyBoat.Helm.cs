@@ -105,6 +105,8 @@ public partial class SurveyBoat
     internal event Action<float> WheelKicked;
     internal event Action<float> WheelClunked;
 
+    internal void PlayHelmSettle(Vector3 position) => _feedback.PlayHelmSettle(position);
+
     internal bool ToggleEngine()
     {
         bool starting = _helmControl.ToggleEngine();

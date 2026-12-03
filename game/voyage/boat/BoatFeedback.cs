@@ -32,6 +32,7 @@ public partial class BoatFeedback : Node3D
     private AudioStreamPlayer3D _engine;
     private AudioStreamPlayer3D _impact;
     private AudioStreamPlayer3D _detent;
+    private AudioStreamPlayer3D _helmSettle;
     private AudioStreamPlayer3D _starter;
     private AudioStreamPlayer3D _scrub;
     private MeshInstance3D _wake;
@@ -46,6 +47,7 @@ public partial class BoatFeedback : Node3D
     private StringName _engineRoute;
     private bool _engineQuiet;
     private bool _scrubbing;
+    private bool _playedHelmSettle;
 
     internal void BindAudio(ImmersionAudio audio)
     {
@@ -66,6 +68,7 @@ public partial class BoatFeedback : Node3D
         _engine.Stream = EngineLoop();
         PrepareImpactVoice();
         _detent = PrepareMechanicalVoice(_detent, "ShiftDetent", ImpactDurationSeconds * .38f, false);
+        PrepareHelmSettleVoice();
         _starter = PrepareMechanicalVoice(_starter, "Starter", 0.45f, true);
         PrepareScrubVoice();
         _wake.Hide();
@@ -75,6 +78,7 @@ public partial class BoatFeedback : Node3D
     {
         if (IsInstanceValid(_detent)) _detent.Stop();
         if (IsInstanceValid(_starter)) _starter.Stop();
+        StopHelmSettle();
         DetachStream(_engine);
         DetachStream(_impact);
         DetachStream(_scrub);
@@ -154,7 +158,21 @@ public partial class BoatFeedback : Node3D
         else _starter.Stop();
     }
 
-    internal void BindAudio(StringName bus) => _engine.Bus = _starter.Bus = _impact.Bus = _detent.Bus = _scrub.Bus = bus;
+    internal void BindAudio(StringName bus) =>
+        _engine.Bus = _starter.Bus = _impact.Bus = _detent.Bus = _helmSettle.Bus = _scrub.Bus = bus;
+
+    internal void PlayHelmSettle(Vector3 position)
+    {
+        if (!AcousticPlayback.Enabled) return;
+        _helmSettle.GlobalPosition = position;
+        _playedHelmSettle = true;
+        if (_audio == null) _helmSettle.Play();
+        else
+        {
+            _helmSettle.Bus = _audio.NearBus;
+            _audio.Voices.Play(_helmSettle, AcousticVoiceClass.Focus);
+        }
+    }
 
     private void PresentRpm(float rpm, float load, float authority)
     {
@@ -274,6 +292,7 @@ public partial class BoatFeedback : Node3D
     {
         if (_detent.Playing) _detent.Stop();
         if (_starter.Playing) _starter.Stop();
+        StopHelmSettle();
         StopEngineVoices();
         StopVoice(_impact);
         if (_wake.Visible) _wake.Hide();
@@ -298,6 +317,7 @@ public partial class BoatFeedback : Node3D
 
     internal void ResetMechanicalWheel()
     {
+        StopHelmSettle();
         ResetWheel();
         _wheel.ResetPhysicsInterpolation();
     }
@@ -313,6 +333,27 @@ public partial class BoatFeedback : Node3D
         };
         AddChild(voice);
         return voice;
+    }
+
+    private void PrepareHelmSettleVoice()
+    {
+        if (IsInstanceValid(_helmSettle)) return;
+        const float SettleGainDb = -6f;
+        _helmSettle = new AudioStreamPlayer3D
+        {
+            Name = "HelmSettle",
+            MaxDistance = _detent.MaxDistance,
+            VolumeDb = _detent.VolumeDb + SettleGainDb,
+            Stream = _detent.Stream,
+        };
+        AddChild(_helmSettle);
+    }
+
+    private void StopHelmSettle()
+    {
+        if (!_playedHelmSettle) return;
+        _playedHelmSettle = false;
+        StopVoice(_helmSettle);
     }
 
     private static AudioStreamWav MechanicalSound(float seconds, bool starter)

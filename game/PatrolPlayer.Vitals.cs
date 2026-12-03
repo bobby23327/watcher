@@ -9,6 +9,7 @@ public partial class PatrolPlayer
 
     internal void ReleaseKeeperForDefeat()
     {
+        ResetLensPresentation();
         if (!Piloting) return;
         var seated = GlobalTransform;
         ClearBoatTransfer();

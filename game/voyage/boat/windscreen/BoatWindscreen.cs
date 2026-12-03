@@ -10,11 +10,12 @@ public partial class BoatWindscreen : Node3D
         Mathf.DegToRad(18f), Mathf.DegToRad(107f));
     private const float BladeStandOff = 0.012f;
 
-    private readonly WindscreenWater _water = new();
+    private WindscreenWater _water;
     private readonly WindscreenWiper _wiper = new(BladeSector);
     private readonly PriorityQueue<WindscreenSplash, double> _approaching = new(16);
     private Node3D _wiperArm;
     private WindscreenSound _sound;
+    private WindscreenGlazing _glazing;
     private Action _reverse;
     private Vector3 _glassVelocity;
     private double _seconds;
@@ -35,6 +36,9 @@ public partial class BoatWindscreen : Node3D
         FitWiper();
         _reverse = Reverse;
         _sound = new(GetNode<AudioStreamPlayer3D>("Friction"), GetNode<AudioStreamPlayer3D>("Relay"));
+        var sweep = RenderingServer.GetRenderingDevice() == null ? null : new WindscreenSweepHistory();
+        _water = new(sweep);
+        if (sweep != null) _glazing = new(GetNode<MultiMeshInstance3D>("WetGlazing"), sweep, PaneSize, BladeSector);
         AlignBlade(GlobalTransform, _wiper.Angle);
         SetProcess(false);
     }
@@ -45,6 +49,8 @@ public partial class BoatWindscreen : Node3D
     {
         ClearHistory();
         _sound.Release();
+        _glazing?.Dispose();
+        _glazing = null;
         _nearby = false;
         RequestReady();
     }
@@ -58,6 +64,7 @@ public partial class BoatWindscreen : Node3D
         _glassVelocity = worldGlassVelocity;
         var rain = WindscreenRain.FromWeather(GlobalBasis.Inverse(), air, worldGlassVelocity);
         AdvanceWater(delta, rain);
+        _glazing?.Present(nearby, _water, rain.Runoff, (float)_seconds);
         _sound.Present(nearby, _wiper.Speed, MotorLoad);
     }
 
@@ -80,6 +87,7 @@ public partial class BoatWindscreen : Node3D
     {
         _approaching.Clear();
         _water.Reset();
+        _glazing?.Hide();
         _wiper.Reset();
         _seconds = 0d;
         _glassVelocity = Vector3.Zero;
@@ -94,6 +102,7 @@ public partial class BoatWindscreen : Node3D
             _wiper.Advance((float)(arrival - _seconds), rain, _water, _reverse);
             _seconds = arrival;
             _approaching.Dequeue();
+            if (hit.Strength >= _water.Residual) _glazing?.Splash(hit);
             _water.Splash(hit.Strength);
             _wiper.QueueSplash(hit.Strength);
         }

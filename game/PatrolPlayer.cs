@@ -70,6 +70,8 @@ public partial class PatrolPlayer : SurveyWalker
         _controls = new(ViewProfile);
         _climb = new(this);
         _view = new(ViewProfile);
+        Landed += OnViewLanding;
+        StrideTaken += OnViewStride;
         ResetEyeHistory();
     }
 
@@ -79,6 +81,8 @@ public partial class PatrolPlayer : SurveyWalker
         if (_storm != null) throw new InvalidOperationException("The player already has a bound storm.");
         storm.Bind(this, station);
         TelescopeSea = station.Ocean.Sea;
+        TelescopeAudio = station.Audio;
+        BindLensPresentation(station);
         _interaction = new(this, station, storm.Interaction);
         _storm = storm;
         _storm.TreeExiting += ReleaseStorm;
@@ -91,6 +95,8 @@ public partial class PatrolPlayer : SurveyWalker
         _interaction.Dispose();
         _interaction = null;
         TelescopeSea = null;
+        TelescopeAudio = null;
+        ReleaseLensPresentation();
         _storm = null;
     }
 
@@ -154,10 +160,17 @@ public partial class PatrolPlayer : SurveyWalker
 
     internal void StepInteractions() => _interaction?.Step();
 
-    internal void AttachVoyage(VoyageRuntime voyage) =>
+    internal void AttachVoyage(VoyageRuntime voyage)
+    {
         (_interaction ?? throw new InvalidOperationException("The patrol interaction must be bound before attaching a voyage.")).AttachVoyage(voyage);
+        _storm.SetLaunch(voyage.Boat);
+    }
 
-    internal void DetachVoyage(VoyageRuntime voyage) => _interaction?.DetachVoyage(voyage);
+    internal void DetachVoyage(VoyageRuntime voyage)
+    {
+        _interaction?.DetachVoyage(voyage);
+        _storm?.SetLaunch(null);
+    }
 
     internal void AttachRadioInteraction(Func<PatrolInteractionChoice> choose, Action<PatrolInteractionKind> execute) =>
         (_interaction ?? throw new InvalidOperationException("The patrol interaction must be bound before attaching a radio."))
@@ -189,6 +202,8 @@ public partial class PatrolPlayer : SurveyWalker
         HandActions.Clear();
         LeavingWorld?.Invoke();
         ReleaseStorm();
+        Landed -= OnViewLanding;
+        StrideTaken -= OnViewStride;
         _climb?.Reset();
         _ground?.Reset();
         _ground?.Dispose();
@@ -227,6 +242,7 @@ public partial class PatrolPlayer : SurveyWalker
         _view.Reset();
         base.PlaceEye(eye);
         CurrentMovement = CurrentMedium == Medium.Land ? Movement.Airborne : Movement.Swimming;
+        ResetLensPresentation();
         ResetPhysicsInterpolation();
         ResetEyeHistory();
         PresentNeutral();
@@ -234,7 +250,11 @@ public partial class PatrolPlayer : SurveyWalker
 
     public void SetControlled(bool active)
     {
-        if (active && !_controlsEnabled && _interaction == null) ReconcileInteractionInput();
+        if (active && !_controlsEnabled)
+        {
+            if (_interaction == null) ReconcileInteractionInput();
+            ResetLensPresentation();
+        }
         if (_controlsEnabled != active) _controls.ReleaseHeld();
         _controlsEnabled = active;
         if (!active)
@@ -320,6 +340,7 @@ public partial class PatrolPlayer : SurveyWalker
         if (Piloting) StepHelm(delta);
         else StepOnFoot(delta);
         StepBoatTransfer(delta);
+        if (Piloting) AdvanceLensPresentation(delta);
         // Just-pressed actions from the console may still be visible during this physics tick.
         ResumeInputAfterPhysics();
     }
@@ -342,7 +363,7 @@ public partial class PatrolPlayer : SurveyWalker
         if (Climb(axes, delta))
         {
             CurrentMovement = IsClimbing ? Movement.Climbing : MovingState(LocomotionInput.Neutral);
-            _view.Reset();
+            _view.SampleSpecialMovement(CurrentMovement, delta, !Comfort.ReducedMotion && HasControlInput);
         }
         else AdvanceMotion(MoveInput(axes, fast), delta);
         SampleEye(delta);
@@ -386,8 +407,8 @@ public partial class PatrolPlayer : SurveyWalker
         bool supported = CurrentMedium == Medium.Land && IsOnFloor();
         _ground.ObserveTravel(travel, supported, delta);
         var local = GlobalBasis.Inverse() * new Vector3(input.Horizontal.X, 0, input.Horizontal.Y);
-        _view.Sample(GlobalBasis.Inverse() * travel, new(local.X, local.Z), supported,
-            CurrentMovement == Movement.Sprinting, WalkingSpeed, FastWalkingSpeed, delta, StepPhase);
+        _view.Sample(GlobalBasis.Inverse() * travel, new(local.X, local.Z), CurrentMovement,
+            WalkingSpeed, FastWalkingSpeed, delta, StepPhase, !Comfort.ReducedMotion && HasControlInput);
     }
 
     private Movement MovingState(LocomotionInput input)
@@ -419,6 +440,7 @@ public partial class PatrolPlayer : SurveyWalker
     {
         Lens.GlobalPosition = RenderEye(GlobalTransform, 1, default);
         Lens.GlobalRotation = new Vector3(_pitch, LookYaw, 0);
+        _framingFov = 0f;
         Lens.Fov = BaseVerticalFov;
     }
 
@@ -428,7 +450,13 @@ public partial class PatrolPlayer : SurveyWalker
         if (Comfort == comfort) return;
         bool motionChanged = Comfort.ReducedMotion != comfort.ReducedMotion;
         Comfort = comfort;
-        if (motionChanged) _storm?.ApplyCameraComfort();
+        if (motionChanged)
+        {
+            _framingFov = 0f;
+            ResetCameraMicroMotion();
+            _storm?.ApplyCameraComfort();
+        }
+        RefreshLensComfort();
         if (!IsDebugFlying && _defeatRagdoll?.Active != true) Lens.Fov = BaseVerticalFov;
     }
 
@@ -463,23 +491,34 @@ public partial class PatrolPlayer : SurveyWalker
     public override void _Process(double delta)
     {
         if (PresentingBoatTransfer) return;
-        AdvanceTelescope((float)delta);
-        if (HasControlInput && !InspectingHooks) Turn(_controls.LookDelta((float)delta), _controls.InvertPadY);
+        float seconds = (float)delta;
+        AdvanceTelescope(seconds);
+        if (HasControlInput && !InspectingHooks) Turn(_controls.LookDelta(seconds), _controls.InvertPadY);
+        PresentPatrolLens(seconds);
+        AdvanceLensPresentation(seconds);
+        AdvanceHookReach(seconds);
+    }
+
+    private void PresentPatrolLens(float seconds)
+    {
         float fraction = (float)Engine.GetPhysicsInterpolationFraction();
         var offset = _view.OffsetAt(fraction);
-        if (Comfort.ReducedMotion) offset = offset with { Bob = 0f, Roll = 0f, Fov = 0f };
+        if (Comfort.ReducedMotion) offset = offset with { Bob = 0f, Roll = 0f, Fov = 0f, Angles = Vector3.Zero };
         var body = GetGlobalTransformInterpolated();
         var eye = RenderEye(body, fraction, offset);
         var aim = PatrolView.FitAim(_pitch, LookYaw, PitchLimit, body.Basis, offset);
-        PresentHookView((float)delta, eye, ref aim);
-        if (_storm != null) _storm.Present((float)delta, eye, aim, offset.Fov);
+        aim.X = Mathf.Min(aim.X, LookUpLimit);
+        PresentHookView(seconds, eye, ref aim);
+        float viewFov = offset.Fov + AdvanceFramingFov(seconds, _pitch);
+        if (_storm != null) _storm.Present(seconds, eye, aim, viewFov);
         else
         {
             Lens.GlobalPosition = eye;
             Lens.GlobalRotation = aim;
-            Lens.Fov = BaseVerticalFov + offset.Fov;
+            Lens.Fov = BaseVerticalFov + viewFov;
         }
+        float scopePitch = _viewingScope?.SeatOvershootRadians ?? 0f;
+        if (scopePitch != 0f) Lens.RotateObjectLocal(Vector3.Right, scopePitch);
         Lens.Fov = MagnifiedFov(Lens.Fov);
-        AdvanceHookReach((float)delta);
     }
 }

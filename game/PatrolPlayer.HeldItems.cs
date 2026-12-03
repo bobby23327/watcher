@@ -5,6 +5,7 @@ public partial class PatrolPlayer
 {
     private TelescopeItem _viewingScope;
     internal Ocean TelescopeSea { get; private set; }
+    internal ImmersionAudio TelescopeAudio { get; private set; }
     internal float HeldMagnification => _viewingScope?.Magnification ?? 1f;
     internal float TelescopeRaise => _viewingScope?.Raise ?? 0f;
 

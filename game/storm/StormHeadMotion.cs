@@ -44,22 +44,22 @@ internal sealed class StormHeadMotion
         _stepDepth = load * 0.034f;
     }
 
-    internal void Advance(float delta, PatrolExposure exposure, float side, float telescopeRaise)
+    internal void Advance(float delta, PatrolExposure exposure, float side, float telescopeRaise, float openAir)
     {
         _tremorTime += delta;
         _stepAge += delta;
         float step = Mathf.SmoothStep(0, 0.08f, _stepAge) * (1 - Mathf.SmoothStep(0.08f, 0.38f, _stepAge));
-        Drop = _stepDepth * step;
+        Drop = _stepDepth * step * openAir;
         float peak = exposure.Gale * Mathf.SmoothStep(0.25f, 0.78f, exposure.Gust);
         _gustFov = Mathf.Lerp(_gustFov, 3.5f * peak, 1f - Mathf.Exp(-6f * delta));
         _roll = Mathf.Lerp(_roll, 2.7f * exposure.GustLoad * side, 1f - Mathf.Exp(-3.6f * delta));
-        float tremor = telescopeRaise * peak * 0.24f;
+        float tremor = telescopeRaise * peak * 0.24f * openAir;
         _pressureAge += delta;
         float pulse = _pressure * Mathf.Sin(Mathf.Tau * 19 * _pressureAge) * Mathf.Exp(-18 * _pressureAge);
         AdvanceWindSlam(delta);
         var angle = new Vector3(tremor * Mathf.Sin(_tremorTime * 17.3f) + _recoil + pulse,
-            tremor * Mathf.Sin(_tremorTime * 13.1f), _roll);
-        Angle = (angle + _slamAngle) * (Mathf.Pi / 180f);
+            tremor * Mathf.Sin(_tremorTime * 13.1f), _roll * openAir);
+        Angle = (angle + _slamAngle * openAir) * (Mathf.Pi / 180f);
         _recoil *= Mathf.Exp(-20 * delta);
     }
 

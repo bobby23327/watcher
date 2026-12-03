@@ -66,6 +66,7 @@ public partial class ReleaseStartupControlTiming : Node
         try
         {
             await Measure(patrol);
+            if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--camera-presentation") >= 0) await MeasureCameraPresentation(patrol);
             await SettleAudio(patrol, tree);
             tree.Quit();
         }

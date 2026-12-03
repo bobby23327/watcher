@@ -61,11 +61,17 @@ public partial class PatrolPlayer
         if (!_boatTransfer.Advance(delta))
         {
             if (leaving) CompleteHelmExit(boat);
-            else FinishBoatTransfer();
+            else CompleteHelmEntry();
             return;
         }
         _boatTransfer.SetDestination(leaving ? StandingOnDeckView(boat) : SeatedBoatView(boat));
         PresentBoatTransfer(_boatTransfer.Progress(1f));
+    }
+
+    private void CompleteHelmEntry()
+    {
+        FinishBoatTransfer();
+        SettleHelmView(_helm.GlobalPosition, -1f);
     }
 
     private KeeperBoatView SeatedBoatView(SurveyBoat boat)
