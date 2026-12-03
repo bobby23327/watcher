@@ -22,6 +22,7 @@ public partial class LaunchDeckDevicesTest : AsyncSceneTest
         deck.AddChild(controls);
         controls.Bind(lamp, fill);
         CheckLamp(controls, lamp, scatter, fill);
+        CheckCordFlex(controls);
         CheckHorn(controls);
         CheckAcoustics();
         GD.Print("Launch searchlight, weighted horn pull, direct sound and chart-relative echoes passed.");
@@ -57,6 +58,26 @@ public partial class LaunchDeckDevicesTest : AsyncSceneTest
         Require(lamp.Basis.IsEqualApprox(center), "Restored center retained a gear offset.");
         controls.SetPowered(false);
         Require(!lamp.Visible && !fill.Visible, "Both lamps must switch off together.");
+    }
+
+    private static void CheckCordFlex(BoatDeckDevices controls)
+    {
+        const float ReversalLoad = 7.5f;
+        const float MinimumSlopeSeparation = 0.07f;
+        const float MaxCabinSwingFraction = 0.51f;
+        const float SettleTolerance = 0.001f;
+        var grip = controls.HornGrip;
+        var rest = grip.Position;
+        Step(controls, 14, Gravity + Vector3.Right * ReversalLoad);
+        Step(controls, 10, Gravity - Vector3.Right * ReversalLoad);
+        var chord = grip.Position.Normalized();
+        var last = -grip.Basis.Y;
+        Require(last.X > chord.X + MinimumSlopeSeparation, "The pendant end must lag the upper spans on reversal.");
+        Step(controls, 40, Gravity + Vector3.Right * (4f * ReversalLoad));
+        Require(grip.Position.IsFinite() && Mathf.Abs(grip.Position.X) <= -rest.Y * MaxCabinSwingFraction,
+            "The cord swung outside its cabin clearance.");
+        Step(controls, 240, Gravity);
+        Require(grip.Position.DistanceTo(rest) < SettleTolerance, "The cord did not settle under steady gravity.");
     }
 
     private static void CheckHorn(BoatDeckDevices controls)

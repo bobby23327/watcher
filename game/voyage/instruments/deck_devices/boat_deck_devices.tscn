@@ -144,9 +144,23 @@ outer_radius = 0.024
 rings = 16
 ring_segments = 8
 
+[sub_resource type="CapsuleMesh" id="hanging_cord_span"]
+material = SubResource("rope")
+radius = 0.00425
+height = 0.162
+radial_segments = 8
+rings = 2
+
+[sub_resource type="MultiMesh" id="hanging_cord"]
+resource_local_to_scene = true
+transform_format = 1
+mesh = SubResource("hanging_cord_span")
+instance_count = 3
+buffer = PackedFloat32Array(1, 0, 0, 0, 0, 0.998914, 0, -0.0766667, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0.998914, 0, -0.23, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0.998914, 0, -0.3833333, 0, 0, 1, 0)
+
 [sub_resource type="CapsuleMesh" id="rope_weight"]
 material = SubResource("enamel")
-radius = 0.022
+radius = 0.019
 height = 0.105
 radial_segments = 14
 rings = 4
@@ -316,17 +330,13 @@ position = Vector3(-0.54, 2.17, -0.08)
 [node name="EyeGuide" type="MeshInstance3D" parent="HornPull"]
 mesh = SubResource("rope_guide")
 
-[node name="Hanging" type="Node3D" parent="HornPull"]
+[node name="Cord" type="MultiMeshInstance3D" parent="HornPull"]
+multimesh = SubResource("hanging_cord")
 
-[node name="Cord" type="MeshInstance3D" parent="HornPull/Hanging"]
-position = Vector3(0, -0.23, 0)
-scale = Vector3(1, 0.46, 1)
-mesh = SubResource("rope_length")
-
-[node name="Grip" type="Marker3D" parent="HornPull/Hanging"]
+[node name="Grip" type="Marker3D" parent="HornPull"]
 position = Vector3(0, -0.46, 0)
 
-[node name="Weight" type="MeshInstance3D" parent="HornPull/Hanging/Grip"]
+[node name="Weight" type="MeshInstance3D" parent="HornPull/Grip"]
 mesh = SubResource("rope_weight")
 
 [node name="BowPerch" type="Marker3D" parent="."]
