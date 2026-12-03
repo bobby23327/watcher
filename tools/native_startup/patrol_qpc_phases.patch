@@ -1,0 +1,137 @@
+--- a/platform/windows/os_windows.cpp
++++ b/platform/windows/os_windows.cpp
+@@ -32,6 +32,7 @@
+ 
+ #include "display_server_windows.h"
+ #include "lang_table.h"
++#include "watcher_patrol_trace.h"
+ #include "windows_terminal_logger.h"
+ #include "windows_utils.h"
+ 
+@@ -2339,23 +2340,33 @@
+ 	}
+ }
+ 
++TRACELOGGING_DEFINE_PROVIDER(watcher_patrol_phases, "Watcher-PatrolNativePhases",
++		(0xd343ac0a, 0xef5b, 0x4642, 0xa6, 0x5c, 0xd4, 0x65, 0xe6, 0xd6, 0x7f, 0xdc));
++
+ void OS_Windows::run() {
+ 	if (!main_loop) {
+ 		return;
+ 	}
+ 
++	const bool patrol_trace_registered = TraceLoggingRegister(watcher_patrol_phases) == ERROR_SUCCESS;
+ 	main_loop->initialize();
+ 
+ 	while (true) {
+ 		GodotProfileFrameMark;
+ 		GodotProfileZone("OS_Windows::run");
+-		DisplayServer::get_singleton()->process_events(); // get rid of pending events
++		{
++			const WatcherPatrolPhase platform_events("PlatformEvents");
++			DisplayServer::get_singleton()->process_events();
++		}
+ 		if (Main::iteration()) {
+ 			break;
+ 		}
+ 	}
+ 
+ 	main_loop->finalize();
++	if (patrol_trace_registered) {
++		TraceLoggingUnregister(watcher_patrol_phases);
++	}
+ }
+ 
+ MainLoop *OS_Windows::get_main_loop() const {
+--- a/main/main.cpp
++++ b/main/main.cpp
+@@ -29,6 +29,10 @@
+ /**************************************************************************/
+ 
+ #include "main.h"
++
++#ifdef WINDOWS_ENABLED
++#include "platform/windows/watcher_patrol_trace.h"
++#endif
+ 
+ #include "core/config/engine.h"
+ #include "core/config/project_settings.h"
+@@ -4967,6 +4971,9 @@
+ #endif // XR_DISABLED
+ 
+ 	GodotProfileZoneGrouped(_profile_zone, "physics");
++#ifdef WINDOWS_ENABLED
++	WatcherPatrolPhase patrol_physics("Physics");
++#endif
+ 	for (int iters = 0; iters < advance.physics_steps; ++iters) {
+ 		GodotProfileZone("Physics Step");
+ 		GodotProfileZoneGroupedFirst(_physics_zone, "setup");
+@@ -5051,6 +5058,9 @@
+ 
+ 		Engine::get_singleton()->_in_physics = false;
+ 	}
++#ifdef WINDOWS_ENABLED
++	patrol_physics.finish();
++#endif
+ 
+ 	if (Input::get_singleton()->is_agile_input_event_flushing()) {
+ 		Input::get_singleton()->flush_buffered_events();
+@@ -5074,7 +5084,13 @@
+ #endif // NAVIGATION_3D_DISABLED
+ 
+ 	GodotProfileZoneGrouped(_profile_zone, "RenderingServer::sync");
++#ifdef WINDOWS_ENABLED
++	WatcherPatrolPhase patrol_render_sync("RenderSync");
++#endif
+ 	RenderingServer::get_singleton()->sync(); //sync if still drawing from previous frames.
++#ifdef WINDOWS_ENABLED
++	patrol_render_sync.finish();
++#endif
+ 
+ 	GodotProfileZoneGrouped(_profile_zone, "RenderingServer::draw");
+ 	const bool has_pending_resources_for_processing = RD::get_singleton() && RD::get_singleton()->has_pending_resources_for_processing();
+--- /dev/null
++++ b/platform/windows/watcher_patrol_trace.h
+@@ -0,0 +1,42 @@
++#ifndef WATCHER_PATROL_TRACE_H
++#define WATCHER_PATROL_TRACE_H
++
++#include "core/config/engine.h"
++
++#include <windows.h>
++#include <TraceLoggingProvider.h>
++
++TRACELOGGING_DECLARE_PROVIDER(watcher_patrol_phases);
++
++class WatcherPatrolPhase {
++	static constexpr UCHAR TRACE_INFORMATION_LEVEL = 4;
++	const char *phase;
++	LARGE_INTEGER begin = {};
++	uint64_t frame = 0;
++
++public:
++	explicit WatcherPatrolPhase(const char *p_phase) :
++			phase(p_phase) {
++		if (TraceLoggingProviderEnabled(watcher_patrol_phases, TRACE_INFORMATION_LEVEL, 0)) {
++			frame = Engine::get_singleton()->get_process_frames();
++			QueryPerformanceCounter(&begin);
++		}
++	}
++
++	void finish() {
++		if (begin.QuadPart == 0) {
++			return;
++		}
++		LARGE_INTEGER end;
++		QueryPerformanceCounter(&end);
++		TraceLoggingWrite(watcher_patrol_phases, "FramePhase",
++				TraceLoggingLevel(TRACE_INFORMATION_LEVEL),
++				TraceLoggingString(phase, "phase"), TraceLoggingUInt64(frame, "godotFrame"),
++				TraceLoggingInt64(begin.QuadPart, "beginQpc"), TraceLoggingInt64(end.QuadPart, "endQpc"));
++		begin.QuadPart = 0;
++	}
++
++	~WatcherPatrolPhase() { finish(); }
++};
++
++#endif

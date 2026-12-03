@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Diagnostics.Tracing;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Godot;
 
 public partial class PatrolSpikeProbe : RefCounted
@@ -18,6 +19,15 @@ public partial class PatrolSpikeProbe : RefCounted
     private long _sceneEndQpc;
     private long _threadTicks;
     private long _sceneGcTicks;
+    private long _firstPhysicsQpc;
+    private long _physicsStartQpc;
+    private long _lastPhysicsQpc;
+    private long _physicsQpc;
+    private long _drawStartQpc;
+    private long _firstInputQpc;
+    private long _lastInputQpc;
+    private int _inputCount;
+    private readonly ErrorCounter _errors = new();
 
     public uint MainThreadId() => GetCurrentThreadId();
     public bool EtwEnabled() => PatrolFrameEvents.Instance.IsEnabled();
@@ -25,12 +35,50 @@ public partial class PatrolSpikeProbe : RefCounted
     public string QpcOrigin() => _qpcOrigin.ToString(CultureInfo.InvariantCulture);
     public long QpcFrequency() => Stopwatch.Frequency;
     public long RelativeQpc() => Stopwatch.GetTimestamp() - _qpcOrigin;
+    public void StartErrorCounter() => OS.AddLogger(_errors);
+    public void StopErrorCounter() => OS.RemoveLogger(_errors);
+    public long ErrorCount() => _errors.Count;
+    public long UsePerformanceCores() => checked((long)PatrolSpikeWindows.UsePerformanceCores());
 
     public void Arm(int auditFrame)
     {
         if (_phase != Phase.Idle) throw new InvalidOperationException("The previous scene frame is still armed.");
         _auditFrame = auditFrame;
         _phase = Phase.Armed;
+    }
+
+    public void BeginPhysics()
+    {
+        if (_phase != Phase.Armed) return;
+        _physicsStartQpc = RelativeQpc();
+        if (_firstPhysicsQpc == 0) _firstPhysicsQpc = _physicsStartQpc;
+    }
+
+    public void EndPhysics()
+    {
+        if (_phase != Phase.Armed) return;
+        _lastPhysicsQpc = RelativeQpc();
+        _physicsQpc += _lastPhysicsQpc - _physicsStartQpc;
+    }
+
+    public void ObserveInput()
+    {
+        if (_phase == Phase.Idle) return;
+        _lastInputQpc = RelativeQpc();
+        if (_inputCount++ == 0) _firstInputQpc = _lastInputQpc;
+    }
+
+    public void BeginDraw()
+    {
+        if (_phase != Phase.Complete) return;
+        _drawStartQpc = RelativeQpc();
+    }
+
+    public long MarkDrawEnd(int auditFrame)
+    {
+        long qpc = RelativeQpc();
+        PatrolFrameEvents.Instance.FrameDrawEnd(auditFrame, (long)Engine.GetProcessFrames());
+        return qpc;
     }
 
     public void BeginScene()
@@ -66,6 +114,15 @@ public partial class PatrolSpikeProbe : RefCounted
             TimeSpan.FromTicks(_sceneGcTicks).TotalMicroseconds];
     }
 
+    public double[] TakeEnginePhases()
+    {
+        double[] row = [_firstPhysicsQpc, _lastPhysicsQpc, _physicsQpc, _drawStartQpc,
+            _firstInputQpc, _lastInputQpc, _inputCount];
+        _firstPhysicsQpc = _lastPhysicsQpc = _physicsQpc = _drawStartQpc = 0;
+        _firstInputQpc = _lastInputQpc = _inputCount = 0;
+        return row;
+    }
+
     private static long ReadThreadTicks()
     {
         if (!GetThreadTimes(GetCurrentThread(), out _, out _, out long kernel, out long user))
@@ -83,6 +140,18 @@ public partial class PatrolSpikeProbe : RefCounted
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetThreadTimes(nint thread, out long created, out long exited, out long kernel, out long user);
 
+    private sealed partial class ErrorCounter : Logger
+    {
+        private long _count;
+        internal long Count => Interlocked.Read(ref _count);
+
+        public override void _LogError(string function, string file, int line, string code, string rationale,
+            bool editorNotify, int errorType, Godot.Collections.Array<ScriptBacktrace> scriptBacktraces)
+        {
+            if ((ErrorType)errorType != ErrorType.Warning) Interlocked.Increment(ref _count);
+        }
+    }
+
     [EventSource(Name = "Watcher-PatrolFrames", Guid = "c1acac68-0deb-4e79-9c16-8cefd078cb74")]
     private sealed class PatrolFrameEvents : EventSource
     {
@@ -95,5 +164,8 @@ public partial class PatrolSpikeProbe : RefCounted
 
         [Event(2, Level = EventLevel.Informational)]
         public void SceneProcessEnd(long auditFrame, long godotFrame) => WriteEvent(2, auditFrame, godotFrame);
+
+        [Event(3, Level = EventLevel.Informational)]
+        public void FrameDrawEnd(long auditFrame, long godotFrame) => WriteEvent(3, auditFrame, godotFrame);
     }
 }

@@ -3,7 +3,7 @@
   <Profiles>
     <SystemCollector Id="PatrolSystemCollector" Name="NT Kernel Logger">
       <BufferSize Value="1024" />
-      <Buffers Value="256" />
+      <Buffers Value="512" />
     </SystemCollector>
     <EventCollector Id="PatrolMarkerCollector" Name="Watcher Patrol Frame Markers">
       <BufferSize Value="64" />
@@ -11,17 +11,27 @@
     </EventCollector>
     <EventCollector Id="PatrolRuntimeCollector" Name="Watcher Patrol CLR Events">
       <BufferSize Value="256" />
-      <Buffers Value="64" />
+      <Buffers Value="256" />
+    </EventCollector>
+    <EventCollector Id="PatrolRundownCollector" Name="Watcher Patrol CLR Rundown">
+      <BufferSize Value="256" />
+      <Buffers Value="128" />
+    </EventCollector>
+    <EventCollector Id="PatrolGraphicsCollector" Name="Watcher Patrol DXGI Present">
+      <BufferSize Value="64" />
+      <Buffers Value="128" />
     </EventCollector>
     <SystemProvider Id="PatrolCpu">
       <Keywords>
         <Keyword Value="ProcessThread" />
+        <Keyword Value="CpuConfig" />
         <Keyword Value="Loader" />
         <Keyword Value="CSwitch" />
         <Keyword Value="ReadyThread" />
         <Keyword Value="SampledProfile" />
         <Keyword Value="DPC" />
         <Keyword Value="Interrupt" />
+        <Keyword Value="Power" />
       </Keywords>
       <Stacks>
         <Stack Value="CSwitch" />
@@ -30,9 +40,24 @@
       </Stacks>
     </SystemProvider>
     <EventProvider Id="PatrolFrames" Name="c1acac68-0deb-4e79-9c16-8cefd078cb74" Level="4" />
+    <EventProvider Id="PatrolNativePhases" Name="d343ac0a-ef5b-4642-a65c-d465e6d67fdc" Level="4" />
     <EventProvider Id="DotNetRuntime" Name="e13c0d23-ccbc-4e12-931b-d9cc2eee27e4" Level="5">
       <Keywords>
-        <Keyword Value="0x39" />
+        <Keyword Value="0x8039" />
+      </Keywords>
+      <StackFilters FilterIn="true">
+        <EventId Value="10" />
+        <EventId Value="80" />
+      </StackFilters>
+    </EventProvider>
+    <EventProvider Id="DotNetRundown" Name="a669021c-c450-4609-a035-5af59af4df18" Level="5" CaptureStateOnly="true">
+      <CaptureStateOnSave>
+        <Keyword Value="0x118" />
+      </CaptureStateOnSave>
+    </EventProvider>
+    <EventProvider Id="DxgiPresent" Name="ca11c036-0102-4a2d-a6ad-f03cfed5d3c9" Level="5">
+      <Keywords>
+        <Keyword Value="0x2" />
       </Keywords>
     </EventProvider>
     <Profile Id="PatrolSpike.Verbose.Memory" Name="PatrolSpike" Description="Patrol scene wall-clock spike and CPU scheduling" DetailLevel="Verbose" LoggingMode="Memory">
@@ -43,11 +68,22 @@
         <EventCollectorId Value="PatrolMarkerCollector">
           <EventProviders>
             <EventProviderId Value="PatrolFrames" />
+            <EventProviderId Value="PatrolNativePhases" />
           </EventProviders>
         </EventCollectorId>
         <EventCollectorId Value="PatrolRuntimeCollector">
           <EventProviders>
             <EventProviderId Value="DotNetRuntime" />
+          </EventProviders>
+        </EventCollectorId>
+        <EventCollectorId Value="PatrolRundownCollector">
+          <EventProviders>
+            <EventProviderId Value="DotNetRundown" />
+          </EventProviders>
+        </EventCollectorId>
+        <EventCollectorId Value="PatrolGraphicsCollector">
+          <EventProviders>
+            <EventProviderId Value="DxgiPresent" />
           </EventProviders>
         </EventCollectorId>
       </Collectors>

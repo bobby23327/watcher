@@ -162,12 +162,14 @@ Windows Release 的巡视与港湾回望可用 `voyage-replay budget-10ms walk p
 
 ```powershell
 & .\tools\godot.ps1 --headless --editor --build-solutions --quit
-& .\tools\measure_patrol_spike.ps1 -Trace -Frames 12000 -OutputDirectory .godot/patrol-spike
+& .\tools\measure_patrol_spike.ps1 -Trace -Trigger Scene -DetailedCallbacks -Frames 12000 -OutputDirectory .godot/patrol-spike
 ```
 
-触发指标是场景 `_Process` 包络扣除天气、海面和玩家回调后的墙钟，默认阈值为 50 ms。`-SpikeMilliseconds` 调整阈值，`-RequireZeroGc` 只选取场景内托管暂停累计增量为零的帧。命中后采集最多 8 帧再落盘，保留最多 16 帧前情。达到帧数上限时保留符合筛选条件的最大窗口，`audit.json` 同时记录全程统计、进程与主线程 ID、实际眼位和 QPC 时间戳。[巡视尖峰夹具](../../tests/PatrolSpikeAudit.gd)
+`Scene` 在三个旧回调以外的场景墙钟达到 25 ms 且全帧托管暂停增量为零时触发。`GC` 以全帧托管暂停 10 ms 触发，`Outside` 以场景包络外 40 ms 触发，`Wall` 以整帧 100 ms 触发。`-SpikeMilliseconds` 覆盖阈值，`Observe` 采满指定帧数。命中后固定该帧，保留最多 16 帧前情，采完随后的 8 帧即从游戏进程请求 WPR 停录。WPR 保存时请求 CLR 结束枚举，游戏收到停录结果后写出 `audit.json`。[巡视尖峰夹具](../../tests/PatrolSpikeAudit.gd)
 
-在 WPA 的 Generic Events 按审计帧号定位 `Watcher-PatrolFrames` 的 `SceneProcessBegin` 与 `SceneProcessEnd`，用 `CPU Usage (Precise)` 查看对应主线程的运行、就绪和等待，用 `CPU Usage (Sampled)` 核对运行栈。用 CLR 的暂停与恢复事件复核 `scene_gc_pause_us`。Windows 线程 CPU 累计时间的分辨率取决于系统，精确分段用 ETW。要判定尖峰原因，先确认 WPR 保留的调度事件覆盖整个标记区间。[WPR 配置](../../tools/patrol_spike.wprp) · [WPA 线程分析](https://learn.microsoft.com/en-us/windows-hardware/test/wpt/cpu-analysis)
+`FrameDrawEnd` 的两个相邻标记夹住完整帧，`SceneProcessBegin` 和 `SceneProcessEnd` 夹住场景回调。用匹配进程和主线程的 `CPU Usage (Precise)` 拆分运行、就绪和等待，用 `CPU Usage (Sampled)` 核对执行栈。CLR 暂停、分配采样和 DXGI Present 位于同一 ETL。确认内核调度记录覆盖目标窗口后再做归因，环形会话的保留时长取决于事件速率。[WPR 配置](../../tools/patrol_spike.wprp) · [WPA 线程分析](https://learn.microsoft.com/en-us/windows-hardware/test/wpt/cpu-analysis)
+
+`-DetailedCallbacks` 在暖机后为活跃的主线程场景回调记录相对于场景起点的微秒偏移和持续时间。逐帧记录还包括物理步骤、窗口焦点、托管分配增量、错误数和上帧探针用时。`-PerformanceCores` 只对诊断进程禁用执行速度节流，按 Windows 核心效率等级选择性能核，并请求窗口前台。`-PhysicsSteps` 用于调整物理追步上限的诊断对照。[Release 原生边界诊断](../../tools/native_startup/README.md#release-海风诊断)
 
 ### Windows 启动内存门禁
 

@@ -1,5 +1,19 @@
 # Windows D3D12 开局工具
 
+## Release 海风诊断
+
+在固定 Godot 源码上将 [QPC 阶段补丁](patrol_qpc_phases.patch) 应用到隔离的 Release 诊断模板。用本页的 Windows x64 .NET 模板参数做增量构建，使用独立的模板和导出目录。Windows 消息泵、引擎物理步组及渲染服务器同步会发出带原生帧号和 QPC 的 `Watcher-PatrolNativePhases` 事件。DXGI Present 起止由 WPR 采集。[海风采集方式](../../docs/guides/performance.md#海风场景尖峰)
+
+在隔离工作树的 `Windows Voyage` 导出预设中启用 `dotnet/include_debug_symbols`，清空该诊断预设的 `exclude_filter`。回放基类会预加载旧巡视场景，该场景引用 `gutter.mp3` 和 `glass.wav`。导出到诊断目录，将同一次构建的 `watcher.pdb` 与 `data_watcher_windows_x86_64/watcher.dll` 放在一起。在诊断可执行文件旁写入如下 `override.cfg`，通过 `measure_patrol_spike.ps1 -Executable` 指向该可执行文件。
+
+```ini
+[application]
+run/main_loop_type="PatrolSpikeAuditLoop"
+run/main_scene="res://tests/patrol_spike_entry.tscn"
+```
+
+引擎需要有效的入口场景才能启动。诊断入口是空节点，巡视场景由回放夹具以固定工况实例化。
+
 ## 正式发行模板
 
 Windows Voyage Release 通过固定的 Godot 4.7.2 .NET 模板显示原生状态栏。它观测 GLSL 编译、DXIL 转换以及 D3D12 图形和计算管线创建。状态栏在独立的 Win32 线程上绘制，按游戏窗口的位置、DPI 和前台状态更新，关闭加载层时停止。F5 继续使用官方编辑器。[启动入口与验收](../../docs/guides/performance.md#release-正式开场)
