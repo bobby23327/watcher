@@ -60,7 +60,15 @@ float rf_wall_bend_reach() {
 }
 
 float rf_wall_rain_start() {
-    return 110.0;
+    return -50.0;
+}
+
+float rf_wall_full_strength_depth() {
+    return 500.0;
+}
+
+float rf_wall_rain_envelope(float depth) {
+    return rf_smooth(rf_wall_rain_start(), rf_wall_full_strength_depth(), depth);
 }
 
 float rf_wall_depth(float flat_depth, float along_km, float broad_phase, float fine_phase) {
@@ -76,7 +84,7 @@ float rf_wall_rate(float flat_depth, float normal, float along_km, float strengt
     float slow = sin(along_km * 1.8 + slow_phase);
     float gust = sin(normal * 0.01 + along_km * 1.45 + gust_phase + 0.65 * slow);
     float band = 0.5 + 0.5 * (0.77 * gust + 0.23 * slow);
-    return strength * rf_smooth(rf_wall_rain_start(), 760.0, depth) * (22.0 + 48.0 * band);
+    return strength * rf_wall_rain_envelope(depth) * (22.0 + 48.0 * band);
 }
 
 float rf_influence_weight(float distance_squared, float radius, float feather, float strength) {

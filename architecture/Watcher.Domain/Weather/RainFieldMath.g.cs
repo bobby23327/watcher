@@ -81,7 +81,17 @@ public static class RainFieldMath
 
     public static float WallRainStart()
     {
-        return 110.0f;
+        return -50.0f;
+    }
+
+    public static float WallFullStrengthDepth()
+    {
+        return 500.0f;
+    }
+
+    public static float WallRainEnvelope(float depth)
+    {
+        return Smooth(WallRainStart(), WallFullStrengthDepth(), depth);
     }
 
     public static float WallDepth(float flat_depth, float along_km, float broad_phase, float fine_phase)
@@ -99,7 +109,7 @@ public static class RainFieldMath
         float slow = MathF.Sin(along_km * 1.8f + slow_phase);
         float gust = MathF.Sin(normal * 0.01f + along_km * 1.45f + gust_phase + 0.65f * slow);
         float band = 0.5f + 0.5f * (0.77f * gust + 0.23f * slow);
-        return strength * Smooth(WallRainStart(), 760.0f, depth) * (22.0f + 48.0f * band);
+        return strength * WallRainEnvelope(depth) * (22.0f + 48.0f * band);
     }
 
     public static float InfluenceWeight(float distance_squared, float radius, float feather, float strength)

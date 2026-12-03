@@ -570,7 +570,7 @@ float wall_rain_density(vec3 p) {
 	vec2 fetch = vec2(q.z * 0.080, q.x * 0.135) + cloud_wall_motion.w;
 	float lanes = textureLod(vapor, fetch + cycle * vec2(1.0, -2.0), 1.0).r;
 	float streaks = textureLod(vapor, fetch * vec2(6.8, 1.8) + vec2(0.19, -0.12) * q.y, 1.0).r;
-	float fringe = smoothstep(0.15, 1.55, q.x + 1.1 * (lanes - 0.5));
+	float fringe = rf_wall_rain_envelope(q.x / RF_KILOMETRES_PER_METRE);
 	float rain = 0.075 + 2.5 * smoothstep(0.29, 0.68, lanes + 0.25 * (streaks - 0.5));
 	return fringe * rain;
 }
@@ -661,7 +661,7 @@ float wall_distant_visibility(float depth_km) {
 vec2 wall_foreground_rain(vec3 eye, vec3 ray, vec2 body, float limit_km) {
 	if (rain_field_enabled) { return vec2(0.0); }
 	float rain_limit = body.y > 0.0 ? min(limit_km, body.x) : limit_km;
-	vec2 rain_span = wall_bounds(eye, ray, rain_limit, -0.42, 0.0);
+	vec2 rain_span = wall_bounds(eye, ray, rain_limit, rf_wall_rain_start() * RF_KILOMETRES_PER_METRE, 0.0);
 	return wall_rain_hit(eye, ray, wall_halfspace(rain_span, WALL_RAIN_TOP_KM - eye.y, -ray.y));
 }
 
