@@ -148,8 +148,8 @@ func install_spans() -> void:
 	header.append_array(PackedStringArray(spans.keys()))
 	header.append("physics_ticks_total")
 
-func make_edge(span: Interval, opening: bool, physics: bool, priority: int, parent: Node) -> Edge:
-	var edge := Edge.new()
+func make_edge(span: Interval, opening: bool, physics: bool, priority: int, parent: Node, edge: Edge = null) -> Edge:
+	if edge == null: edge = Edge.new()
 	edge.span = span
 	edge.opening = opening
 	edge.process_priority = priority
@@ -272,12 +272,15 @@ func record_frame(i: int, wall: float, drawn_usec: int) -> void:
 	if scenario == LoadCase.PEAK:
 		var peak: Vector4 = counters.PeakSample()
 		peak_samples.append([peak.x, peak.y, peak.z, peak.w])
+	records[i] = sample_frame(i, wall, drawn_usec)
+
+func sample_frame(i: int, wall: float, drawn_usec: int) -> PackedFloat64Array:
 	var row := frame_fields(i, wall, drawn_usec)
 	for span: Interval in spans.values():
 		row.append(span.elapsed_usec)
 		span.elapsed_usec = 0
 	row.append(Engine.get_physics_frames())
-	records[i] = row
+	return row
 
 func frame_fields(i: int, wall: float, drawn_usec: int) -> PackedFloat64Array:
 	var collections: Vector3i = counters.Collections()

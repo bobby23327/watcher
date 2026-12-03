@@ -156,6 +156,19 @@ Windows 配对采集可用 `-ObserveGpu` 同步记录其他 Godot 进程的 GPU 
 
 Windows Release 的巡视与港湾回望可用 `voyage-replay budget-10ms walk probe look-ashore home-only audit`。回放固定 1080p、太阳时 15:00，运行正式巡视出生点的步行和驾驶位机位。追加 `squall` 进入暴雨。`scale-75-only` 单独测 75% 3D 比例，保留其他画质设置。`quick-75` 在相同比例下关闭 MSAA，使用半分辨率岸涌、低太阳软阴影和 32×32 雾网格。回放汇总包含超过 10 ms 的帧数，逐帧 CSV 另有渲染提交包络、根视口 CPU 和管线累计计数。[航行回放与导出](voyage.md#release-性能复测与回放参数)
 
+### 海风场景尖峰
+
+从工作区根目录编译 Debug 程序集，再用管理员 PowerShell 7 运行 Windows ETW 回放。回放固定南岸眼位、海风预设、种子和原生 1080p 画质，使用真实时钟。省略 `-Trace` 可采集同工况的帧窗口。[采帧脚本](../../tools/measure_patrol_spike.ps1)
+
+```powershell
+& .\tools\godot.ps1 --headless --editor --build-solutions --quit
+& .\tools\measure_patrol_spike.ps1 -Trace -Frames 12000 -OutputDirectory .godot/patrol-spike
+```
+
+触发指标是场景 `_Process` 包络扣除天气、海面和玩家回调后的墙钟，默认阈值为 50 ms。`-SpikeMilliseconds` 调整阈值，`-RequireZeroGc` 只选取场景内托管暂停累计增量为零的帧。命中后采集最多 8 帧再落盘，保留最多 16 帧前情。达到帧数上限时保留符合筛选条件的最大窗口，`audit.json` 同时记录全程统计、进程与主线程 ID、实际眼位和 QPC 时间戳。[巡视尖峰夹具](../../tests/PatrolSpikeAudit.gd)
+
+在 WPA 的 Generic Events 按审计帧号定位 `Watcher-PatrolFrames` 的 `SceneProcessBegin` 与 `SceneProcessEnd`，用 `CPU Usage (Precise)` 查看对应主线程的运行、就绪和等待，用 `CPU Usage (Sampled)` 核对运行栈。用 CLR 的暂停与恢复事件复核 `scene_gc_pause_us`。Windows 线程 CPU 累计时间的分辨率取决于系统，精确分段用 ETW。要判定尖峰原因，先确认 WPR 保留的调度事件覆盖整个标记区间。[WPR 配置](../../tools/patrol_spike.wprp) · [WPA 线程分析](https://learn.microsoft.com/en-us/windows-hardware/test/wpt/cpu-analysis)
+
 ### Windows 启动内存门禁
 
 Windows 游戏进程使用 4 个 Godot 工作线程，低优先级并发上限为 3，限制站点装配期间同时运行的着色器与渲染管线编译。正式入口的 1080p 门禁使用默认画质和独立存档，覆盖首绘、步行与登船，再请求延后装配的沿岸植被并采集 120 帧。进程物理工作集峰值上限为 3,000,000,000 字节。日志同时记录峰值私有提交与 Godot 渲染内存观测值。[引擎工作线程配置](../../project.godot) · [正式入口门禁](../../tests/StartupControlTiming.cs)
