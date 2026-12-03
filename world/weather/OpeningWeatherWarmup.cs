@@ -34,14 +34,17 @@ internal partial class OpeningWeatherWarmup : Node
     {
         var foam = FoamTransport.TransportShader ?? throw new InvalidOperationException("The shore foam transport shader is missing.");
         var sky = SeaSkyCapturePass.LoadShader();
+        var skyGgx = SeaSkyReflection.LoadFilterShader();
         var wave = OffshoreFoam.LoadWaveTransport();
         var band = OffshoreFoam.LoadBandTransport();
         var film = OffshoreFoam.LoadContactTransport();
         var contact = WaterContactAtlas.CreateWarmupView(OffshoreWarmupSize);
-        _weatherShaders.AddRange([sky, wave, band, film, contact.Shader]);
+        var skyView = SeaSkyReflection.CreateRawView("SeaSky", new ShaderMaterial { Shader = sky }, out _);
+        _weatherShaders.AddRange([sky, skyGgx, wave, band, film, contact.Shader]);
         _weatherTargets = [
             FoamField("ShoreFoam", FoamTransport.FieldSize, foam),
-            SeaSkyReflection.CreateRawView("SeaSky", new ShaderMaterial { Shader = sky }, out _),
+            skyView,
+            SeaSkyReflection.CreateFilterView("SeaSkyGgx", skyGgx, skyView.GetTexture(), OffshoreWarmupSize, out _),
             contact.View,
             FoamField("FarWave", OffshoreWarmupSize, wave, "offshore_foam_domain"),
             FoamField("BandFilms", OffshoreWarmupSize, band, "band_domain"),

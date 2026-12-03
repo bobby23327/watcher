@@ -43,7 +43,9 @@
 
 ### 油画预设
 
-每次进入巡视时，`IslandVisit` 在首帧前读取 `user://oil-paint.cfg`。有本机配置时使用其中的算法与参数，面板显示「自定义」。文件缺失时使用内置的「项目默认」`ProjectDefault`。配置无效时报告路径和读取错误。
+`高光保护` 会在细笔和粗笔结果合成后恢复被削弱的窄亮纹。合成器只对亮度确有下降的候选像素检查相邻颜色和深度，依照两侧亮度及深度连续性将原始 HDR 色混回。船边碎光、近岸白沫和星点可共享此路径。随包的 Release 预设使用饱和度 1.20、中性冷暖和 0.85 的高光保护。[高光保留](../../world/materials/oil_paint/paint_finish.gdshaderinc) · [Release 预设](../../world/materials/oil_paint/release-default.cfg)
+
+每次进入巡视时，`IslandVisit` 在首帧前读取 `user://oil-paint.cfg`。有本机配置时使用其中的算法与参数，面板显示「自定义」。文件缺失时，Release 读取随包提供的四象限预设，使用固定 6 px 笔触（以 1080p 计）。编辑器和 Debug 使用内置的「项目默认」`ProjectDefault`。配置无效时报告路径和读取错误。[Release 预设](../../world/materials/oil_paint/release-default.cfg) · [Windows 导出](voyage.md#导出预设)
 
 Debug 巡视按 `F3` 打开控制台渲染页，可在该页切换灰阶。按 `F4` 开关滤镜。分屏可拖动分界线。「保存此组」把算法和 24 个参数写入本机，供下次进入时自动加载。「读回」可在当前巡视载入上次保存的配置，「恢复项目默认」将当前参数切回内置四象限预设。再次保存后，本机配置才会更新。[访问初始化](../../game/IslandVisit.cs) · [参数与存档](../../world/materials/oil_paint/OilPaintProfile.cs) · [控制面板](../../game/debug/render/OilPaintPanel.cs)
 

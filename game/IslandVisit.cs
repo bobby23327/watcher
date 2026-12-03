@@ -5,6 +5,7 @@ using System.Linq;
 public partial class IslandVisit : Node3D
 {
     internal const OilPaintProfile.Preset DefaultPaintPreset = OilPaintProfile.Preset.ProjectDefault;
+    internal const string ReleasePaintProfilePath = "res://world/materials/oil_paint/release-default.cfg";
     [Export] public Compositor BaseCompositor { get; set; }
     public WatchStation Station { get; private set; }
     public OilPaintProfile PaintProfile { get; } = new();
@@ -33,15 +34,21 @@ public partial class IslandVisit : Node3D
 
     private void InitializePaintProfile()
     {
-        var status = PaintProfile.LoadFrom(PaintProfilePath);
+        string path = PaintProfilePath;
+        var status = PaintProfile.LoadFrom(path);
         if (status == Error.FileNotFound)
         {
-            PaintProfile.ApplyPreset(DefaultPaintPreset);
-            PaintPreset = DefaultPaintPreset;
-            return;
+            if (!OS.HasFeature("release"))
+            {
+                PaintProfile.ApplyPreset(DefaultPaintPreset);
+                PaintPreset = DefaultPaintPreset;
+                return;
+            }
+            path = ReleasePaintProfilePath;
+            status = PaintProfile.LoadFrom(path);
         }
         if (status != Error.Ok)
-            throw new InvalidOperationException($"Could not load oil paint profile '{PaintProfilePath}': {status}.");
+            throw new InvalidOperationException($"Could not load oil paint profile '{path}': {status}.");
         PaintPreset = null;
     }
 

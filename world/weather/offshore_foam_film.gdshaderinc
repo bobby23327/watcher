@@ -35,26 +35,31 @@ float offshore_raft_weight(vec2 parcel, mat2 gradient) {
 	return smoothstep(0.28, 0.59, wet);
 }
 
-float offshore_patch_wall(vec2 point, mat2 gradient, float raft, float tile_ratio, float resolved) {
-	if (resolved <= 0.0) return OFFSHORE_FILM_MEAN_WALL;
+float offshore_patch_wall(vec2 point, mat2 gradient, float raft, float tile_ratio) {
 	float wall = offshore_wall_density(point / tile_ratio, gradient * (1.0 / tile_ratio));
 	// Thicker rims survive in draining water, while gathered bubbles meet across wider walls.
 	float drained = 0.32 * wall * wall * wall;
 	float gathered = min(1.0, wall * (2.28 - 1.28 * wall));
-	return mix(OFFSHORE_FILM_MEAN_WALL, mix(drained, gathered, raft), resolved);
+	return mix(drained, gathered, raft);
 }
 
 float offshore_foam_pattern(vec2 parcel, mat2 gradient, float pixel_m, float fresh) {
 	vec2 resolved = 1.0 - smoothstep(vec2(OFFSHORE_FILM_FILTER_M.x), vec2(OFFSHORE_FILM_FILTER_M.y),
 			vec2(pixel_m / RESIDUAL_TILE_RATIO, pixel_m));
-	if (resolved.y <= 0.0 || (fresh <= 0.0 && resolved.x <= 0.0)) return OFFSHORE_FILM_MEAN_WALL;
+	vec2 weights = resolved * vec2(1.0 - fresh, fresh);
+	if (max(weights.x, weights.y) <= 0.0) return OFFSHORE_FILM_MEAN_WALL;
 	vec2 drifting = parcel - PRIMARY_WEB_DRIFT_MPS * wave_clock;
 	FoamPatch patch = foam_patch_at(drifting);
 	mat2 grad = patch.tangent * gradient;
 	float raft = offshore_raft_weight(patch.point, grad);
-	float fine = fresh < 1.0 ? offshore_patch_wall(patch.point, grad, raft, RESIDUAL_TILE_RATIO, resolved.x) : 0.0;
-	float coarse = fresh > 0.0 ? offshore_patch_wall(patch.point, grad, raft, 1.0, resolved.y) : 0.0;
-	return mix(fine, coarse, fresh);
+	float wall = OFFSHORE_FILM_MEAN_WALL;
+	if (weights.x > 0.0) {
+		wall += weights.x * (offshore_patch_wall(patch.point, grad, raft, RESIDUAL_TILE_RATIO) - OFFSHORE_FILM_MEAN_WALL);
+	}
+	if (weights.y > 0.0) {
+		wall += weights.y * (offshore_patch_wall(patch.point, grad, raft, 1.0) - OFFSHORE_FILM_MEAN_WALL);
+	}
+	return wall;
 }
 
 vec2 offshore_film_state(vec2 p, vec2 parcel, float column_m) {

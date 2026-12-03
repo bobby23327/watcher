@@ -19,7 +19,13 @@ varying vec2 sea_light_transmission;
 const vec3 AERATED_CORE_ALBEDO = vec3(0.92, 0.96, 0.98);
 const float BUBBLE_LIGHT_WRAP = 0.33;
 const float MAX_FOAM_SUN_OCCLUSION = 0.32;
+#ifdef LOCAL_WATER_SCATTER
+varying vec3 sea_aerated_surface;
+#define sea_foam_light sea_aerated_surface.xy
+#define sea_glint_variance sea_aerated_surface.z
+#else
 varying vec2 sea_foam_light;
+#endif
 
 float aerated_diffuse(float cosine, float water_brdf, bool sun) {
 	float wrap = max(cosine + BUBBLE_LIGHT_WRAP, 0.0) / (PI * pow(1.0 + BUBBLE_LIGHT_WRAP, 2.0));
@@ -77,7 +83,7 @@ void light() {
 		DIFFUSE_LIGHT += incident * diffuse;
 		vec4 cosines = vec4(nl, nv, nh, lh);
 		#ifdef LOCAL_WATER_SCATTER
-		SPECULAR_LIGHT += incident * sea_facet_reflection(cosines, ROUGHNESS, f0, METALLIC, sea_open_face) * SPECULAR_AMOUNT;
+			SPECULAR_LIGHT += incident * sea_facet_reflection(cosines, ROUGHNESS, sea_glint_variance, f0, METALLIC, sea_open_face) * SPECULAR_AMOUNT;
 			vec3 scatter = sea_face_scatter(cosines, sun);
 			if (!LIGHT_IS_DIRECTIONAL) scatter += sea_local_column_scatter(cosines.xy, LIGHT, mat3(INV_VIEW_MATRIX));
 			SPECULAR_LIGHT += incident * scatter;

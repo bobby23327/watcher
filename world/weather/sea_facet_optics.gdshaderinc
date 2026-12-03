@@ -8,11 +8,10 @@ float sea_beckmann_g1(float cosine, float rms_slope) {
 	return (3.535 * a + 2.181 * a_sq) / (1.0 + 2.276 * a + 2.577 * a_sq);
 }
 
-vec3 sea_beckmann_reflection(vec4 cosines, float roughness, vec3 f0) {
+vec3 sea_beckmann_reflection(vec4 cosines, float slope_variance, vec3 f0) {
 	if (cosines.x <= 0.0 || cosines.y <= 0.0 || cosines.z <= 0.0) return vec3(0.0);
 	const float SOLAR_ANGULAR_RADIUS_RAD = 0.00465;
-	float alpha = roughness * roughness;
-	float variance = alpha * alpha + SOLAR_ANGULAR_RADIUS_RAD * SOLAR_ANGULAR_RADIUS_RAD;
+	float variance = slope_variance + SOLAR_ANGULAR_RADIUS_RAD * SOLAR_ANGULAR_RADIUS_RAD;
 	float nh2 = cosines.z * cosines.z;
 	float tangent2 = (1.0 - nh2) / max(nh2, 1e-8);
 	float distribution = exp(-tangent2 / variance) / (PI * variance * max(nh2 * nh2, 1e-8));
@@ -22,12 +21,12 @@ vec3 sea_beckmann_reflection(vec4 cosines, float roughness, vec3 f0) {
 	return fresnel * (distribution * masking / max(4.0 * cosines.y, 1e-5));
 }
 
-vec3 sea_facet_reflection(vec4 cosines, float roughness, vec3 f0, float metallic, float open_face) {
+vec3 sea_facet_reflection(vec4 cosines, float roughness, float glint_variance, vec3 f0, float metallic, float open_face) {
 	const float GAUSSIAN_CLEAR_WATER_FRACTION = 0.58;
 	vec3 ggx = ggx_reflection(cosines, roughness, f0, metallic);
 	float gaussian = open_face * GAUSSIAN_CLEAR_WATER_FRACTION;
 	if (gaussian <= 0.0) return ggx;
-	return mix(ggx, sea_beckmann_reflection(cosines, roughness, f0), gaussian);
+	return mix(ggx, sea_beckmann_reflection(cosines, glint_variance, f0), gaussian);
 }
 
 vec3 sea_facet_scatter(vec4 cosines, float open_column, float near_rim) {

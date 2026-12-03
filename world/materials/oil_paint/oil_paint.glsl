@@ -551,17 +551,14 @@ vec3 spatial_air(vec3 paint, float depth, float finish) {
 	return paint * (1.0 - light * air * SPATIAL_HIGHLIGHT_SOFTENING) + SPATIAL_SHADOW_LIFT * shadow * air;
 }
 
-vec4 blend_pigment(ivec2 px, ivec2 size, vec4 original, float source_value, vec3 paint, float haze, float mask) {
+vec3 blend_pigment(vec3 original, float source_value, vec3 paint, float haze, float mask) {
 	mask *= 1.0 - p.haze_keep * haze;
 	mask *= 1.0 - p.glare * smoothstep(0.75, 2.2, source_value);
-	if (finish.highlight_source > 0.0) mask *= 1.0 - highlight_retention(px, size, original.rgb);
-	return vec4(mix(original.rgb, paint * paint, mask), original.a);
+	return original + mask * (paint * paint - original);
 }
 
-vec4 paint_pixel(ivec2 px, ivec2 size, vec2 uv, vec2 texel, float device_depth, float depth, float mask,
-		int brush, float reference_radius) {
-	vec4 original = texelFetch(scene,px,0);
-	vec3 source = sqrt(max(original.rgb,vec3(0.0)));
+vec3 paint_pixel(ivec2 px, ivec2 size, vec2 uv, vec2 texel, float device_depth, float depth, float mask,
+		int brush, float reference_radius, vec3 original, vec3 source) {
 	float scale = float(size.y)/REFERENCE_HEIGHT;
 	vec2 radius = texel * reference_radius * scale;
 	bool painted_sky = brush == SURFACE_PIGMENT_BRUSH && device_depth == 0.0;
@@ -587,19 +584,24 @@ vec4 paint_pixel(ivec2 px, ivec2 size, vec2 uv, vec2 texel, float device_depth, 
 	paint = preserve_paint_form(paint, form_value);
 	float air_finish = spatial_finish(device_depth);
 	if (air_finish > 0.0) paint = spatial_air(paint, depth, air_finish);
-	return blend_pigment(px, size, original, dot(source, LUMA), paint, haze, mask);
+	return blend_pigment(original, dot(source, LUMA), paint, haze, mask);
 }
 
 vec4 paint_depth_brush(ivec2 px, ivec2 size, vec2 uv, vec2 texel, float device_depth, float depth, float mask) {
+	vec4 original = texelFetch(scene, px, 0);
+	vec3 source = sqrt(max(original.rgb, vec3(0.0)));
 	float coarse_weight = 1.0;
-	vec4 fine = vec4(0.0);
+	vec3 paint = original.rgb;
 	if (finish.fine_end > 0.0 && device_depth > 0.0 && depth < finish.fine_end) {
-		fine = paint_pixel(px, size, uv, texel, device_depth, depth, mask, int(finish.fine_radius), finish.fine_reference_radius);
-		if (depth <= finish.fine_start) return fine;
+		paint = paint_pixel(px, size, uv, texel, device_depth, depth, mask,
+			int(finish.fine_radius), finish.fine_reference_radius, original.rgb, source);
 		coarse_weight = smoothstep(finish.fine_start, finish.fine_end, depth);
 	}
-	vec4 coarse = paint_pixel(px, size, uv, texel, device_depth, depth, mask, int(p.brush), p.radius);
-	return coarse_weight < 1.0 ? mix(fine, coarse, coarse_weight) : coarse;
+	if (coarse_weight > 0.0) {
+		vec3 coarse = paint_pixel(px, size, uv, texel, device_depth, depth, mask, int(p.brush), p.radius, original.rgb, source);
+		paint = coarse_weight < 1.0 ? paint + coarse_weight * (coarse - paint) : coarse;
+	}
+	return vec4(recover_highlight(px, size, device_depth, depth, original.rgb, paint), original.a);
 }
 
 void main() {

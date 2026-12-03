@@ -55,7 +55,7 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 正式场景为短风浪和细浪分别指定 3.05 m、1.18 m 参考波长，风区为 2,000 m、340 m，贡献为 1.12、1.17。短浪在长涌两侧产生更多相互错开的脊线。可在 `WaveProfile` 独立调整各带贡献、交叉来向、成组强弱与空间扭曲。频率循环周期为 0 时连续传播，固定谱力下可用正周期制作回放。[正式海谱](../../world/weather/processes/swell/four_band_sea.tres) · [测得的浪峰数量](../tasks/ink-wavelets.md)
 
-近景细浪用两张透明的四格水墨切图描出勾线与淡染。两层颜料密度烘在同一张纹理里，一次读取即可让细笔跟着真实短浪的高度与坡面变化，淡墨调节水色，亮笔随天光和反光显现。画幅按海图坐标错位分布，随 14–34 m 视距渐退，笔画小到难以占满一个像素时也会淡出。表面材质的 `wavelet_ink_strength` 可从 0 调到 1，正式值为 0.82。[勾线原图](../../world/weather/ink_wavelets/brush_lines.png) · [淡染原图](../../world/weather/ink_wavelets/dilute_wash.png) · [笔触着色](../../world/weather/wavelet_ink.gdshaderinc)
+近景细浪用两张透明的四格水墨切图描出勾线与淡染。两层颜料密度烘在同一张纹理里，一次读取即可让细笔跟着真实短浪的高度与坡面变化，淡墨调节水色，亮笔随天光和反光显现。画幅按海图坐标错位分布，随 14–34 m 视距渐退，笔画小到难以占满一个像素时也会淡出。表面材质的 `wavelet_ink_strength` 可从 0 调到 1，正式值为 0.40。[勾线原图](../../world/weather/ink_wavelets/brush_lines.png) · [淡染原图](../../world/weather/ink_wavelets/dilute_wash.png) · [笔触着色](../../world/weather/wavelet_ink.gdshaderinc)
 
 航行镜头周围有 **48 米**和 **240 米**两张 192² 残泡图，分别按 **0.25 米**和 **1.25 米**海图格滚动。两域按环境时间 12 Hz 读取 FFT 挤压、坡度和卷浪，沿海流与轨道位移回溯。距窗口中心 16.8–23.52 米时由细格过渡到粗格，103.2–120 米时粗格退净。主泡膜停止补给后的名义半衰期约 0.79 秒。近域另用 128² 四通道记录每一频带实际破浪的时间和强度，长涌、风浪、短浪、细浪的名义半衰期分别为 1.07、0.73、0.48、0.33 秒。冻结波钟会保留历史，原点迁移保留海图位置，恢复波时、海图窗口跳出和异常静海各按覆盖范围清空。[窗口与生命周期](../../world/weather/OffshoreFoam.cs) · [逐带残泡](../../world/weather/offshore_band_transport.gdshader)
 
@@ -95,16 +95,18 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 | 反射或折射来源 | 触发、约束与可见范围 |
 | --- | --- |
-| 海面天空缓存 | `SeaSkyReflection` 为水面生成两张 96² HDR 天空图。云钟推进时按约 0.20 真实秒刷新并插值，太阳转向、观察点移动超过 60 m、闪电和预设跳转可触发重取。近地平线反光按波面的位置和方向补算云墙对夕阳辉光的遮挡。水面另计算太阳、粗糙度、Fresnel 和泡沫对反射的影响。[天空缓存](../../world/weather/SeaSkyReflection.cs) · [天空反射采样](../../world/weather/sea_sky_reflection.gdshaderinc) |
+| 海面天空缓存 | 正式天气用三组 96² HDR 方向图与四档 GGX 预滤波图，两组供当前插值，一组供分帧更新。云钟推进时刷新，太阳转向、观察点移动超过 60 m、闪电和预设跳转可触发原图即时切换，预滤波完成后再平滑接入。详细和简化深水共用粗糙度采样，上半球稳定方向直接读图，近地平线按波面位置补算云墙和大气。[天空缓存](../../world/weather/SeaSkyReflection.cs) · [天空反射采样](../../world/weather/sea_sky_reflection.gdshaderinc) |
 | 静态海面反射遮挡 | 海面与浪尖沿反射方向检查静态高度图。先跳过射线未触及的图集或区域组，命中部分按原区域和纹素取样。仅将整棵子树均为固定实体的岩体、墙体或屋顶加入 `sea_reflection_occluder` 组；风动植被、布料、雨衣、玻璃与架空桥面**不得加入**，避免每帧触发全图重建。[遮挡采集](../../world/weather/SeaReflectionOccluders.cs) · [栅格化](../../world/weather/SeaReflectionRaster.cs) · [反射遮挡着色](../../world/weather/sea_sky_occlusion.gdshaderinc) |
 | 外海巨构倒影 | 专用低分辨率视口捕获当前可见的近景或轮廓代理。按潮面裁切模型，保留桥面和平台下的透空。清水按波面法线、粗糙度和 Fresnel 混合巨构颜色与天空倒光，泡沫覆盖反射。远离巨构或镜头浸没时停用捕获。[捕获](../../world/voyage/obstacles/surface/VoyageStructureReflection.cs) · [反射采样](../../world/voyage/obstacles/surface/voyage_structure_reflection.gdshaderinc) |
 | 异常静海反光 | 静海材质使用动态天空缓存和静态遮挡，静海权重收拢风纹、白沫和浪形。海面在主视口的透明阶段合成。[静海海况](../../world/weather/Ocean.cs) · [天空倒影](../../world/weather/sea_sky_reflection.gdshaderinc) |
 | 观测台积水 | 副岛观测台的水洼按视角、中心距离和积水量启用，15–18 m 渐退，256² HDR 捕获可反出主镜头外的设施。捕获同步天空、环境光与雾，关闭自身的 SSR、SSAO、SSIL、辉光和颜色校正。WATCH 灯塔入口用石地湿面表现降雨。[观测台场景](../../world/island/window_facilities/instruments.tscn) · [积水行为](../../world/lighting/reflections/PorchPuddle.cs) · [捕获环境](../../world/lighting/CaptureLighting.cs) |
-| 普通湿岩、湿砂与浅水折射 | 湿石按海岸地形高度图检查掠射反光遮挡，近岸白浪额外提供局部反射辐亮度。湿沙同时有本体变暗、薄水镜面、潮池湿度和干沙残泡。主海面浅水折射覆盖南湾、港口及其他近景水域。偏移采样检查颜色足迹内最近深度、局部波面、深度连续性与潮池连通性，遇到出水船舷或桩身等前景时回到原像素。屏幕颜色只在近距和较短水程内采样，模糊上限 LOD 1。[石面遮挡](../../world/island/materials/stone_reflection.gdshaderinc) · [泡沫反光](../../world/island/materials/foam_reflection.gdshaderinc) · [主海面折射](../../world/weather/ocean_refraction.gdshaderinc) |
+| 普通湿岩、湿砂与浅水折射 | 湿石按海岸地形高度图检查掠射反光遮挡，近岸白浪额外提供局部反射辐亮度。湿沙同时有本体变暗、薄水镜面、潮池湿度和干沙残泡。主海面浅水折射覆盖南湾、港口及其他近景水域。偏移采样检查颜色足迹内最近深度、局部波面、深度连续性与潮池连通性，遇到出水船舷或桩身等前景时回到原像素。模糊随有效水程与海况的散射量增加，上限 LOD 1。[石面遮挡](../../world/island/materials/stone_reflection.gdshaderinc) · [泡沫反光](../../world/island/materials/foam_reflection.gdshaderinc) · [主海面折射](../../world/weather/ocean_refraction.gdshaderinc) |
 
 流送中的隐藏网格只更新成员清单。可见几何加入、移动、修改或退出时重新发布完整反射图集。重进空场会清空材质上的旧图集。`SeaSkyReflectionTest` 的 `atlas-lifecycle-only` 用例可在无图形模式检查这些变化。[遮挡生命周期](../../world/weather/SeaReflectionOccluders.cs) · [回归](../../tests/SeaSkyReflectionTest.cs)
 
 俯看海水时，近岸与外海的水体散射共用一套天光调色。太阳高度驱动昼夜和晨昏过渡，暴雨权重与局部云影把晴天的蓝绿色逐渐推向灰蓝。阴天调色保留水体对红光的吸收，破浪卷入气泡时也能维持冷色。低太阳角逐渐减弱投影的调色权重，使日落关闭云影图时的水色保持连续。浅滩仍按实际水深显露沙床，低角度仍能看见天空倒影。[主海面着色器](../../world/weather/ocean.gdshader) · [海面云影传输](../../world/weather/sea_cloud_light.gdshaderinc)
+
+航行主海面在低太阳角沿来光方向用两个高度探针检查前浪。取样沿用同一浪时的长涌、风浪和水丘，结果随海网格分级插值并在距镜头 48–96 m 渐退。遮挡衰减太阳直射与入水光，水柱天光另按凹曲率和水丘坡度调节。清水直接高光沿用宽 GGX 和窄 Beckmann 两个波瓣，两者同时吸收像素内无法分辨的坡度方差。[浪间受光](../../world/weather/sea_wave_lighting.gdshaderinc) · [风纹方差](../../world/weather/wind_sea_face.gdshaderinc) · [微表面高光](../../world/weather/sea_facet_optics.gdshaderinc)
 
 船灯和灯塔扫光使用主海面的 RGB 吸收与散射系数估算入水后返回的光。散射随水深和暴雨权重改变，入水和出水角度控制光穿过界面的比例。工作艇把主探照灯和船首补光的插值灯位传给海面，对应的水体回光保留 42% 亮度和 55% 色度，让灯斑中仍能看见底下的水色。泡沫单独接收漫反射，水面镜面高光沿用灯色。[水体散射](../../world/weather/sea_scattering.gdshaderinc) · [工作艇水面回光](../../world/weather/launch_water_lighting.gdshaderinc) · [局部灯光](../../world/weather/sea_cloud_light.gdshaderinc)
 

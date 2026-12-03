@@ -42,9 +42,14 @@ WindFace driven_wind_face(vec3 slope_and_variance, float windy_roughness, float 
 			mix(CALM_WATER_ROUGHNESS, windy_roughness, min(amplitude, 1.0)));
 }
 
-float wind_face_roughness(WindFace face, float macro_variance) {
+float wind_face_roughness(WindFace face, float macro_variance, out float glint_variance) {
+	const float UNRESOLVED_SLOPE_WEIGHT = 0.60;
+	const float CLEAR_GLINT_BASE_FRACTION = 0.42;
 	float alpha = face.base_roughness * face.base_roughness;
-	return sqrt(sqrt(min(1.0, alpha * alpha + 0.60 * (face.variance + macro_variance))));
+	float unresolved = UNRESOLVED_SLOPE_WEIGHT * (face.variance + macro_variance);
+	// Both lobes integrate the same subpixel wave variance even where the clear lobe is narrower.
+	glint_variance = min(1.0, CLEAR_GLINT_BASE_FRACTION * alpha * alpha + unresolved);
+	return sqrt(sqrt(min(1.0, alpha * alpha + unresolved)));
 }
 
 float wind_ripple_tone(vec2 slope, vec2 wind, float foam) {
