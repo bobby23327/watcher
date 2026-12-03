@@ -17,7 +17,7 @@ public partial class KeeperDeviceControlsTest
 
     private void PanelKey(bool down)
     {
-        using var key = new InputEventKey { PhysicalKeycode = Key.Space, Pressed = down };
+        using var key = new InputEventKey { PhysicalKeycode = Key.Tab, Pressed = down };
         Root.PushInput(key, true);
     }
 
@@ -50,6 +50,7 @@ public partial class KeeperDeviceControlsTest
     private async Task CheckAuxiliaryPanel()
     {
         PanelKey(true);
+        Require(Player.UsingHelmPanel, "A fresh Tab press must reopen the helm panel after pause.");
         await Ticks(24);
         var pane = Boat.GetNode<BoatWindscreen>("Deck/Windshield");
         ClickPanel(await InspectRow(HelmButton.Wiper, "雨刮"));
@@ -284,7 +285,7 @@ public partial class KeeperDeviceControlsTest
         await CheckThrottleTravel();
         await CheckSeatedPosture(false);
         PanelKey(true);
-        Require(Player.UsingHelmPanel && !Boat.Panel.Powered, "Space must open an unpowered dashboard.");
+        Require(Player.UsingHelmPanel && !Boat.Panel.Powered, "Tab must open an unpowered dashboard.");
         CheckPanelThrottleCut();
         await CheckGripRelease();
         await CheckPhysicalPress();
@@ -372,6 +373,9 @@ public partial class KeeperDeviceControlsTest
         Require(Paused && menu.Visible && !Player.UsingHelmPanel && Boat.Panel.Powered && Mathf.IsEqualApprox(cap.Position.Z, rest),
             "Entering the pause menu must reset the moving cap.");
         TapPause();
+        PanelKey(true);
+        Require(!Player.UsingHelmPanel, "Inspection held across pause must wait for a release.");
+        PanelKey(false);
         await Ticks(55);
         var grip = ThrottleGripAnchor;
         CheckAnchor(KeeperHand.Right, grip);

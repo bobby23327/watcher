@@ -228,9 +228,9 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
 
     private void CheckHooksUnavailable(string context)
     {
-        SendKey(Key.Alt, true);
+        SendKey(Key.Tab, true);
         try { Require(!Player.InspectingHooks, $"Chest inspection opened {context}."); }
-        finally { SendKey(Key.Alt, false); }
+        finally { SendKey(Key.Tab, false); }
     }
 
     private async Task CaptureTransfer(KeeperBoatAction action)

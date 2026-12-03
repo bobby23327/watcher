@@ -6,6 +6,10 @@ using System.Linq;
 
 internal sealed class ControlBindings
 {
+    private const string LegacyHooks = "keeper_inspect_hooks", LegacyHelmPanel = "voyage_panel";
+    private static readonly ControlBinding[] LegacyPadInspectionAlternatives =
+        [ControlBinding.Button(JoyButton.RightShoulder), ControlBinding.Button(JoyButton.RightStick),
+            ControlBinding.Button(JoyButton.DpadDown)];
     private readonly Dictionary<BindingSlot, ControlBinding> _bindings;
     private static readonly BindingSlot[] Slots = ControlCatalog.Slots().ToArray();
 
@@ -17,7 +21,10 @@ internal sealed class ControlBindings
     internal static ControlBindings Read(ConfigFile state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        var bindings = new ControlBindings(Slots.ToDictionary(slot => slot, slot => ReadBinding(state, slot)));
+        var bindings = new ControlBindings(Slots.ToDictionary(slot => slot, slot => ReadBinding(state, slot.ConfigKey, slot.Default)));
+        foreach (var slot in Slots)
+            if (slot.Action.Command == ControlCommand.Inspect && !state.HasSectionKey(ControlPreferences.Section, slot.ConfigKey))
+                bindings.MigrateInspection(state, slot);
         foreach (var slot in Slots)
         {
             if (!slot.CanUse(bindings[slot]))
@@ -28,12 +35,37 @@ internal sealed class ControlBindings
         return bindings;
     }
 
-    private static ControlBinding ReadBinding(ConfigFile state, BindingSlot slot)
+    private void MigrateInspection(ConfigFile state, BindingSlot slot)
     {
-        if (!state.HasSectionKey(ControlPreferences.Section, slot.ConfigKey)) return slot.Default;
-        var stored = state.GetValue(ControlPreferences.Section, slot.ConfigKey);
+        bool pad = slot.Device == BindingDevice.Gamepad;
+        var oldHooksDefault = pad ? ControlBinding.Button(JoyButton.Back) : ControlBinding.Keyboard(Key.Alt);
+        var oldHelmDefault = pad ? ControlBinding.Button(JoyButton.LeftStick) : ControlBinding.Keyboard(Key.Space);
+        var hooks = ReadBinding(state, BindingSlot.ConfigKeyFor(LegacyHooks, slot.Device), oldHooksDefault);
+        var helm = ReadBinding(state, BindingSlot.ConfigKeyFor(LegacyHelmPanel, slot.Device), oldHelmDefault);
+        // The old actions could use a key that conflicts in the other context.
+        ControlBinding[] candidates = [hooks == oldHooksDefault ? default : hooks,
+            helm == oldHelmDefault ? default : helm, slot.Default, hooks, helm];
+        if (!UseAvailableInspection(slot, candidates) && pad)
+            UseAvailableInspection(slot, LegacyPadInspectionAlternatives);
+    }
+
+    private bool UseAvailableInspection(BindingSlot slot, ControlBinding[] candidates)
+    {
+        foreach (var candidate in candidates)
+            if (slot.CanUse(candidate) && !Conflicts(slot, candidate).Any())
+            {
+                _bindings[slot] = candidate;
+                return true;
+            }
+        return false;
+    }
+
+    private static ControlBinding ReadBinding(ConfigFile state, string key, ControlBinding fallback)
+    {
+        if (!state.HasSectionKey(ControlPreferences.Section, key)) return fallback;
+        var stored = state.GetValue(ControlPreferences.Section, key);
         if (stored.VariantType != Variant.Type.String)
-            throw new InvalidDataException($"Expected String at {ControlPreferences.Section}/{slot.ConfigKey}, found {stored.VariantType}.");
+            throw new InvalidDataException($"Expected String at {ControlPreferences.Section}/{key}, found {stored.VariantType}.");
         return ControlBinding.Decode(stored.AsString());
     }
 

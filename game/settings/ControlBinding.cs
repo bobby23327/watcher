@@ -111,5 +111,4 @@ internal readonly record struct ControlBinding(ControlBindingKind Kind, int Code
 internal readonly record struct ControlSource(int Device, BindingDevice? Type)
 {
     internal static ControlSource From(InputEvent input) => new(input.Device, ControlBinding.DeviceOf(input));
-    internal bool IsPad => Type == BindingDevice.Gamepad;
 }

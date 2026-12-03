@@ -8,6 +8,8 @@ public partial class ReleaseControlsTest : AsyncSceneTest
     protected override Task RunTest()
     {
         CheckDefaultsAndConfig();
+        CheckInspectionMigration();
+        CheckLegacyPadContextCollision();
         CheckContextConflicts();
         CheckCaptureAndApply();
         CheckHeldInputs();
@@ -33,9 +35,10 @@ public partial class ReleaseControlsTest : AsyncSceneTest
     {
         var defaults = ControlBindings.Defaults;
         var rise = Slot(ControlCommand.Rise);
-        var panel = Slot(ControlCommand.HelmPanel);
-        var shared = (BindingProposal.Available)defaults.Propose(panel, defaults[rise]);
-        Require(shared.Conflicts.Length == 0, "Jump and helm panel controls should coexist across contexts.");
+        var inspection = Slot(ControlCommand.Inspect);
+        var replacement = (BindingProposal.Available)defaults.Propose(inspection, defaults[rise]);
+        Require(replacement.Conflicts.SequenceEqual([rise]) && replacement.Bindings[rise] == defaults[inspection],
+            "The shared inspection conflicts with jump on foot and can exchange bindings with it.");
         var move = Slot(ControlCommand.Forward, BindingDevice.Gamepad);
         var use = Slot(ControlCommand.Interact, BindingDevice.Gamepad);
         Require(defaults.Propose(move, defaults[use]) is BindingProposal.Unavailable,
@@ -45,6 +48,44 @@ public partial class ReleaseControlsTest : AsyncSceneTest
         Require(swap.CanUse(wheel) && !rise.CanUse(wheel), "Wheel pulses were not limited to tap actions.");
         Require(!Slot(ControlCommand.StowLeft).CanUse(wheel) && !Slot(ControlCommand.StowRight).CanUse(wheel),
             "Stow bindings must support holding to drop salvage.");
+    }
+
+    private static void CheckInspectionMigration()
+    {
+        using var legacy = new ConfigFile();
+        var key = Slot(ControlCommand.Inspect);
+        var pad = Slot(ControlCommand.Inspect, BindingDevice.Gamepad);
+        legacy.SetValue(ControlPreferences.Section, "keyboard_keeper_inspect_hooks", "Key:Alt");
+        legacy.SetValue(ControlPreferences.Section, "keyboard_voyage_panel", "Key:Space");
+        legacy.SetValue(ControlPreferences.Section, "pad_keeper_inspect_hooks", "Button:Back");
+        legacy.SetValue(ControlPreferences.Section, "pad_voyage_panel", "Button:LeftStick");
+        var defaults = ControlBindings.Read(legacy);
+        Require(defaults[key] == ControlBinding.Keyboard(Key.Tab) && defaults[pad] == ControlBinding.Button(JoyButton.Back),
+            "Legacy defaults must migrate to Tab and View.");
+        legacy.SetValue(ControlPreferences.Section, "keyboard_keeper_inspect_hooks", "Key:G");
+        legacy.SetValue(ControlPreferences.Section, "keyboard_voyage_panel", "Key:H");
+        Require(ControlBindings.Read(legacy)[key] == ControlBinding.Keyboard(Key.G),
+            "A compatible custom hook key takes priority over a custom helm key.");
+        legacy.SetValue(ControlPreferences.Section, Slot(ControlCommand.HelmPress).ConfigKey, "Key:G");
+        Require(ControlBindings.Read(legacy)[key] == ControlBinding.Keyboard(Key.H),
+            "Migration must use the compatible custom helm key when the hook key conflicts.");
+        legacy.SetValue(ControlPreferences.Section, key.ConfigKey, "Key:J");
+        Require(ControlBindings.Read(legacy)[key] == ControlBinding.Keyboard(Key.J),
+            "The unified key must override both legacy entries.");
+    }
+
+    private static void CheckLegacyPadContextCollision()
+    {
+        using var legacy = new ConfigFile();
+        var panelPress = Slot(ControlCommand.HelmPress, BindingDevice.Gamepad);
+        var inspection = Slot(ControlCommand.Inspect, BindingDevice.Gamepad);
+        var view = ControlBinding.Button(JoyButton.Back);
+        legacy.SetValue(ControlPreferences.Section, panelPress.ConfigKey, view.Encode());
+        legacy.SetValue(ControlPreferences.Section, "pad_keeper_inspect_hooks", view.Encode());
+        legacy.SetValue(ControlPreferences.Section, "pad_voyage_panel", "Button:LeftStick");
+        var migrated = ControlBindings.Read(legacy);
+        Require(migrated[panelPress] == view && migrated[inspection].Assigned && migrated[inspection] != view,
+            "Merging contexts must preserve an existing helm device binding and find a different inspection button.");
     }
 
     private void CheckCaptureAndApply()
@@ -61,6 +102,7 @@ public partial class ReleaseControlsTest : AsyncSceneTest
             CheckCaptureReplacement(page);
             CheckDigitalMovementShortcut(page);
             CheckTriggerCapture(page);
+            CheckInspectionCapture(page);
             Button(page, "ResetBindings").EmitSignal(BaseButton.SignalName.Pressed);
             using var reset = new ConfigFile();
             page.Write(reset);
@@ -136,6 +178,19 @@ public partial class ReleaseControlsTest : AsyncSceneTest
             !trigger.IsAction(ControlCatalog.UseLeft), "The confirmed trigger input did not resolve to its new action.");
         Require(ControlPrompt.For(ControlCatalog.Interact, BindingDevice.Gamepad) == "LT",
             "The prompt did not reflect the rebound trigger.");
+    }
+
+    private static void CheckInspectionCapture(ControlsSettingsPage page)
+    {
+        SelectSlot(page, ControlCommand.Inspect, BindingDevice.KeyboardMouse);
+        using var rebound = new InputEventKey { PhysicalKeycode = Key.G, Pressed = true };
+        Require(page.HandleInput(rebound), "The shared inspection row did not capture a physical key.");
+        using var saved = new ConfigFile();
+        page.Write(saved);
+        page.Apply(saved);
+        Require(rebound.IsAction(ControlCatalog.Inspect) &&
+            ControlPrompt.For(ControlCatalog.Inspect, BindingDevice.KeyboardMouse) == "G",
+            "The shared inspection action and prompt must follow the settings change together.");
     }
 
     private static void CheckHeldInputs()

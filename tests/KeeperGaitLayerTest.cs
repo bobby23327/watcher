@@ -130,12 +130,12 @@ public partial class KeeperGaitLayerTest : WatchStartupTest
 
     private async Task CheckHookLookDown(PatrolPlayer player)
     {
-        SendAlt(true);
+        SendInspection(true);
         try
         {
             await Record(.55f, "inspect hooks");
             Require(player.InspectingHooks && Mathf.Asin(-player.Lens.GlobalBasis.Z.Y) < DeepLookPitch &&
-                Mathf.Abs(_keeper.Signals.Aim) < NeutralAimTolerance, "Alt did not pitch the lens from a level input aim.");
+                Mathf.Abs(_keeper.Signals.Aim) < NeutralAimTolerance, "Tab did not pitch the lens from a level input aim.");
             Input.ActionPress(Forward);
             var start = await Record(.5f, "walk with the hook view down");
             Require(_keeper.Signals.SupportRelativeVelocity.Length() > ActiveWalkSpeed, "The inspected keeper did not walk.");
@@ -145,14 +145,14 @@ public partial class KeeperGaitLayerTest : WatchStartupTest
         finally
         {
             Input.ActionRelease(Forward);
-            SendAlt(false);
+            SendInspection(false);
         }
     }
 
-    private void SendAlt(bool pressed)
+    private void SendInspection(bool pressed)
     {
-        using var alt = new InputEventKey { Keycode = Key.Alt, PhysicalKeycode = Key.Alt, Pressed = pressed, AltPressed = pressed };
-        Root.PushInput(alt, true);
+        using var input = new InputEventKey { Keycode = Key.Tab, PhysicalKeycode = Key.Tab, Pressed = pressed };
+        Root.PushInput(input, true);
     }
 
     private async Task CheckMovingSupport()

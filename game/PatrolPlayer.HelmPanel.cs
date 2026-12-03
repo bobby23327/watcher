@@ -3,7 +3,6 @@ using System;
 
 public partial class PatrolPlayer
 {
-    private ControlSource _panelOpener;
     private const float ReachSeconds = .63f, WithdrawSeconds = .74f, ReachAcceleration = 20f;
     private const float ViewAlignSeconds = .32f;
     private const float PressSeconds = .26f, DwellSeconds = .085f, ReleaseSeconds = .23f;
@@ -45,14 +44,12 @@ public partial class PatrolPlayer
         if (!ShowButtonHints) return action;
         var device = _panelUsesPad ? BindingDevice.Gamepad : BindingDevice.KeyboardMouse;
         string press = ControlPrompt.For(ControlCatalog.HelmPress, device);
-        string opener = ControlPrompt.For(ControlCatalog.HelmPanel, device);
-        return $"{press} {action}  ·  {ControlText.ReturnFromPanel(opener)}";
+        string opener = ControlPrompt.For(ControlCatalog.Inspect, device);
+        return $"{press} {action}  ·  {ControlText.ReleaseInspection(opener)}";
     }
 
     private bool ReceiveHelmPanelInput(InputEvent input, bool enabled)
     {
-        if (input.IsAction(ControlCatalog.HelmPanel)) return ReceivePanelOpener(input, enabled);
-        if (!UsingHelmPanel) return false;
         if (input is InputEventMouseMotion move)
         {
             if (!_panelUsesPad)
@@ -64,26 +61,10 @@ public partial class PatrolPlayer
         }
 
         if (input.IsEcho() || !input.IsAction(ControlCatalog.HelmPress)) return false;
-        var device = ControlSource.From(input);
-        if (device.Type != null && device.IsPad != _panelUsesPad) return true;
+        if (ControlBinding.DeviceOf(input) is { } device && (device == BindingDevice.Gamepad) != _panelUsesPad) return true;
         if (input is InputEventMouseButton button && button.Position != _panelCursor) SelectPanelKey(button.Position);
         bool held = ControlBinding.IsHeld(input, ControlCatalog.HelmPress);
         if (enabled || !held) PressPanel(held);
-        return true;
-    }
-
-    private bool ReceivePanelOpener(InputEvent input, bool enabled)
-    {
-        if (input.IsEcho()) return UsingHelmPanel;
-        if (!UsingHelmPanel && !(enabled && Piloting)) return false;
-        bool held = ControlBinding.IsHeld(input, ControlCatalog.HelmPanel);
-        var source = ControlSource.From(input);
-        if (!held && UsingHelmPanel && source == _panelOpener) CloseHelmPanel(animateCap: true);
-        else if (held && !UsingHelmPanel)
-        {
-            _panelOpener = source;
-            OpenHelmPanel(source.IsPad);
-        }
         return true;
     }
 
@@ -107,7 +88,7 @@ public partial class PatrolPlayer
         }
     }
 
-    private void OpenHelmPanel(bool usesPad)
+    internal void OpenHelmPanel(bool usesPad)
     {
         _panelMotion ??= new(GetNode<Skeleton3D>("Keeper/Model/Skeleton3D"));
         _controls.ReleaseHeldActions(ControlCatalog.HelmPress);
@@ -136,13 +117,14 @@ public partial class PatrolPlayer
         _helmBoat.Panel.Highlight(HandTarget);
     }
 
-    private void CloseHelmPanel(bool animateCap = false)
+    internal void CloseHelmPanel(bool animateCap = false)
     {
         if (_stroke == ButtonStroke.Held) _helmBoat.Panel.SetPumpHeld(false);
         if (animateCap && _strokeAmount > 0) _stroke = ButtonStroke.Release;
         else ResetButtonStroke();
         if (!UsingHelmPanel) return;
         UsingHelmPanel = false;
+        _handInput.CancelHelmInspection();
         ReleaseDeckGrip();
         _deckHover = null;
         _helmBoat.Panel.Highlight(null);

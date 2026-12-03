@@ -66,7 +66,7 @@ public partial class KeeperTelescopeTest : WatchStartupTest
     private async Task TakeScope()
     {
         var hook = ChestHook.MiddleLeft;
-        SendKey(Key.Alt, pressed: true);
+        SendKey(Key.Tab, pressed: true);
         await Frames(30);
         var pointer = Player.Lens.UnprojectPosition(Hands.HookMount(hook).GetGlobalTransformInterpolated().Origin);
         Use(true, pointer);
@@ -76,7 +76,7 @@ public partial class KeeperTelescopeTest : WatchStartupTest
         Use(false, pointer);
         Require(Hands.GetHeld(Left) == _scope && Hands.HookPickupContact(Left) != null,
             "The telescope was not exchanged into the hand for regrasp.");
-        SendKey(Key.Alt, pressed: false);
+        SendKey(Key.Tab, pressed: false);
         Use(true);
         await Frames(45);
         Require(!_scope.IsUsing && Hands.HookPickupContact(Left) == null, "A use press caught the telescope before regrasp finished.");
@@ -211,7 +211,7 @@ public partial class KeeperTelescopeTest : WatchStartupTest
 
     private void SendKey(Key key, bool pressed)
     {
-        using var input = new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = pressed, AltPressed = key == Key.Alt && pressed };
+        using var input = new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = pressed };
         Root.PushInput(input);
     }
 

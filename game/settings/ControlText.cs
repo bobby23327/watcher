@@ -19,7 +19,7 @@ internal static class ControlText
         ControlCommand.Dive => Local("下潜", "Dive"),
         ControlCommand.Interact => Local("交互 / 登艇", "Interact / board"),
         ControlCommand.Equipment => Local("工位操作 / 切换测向", "Workstation / bearing"),
-        ControlCommand.InspectHooks => Local("查看胸前挂钩", "Inspect chest hooks"),
+        ControlCommand.Inspect => Local("查看随身装备 / 驾驶台", "Inspect gear / helm panel"),
         ControlCommand.SwapHands => Local("左右手互换", "Swap hands"),
         ControlCommand.StowLeft => Local("收取左手装备", "Stow / draw left"),
         ControlCommand.StowRight => Local("收取右手装备", "Stow / draw right"),
@@ -27,7 +27,6 @@ internal static class ControlText
         ControlCommand.UseRight => Local("使用右手装备", "Use right hand"),
         ControlCommand.Anchor => Local("下锚 / 起锚", "Drop / weigh anchor"),
         ControlCommand.Tie => Local("系缆 / 解缆", "Tie / untie"),
-        ControlCommand.HelmPanel => Local("查看驾驶台", "View helm panel"),
         ControlCommand.HelmPress => Local("操作驾驶台设备", "Operate helm device"),
         ControlCommand.FilterNext => Local("望远镜前环正转", "Turn telescope ring up"),
         ControlCommand.FilterPrevious => Local("望远镜前环反转", "Turn telescope ring down"),
@@ -50,7 +49,7 @@ internal static class ControlText
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
     };
 
-    internal static string ReturnFromPanel(string panel) => Local($"松开 {panel} 返回", $"Release {panel} to return");
+    internal static string ReleaseInspection(string binding) => Local($"松开 {binding} 返回", $"Release {binding} to return");
     internal static string PanelSelection(bool pad) => pad
         ? Local("右摇杆选择设备", "Right stick to select")
         : Local("移动指针选择设备", "Move pointer to select");

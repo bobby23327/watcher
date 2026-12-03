@@ -266,7 +266,7 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         Input.ActionRelease("patrol_climb");
         await Ticks(30);
         Require(actor.CurrentMovement == PatrolPlayer.Movement.Climbing, "Gym player did not engage the ladder.");
-        using var inspection = new InputEventKey { Keycode = Key.Alt, PhysicalKeycode = Key.Alt, Pressed = true };
+        using var inspection = new InputEventKey { Keycode = Key.Tab, PhysicalKeycode = Key.Tab, Pressed = true };
         Root.PushInput(inspection);
         Require(!actor.InspectingHooks, "The keeper inspected the chest while climbing the ladder.");
         inspection.Pressed = false;

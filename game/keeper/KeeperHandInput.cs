@@ -4,13 +4,13 @@ using System.Collections.Generic;
 
 internal sealed class KeeperHandInput
 {
-    internal enum Route { Disabled, Equipment, Hooks }
+    internal enum Route { Disabled, Equipment, Hooks, HelmPanel }
     private enum Command { Inspect, Swap, StowLeft, StowRight, UseLeft, UseRight }
-    private enum Owner { None, Inspection, Equipment, HookReach }
+    private enum Owner { None, HookInspection, HelmInspection, Equipment, HookReach }
     private enum InputKind { PhysicalKey, Key, Mouse, Button, Axis, Action }
     private const double SalvageDropSeconds = .5d;
     private static readonly StringName[] Actions =
-        ["keeper_inspect_hooks", "keeper_swap", "keeper_stow_left", "keeper_stow_right", "keeper_use_left", "keeper_use_right"];
+        [ControlCatalog.Inspect, "keeper_swap", "keeper_stow_left", "keeper_stow_right", ControlCatalog.UseLeft, ControlCatalog.UseRight];
 
     private readonly record struct Source(Command Command, InputKind Kind, int Device, long Code = 0, KeyLocation Location = default)
     {
@@ -81,9 +81,17 @@ internal sealed class KeeperHandInput
     private static Owner SelectOwner(Command command, Route route, PatrolPlayer player)
     {
         if (route == Route.Disabled) return Owner.None;
-        if (command == Command.Inspect) return player.CanInspectHooks ? Owner.Inspection : Owner.None;
-        if (route == Route.Equipment) return Owner.Equipment;
-        return command is Command.UseLeft or Command.UseRight ? Owner.HookReach : Owner.None;
+        if (command == Command.Inspect)
+        {
+            if (player.Piloting) return Owner.HelmInspection;
+            return player.CanInspectHooks ? Owner.HookInspection : Owner.None;
+        }
+        return route switch
+        {
+            Route.Equipment => Owner.Equipment,
+            Route.Hooks when command is Command.UseLeft or Command.UseRight => Owner.HookReach,
+            _ => Owner.None,
+        };
     }
 
     private void PressFrom(Source source, Owner owner, PatrolPlayer player)
@@ -96,7 +104,8 @@ internal sealed class KeeperHandInput
         if (!first || owner == Owner.None) return;
         switch (owner)
         {
-            case Owner.Inspection: player.OpenChestHooks(source.FromGamepad); break;
+            case Owner.HookInspection: player.OpenChestHooks(source.FromGamepad); break;
+            case Owner.HelmInspection: player.OpenHelmPanel(source.FromGamepad); break;
             case Owner.HookReach: player.BeginHookUse(HandFor(command)); break;
             case Owner.Equipment: PressEquipment(command, press, player); break;
             default: throw new ArgumentOutOfRangeException(nameof(owner));
@@ -135,7 +144,8 @@ internal sealed class KeeperHandInput
         if (Active(command, press.Owner)) return;
         switch (press.Owner)
         {
-            case Owner.Inspection: player.CloseChestHooks(); break;
+            case Owner.HookInspection: player.CloseChestHooks(); break;
+            case Owner.HelmInspection: player.CloseHelmPanel(animateCap: true); break;
             case Owner.HookReach when route == Route.Hooks: player.ReleaseHookUse(HandFor(command)); break;
             case Owner.Equipment when command is Command.UseLeft or Command.UseRight:
                 ApplyUse(player, HandFor(command), false);
@@ -184,11 +194,13 @@ internal sealed class KeeperHandInput
 
     internal void CancelInspection()
     {
-        Revoke(Owner.Inspection);
+        Revoke(Owner.HookInspection);
         CancelHookUse();
     }
 
     internal void CancelHookUse() => Revoke(Owner.HookReach);
+
+    internal void CancelHelmInspection() => Revoke(Owner.HelmInspection);
 
     internal void Reconcile()
     {

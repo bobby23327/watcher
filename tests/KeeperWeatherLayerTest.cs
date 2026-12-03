@@ -234,15 +234,15 @@ public partial class KeeperWeatherLayerTest : WatchStartupTest
 
     private async Task CheckHookLookDownYield()
     {
-        SendAlt(true);
+        SendInspection(true);
         try
         {
-            await WaitFor(() => Player.InspectingHooks && Mathf.Asin(-Player.Lens.GlobalBasis.Z.Y) < DeepLookPitch, "Alt inspection");
+            await WaitFor(() => Player.InspectingHooks && Mathf.Asin(-Player.Lens.GlobalBasis.Z.Y) < DeepLookPitch, "Tab inspection");
             await Seconds(.25f, CheckBounds);
-            Require(Mathf.Abs(_keeper.Signals.Aim) < NeutralAimTolerance, "Alt changed the carry's level input aim.");
-            RequireWeatherYielded("Alt inspection in the squall");
+            Require(Mathf.Abs(_keeper.Signals.Aim) < NeutralAimTolerance, "Tab changed the carry's level input aim.");
+            RequireWeatherYielded("Tab inspection in the squall");
         }
-        finally { SendAlt(false); }
+        finally { SendInspection(false); }
         await WaitFor(() => !Player.InspectingHooks && Mathf.Abs(Player.Lens.GlobalBasis.Z.Y) < NeutralAimTolerance, "level view");
     }
 
@@ -253,10 +253,10 @@ public partial class KeeperWeatherLayerTest : WatchStartupTest
         Require(largest < CalmTolerance, $"The keeper retained {largest:E2} of weather pose during {display}.");
     }
 
-    private void SendAlt(bool pressed)
+    private void SendInspection(bool pressed)
     {
-        using var alt = new InputEventKey { Keycode = Key.Alt, PhysicalKeycode = Key.Alt, Pressed = pressed, AltPressed = pressed };
-        Root.PushInput(alt, true);
+        using var input = new InputEventKey { Keycode = Key.Tab, PhysicalKeycode = Key.Tab, Pressed = pressed };
+        Root.PushInput(input, true);
     }
 
     private Basis RigBasis() =>

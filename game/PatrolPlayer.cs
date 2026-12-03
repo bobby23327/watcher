@@ -110,14 +110,20 @@ public partial class PatrolPlayer : SurveyWalker
         if (InspectingHooks && (!handsEnabled || !CanInspectHooks)) CloseChestHooks();
         bool hooks = InspectingHooks;
         if (hooks) ReceiveHookSelection(input);
-        bool panelHandled = !hooks && handsEnabled && ReceiveHelmPanelInput(input, pressAllowed);
-        bool itemHandled = !hooks && handsEnabled && pressAllowed && !UsingHelmPanel && !panelHandled && ReceiveHeldItemInput(input);
-        var route = !(handsEnabled && pressAllowed) || UsingHelmPanel || panelHandled || itemHandled
-            ? KeeperHandInput.Route.Disabled : hooks ? KeeperHandInput.Route.Hooks : KeeperHandInput.Route.Equipment;
+        bool panelHandled = UsingHelmPanel && handsEnabled && ReceiveHelmPanelInput(input, pressAllowed);
+        bool itemHandled = !hooks && !UsingHelmPanel && handsEnabled && pressAllowed && ReceiveHeldItemInput(input);
+        var route = HandInputRoute(handsEnabled && pressAllowed && !panelHandled && !itemHandled);
         bool handsHandled = _handInput.Receive(input, route, this);
         bool handled = hooks || panelHandled || itemHandled || handsHandled;
         bool worldHandled = _interaction?.Receive(input, acceptsInput && pressAllowed && !handled) == true;
         return handled || worldHandled;
+    }
+
+    private KeeperHandInput.Route HandInputRoute(bool enabled)
+    {
+        if (!enabled) return KeeperHandInput.Route.Disabled;
+        if (UsingHelmPanel) return KeeperHandInput.Route.HelmPanel;
+        return InspectingHooks ? KeeperHandInput.Route.Hooks : KeeperHandInput.Route.Equipment;
     }
 
     private bool CanAcceptHandInput =>

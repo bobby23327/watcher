@@ -87,7 +87,7 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 取挂只转动原眼位的视线。巡视镜头可抬头 72°、低头 82°，驾驶位左右各可看 85°，角色用胸椎分担回头动作。手从侧前方接近胸钩，摘取后先提起物件越过钩门。[五张动作参考与建模说明](../art-direction/keeper-poses/README.md)
 
-步行时按住 **Alt** 或手柄 Back 低头查看四个弹簧挂钩。两个检视来源同时按住时，直到两者都松开才关闭。每个钩旁的提示卡显示物品名、选中描边和交接进度，头部随高亮目标瞥视。空手取下物品，持物遇空钩时挂上，两边都有物品时直接互换。退出检视、暂停或进入登艇、驾驶、游泳、攀梯均取消尚未完成的交接。
+步行时按住 **Tab** 或手柄 Back 低头查看四个弹簧挂钩。坐在驾驶位时，同一个键打开[驾驶台](voyage.md#驾驶台)。键盘和手柄同时按住时，松开两者后退出查看。两处共用「操作」中的「查看随身装备 / 驾驶台」绑定。每个钩旁的提示卡显示物品名、选中描边和交接进度，头部随高亮目标瞥视。空手取下物品，持物遇空钩时挂上，两边都有物品时直接互换。退出检视、暂停或进入登艇、驾驶、游泳、攀梯均取消尚未完成的交接。
 
 设置 →「操作」提供两种取放方式，存于 `controls/chest_hook_mode`：
 
@@ -173,7 +173,7 @@ float height = station.SeaHeightAt(new Vector2(12, 30));
 | --- | --- |
 | 正式加载界面与巡视首帧交接 | Forward+ 运行 [StartupTiming.gd](../../tests/StartupTiming.gd)，检查辅助视口先于主视口绘制、首帧仍被加载层覆盖及随后的撤场。 |
 | 巡视、设置、控制台与镜头交接 | [RuntimeDebugConsoleTest](../../tests/RuntimeDebugConsoleTest.cs) · [PlayerPatrol](../../tests/PlayerPatrol.cs) · [StationSmoke](../../tests/StationSmoke.cs) · [PatrolSettingsTest](../../tests/PatrolSettingsTest.cs) · [PatrolGymRoute](../../tests/PatrolGymRoute.cs) |
-| 泊位、门、望远镜及工位的输入选择 | [WatchPlayerInteractionTest](../../tests/WatchPlayerInteractionTest.cs) · [WatchHarbourPassage](../../tests/WatchHarbourPassage.cs) · [WatchWindowPatrol](../../tests/WatchWindowPatrol.cs) |
+| 码头梯、艇梯、锚机、门及工位的输入选择 | [WatchPlayerInteractionTest](../../tests/WatchPlayerInteractionTest.cs) · [WatchHarbourPassage](../../tests/WatchHarbourPassage.cs) · [WatchWindowPatrol](../../tests/WatchWindowPatrol.cs) |
 | 正式暂停、失焦、手柄确认、保存和回泊重试 | [PatrolPauseTest](../../tests/PatrolPauseTest.cs) · [回泊失败及重试](../../tests/PatrolPauseTest.Recovery.cs) · [VoyagePatrol](../../tests/VoyagePatrol.cs) |
 | 暂停抓帧失败与重试 | Forward+ 运行 [PatrolPauseCaptureFailureTest](../../tests/PatrolPauseCaptureFailureTest.cs)，验证缺少 HDR 与 GPU 绑定失败后的菜单、继续巡视和下一次抓帧。[PauseFrameCaptureTest](../../tests/PauseFrameCaptureTest.cs) 检查失败与取消后的纹理占用。 |
 | 海墨界面、值班室接收机和首次发现存档 | [SeaInkPatrolTest](../../tests/SeaInkPatrolTest.cs) · [StationRadioTest](../../tests/StationRadioTest.cs) · [图形与性能复测](../rendering.md#海墨界面与画质预览) |

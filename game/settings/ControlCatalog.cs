@@ -5,8 +5,8 @@ using System.Collections.Generic;
 internal enum ControlCommand
 {
     Forward, Back, Left, Right, Fast, Crouch, Climb, Rise, Dive, Interact, Equipment,
-    InspectHooks, SwapHands, StowLeft, StowRight, UseLeft, UseRight,
-    Anchor, Tie, HelmPanel, HelmPress, FilterNext, FilterPrevious,
+    Inspect, SwapHands, StowLeft, StowRight, UseLeft, UseRight,
+    Anchor, Tie, HelmPress, FilterNext, FilterPrevious,
 }
 
 [Flags]
@@ -32,7 +32,9 @@ internal sealed record ControlAction(ControlCommand Command, StringName Keyboard
 
 internal readonly record struct BindingSlot(ControlAction Action, BindingDevice Device)
 {
-    internal string ConfigKey => $"{(Device == BindingDevice.Gamepad ? "pad" : "keyboard")}_{Action.KeyboardAction}";
+    internal string ConfigKey => ConfigKeyFor(Action.KeyboardAction, Device);
+    internal static string ConfigKeyFor(string action, BindingDevice device) =>
+        $"{(device == BindingDevice.Gamepad ? "pad" : "keyboard")}_{action}";
     internal ControlBinding Default => Action.Default(Device);
 
     internal bool CanUse(ControlBinding binding) => binding.Assigned
@@ -42,7 +44,7 @@ internal readonly record struct BindingSlot(ControlAction Action, BindingDevice 
 
 internal static class ControlCatalog
 {
-    internal const string HelmPanel = "voyage_panel";
+    internal const string Inspect = "patrol_inspect";
     internal const string HelmPress = "voyage_panel_press";
     internal const string FilterNext = "telescope_filter_next";
     internal const string FilterPrevious = "telescope_filter_previous";
@@ -66,7 +68,7 @@ internal static class ControlCatalog
         Split(ControlCommand.Dive, "survey_descend", "patrol_pad_dive", ControlContext.Water, Key.Q, JoyButton.B),
         Shared(ControlCommand.Interact, Interact, Working, Key.E, JoyButton.X),
         Shared(ControlCommand.Equipment, "voyage_beacon", ControlContext.Gear, Key.B, JoyButton.LeftShoulder),
-        Shared(ControlCommand.InspectHooks, "keeper_inspect_hooks", ControlContext.OnFoot | ControlContext.Hooks | ControlContext.Telescope, Key.Alt, JoyButton.Back),
+        Shared(ControlCommand.Inspect, Inspect, ControlContext.Gear | ControlContext.Hooks | ControlContext.HelmPanel, Key.Tab, JoyButton.Back),
         Shared(ControlCommand.SwapHands, "keeper_swap", Working, Key.X, JoyButton.DpadUp, BindingBehavior.Tap),
         Shared(ControlCommand.StowLeft, "keeper_stow_left", Working, Key.Key1, JoyButton.DpadLeft),
         Shared(ControlCommand.StowRight, "keeper_stow_right", Working, Key.Key2, JoyButton.DpadRight),
@@ -74,14 +76,13 @@ internal static class ControlCatalog
         MouseAction(ControlCommand.UseRight, UseRight, Working | ControlContext.Hooks, MouseButton.Right, ControlBinding.Trigger(JoyAxis.TriggerRight)),
         Shared(ControlCommand.Anchor, "voyage_anchor", ControlContext.Deck | ControlContext.Driving | ControlContext.Telescope, Key.R, JoyButton.Y, BindingBehavior.Tap),
         Shared(ControlCommand.Tie, "voyage_tie", ControlContext.Deck | ControlContext.Driving | ControlContext.Telescope, Key.T, JoyButton.RightShoulder, BindingBehavior.Tap),
-        Shared(ControlCommand.HelmPanel, HelmPanel, ControlContext.Driving | ControlContext.HelmPanel, Key.Space, JoyButton.LeftStick),
         MouseAction(ControlCommand.HelmPress, HelmPress, ControlContext.HelmPanel, MouseButton.Left, ControlBinding.Button(JoyButton.A)),
         MouseAction(ControlCommand.FilterNext, FilterNext, ControlContext.Telescope, MouseButton.WheelUp, ControlBinding.Button(JoyButton.DpadUp), BindingBehavior.Tap),
         MouseAction(ControlCommand.FilterPrevious, FilterPrevious, ControlContext.Telescope, MouseButton.WheelDown, ControlBinding.Button(JoyButton.DpadDown), BindingBehavior.Tap),
     ];
 
     internal static bool IsReserved(ControlBinding binding) =>
-        binding.Kind == ControlBindingKind.Key && (Key)binding.Code is Key.Escape or Key.Tab or Key.Enter or Key.KpEnter
+        binding.Kind == ControlBindingKind.Key && (Key)binding.Code is Key.Escape or Key.Enter or Key.KpEnter
         || binding.Kind == ControlBindingKind.Button && (JoyButton)binding.Code is JoyButton.Start or JoyButton.Guide;
 
     internal static IEnumerable<BindingSlot> Slots()
@@ -102,7 +103,7 @@ internal static class ControlCatalog
     }
 
     internal static bool IsRuntimeAction(ControlAction definition, StringName action) =>
-        action == HelmPress || action == FilterNext || action == FilterPrevious ||
+        action == Inspect || action == HelmPress || action == FilterNext || action == FilterPrevious ||
         definition.HasFixedPadDirection && action == definition.PadAction;
 
     private static ControlAction Direction(ControlCommand command, string keyboard, string pad, Key key) =>

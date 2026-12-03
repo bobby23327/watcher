@@ -63,11 +63,11 @@ public partial class KeeperChestHooksTest : WatchStartupTest
     {
         Button(Left, true, L, false);
         await WaitForTransmit(Left, "Normal left mouse must hold PTT.");
-        KeyInput(Key.Alt, true);
-        Require(Player.InspectingHooks && Hint.Visible && !_radio.IsUsing, "Alt must open and release PTT.");
-        if (DisplayServer.GetName() != "headless") Require(Input.MouseMode == Input.MouseModeEnum.Visible, "Alt did not free the pointer.");
+        KeyInput(Key.Tab, true);
+        Require(Player.InspectingHooks && Hint.Visible && !_radio.IsUsing, "Tab must open and release PTT.");
+        if (DisplayServer.GetName() != "headless") Require(Input.MouseMode == Input.MouseModeEnum.Visible, "Tab did not free the pointer.");
         Button(Left, false, L);
-        KeyInput(Key.Alt, false);
+        KeyInput(Key.Tab, false);
         await Frames(36);
         var forward = -Player.Lens.GlobalBasis.Z;
         await CheckHookGaze(forward);
@@ -77,11 +77,11 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         Button(Left, false, L);
         Require(Hands.OnHook(L) == _keys, "A fast tap committed an exchange.");
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture") >= 0) await Capture("open");
-        KeyInput(Key.Alt, false);
+        KeyInput(Key.Tab, false);
         await Frames(30);
         Require(!Hint.Visible && forward.Dot(-Player.Lens.GlobalBasis.Z) > .98f, "Look direction did not return.");
         Require(!Prompts.Showing, "Closing the hooks left world prompts on screen.");
-        if (DisplayServer.GetName() != "headless") Require(Input.MouseMode == Input.MouseModeEnum.Captured, "Alt release did not recapture the pointer.");
+        if (DisplayServer.GetName() != "headless") Require(Input.MouseMode == Input.MouseModeEnum.Captured, "Tab release did not recapture the pointer.");
         Button(Left, true, L, false);
         await WaitForTransmit(Left, "PTT not restored.");
         Button(Left, false, L, false);
@@ -93,7 +93,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         var skeleton = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
         int head = skeleton.FindBone("Head");
         var neckPivot = skeleton.GetBoneGlobalPose(head).Origin;
-        KeyInput(Key.Alt, true);
+        KeyInput(Key.Tab, true);
         await Frames(30);
         Require(forward.Dot(-Player.Lens.GlobalBasis.Z) < .75f, "Alt never pitched down.");
         var shift = Player.ToLocal(Player.Lens.GlobalPosition) - eye;
@@ -116,7 +116,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
 
     private async Task CheckTransfers()
     {
-        KeyInput(Key.Alt, true);
+        KeyInput(Key.Tab, true);
         await Frames(30);
         bool lit = _lamp.Lit;
         await Reach(Left, L);
@@ -137,9 +137,9 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         Require(_lamp.Lit == lit && !_radio.IsUsing, "Hook operation leaked into equipment use.");
         await CheckLanternRegrasp(lit);
         await Reach(Left, M);
-        KeyInput(Key.Alt, false);
+        KeyInput(Key.Tab, false);
         Button(Left, false, M, false);
-        Require(Hands.OnHook(M) == _keys, "Alt release committed a pending pickup.");
+        Require(Hands.OnHook(M) == _keys, "Tab release committed a pending pickup.");
     }
 
     private async Task CheckLanternRegrasp(bool lit)
@@ -171,14 +171,14 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         await Tap("keeper_stow_right");
         await Frames(85);
         Require(Hands.GetHeld(Right) == null && Hands.GetEquipped(Right) == _radio, "Radio quick-stow failed.");
-        KeyInput(Key.Alt, true);
+        KeyInput(Key.Tab, true);
         await Frames(30);
         await Reach(Right, M);
         Button(Right, false, M);
         Require(Hands.OnHook(M) == null && Hands.GetHeld(Right) == _keys, "Pickup with a holstered radio failed.");
         await Reach(Right, R);
         Button(Right, false, R);
-        KeyInput(Key.Alt, false);
+        KeyInput(Key.Tab, false);
         await Tap("keeper_stow_right");
         await Frames(85);
         Require(Hands.GetHeld(Right) == _radio && Hands.OnHook(R) == _keys, "Quick draw lost the previous radio.");
@@ -189,28 +189,63 @@ public partial class KeeperChestHooksTest : WatchStartupTest
 
     private async Task CheckHelmExclusion()
     {
-        await Tap("patrol_interact");
-        await Tap("patrol_interact");
+        const Key rebound = Key.G;
+        var original = ControlBindings.Capture();
+        using var remapped = new ConfigFile();
+        remapped.SetValue(ControlPreferences.Section, BindingSlot.ConfigKeyFor(ControlCatalog.Inspect, BindingDevice.KeyboardMouse),
+            ControlBinding.Keyboard(rebound).Encode());
+        ControlBindingRuntime.Apply(ControlBindings.Read(remapped));
+        try
+        {
+            KeyInput(rebound, true);
+            Require(Player.InspectingHooks && !Player.UsingHelmPanel, "The remapped key did not open the chest hooks on foot.");
+            KeyInput(rebound, false);
+            await TakeHelmWithInspectionHeld(rebound);
+            await CheckHelmGaze();
+            CheckHelmInspectionSources(rebound);
+        }
+        finally { ControlBindingRuntime.Apply(original); }
+    }
+
+    private async Task TakeHelmWithInspectionHeld(Key rebound)
+    {
+        const int DeckContactTicks = 6;
+        var boat = Game.Voyage.Boat;
+        var deck = boat.DeckExit.GlobalPosition;
+        var aim = (boat.Seat.GlobalPosition - deck - Vector3.Up * SurveyWalker.EyeHeight).Normalized();
+        Player.PlaceVoyager(deck, Mathf.Atan2(-aim.X, -aim.Z), Mathf.Asin(aim.Y), Vector3.Zero);
+        await Frames(DeckContactTicks);
+        await Tap(ControlCatalog.Interact);
+        Require(Player.Piloting && Player.PresentingBoatTransfer, "Could not start taking the helm from the deck.");
+        KeyInput(rebound, true);
         await FinishBoatTransfer();
+        KeyInput(rebound, true, echo: true);
+        Require(!Player.UsingHelmPanel && !Player.InspectingHooks, "A press during the seat transfer leaked into the helm.");
+        KeyInput(rebound, false);
         await Frames(36);
-        Require(Player.Piloting, "Could not take the helm.");
-        await CheckHelmGaze();
-        KeyInput(Key.Alt, true);
-        Require(!Player.InspectingHooks, "Chest hooks stole helm controls.");
-        KeyInput(Key.Space, true);
-        Require(Player.UsingHelmPanel && !Hint.Visible, "Dashboard did not open.");
-        KeyInput(Key.Alt, false);
-        Require(Player.UsingHelmPanel, "Alt release closed dashboard.");
-        KeyInput(Key.Space, false);
+    }
+
+    private void CheckHelmInspectionSources(Key rebound)
+    {
+        KeyInput(Key.Tab, true);
+        Require(!Player.UsingHelmPanel, "The old keyboard binding still opened the helm panel.");
+        KeyInput(Key.Tab, false);
+        KeyInput(rebound, true);
+        Require(Player.UsingHelmPanel && !Hint.Visible && Player.HelmPanelPrompt.Contains("松开 G 返回"),
+            "The remapped inspection did not open the dashboard and update its hint.");
+        PadButton(JoyButton.Back, true, device: 2);
+        KeyInput(rebound, false);
+        Require(Player.UsingHelmPanel, "A keyboard release closed the dashboard while the gamepad still held inspection.");
+        PadButton(JoyButton.Back, false, device: 2);
         Require(!Player.UsingHelmPanel && Hands.OnHook(L) == _lamp, "Dashboard changed the inventory.");
     }
 
     private async Task CheckPointerAndPause()
     {
-        KeyInput(Key.Alt, true);
+        KeyInput(Key.Tab, true);
         await Frames(30);
         Button(Left, true, M);
-        using var motion = new InputEventMouseMotion { Position = Screen(R), AltPressed = true };
+        using var motion = new InputEventMouseMotion { Position = Screen(R) };
         Root.PushInput(motion, true);
         await Frames(50);
         Require(Hint.Text.Contains("松开 鼠标左键 取下钥匙环"), "Moving a held left mouse did not select the far right hook.");
@@ -222,7 +257,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         Require(!Player.InspectingHooks && !Hint.Visible, "Pause left a pending chest interaction.");
         Button(Left, false, R, false);
         Button(Right, false, R, false);
-        KeyInput(Key.Alt, false);
+        KeyInput(Key.Tab, false);
         KeyInput(Key.Escape, false);
         await AwaitPauseMenu();
         Require(Hands.OnHook(R) == _keys && Hands.GetHeld(Right) == _radio, "Pause accepted a same-batch release.");
@@ -295,19 +330,19 @@ public partial class KeeperChestHooksTest : WatchStartupTest
 
     private async Task CheckGlance()
     {
-        KeyInput(Key.Alt, true);
+        KeyInput(Key.Tab, true);
         await Frames(30);
         float left = await GlanceAt(L), right = await GlanceAt(R);
         Require(Mathf.Abs(left) > Mathf.DegToRad(1) && Mathf.Abs(right) > Mathf.DegToRad(1) && left * right < 0,
             $"The head did not glance toward the outer hooks: {Mathf.RadToDeg(left):F1} / {Mathf.RadToDeg(right):F1} degrees.");
         var outside = new Vector2(Root.GetVisibleRect().End.X + 100, Screen(R).Y);
-        using var motion = new InputEventMouseMotion { Position = outside, AltPressed = true };
+        using var motion = new InputEventMouseMotion { Position = outside };
         Root.PushInput(motion, true);
         await Frames(60);
         Require(Player.InspectingHooks && !Prompts.Shown(R).Targeted, "The pointer did not leave the outer hook.");
         RequireGlanceRest();
         await GlanceAt(R);
-        KeyInput(Key.Alt, false);
+        KeyInput(Key.Tab, false);
         await Frames(60);
         RequireGlanceRest();
         Require(Hands.OnHook(R) == _keys && Hands.GetHeld(Right) == _radio, "Glancing changed the inventory.");
@@ -323,7 +358,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
     // Returns the settled total yaw toward the hovered hook after bounding every frame on the way there.
     private async Task<float> GlanceAt(ChestHook hook)
     {
-        using var motion = new InputEventMouseMotion { Position = Screen(hook), AltPressed = true };
+        using var motion = new InputEventMouseMotion { Position = Screen(hook) };
         Root.PushInput(motion, true);
         float yaw = 0;
         for (int frame = 0; frame < 40; frame++)
@@ -343,7 +378,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
     private async Task CheckPointAndClick()
     {
         Player.HookControlMode = ChestHookControlMode.PointAndClick;
-        KeyInput(Key.Alt, true);
+        KeyInput(Key.Tab, true);
         await Frames(30);
         Require(Hint.Text == "按 鼠标左键 / 鼠标右键 取放", $"Point-and-click hint reads '{Hint.Text}'.");
         await Click(Left, R, () => Hands.GetHeld(Left) == _keys && Hands.OnHook(R) == null, "take");
@@ -353,7 +388,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         Require(grip.Origin.DistanceTo(Hands.PalmTransform(Right).Origin) < .003f, "Clicked exchange did not regrasp the lantern.");
         await Click(Right, L, () => Hands.GetHeld(Right) == _radio && Hands.OnHook(L) == _lamp, "exchange back");
         await CheckClickCancel();
-        KeyInput(Key.Alt, false);
+        KeyInput(Key.Tab, false);
         await Frames(10);
         Player.HookControlMode = ChestHookControlMode.HoldToSelect;
     }
@@ -433,9 +468,9 @@ public partial class KeeperChestHooksTest : WatchStartupTest
     private async Task OpenInspectionAcrossSources()
     {
         Trigger(Left, true, device: 1);
-        KeyInput(Key.Alt, true);
+        KeyInput(Key.Tab, true);
         PadButton(JoyButton.Back, true, device: 2);
-        KeyInput(Key.Alt, false);
+        KeyInput(Key.Tab, false);
         await Frames(30);
         Require(Player.InspectingHooks && Hint.Text == "用右摇杆选择挂钩 · 按住 LT / RT 伸手", $"Back did not retain the hooks: '{Hint.Text}'.");
         Stick(-.25f);
@@ -521,16 +556,16 @@ public partial class KeeperChestHooksTest : WatchStartupTest
 
     private Vector2 Screen(ChestHook hook) => Player.Lens.UnprojectPosition(Hands.HookMount(hook).GetGlobalTransformInterpolated().Origin);
 
-    private void Button(KeeperHand hand, bool down, ChestHook hook, bool alt = true)
+    private void Button(KeeperHand hand, bool down, ChestHook hook, bool aimAtHook = true)
     {
         using var input = new InputEventMouseButton { ButtonIndex = hand == Left ? MouseButton.Left : MouseButton.Right,
-            Pressed = down, AltPressed = alt, Position = alt ? Screen(hook) : Root.GetVisibleRect().GetCenter() };
+            Pressed = down, Position = aimAtHook ? Screen(hook) : Root.GetVisibleRect().GetCenter() };
         Root.PushInput(input, true);
     }
 
-    private void KeyInput(Key key, bool down)
+    private void KeyInput(Key key, bool down, bool echo = false)
     {
-        using var input = new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = down, AltPressed = key == Key.Alt && down };
+        using var input = new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = down, Echo = echo };
         Root.PushInput(input, true);
     }
 
