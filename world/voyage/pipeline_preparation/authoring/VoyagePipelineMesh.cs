@@ -28,7 +28,7 @@ internal static class VoyagePipelineMesh
         return new(primitive, format);
     }
 
-    internal static ArrayMesh Create(Layout layout, Material material = null)
+    internal static ArrayMesh Create(Layout layout)
     {
         var format = layout.Format;
         using var arrays = new MeshArrays();
@@ -51,7 +51,6 @@ internal static class VoyagePipelineMesh
         var actual = ReadLayout(sample, 0);
         if (actual != layout)
             throw new InvalidDataException($"Cannot reproduce voyage vertex layout {format}, generated {actual.Format}.");
-        sample.SurfaceSetMaterial(0, material);
         return sample;
     }
 

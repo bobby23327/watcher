@@ -9,6 +9,8 @@ public partial class Main
 
     private readonly Viewport3DSuspension _openingDraw = new();
     private CanvasLayer _openingCover;
+    // Forward+ stores prepared PSOs on shader resources. Keep the compact catalog alive through the voyage.
+    private PackedScene _voyageSurfaceCatalog;
     private bool _openingHasGraphics;
     private bool _traceOpening;
     public bool OpeningComplete => _openingCover == null;
@@ -39,6 +41,8 @@ public partial class Main
 
     private void PrepareOpeningRegions(ResourcePreloader assets)
     {
+        if (VoyageSurfacePreparation.Supported)
+            _voyageSurfaceCatalog = VoyageOpeningPlan.Require<PackedScene>(assets, VoyageSurfacePreparation.ResourceKey);
         if (VoyageOpeningPlan.RequiresOpeningLighthouse(OpeningLanding))
         {
             // A fixture can set its save path when Main enters the tree, after the official packs have been selected.
@@ -94,6 +98,11 @@ public partial class Main
 
     private async Task DrawOpeningAuxiliaryViews()
     {
+        if (_voyageSurfaceCatalog != null)
+        {
+            await DrawVoyageSurfaces();
+            if (!IsInsideTree()) return;
+        }
         var uiWarmup = RenderingServer.GetCurrentRenderingDriverName() == "d3d12" ? PrepareOpeningUiWarmup() : null;
         await DrawOpeningAuxiliaryFrame("opening_auxiliary_frame_drawn");
         if (!IsInsideTree()) return;
@@ -103,6 +112,25 @@ public partial class Main
         if (!IsInsideTree()) return;
         _submersion.DeferDryStartupCapture = false;
         await DrawOpeningAuxiliaryFrame("opening_waterline_frame_drawn");
+    }
+
+    private async Task DrawVoyageSurfaces()
+    {
+        MarkOpeningPhase("voyage_surfaces_begin");
+        var preparation = VoyageSurfacePreparation.Start(this, _voyageSurfaceCatalog);
+        _openingCover.Call("show_surface_progress", 0, preparation.SampleCount);
+        while (preparation.HasPending)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!IsInsideTree()) return;
+            preparation.DrawNextBatch();
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            if (!IsInsideTree()) return;
+            _openingCover.Call("show_surface_progress", preparation.Submitted, preparation.SampleCount);
+        }
+        preparation.QueueFree();
+        ShowOpeningPhase("UI_STARTUP_AUXILIARY");
+        MarkOpeningPhase("voyage_surfaces_drawn");
     }
 
     private Node2D PrepareOpeningUiWarmup()
@@ -156,6 +184,7 @@ public partial class Main
 
     private void ReleaseOpeningDraw()
     {
+        _voyageSurfaceCatalog = null;
         _openingDraw.Resume();
         if (IsInstanceValid(_submersion)) _submersion.DeferDryStartupCapture = false;
         if (IsInstanceValid(Station?.Ocean)) Station.Ocean.DeferStartupSkyCapture = false;

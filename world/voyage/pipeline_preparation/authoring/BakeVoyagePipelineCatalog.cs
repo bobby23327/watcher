@@ -12,28 +12,16 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
 {
     private const string Destination = "res://world/voyage/pipeline_preparation/voyage_surfaces.scn";
     private const string ReferenceOption = "--catalog-reference=";
-    private const int MaximumSamples = 192;
-    private const int MaximumBytes = 96 * 1024;
+    private const int MaximumSamples = 16;
+    private const int MaximumBytes = 12 * 1024;
     private const int Transform2DFloats = 8, Transform3DFloats = 12, ColorFloats = 4;
-    private static readonly string[] RequiredShaders =
-    [
-        "world/voyage/legacy_watch/materials/debris.gdshader",
-        "world/ecology/specimens.gdshader",
-        "world/voyage/island_hlod/steady.gdshader",
-        "world/voyage/island_hlod/dither.gdshader",
-        "world/voyage/obstacles/structures/structure_weathering.gdshader",
-        "world/voyage/obstacles/surface/voyage_structure_reflection_capture.gdshader",
-        "world/island/rope_bridge/plank.gdshader",
-        "world/island/rope_bridge/hemp.gdshader"
-    ];
-    private static readonly StringName Capture = "pipeline_capture";
     private static readonly StringName DitherProgress = "hlod_progress";
     private readonly VoyagePipelineMaterials _materials = new();
     private readonly HashSet<SampleKey> _keys = [];
     private readonly ResourcePreloader _catalog = new() { Name = "VoyageSurfaces" };
 
     private readonly record struct SampleKey(string Material, VoyagePipelineMesh.Layout Layout,
-        VoyagePipelineMesh.Layout? Shadow, bool Skinned, bool Capture, bool Fade, bool Transparent,
+        VoyagePipelineMesh.Layout? Shadow, bool Skinned, bool Fade, bool Transparent,
         MultiMesh.TransformFormatEnum? Batch, bool Colors, bool CustomData,
         GeometryInstance3D.ShadowCastingSetting CastShadow, GeometryInstance3D.GIModeEnum GI);
 
@@ -41,10 +29,12 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
     {
         try
         {
-            VoyagePipelineSources.Read(Root, Add);
+            VoyagePipelineSources.Read(Add);
+            if (!_keys.Select(key => key.Material).ToHashSet().SetEquals(VoyagePipelineMaterials.Shaders))
+                throw new InvalidDataException("The surveyed voyage sources require all selected shaders.");
             ReportCoverage("Sources", _keys);
             string reference = OS.GetCmdlineUserArgs().SingleOrDefault(arg => arg.StartsWith(ReferenceOption, StringComparison.Ordinal));
-            if (reference != null) AddReference(reference[ReferenceOption.Length..]);
+            if (reference != null) CompareReference(reference[ReferenceOption.Length..]);
             Save();
             Quit();
             return Task.CompletedTask;
@@ -52,29 +42,30 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
         finally { _catalog.Free(); }
     }
 
-    private void Add(VoyagePipelineSources.Source source, Mesh mesh, int surface, Material material)
+    private void Add(VoyagePipelineSources.Source source, Mesh mesh, int surface, ShaderMaterial material)
     {
         var key = Describe(source, mesh, surface, material);
         if (!_keys.Add(key)) return;
         if (_keys.Count > MaximumSamples) throw new InvalidDataException($"The voyage pipeline catalog exceeded {MaximumSamples} samples.");
-        var materialSeed = _materials.Seed(material, key.Material);
-        var sample = VoyagePipelineMesh.Create(key.Layout, materialSeed);
+        var materialSeed = _materials.Seed(material);
+        var sample = VoyagePipelineMesh.Create(key.Layout);
         if (key.Shadow is { } shadowFormat) sample.ShadowMesh = VoyagePipelineMesh.Create(shadowFormat);
-        var instance = source.Batch != null ? Batch(sample, source.Batch, materialSeed) : new MeshInstance3D { Mesh = sample };
+        var instance = source.Batch != null ? Batch(sample, source.Batch) : new MeshInstance3D { Mesh = sample };
         Configure(instance, source, materialSeed);
         var entry = source.Skinned ? Skinned((MeshInstance3D)instance) : instance;
-        entry.Name = $"Surface{_keys.Count:D3}_{source.Group}";
-        if (source.Capture) entry.SetMeta(Capture, true);
+        entry.Name = $"Surface{_keys.Count:D2}_{Path.GetFileNameWithoutExtension(key.Material)}";
+        GD.Print($"{entry.Name}: {source.Location}/{source.Geometry.Name} surface {surface}, " +
+            $"{key.Material}, layout 0x{(ulong)key.Layout.Format:X}, shadows {key.CastShadow}, batch {key.Batch?.ToString() ?? "none"}.");
         AddEntry(entry);
     }
 
-    private SampleKey Describe(VoyagePipelineSources.Source source, Mesh mesh, int surface, Material material)
+    private static SampleKey Describe(VoyagePipelineSources.Source source, Mesh mesh, int surface, ShaderMaterial material)
     {
         var shadow = (mesh as ArrayMesh)?.ShadowMesh;
         var shadowLayout = shadow != null ? VoyagePipelineMesh.ReadLayout(shadow, surface) : (VoyagePipelineMesh.Layout?)null;
         var batch = source.Batch;
-        return new(_materials.Identify(material), VoyagePipelineMesh.ReadLayout(mesh, surface), shadowLayout,
-            source.Skinned, source.Capture, source.Fade, source.Transparent, batch?.TransformFormat, batch?.UseColors == true,
+        return new(material.Shader.ResourcePath, VoyagePipelineMesh.ReadLayout(mesh, surface), shadowLayout,
+            source.Skinned, source.Fade, source.Transparent, batch?.TransformFormat, batch?.UseColors == true,
             batch?.UseCustomData == true, source.CastShadow, source.GI);
     }
 
@@ -89,18 +80,18 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
         finally { entry.Free(); }
     }
 
-    private static GeometryInstance3D Batch(Mesh mesh, MultiMesh source, Material material)
+    private static GeometryInstance3D Batch(Mesh mesh, MultiMesh source)
     {
         var batch = new MultiMesh
         {
             Mesh = mesh, TransformFormat = source.TransformFormat,
             UseColors = source.UseColors, UseCustomData = source.UseCustomData, InstanceCount = 1
         };
-        batch.Buffer = BatchBuffer(source, material);
+        batch.Buffer = BatchBuffer(source);
         return new MultiMeshInstance3D { Multimesh = batch };
     }
 
-    private static float[] BatchBuffer(MultiMesh source, Material material)
+    private static float[] BatchBuffer(MultiMesh source)
     {
         bool spatial = source.TransformFormat == MultiMesh.TransformFormatEnum.Transform3D;
         int transform = spatial ? Transform3DFloats : Transform2DFloats;
@@ -114,8 +105,6 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
         {
             var sourceBuffer = source.Buffer;
             if (sourceBuffer.Length >= buffer.Length) Array.Copy(sourceBuffer, customStart, buffer, customStart, ColorFloats);
-            if (material is ShaderMaterial shader && shader.Shader.ResourcePath.EndsWith("/bridge_ribbon.gdshader", StringComparison.Ordinal))
-                buffer[customStart + 2] = 0.35f;
         }
         return buffer;
     }
@@ -133,8 +122,10 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
         return skeleton;
     }
 
-    private static void Configure(GeometryInstance3D sample, VoyagePipelineSources.Source source, Material material)
+    private static void Configure(GeometryInstance3D sample, VoyagePipelineSources.Source source, ShaderMaterial material)
     {
+        // Register the material when this sample is instantiated by the opening batch.
+        sample.MaterialOverride = material;
         sample.CastShadow = source.CastShadow;
         sample.GIMode = source.GI;
         if (source.Transparent) sample.Transparency = 0.5f;
@@ -144,7 +135,7 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
             sample.VisibilityRangeEnd = 16f;
             sample.VisibilityRangeEndMargin = 2f;
         }
-        if (material is ShaderMaterial shader && shader.Shader.ResourcePath.EndsWith("/dither.gdshader", StringComparison.Ordinal))
+        if (material.Shader.ResourcePath == VoyagePipelineMaterials.HlodDither)
             sample.SetInstanceShaderParameter(DitherProgress, 0.5f);
     }
 
@@ -167,38 +158,50 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
     private void Check(ResourcePreloader contents)
     {
         var names = contents.GetResourceList();
-        int captures = 0;
+        var reloaded = new HashSet<SampleKey>();
         foreach (var name in names)
         {
             var entry = ((PackedScene)contents.GetResource(name)).Instantiate<Node3D>();
             try
             {
-                CheckSample(entry);
-                if (entry.HasMeta(Capture)) captures++;
+                var sample = CheckSample(entry);
+                if (sample.Mesh.SurfaceGetMaterial(0) != null || sample.Mesh.ShadowMesh?.SurfaceGetMaterial(0) != null)
+                    throw new InvalidDataException($"Voyage pipeline entry {name} binds material before instance registration.");
+                if (sample.Draw.MaterialOverride is not ShaderMaterial material || !VoyagePipelineMaterials.Contains(material))
+                    throw new InvalidDataException($"Voyage pipeline entry {name} requires a selected shader.");
+                var key = Describe(CatalogSource(sample.Draw), sample.Mesh, 0, material);
+                CheckReefFinish(key, material);
+                if (!reloaded.Add(key)) throw new InvalidDataException($"Duplicate reloaded voyage pipeline entry {name}.");
             }
             finally { entry.Free(); }
         }
-        if (names.Length != _keys.Count || captures != _keys.Count(key => key.Capture))
-            throw new InvalidDataException("Reloaded voyage pipeline catalog has different samples.");
+        if (!reloaded.SetEquals(_keys)) throw new InvalidDataException("Reloaded voyage pipeline catalog has different coverage.");
+        ReportCoverage("Reloaded", reloaded);
         CheckDependencies();
-        foreach (var group in names.GroupBy(name => name.ToString().Split('_')[1]))
+        foreach (var group in reloaded.GroupBy(key => key.Material).OrderBy(group => group.Key, StringComparer.Ordinal))
             GD.Print($"  {group.Key}: {group.Count()} samples");
     }
 
     private static void CheckDependencies()
     {
         var dependencies = ResourceLoader.GetDependencies(Destination);
-        foreach (var dependency in dependencies)
-            if (!dependency.EndsWith(".gdshader", StringComparison.Ordinal))
-                throw new InvalidDataException($"Unexpected voyage pipeline dependency {dependency}.");
-        foreach (var shader in RequiredShaders)
-            if (!dependencies.Any(dependency => dependency.EndsWith(shader, StringComparison.Ordinal)))
-                throw new InvalidDataException($"The voyage pipeline catalog is missing {shader}.");
+        if (dependencies.Length != VoyagePipelineMaterials.Shaders.Count || VoyagePipelineMaterials.Shaders.Any(shader =>
+            !dependencies.Any(dependency => dependency.EndsWith(shader, StringComparison.Ordinal))))
+            throw new InvalidDataException($"Expected only the selected shader dependencies, found {string.Join(", ", dependencies)}.");
     }
 
-    private void AddReference(string path)
+    private static void CheckReefFinish(SampleKey key, ShaderMaterial material)
     {
-        var current = _keys.ToHashSet();
+        if (key.Material != VoyagePipelineMaterials.Reef) return;
+        bool proxy = key.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off;
+        int reefType = (int)(VoyageObstacleKind.BreathingReef - VoyageObstacleKind.BasaltArch);
+        if (material.GetShaderParameter("simplified").AsBool() != proxy ||
+            material.GetShaderParameter("rock_type").AsInt32() != reefType)
+            throw new InvalidDataException("The voyage pipeline sample must retain its production reef finish.");
+    }
+
+    private void CompareReference(string path)
+    {
         var prior = new HashSet<SampleKey>();
         var reference = ResourceLoader.Load<PackedScene>(path)
             ?? throw new FileNotFoundException($"Missing voyage pipeline reference catalog {path}.", path);
@@ -213,22 +216,23 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
             }
         }
         finally { catalog.Free(); }
-        ReportCoverage("Reference", prior);
-        GD.Print($"Coverage difference: sources only {current.Except(prior).Count()}, reference only {prior.Except(current).Count()}.");
-        ReportCoverage("Combined", _keys);
+        ReportCoverage("Selected reference", prior);
+        GD.Print($"Coverage difference: sources only {_keys.Except(prior).Count()}, reference only {prior.Except(_keys).Count()}.");
+        if (prior.Count == 0 || !_keys.IsSupersetOf(prior))
+            throw new InvalidDataException("The selected voyage sources do not cover all matching reference samples.");
     }
 
-    private void ReadReference(Node3D entry, HashSet<SampleKey> prior)
+    private static void ReadReference(Node3D entry, HashSet<SampleKey> prior)
     {
         var sample = CheckSample(entry);
-        var batch = (sample.Draw as MultiMeshInstance3D)?.Multimesh;
-        var source = new VoyagePipelineSources.Source(entry.Name.ToString().Split('_')[1], sample.Draw, batch,
-            entry is Skeleton3D, entry.HasMeta(Capture));
-        var material = sample.Mesh.SurfaceGetMaterial(0);
-        var key = Describe(source, sample.Mesh, 0, material);
+        var legacyMaterial = sample.Draw.MaterialOverride ?? sample.Mesh.SurfaceGetMaterial(0);
+        if (legacyMaterial is not ShaderMaterial material || !VoyagePipelineMaterials.Contains(material)) return;
+        var key = Describe(CatalogSource(sample.Draw), sample.Mesh, 0, material);
         if (!prior.Add(key)) throw new InvalidDataException($"Duplicate sample {entry.Name} in reference catalog.");
-        Add(source, sample.Mesh, 0, material);
     }
+
+    private static VoyagePipelineSources.Source CatalogSource(GeometryInstance3D draw) =>
+        new(draw.SceneFilePath, draw, (draw as MultiMeshInstance3D)?.Multimesh, draw.GetParent() is Skeleton3D);
 
     private static void ReportCoverage(string name, HashSet<SampleKey> keys)
     {
