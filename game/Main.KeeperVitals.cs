@@ -102,6 +102,7 @@ public partial class Main
             return;
         }
         _keeperRestoreRetry?.Hide();
+        Player.PresentRecoveredKeeper();
         _defeatPhase = DefeatPhase.OpeningEyes;
         _keeperHealthOverlay.Eyes.Open(EyeOpenSeconds);
     }

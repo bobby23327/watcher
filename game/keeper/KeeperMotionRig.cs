@@ -38,6 +38,12 @@ internal sealed class KeeperMotionRig
 
     internal void Apply(KeeperMotionFrame pose) =>
         Apply(pose, _left.Authored(pose.LeftFoot), _right.Authored(pose.RightFoot));
+    internal void ResetLegPoses()
+    {
+        _left.ResetPose();
+        _right.ResetPose();
+    }
+
 
     internal void Apply(KeeperMotionFrame pose, KeeperFootPose plantedLeft, KeeperFootPose plantedRight)
     {
@@ -117,6 +123,13 @@ internal sealed class KeeperMotionRig
             var pivot = foot.Pitch >= 0 ? _heel : _toe;
             var offset = pivot - basis * pivot;
             offset.Y = -KeeperSoleOutline.MinimumY(_soleOutline, basis);
+        internal void ResetPose()
+        {
+            _rig.ResetBonePose(_thigh);
+            _rig.ResetBonePose(_shin);
+            _rig.ResetBonePose(_boot);
+        }
+
             return new(foot.Sole * _freeAnkle.Lerp(offset, foot.ContactRoll), rotation);
         }
 

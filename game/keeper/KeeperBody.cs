@@ -100,6 +100,13 @@ public partial class KeeperBody : Node3D
         var leftHook = AvailableHook(KeeperHand.Left, left, bothBusy);
         var rightHook = AvailableHook(KeeperHand.Right, right, bothBusy);
         var toWorld = _rig.GetGlobalTransformInterpolated().Orthonormalized();
+    internal void ResetRecoveryPose()
+    {
+        _motionRig.ResetLegPoses();
+        _locomotion.ResetPresentation();
+        _layerReset = true;
+    }
+
         var toRig = toWorld.AffineInverse();
         var neutral = KeeperCarryNeutral.Sample(_hands, _motion);
         var body = SampleBody(neutral, toRig, dt);
