@@ -49,7 +49,7 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 玩家每次按下交互键后，在物理步复核屏幕提示选中的目标。按住登船键只登船一次。推门与举镜持续到松键、入水或离开可操作状态。船上测向与岸上工位共用键盘 B，工位只接受当前巡视玩家从可操作一侧发出的输入。打开菜单、设置或调试面板会取消待执行和持续交互。持键返回巡视时须先松开，再发起下一次操作。[玩家交互](../../game/PatrolInteraction.cs) · [船上交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [工位](../../world/island/window_facilities/FacilityBench.cs)
 
-正式玩家使用已绑骨的 Tripo 守望员。制服、左右手套、头和雨帽各自装配。头和雨帽随头骨旋转，第 18 渲染层由第一人称镜头排除。正式场景与灰模预览共用骨架和模型。[正式装配](../../game/keeper/keeper.tscn) · [分件与制作记录](../../prototypes/keeper_models/README.md)
+正式玩家使用已绑骨的 Tripo 守望员。制服、左右手套、头和雨帽各自装配。头和雨帽的可见网格随头骨旋转，使用第一人称镜头排除的第 18 层。头和雨帽共用一个随头骨旋转的低模投影代理，位于世界层，只绘制阴影。正式场景与灰模预览共用骨架和模型。[正式装配](../../game/keeper/keeper.tscn) · [投影烘焙](../../game/keeper/authoring/bake_keeper_shadows.gd) · [阴影回归](../../tests/KeeperHeadShadow.gd) · [分件与制作记录](../../prototypes/keeper_models/README.md)
 
 走跑时在角色插值位置上计算眼位，沿身体朝向略微前移，并给近裁剪面四角留出碰撞余量。低头上限随步态平滑收至巡走 73°、疾跑 67°，深低头时转向由身体及时跟上。胸椎分担横向转头，头骨在动作混合后将低头、抬头、左右转动分别限制在 50°、36°、55° 内，叠加转头和低头时共享活动范围。[行走镜头](../../game/locomotion/PatrolView.cs) · [头骨约束](../../game/keeper/KeeperMotionRig.cs)
 
