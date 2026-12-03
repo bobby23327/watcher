@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 
@@ -134,7 +135,7 @@ function blueNoise() {
     return ranks;
 }
 
-function atlasRows(dither) {
+function atlasRows(dither, cloudNoise, fibreNoise, weaveNoise) {
     const rowSize = 1 + ATLAS_SIZE * 4;
     const rows = Buffer.alloc(rowSize * ATLAS_SIZE);
     for (let y = 0; y < ATLAS_SIZE; y++) {
@@ -142,9 +143,9 @@ function atlasRows(dither) {
             const u = x / ATLAS_SIZE;
             const v = y / ATLAS_SIZE;
             const pixel = y * rowSize + 1 + x * 4;
-            rows[pixel] = Math.round(255 * cloud(u, v));
-            rows[pixel + 1] = Math.round(255 * inkFibre(u, v));
-            rows[pixel + 2] = Math.round(255 * weave(x, y));
+            rows[pixel] = Math.round(255 * cloudNoise(u, v));
+            rows[pixel + 1] = Math.round(255 * fibreNoise(u, v));
+            rows[pixel + 2] = Math.round(255 * weaveNoise(x, y));
             rows[pixel + 3] = dither[(y % DITHER_SIZE) * DITHER_SIZE + x % DITHER_SIZE];
         }
     }
@@ -185,4 +186,12 @@ function encodeAtlas(rows) {
     ]);
 }
 
-writeFileSync(new URL('sea_ink_atlas.png', import.meta.url), encodeAtlas(atlasRows(blueNoise())));
+export function writeInkAtlas(output, cloudNoise = cloud, fibreNoise = inkFibre, weaveNoise = weave) {
+    writeFileSync(output, encodeAtlas(atlasRows(blueNoise(), cloudNoise, fibreNoise, weaveNoise)));
+}
+
+export { hash, weave };
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+    writeInkAtlas(new URL('sea_ink_atlas.png', import.meta.url));
+}
