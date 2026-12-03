@@ -7,11 +7,14 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
 {
     private const int Planks = BridgeJoinery.PlanksPerBay;
     private const int BoneWeights = 4;
+    private const int TangentComponents = 4;
+    private const float DirectionTolerance = 0.0002f;
     private const float PoseTolerance = 0.001f;
     private const string Fixture = "res://world/voyage/legacy_watch/terrain/rope_bridge.tscn";
     private const string Evidence = "res://.godot/bridge-deck-batch";
     private readonly Node3D _site = new();
     private readonly bool _capture = OS.GetCmdlineUserArgs().Contains("--capture");
+    private readonly bool _exactBatches = OS.GetCmdlineUserArgs().Contains("--exact-batches");
     private CoastalRopeBridge _reference;
     private CoastalRopeBridge _procedural;
     private CoastalRopeBridge _batch;
@@ -58,17 +61,29 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
             var baked = Section(bay);
             var sourceDeck = source.GetNode<MeshInstance3D>("Deck");
             var bakedDeck = baked.GetNode<MeshInstance3D>("Deck");
-            Require(sourceDeck.CustomAabb == bakedDeck.CustomAabb, $"Section {bay} changed its culling bounds.");
+            Require(SameBounds(sourceDeck.CustomAabb, bakedDeck.CustomAabb), $"Section {bay} changed its culling bounds.");
             Require(sourceDeck.CastShadow == bakedDeck.CastShadow, $"Section {bay} changed shadow casting.");
-            CompareMesh((ArrayMesh)sourceDeck.Mesh, (ArrayMesh)bakedDeck.Mesh, $"section {bay}");
+            CompareMesh((ArrayMesh)sourceDeck.Mesh, (ArrayMesh)bakedDeck.Mesh, $"section {bay}", generatedDeck: true);
             CompareSkin(source, baked, sourceDeck.Skin, bakedDeck.Skin);
         }
         const string hitches = "SuspensionAssembly/HandropesAndHangers/CloveHitches";
         var sourceHitches = _procedural.GetNode<MultiMeshInstance3D>(hitches);
         var bakedHitches = _batch.GetNode<MultiMeshInstance3D>(hitches);
         CompareMesh((ArrayMesh)sourceHitches.Multimesh.Mesh, (ArrayMesh)bakedHitches.Multimesh.Mesh, "clove hitches");
-        GD.Print("Procedural and baked bridge batches match in mesh channels, materials, culling bounds and skin bindings.");
+        string precision = _exactBatches ? "exactly" : "within renderer quantization";
+        GD.Print($"Procedural and baked bridge batches match {precision} in mesh channels, materials, culling bounds and skin bindings.");
     }
+
+    private bool SameBounds(Aabb source, Aabb baked) => _exactBatches
+        ? source == baked
+        : SameBoundVector(source.Position, baked.Position) && SameBoundVector(source.Size, baked.Size);
+
+    private static bool SameBoundVector(Vector3 source, Vector3 baked) =>
+        WithinOneUlp(source.X, baked.X) && WithinOneUlp(source.Y, baked.Y) && WithinOneUlp(source.Z, baked.Z);
+
+    private static bool WithinOneUlp(float source, float baked) =>
+        float.IsFinite(source) && float.IsFinite(baked) &&
+        (source == baked || MathF.BitIncrement(source) == baked || MathF.BitDecrement(source) == baked);
 
     private static void CompareSkin(Skeleton3D source, Skeleton3D baked, Skin sourceSkin, Skin bakedSkin)
     {
@@ -82,26 +97,37 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
                 $"{source.Name} changed skin binding {bind}.");
     }
 
-    private static void CompareMesh(ArrayMesh source, ArrayMesh baked, string name)
+    private void CompareMesh(ArrayMesh source, ArrayMesh baked, string name, bool generatedDeck = false)
     {
         Require(source.GetSurfaceCount() == baked.GetSurfaceCount(), $"{name} changed its surface count.");
+        bool allowDirectionRounding = generatedDeck && !_exactBatches;
         for (int surface = 0; surface < source.GetSurfaceCount(); surface++)
         {
             Require(source.SurfaceGetFormat(surface) == baked.SurfaceGetFormat(surface), $"{name} changed its mesh format.");
             using var expected = source.SurfaceGetArrays(surface);
             using var actual = baked.SurfaceGetArrays(surface);
             for (int channel = 0; channel < expected.Count; channel++)
-                Require(SameChannel(expected[channel], actual[channel]), $"{name}/{surface} changed {(Mesh.ArrayType)channel}.");
+            {
+                var kind = (Mesh.ArrayType)channel;
+                Require(SameChannel(kind, expected[channel], actual[channel], allowDirectionRounding), $"{name}/{surface} changed {kind}.");
+            }
             CompareMaterial(source.SurfaceGetMaterial(surface), baked.SurfaceGetMaterial(surface), name);
         }
     }
 
-    private static bool SameChannel(Variant source, Variant baked)
+    private static bool SameChannel(Mesh.ArrayType kind, Variant source, Variant baked, bool allowDirectionRounding)
     {
         if (source.VariantType != baked.VariantType) return false;
+        // Reading the indexed SurfaceTool arrays through an intermediate ArrayMesh adds one octahedral
+        // encode/decode before the final batch. The direct arrays path rounds once.
+        if (allowDirectionRounding && kind == Mesh.ArrayType.Normal && source.VariantType == Variant.Type.PackedVector3Array)
+            return SameNormals(source.AsVector3Array(), baked.AsVector3Array());
+        if (allowDirectionRounding && kind == Mesh.ArrayType.Tangent && source.VariantType == Variant.Type.PackedFloat32Array)
+            return SameTangents(source.AsFloat32Array(), baked.AsFloat32Array());
         return source.VariantType switch
         {
             Variant.Type.Nil => true,
+            Variant.Type.PackedVector2Array => source.AsVector2Array().AsSpan().SequenceEqual(baked.AsVector2Array()),
             Variant.Type.PackedVector3Array => source.AsVector3Array().AsSpan().SequenceEqual(baked.AsVector3Array()),
             Variant.Type.PackedColorArray => source.AsColorArray().AsSpan().SequenceEqual(baked.AsColorArray()),
             Variant.Type.PackedFloat32Array => source.AsFloat32Array().AsSpan().SequenceEqual(baked.AsFloat32Array()),
@@ -109,6 +135,27 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
             Variant.Type.PackedByteArray => source.AsByteArray().AsSpan().SequenceEqual(baked.AsByteArray()),
             _ => throw new InvalidOperationException($"Unexpected bridge mesh channel type {source.VariantType}."),
         };
+    }
+
+    private static bool SameNormals(Vector3[] source, Vector3[] baked)
+    {
+        if (source.Length != baked.Length) return false;
+        for (int i = 0; i < source.Length; i++)
+            if (!(source[i].DistanceTo(baked[i]) < DirectionTolerance)) return false;
+        return true;
+    }
+
+    private static bool SameTangents(float[] source, float[] baked)
+    {
+        if (source.Length != baked.Length || source.Length % TangentComponents != 0) return false;
+        for (int i = 0; i < source.Length; i += TangentComponents)
+        {
+            if (source[i + 3] != baked[i + 3]) return false;
+            var a = new Vector3(source[i], source[i + 1], source[i + 2]);
+            var b = new Vector3(baked[i], baked[i + 1], baked[i + 2]);
+            if (!(a.DistanceTo(b) < DirectionTolerance)) return false;
+        }
+        return true;
     }
 
     private static void CompareMaterial(Material source, Material baked, string name)
@@ -212,7 +259,7 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
         var color = source[(int)Mesh.ArrayType.Color].AsColorArray();
         for (int i = 0; i < xyz.Length; i++, vertex++)
         {
-            Require(vertices[vertex] == xyz[i] && normals[vertex].DistanceTo(normal[i]) < 0.0002f && colors[vertex] == color[i],
+            Require(vertices[vertex] == xyz[i] && normals[vertex].DistanceTo(normal[i]) < DirectionTolerance && colors[vertex] == color[i],
                 $"Vertex data changed for bone {bone} at vertex {i}.");
             Require(bones[vertex * BoneWeights] == bone && weights[vertex * BoneWeights] == 1f,
                 $"Vertex {i} lost its rigid skin binding.");
@@ -237,7 +284,7 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
         for (int i = 0; i < original.Length; i++)
         {
             float difference = Mathf.Abs(original[i] - actual[vertex * 4 + i]);
-            Require(difference < 0.0002f, $"Deck tangent component {i} changed by {difference:G6}.");
+            Require(difference < DirectionTolerance, $"Deck tangent component {i} changed by {difference:G6}.");
         }
     }
 
