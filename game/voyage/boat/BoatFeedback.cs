@@ -126,7 +126,7 @@ public partial class BoatFeedback : Node3D
 
     internal void PresentMechanical(in BoatTelemetry sample, bool shifted, float leverTremor, BoatWakeInput wake, float scrub, float authority)
     {
-        SetWheelAngle(sample.Steering * WheelLock);
+        SetWheelAngle(Mathf.DegToRad(sample.WheelVisualDeg));
         _throttle.PresentPosition(.5f + .5f * sample.LeverPosition, leverTremor);
         if (shifted) _detent.Play();
         PresentWash(wake.WashStrength);
@@ -295,6 +295,12 @@ public partial class BoatFeedback : Node3D
     }
 
     internal void Relocate() => _wake.ResetPhysicsInterpolation();
+
+    internal void ResetMechanicalWheel()
+    {
+        ResetWheel();
+        _wheel.ResetPhysicsInterpolation();
+    }
 
     private AudioStreamPlayer3D PrepareMechanicalVoice(AudioStreamPlayer3D voice, string name, float length, bool starter)
     {

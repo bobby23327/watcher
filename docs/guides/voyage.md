@@ -157,7 +157,7 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 | 舱底泵 | 按住 **抽水** 键手动排水。积水达 20 L 会自动抽，到 5 L 自动停。观察凹处积水与右舷排口可以判断泵是否在工作。 |
 | 雾笛 | 向下拉驾驶位左侧的配重绳。船体摇晃或转向时，绳身从上至下依次摆动，拉紧后逐渐伸直。岸壁能产生延迟回声，邻近的海鸥会受惊起飞。 |
 
-主岛出港时测向仪默认指向 `KITTIWAKE`，可主动切换至 `LEGACY` 或 `WATCH`。反打时轮盘先减速。航速越高，松手后回正越明显。驾驶视点随座椅移动，衰减约 65% 的慢速横摇，保留短促的拍浪。离座后恢复步行镜头。[改型前的驾驶位画面](../media/survey-launch-helm.webp)
+主岛出港时测向仪默认指向 `KITTIWAKE`，可主动切换至 `LEGACY` 或 `WATCH`。键盘和手柄对单侧 108° 的轮盘施力，鼠标抓舵后拖动轮盘目标角。反打时轮盘先减速，再跨过机械虚位带动舵叶。沿船轴的对水速度低至 0.28 m/s 时松手留位，升至 0.36 m/s 后恢复回正。驾驶视点随座椅移动，衰减约 65% 的慢速横摇，保留短促的拍浪。减弱运动模式会关闭发力微倾。离座后恢复步行镜头。[船舵力学规格](../tasks/helm-dynamics-spec.md) · [改型前的驾驶位画面](../media/survey-launch-helm.webp)
 
 ### 船体、水面与听感
 
@@ -175,7 +175,7 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 螺旋桨按油门、桨盘浸没量和运动方向发出白水。短段局部白水留在桨后，航迹泡沫和水下气泡存入 **128 米见方、256²** 的随动水面纹理，以不超过 **30 Hz** 输运。旧白水在转弯后留在海图位置，过远或消散时停止更新。船首分水读取相对水速并贡献波纹法线。它沿用共享海面的原有高程和 CPU 水线查询。[尾迹调度](../../game/voyage/boat/BoatWake.cs) · [尾迹实现与回归](../tasks/boat-wake.md)
 
-推进力线低于质心，转弯与横风可产生倾侧。高速打舵时，侧浪冲量会短暂反推舵轮。桨盘出水会减小推进并升高发动机音调，船首拍浪会压低转速并触发船壳低频震动，飞沫命中前窗时会触发自动雨刮。船板和甲板保留退水湿痕，风速加快排干，积盐处的干湿反差较明显。[操纵与拍浪](../tasks/boat-handling.md) · [船体反馈与遥测](../../game/voyage/boat/SurveyBoat.Helm.cs)
+推进力线低于质心，转弯与横风可产生倾侧。船体横摇突变会短暂反推舵轮，偏航使用经过传动虚位和滞后的舵叶角。网格叠加的视觉微抖由海况、紧张度和高速水压决定。桨盘出水会减小推进并升高发动机音调，船首拍浪会压低转速并触发船壳低频震动，飞沫命中前窗时会触发自动雨刮。船板和甲板保留退水湿痕，风速加快排干，积盐处的干湿反差较明显。[操纵与拍浪](../tasks/boat-handling.md) · [船体反馈与遥测](../../game/voyage/boat/SurveyBoat.Helm.cs)
 
 夜航启用舷灯、尾灯和暖色灯。棚顶探照灯的主灯束射程 **65 米**，连同固定船首补光一起开关。平静水面保留轻微的水体散射灯斑，浪面在合适的角度反出暖白高光。右舷船尾小绿灯每 **2 秒**亮 **0.35 秒**。启动马达、雨刮换向、泵起转和亮灯共用电气负荷，仪表和舱灯短暂变暗后回亮。[电气负荷](../../game/voyage/boat/equipment/BoatElectrical.cs) · [灯束与岸雾](lighting.md#四类空气与散射效果)
 
@@ -246,6 +246,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageBuoysTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1280x720 --audio-driver Dummy --fixed-fps 60 --script res://tests/VoyageBuoysTest.cs '--' --render-signals
 & .\tools\godot.ps1 --headless --script res://tests/BoatHelmActuationTest.cs
+dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj -c Release --filter FullyQualifiedName~HelmDynamicsTests
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/KeeperDeviceControlsTest.cs '--' --helm-only
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/KeeperHelmBalanceTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/BoatWindscreenTest.cs

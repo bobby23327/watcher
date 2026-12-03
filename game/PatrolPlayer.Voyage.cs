@@ -12,14 +12,21 @@ public partial class PatrolPlayer
     private static readonly float HelmRollPulseLimit = Mathf.DegToRad(2.8f);
     private static readonly float HelmPitchPulseLimit = Mathf.DegToRad(4.0f);
     private const float PlacementFloorClearance = 0.10f;
+    private const float HelmEffortResponse = 10f;
+    private const float HelmJitterTransfer = .03f;
+    private static readonly float HelmEffortLean = Mathf.DegToRad(1.2f);
     internal static readonly float HelmLookLimit = Mathf.DegToRad(85f);
     private Marker3D _helm;
     private Node _onFootParent;
     private bool _changingMount;
     private float _boatLookYaw;
     private float _helmLookIdle;
+    private float _helmEffortRoll;
     private BoatSpring _slowRoll, _slowPitch, _returnLook;
     private uint _horizonPlacement;
+
+    [Export] public bool HelmEffortLeanEnabled { get; set; } = true;
+    [Export] public bool HelmJitterTransferEnabled { get; set; }
 
     internal bool Piloting => IsInstanceValid(_helm);
     internal float VoyageYaw => Piloting ? _helm.GlobalRotation.Y + _boatLookYaw : LookYaw;
@@ -132,6 +139,7 @@ public partial class PatrolPlayer
         AdvanceHelmPanel(delta);
         if (HasControlInput && !UsingHelmPanel) Turn(_controls.LookDelta(delta), _controls.InvertPadY);
         AdvanceHorizon(delta);
+        AdvanceHelmEffort(delta);
         if (_controlsEnabled) _storm?.SamplePhysics(delta);
         var view = SeatedView();
         if (_controlsEnabled && _storm != null) _storm.Present(delta, view.Origin, view.Basis.GetEuler(), 0f);
@@ -144,6 +152,19 @@ public partial class PatrolPlayer
         var attitude = _helm.GlobalBasis.Orthonormalized().GetEuler();
         _slowRoll.Reset(attitude.Z);
         _slowPitch.Reset(attitude.X);
+        _helmEffortRoll = 0f;
+    }
+
+    private void AdvanceHelmEffort(float delta)
+    {
+        if (Comfort.ReducedMotion || !HasControlInput || !HelmEffortLeanEnabled)
+        {
+            _helmEffortRoll = 0f;
+            return;
+        }
+        var helm = _helmBoat.Telemetry;
+        float target = HelmEffortLean * helm.SteerDemand * helm.Effort01;
+        _helmEffortRoll = Mathf.Lerp(_helmEffortRoll, target, 1f - Mathf.Exp(-HelmEffortResponse * delta));
     }
 
     private void AdvanceHorizon(float delta)
@@ -170,6 +191,12 @@ public partial class PatrolPlayer
             // The panel shares this view with the port pull rope and starboard lamp handle.
             toPanel.X *= .12f;
             localAim = localAim.Slerp(Basis.LookingAt(toPanel.Normalized()), Mathf.SmoothStep(0, 1, _panelViewWeight));
+        }
+        if (!Comfort.ReducedMotion && HasControlInput)
+        {
+            float jitter = HelmJitterTransferEnabled ? Mathf.DegToRad(_helmBoat.Telemetry.VisualJitterDeg) * HelmJitterTransfer : 0f;
+            float roll = _helmEffortRoll + jitter;
+            if (roll != 0f) localAim *= new Basis(Vector3.Back, roll);
         }
         return new(localAim, Vector3.Up * HelmEyeHeight);
     }

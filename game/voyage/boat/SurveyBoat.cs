@@ -81,6 +81,7 @@ public partial class SurveyBoat : RigidBody3D
         BearingReceiver = GetNode<IslandBearingReceiver>("Deck/IslandBearingReceiver");
         Panel = GetNode<HelmPanel>("Deck/HelmPanel");
         BindDeckDevices();
+        if (HelmTuning != null) _helmControl.Configure(HelmTuning.Settings);
     }
 
     private float ReadHelmFootrestHeight()

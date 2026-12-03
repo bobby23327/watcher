@@ -15,6 +15,8 @@ internal sealed partial class VoyageRuntime : Node3D
     private const float HarbourHorizonElevation = 32f;
     private const float TelemetryTimeout = 2.6f;
     private const int BeforePlayerPhysics = -20;
+    private const float CalmHelmWaveRms = .30f;
+    private const float StormHelmWaveRms = 1.40f;
     private const int AfterCameraAndOcean = 20;
     private readonly VoyageFrame _frame = new();
     private VoyageChart _chart;
@@ -274,6 +276,7 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         bool heldAtDeparture = _departureMotion.HasValue;
         if (!AdvancePlacement(delta)) return false;
+        _boat.ResetHelmRollSample();
         _player.StepInteractions();
         if (_pending != null) SetPrompt();
         if (!heldAtDeparture)
@@ -373,8 +376,16 @@ internal sealed partial class VoyageRuntime : Node3D
         _lastBoatVelocity = velocity;
         AdvanceBilge(delta, nearby);
         if (!holdPosition) StepObstacleHull(position, nearby);
-        _boat.StepHelm(delta, drive, nearby, piloting, holdPosition, OnFootPlayer);
+        AdvanceBoatHelm(delta, drive, nearby, piloting, holdPosition);
         AdvanceBoatSystems(delta, nearby);
+    }
+
+    private void AdvanceBoatHelm(float delta, HelmIntent drive, bool nearby, bool piloting, bool holdPosition)
+    {
+        float seaState = Mathf.Clamp((Sea.WaveRmsMeters - CalmHelmWaveRms) / (StormHelmWaveRms - CalmHelmWaveRms), 0f, 1f);
+        bool canOperate = piloting && _player.HasControlInput;
+        float tension = canOperate && _player.VitalityEnabled ? _player.Vitals.Tension.Current.Level : 0f;
+        _boat.StepHelm(delta, drive, nearby, canOperate, holdPosition, OnFootPlayer, seaState, tension);
     }
 
     private void EnforceBoatBounds()

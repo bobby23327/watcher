@@ -42,8 +42,7 @@ public partial class PatrolPlayer
         var axes = ReadControlAxes();
         if (UsingHelmPanel) return new(axes.X, -axes.Y);
         float? leverTarget = _leverGrab && Mathf.IsZeroApprox(axes.Y) ? _handDrive.Y : null;
-        return new(_wheelGrab && Mathf.IsZeroApprox(axes.X) ? _handDrive.X : axes.X,
-            -axes.Y, leverTarget);
+        return new(axes.X, -axes.Y, leverTarget, _wheelGrab ? _handDrive.X : null);
     }
 
     internal bool TryGetDeviceHand(KeeperHand hand, out KeeperHandContact contact)
