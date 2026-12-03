@@ -77,6 +77,7 @@
 | [风雨、飞沫与镜头](guides/storm-effects.md) | 分层雨、湿材质、GPU 拍岸与浪尖飞沫、半分辨率合成、可见风线、水下与暴雨镜头 | [天气任务](tasks/index/weather.md) · [海岸飞沫](tasks/index/coast.md#飞沫) |
 | [玩法与场景扩展性能规约](guides/performance-rules.md) | 开工预算、扩展成本上限、正式工况、性能门禁和 Agent 交付证据 | [性能与验收任务](tasks/index/performance.md) |
 | [D3D12 着色器烘焙自检](guides/d3d12-shader-baking.md) | 检查新变体、图形导出、捕获并补齐发行缓存、空应用缓存验收 | [性能与验收任务](tasks/index/performance.md) |
+| [着色器漏编排查手册](guides/shader-coverage-audit.md) | 从运行时工厂和路线清单检查 PCK 覆盖，将 ShaderRD 缺项和驱动 PSO 等待定位到帧 | [性能与验收任务](tasks/index/performance.md) |
 | [性能复测](guides/performance.md) | A1/B1/B2/A2 配对测量、内存寿命口径、缓存有效性边界、夹具选用与验收门槛 | [性能与验收任务](tasks/index/performance.md) |
 
 ## 五、当前待办、待批与未闭环事项雷达
