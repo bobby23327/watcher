@@ -18,6 +18,7 @@ public partial class OpaqueAerialPerspectiveTest : AsyncSceneTest
     private Godot.Environment _environment;
     private ShaderMaterial _sky;
     private MaritimeAerialPerspective _effect;
+    private StandardMaterial3D _farCard;
 
     protected override async Task RunTest()
     {
@@ -27,6 +28,8 @@ public partial class OpaqueAerialPerspectiveTest : AsyncSceneTest
         CreateViewport();
         foreach (var msaa in new[] { Viewport.Msaa.Disabled, Viewport.Msaa.Msaa2X })
             await VerifyPerspective(msaa);
+        await VerifyPaintedAirlight();
+        await VerifyFarSeaCloudShadow();
         _effect.ReleaseOnRenderThread();
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         Quit();
@@ -43,7 +46,7 @@ public partial class OpaqueAerialPerspectiveTest : AsyncSceneTest
         _viewport.AddChild(_camera);
         _camera.MakeCurrent();
         AddCard(_nearPoint);
-        AddCard(_farPoint);
+        _farCard = AddCard(_farPoint);
         _localFog = new FogVolume { Size = new Vector3(18f, 18f, 12f),
             Material = new FogMaterial { Density = 0.085f, Emission = _localEmission } };
         _viewport.AddChild(_localFog);
@@ -83,12 +86,13 @@ public partial class OpaqueAerialPerspectiveTest : AsyncSceneTest
         return ImageTexture.CreateFromImage(image);
     }
 
-    private void AddCard(Vector3 position)
+    private StandardMaterial3D AddCard(Vector3 position)
     {
         var material = new StandardMaterial3D { AlbedoColor = new Color(0.65f, 0f, 0f),
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
         var quad = new QuadMesh { Size = new Vector2(3f, 3f), Material = material };
         _viewport.AddChild(new MeshInstance3D { Position = position, Mesh = quad });
+        return material;
     }
 
     private async Task VerifyPerspective(Viewport.Msaa msaa)
@@ -113,15 +117,71 @@ public partial class OpaqueAerialPerspectiveTest : AsyncSceneTest
             layered.Far.B < aerial.Far.B * 0.85f, "The closer fog did not attenuate light from the far atmosphere.");
     }
 
-    private async Task<View> Capture(bool active)
+    private async Task VerifyPaintedAirlight()
     {
-        _effect.Publish(_environment, _sky, active);
-        for (int frame = 0; frame < 3; frame++)
-            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        using var image = _viewport.GetTexture().GetImage();
+        const float ClearExtinctionPerKm = 0.23025851f;
+        const float MinimumChannelShift = 0.015f;
+        _localFog.Visible = false;
+        _sky.SetShaderParameter("maritime_visibility_profile", new Vector4(0.46f, 0.46f, 0.46f, ClearExtinctionPerKm));
+        var toward = new Vector3(0f, 0.08f, -1f).Normalized();
+        var away = new Vector3(0f, 0.08f, 1f).Normalized();
+        var sunward = await CapturePaintedContrast(toward);
+        var antisolar = await CapturePaintedContrast(away);
+        GD.Print($"Painted airlight sunward {sunward.Air}, antisolar {antisolar.Air}; red contrast {sunward.Contrast:F4}/{antisolar.Contrast:F4}.");
+        Require(sunward.Air.R > antisolar.Air.R + MinimumChannelShift &&
+            antisolar.Air.B > sunward.Air.B + MinimumChannelShift, "Painted distant air did not shift from warm to cool.");
+        Require(Mathf.Abs(sunward.Contrast - antisolar.Contrast) < 0.005f,
+            "Directional airlight changed the transmitted red contrast of the same optical path.");
+    }
+
+    private async Task<(Color Air, float Contrast)> CapturePaintedContrast(Vector3 sun)
+    {
+        _sky.SetShaderParameter("solar_direction", sun);
+        _farCard.AlbedoColor = new Color(0f, 0f, 0f);
+        var black = await Capture(true, physical: false);
+        _farCard.AlbedoColor = new Color(0.65f, 0f, 0f);
+        var red = await Capture(true, physical: false);
+        return (black.Far, red.Far.R - black.Far.R);
+    }
+
+    private async Task<View> Capture(bool active, bool physical = true)
+    {
+        _effect.Publish(_environment, _sky, active, physical);
+        using var image = await ReadAtmosphere();
         var near = (Vector2I)_camera.UnprojectPosition(_nearPoint);
         var far = (Vector2I)_camera.UnprojectPosition(_farPoint);
         return new View(image.GetPixelv(near), image.GetPixelv(far), image.GetPixel(160, 32));
+    }
+
+    private async Task VerifyFarSeaCloudShadow()
+    {
+        const float MinimumRedGlint = 0.04f;
+        const float MaximumSkyLeak = 0.005f;
+        _camera.Projection = Camera3D.ProjectionType.Perspective;
+        _camera.LookAtFromPosition(new(0f, 55f, 0f), new(0f, 0f, -1900f));
+        _effect.Publish(_environment, _sky, active: false);
+        _sky.SetShaderParameter("maritime_visibility_profile", Vector4.Zero);
+        _sky.SetShaderParameter("maritime_far_sea_enabled", true);
+        _sky.SetShaderParameter("solar_direction", new Vector3(0f, 0.09f, -1f).Normalized());
+        _sky.SetShaderParameter("sea_cloud_active", 1f);
+        using var shade = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
+        shade.Fill(Colors.White);
+        _sky.SetShaderParameter("sea_cloud_later", ImageTexture.CreateFromImage(shade));
+        using var lit = await ReadAtmosphere();
+        shade.Fill(Colors.Black);
+        _sky.SetShaderParameter("sea_cloud_later", ImageTexture.CreateFromImage(shade));
+        using var shadow = await ReadAtmosphere();
+        float water = lit.GetPixel(160, 90).R - shadow.GetPixel(160, 90).R;
+        float sky = lit.GetPixel(160, 32).R - shadow.GetPixel(160, 32).R;
+        GD.Print($"Cloud shadow removed {water:F4} red from the far sea and {sky:F4} red from the sky.");
+        Require(water > MinimumRedGlint && Mathf.Abs(sky) < MaximumSkyLeak, "Cloud shadow leaked outside the far sea's direct glint.");
+    }
+
+    private async Task<Image> ReadAtmosphere()
+    {
+        for (int frame = 0; frame < 3; frame++)
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        return _viewport.GetTexture().GetImage();
     }
 
     private static void Require(bool passes, string failure)

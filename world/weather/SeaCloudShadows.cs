@@ -173,6 +173,7 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     public override void _EnterTree()
     {
         ConnectSignals();
+        if (_sky != null) _receivers.Add(_sky);
         if (_lastWallFront.W > 0f) RestoreWallReceivers();
         if (_station != null || _voyageCoasts != null)
             new Callable(this, MethodName.RebindLiveReceivers).CallDeferred();
@@ -332,6 +333,7 @@ public partial class SeaCloudShadows : Node, ISerializationListener
         if (_canReadLight) _islandProjection = CreateProjection("IslandCloudProbe", IslandSunlight.CropSide,
             NearDomainMeters * IslandSunlight.CropSide / MapSide, shader, banks, billows);
         _receivers.Add(water);
+        _receivers.Add(sky);
     }
 
     private void CreateCascade(Cascade cascade, string name, Shader shader, Texture2D banks, Texture3D billows)

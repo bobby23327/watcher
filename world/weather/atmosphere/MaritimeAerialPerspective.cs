@@ -52,8 +52,8 @@ internal partial class MaritimeAerialPerspective : CompositorEffect
         var (nativeFogLength, energy) = CaptureFog(environment, sky);
         using var direction = sky.GetShaderParameter("solar_direction");
         var sun = direction.AsVector3();
-        if (physical && (!sun.IsFinite() || !sun.IsNormalized()))
-            throw new InvalidOperationException("Physical aerial perspective requires a unit solar direction.");
+        if (!sun.IsFinite() || sun.IsZeroApprox() || (physical && !sun.IsNormalized()))
+            throw new InvalidOperationException("Aerial perspective has an invalid solar direction.");
         return new Frame(environment.GetRid(), physical ? AerialLookup(sky) : default, sun,
             nativeFogLength, energy, skylight, physical, weather);
     }

@@ -70,7 +70,7 @@ vec4 atmospheric_tail(vec3 ray, float far_km, float near_km) {
 
 vec4 far_air(vec3 eye_km, vec3 ray, vec2 span_km) {
 	vec4 weather = maritime_visibility_segment(eye_km, ray, span_km, visibility_profile,
-		eye_and_sea_level_km.w, cloud_wall_front, physical);
+		eye_and_sea_level_km.w, cloud_wall_front, solar_direction, physical, 1.0);
 	if (!physical) { return weather; }
 	vec4 clear_air = atmospheric_tail(ray, span_km.y, span_km.x);
 	return vec4(weather.rgb + weather.a * clear_air.rgb * skylight, weather.a * clear_air.a);

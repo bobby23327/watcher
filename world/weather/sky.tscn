@@ -32,7 +32,7 @@ gradient = SubResource("PigmentCurves")
 
 [sub_resource type="CameraAttributesPractical" id="DistantHaze"]
 dof_blur_far_enabled = true
-dof_blur_far_distance = 115.0
+dof_blur_far_distance = 300.0
 dof_blur_far_transition = 300.0
 dof_blur_amount = 0.009
 

@@ -8,14 +8,14 @@ uniform float maritime_native_fog_km = 0.0;
 
 vec4 maritime_view_air(vec3 eye_km, vec3 ray, float depth_km, float native_end_km) {
 	return maritime_visibility_segment(eye_km, ray, vec2(native_end_km, depth_km),
-			maritime_visibility_profile, maritime_sea_level_km, cloud_wall_front, physical_atmosphere());
+			maritime_visibility_profile, maritime_sea_level_km, cloud_wall_front, solar_direction, physical_atmosphere(), 1.0);
 }
 
 vec4 maritime_fog_layer(vec4 layer, vec3 eye_km, vec3 ray, float depth_km, float optical_depth_scale, out float transmitted) {
 	transmitted = 1.0;
 	if (layer.a <= 0.0 || maritime_visibility_profile.w <= 0.0) { return layer; }
 	vec4 air = maritime_visibility_segment(eye_km, ray, vec2(maritime_native_fog_km, depth_km),
-			maritime_visibility_profile, maritime_sea_level_km, cloud_wall_front, physical_atmosphere(), optical_depth_scale);
+			maritime_visibility_profile, maritime_sea_level_km, cloud_wall_front, solar_direction, physical_atmosphere(), optical_depth_scale);
 	transmitted = air.a;
 	return vec4(layer.rgb * air.a + air.rgb * layer.a, layer.a);
 }
