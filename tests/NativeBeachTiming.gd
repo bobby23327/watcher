@@ -5,6 +5,7 @@ const PATROL_SCENE := preload("res://game/main.tscn")
 const SDR_CAPTURE := preload("res://tests/SdrReferenceCapture.cs")
 const NS_PER_MS := 1000000.0
 const US_PER_MS := 1000.0
+const PATROL_SEED := 40352
 
 var scene := Scene.STATION
 var target: Viewport
@@ -47,7 +48,7 @@ func choose_timing_options() -> bool:
 	return scene == Scene.PATROL or expected_msaa == Viewport.MSAA_2X or fail("The MSAA comparison requires the patrol scene.")
 
 func start_patrol() -> bool:
-	seed(40352)
+	seed(PATROL_SEED)
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 	root.borderless = true
 	root.size = TIMING_WARMUP_SIZE

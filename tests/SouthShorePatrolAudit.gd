@@ -1,6 +1,5 @@
 extends "res://tests/PatrolFrameAudit.gd"
 
-const PATROL_SEED := 40352
 const STARTING_FEET := Vector3(0.05, 2.28, 22.3)
 const AIM_AT := Vector3(-6.0, 2.22, 52.0)
 const SETTLED_EYE := Vector3(0.05, 3.919519, 22.3)

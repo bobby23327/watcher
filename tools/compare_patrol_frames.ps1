@@ -4,6 +4,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($EnforceBudget -and $PSVersionTable.PSVersion -lt [version]'7.2') {
+    throw [PlatformNotSupportedException]::new('Budget evidence validation requires PowerShell 7.2 or newer.')
+}
+. (Join-Path $PSScriptRoot 'patrol_capture_schema.ps1')
+. (Join-Path $PSScriptRoot 'audit_artifact_identity.ps1')
+. (Join-Path $PSScriptRoot 'patrol_capture_validation.ps1')
 
 function Get-ColumnIndex($Capture, [string]$Name) {
     $index = [array]::IndexOf($Capture.columns, $Name)
@@ -33,7 +39,7 @@ function Get-ExternalActivity([string]$Label, $Capture) {
     $rows = @(Import-Csv -LiteralPath $path)
     if (!$rows.Count) { throw "GPU observer produced no samples for $Label." }
     $rows = @(Select-CapturedActivity $Label $rows $Capture.capture_unix_ms)
-    $gpuBusy = @($rows | Where-Object { [double]$_.gpu_ms -gt 0.05 }).Count
+    $gpuBusy = @($rows | Where-Object { [double]$_.gpu_ms -gt $PatrolForeignGpuBusyMs }).Count
     $busy = @($rows | Where-Object { $_.busy -eq 'True' }).Count
     return [pscustomobject]@{ Samples = $rows.Count; GpuActiveSamples = $gpuBusy; BusySamples = $busy }
 }
@@ -56,9 +62,27 @@ function Select-CapturedActivity([string]$Label, $Rows, $CaptureWindow) {
     if ($coveredThrough -lt $end) { throw "GPU observer did not cover the measured frames for $Label." }
 }
 
-function Get-RunSummary([string]$Label, $Capture) {
+function Get-VerifiedHostActivity([string]$Path, $Capture, [string]$Label) {
+    $rows = @(Read-PatrolObservedWindow $Path $Capture $Label)
+    $target = ($rows | Measure-Object -Property target_gpu_ms -Sum).Sum
+    if ($target -le 0) { throw [IO.InvalidDataException]::new("GPU observer did not see the measured process in $Label.") }
+    $external = ($rows | Measure-Object -Property external_gpu_ms -Sum).Sum
+    $unknown = ($rows | Measure-Object -Property unknown_gpu_ms -Sum).Sum
+    return [pscustomobject]@{
+        Samples = $rows.Count
+        GpuActiveSamples = @($rows | Where-Object { $_.gpu_ms -gt $PatrolForeignGpuBusyMs }).Count
+        BusySamples = @($rows | Where-Object busy).Count
+        TargetGpuMs = $target
+        ExternalGpuMs = $external
+        DesktopGpuMs = ($rows | Measure-Object -Property desktop_gpu_ms -Sum).Sum
+        UnknownGpuMs = $unknown
+        HostGpuActivity = if ($external -gt 0 -or $unknown -gt 0) { 'ExternalActivityObserved' } else { 'NoExternalActivityObserved' }
+    }
+}
+
+function Get-RunSummary([string]$Label, $Capture, $Activity) {
     $frames = $Capture.frames.Count
-    if ($frames -lt 100) { throw "$Label needs at least 100 frames to report a P99." }
+    if ($frames -lt $PatrolMinimumFrames) { throw "$Label needs at least $PatrolMinimumFrames frames to report a P99." }
     $wall = Get-Distribution $Capture 'wall_ms'
     $gpu = Get-Distribution $Capture 'root_gpu_ms'
     $memory = Get-Distribution $Capture 'video_bytes'
@@ -70,7 +94,7 @@ function Get-RunSummary([string]$Label, $Capture) {
         PeakVideoMiB = [Math]::Round($memory.Max / 1MB, 2)
         ManagedBytesPerFrame = [Math]::Round(($Capture.end.process - $Capture.start.process) / $frames, 1)
         Gen2 = $Capture.end.gen[2] - $Capture.start.gen[2]
-        OtherGodotActivity = Get-ExternalActivity $Label $Capture
+        OtherGodotActivity = $Activity
     }
 }
 
@@ -101,28 +125,75 @@ function Compare-Replay($Before, $After) {
 function Assert-MatchingCaptureEye($Before, $After) {
     if ($null -eq $Before -and $null -eq $After) { return }
     if ($Before.Count -ne 3 -or $After.Count -ne 3) { throw 'Missing settled capture eye position.' }
-    $settledEyeToleranceMeters = 0.02
     $squaredDistance = 0.0
     for ($axis = 0; $axis -lt 3; $axis++) {
         $offset = [double]$Before[$axis] - [double]$After[$axis]
         if ([double]::IsNaN($offset) -or [double]::IsInfinity($offset)) { throw 'Invalid settled capture eye position.' }
         $squaredDistance += $offset * $offset
     }
-    if ([Math]::Sqrt($squaredDistance) -gt $settledEyeToleranceMeters) { throw 'Settled capture eye positions differ.' }
+    if ([Math]::Sqrt($squaredDistance) -gt $PatrolSettledEyeToleranceMeters) { throw 'Settled capture eye positions differ.' }
 }
 
 function Test-Regression([double]$Before, [double]$After, [double]$Allowance) {
     return $After -gt $Before + [Math]::Max($Allowance, 0.05 * $Before)
 }
 
+function Assert-MatchingPatrolBuild($Before, $After, [string]$Labels) {
+    foreach ($field in @('project', 'commit', 'worktree_sha256', 'dirty_files')) {
+        Assert-PatrolEquality $Before[$field] $After[$field] "Patrol build $field in $Labels"
+    }
+    foreach ($artifact in $PatrolBuildArtifactKeys) {
+        foreach ($field in @('path', 'sha256')) {
+            Assert-PatrolEquality $Before.artifacts[$artifact][$field] $After.artifacts[$artifact][$field] "Patrol build $artifact $field in $Labels"
+        }
+    }
+}
+
+function Assert-ComparablePatrolTrials($Trials, $Captures) {
+    $previousEnd = 0L
+    $first = $Captures['A1']
+    foreach ($label in $PatrolTrialLabels) {
+        $capture = $Captures[$label]
+        if ($Trials[$label].batch -cne $Trials['A1'].batch -or $capture.capture_unix_ms[0] -lt $previousEnd) {
+            throw [IO.InvalidDataException]::new("Patrol $label does not belong to the same ordered ABBA capture.")
+        }
+        $previousEnd = $capture.capture_unix_ms[1]
+        foreach ($field in $PatrolReplaySetupFields) {
+            Assert-PatrolEquality $first[$field] $capture[$field] "Replay setting '$field' for $label"
+        }
+        if ([Math]::Abs($capture.capture_hour - $first.capture_hour) -gt $PatrolCaptureHourTolerance) {
+            throw [IO.InvalidDataException]::new("Patrol capture solar hour differs in $label.")
+        }
+        Assert-MatchingCaptureEye $first.capture_eye $capture.capture_eye
+        Assert-MatchingCaptureEye $first.capture_end_eye $capture.capture_end_eye
+        if ($first.frames.Count -ne $capture.frames.Count) { throw 'Replay frame counts differ.' }
+    }
+    Assert-MatchingPatrolBuild $Trials['A1'].build $Trials['A2'].build 'A1/A2'
+    Assert-MatchingPatrolBuild $Trials['B1'].build $Trials['B2'].build 'B1/B2'
+}
+
 $runs = [ordered]@{}
 $summaries = [ordered]@{}
-foreach ($label in @('A1', 'B1', 'B2', 'A2')) {
-    $path = Join-Path $CaptureDirectory "patrol-$label/audit.json"
-    $runs[$label] = Get-Content -LiteralPath $path -Encoding UTF8 -Raw | ConvertFrom-Json
-    $summaries[$label] = Get-RunSummary $label $runs[$label]
+$trials = [ordered]@{}
+if ($EnforceBudget) {
+    $workspace = Get-AuditWorkspaceRoot $PSScriptRoot
+    $CaptureDirectory = Resolve-AuditWorkspacePath $CaptureDirectory $workspace
 }
-Assert-MatchingReplaySetup $runs['A1'] $runs['A2']
+foreach ($label in $PatrolTrialLabels) {
+    $path = Join-Path $CaptureDirectory "patrol-$label/audit.json"
+    $activityPath = Join-Path $CaptureDirectory "patrol-$label.activity.csv"
+    if ($EnforceBudget) { $trials[$label] = Read-PatrolTrial $label $path $activityPath }
+    $json = Get-Content -LiteralPath $path -Encoding UTF8 -Raw
+    $capture = if ($EnforceBudget) { $json | ConvertFrom-Json -AsHashtable } else { $json | ConvertFrom-Json }
+    $runs[$label] = $capture
+    $activity = if ($EnforceBudget) {
+        Assert-PatrolCapture $capture $trials[$label] $label
+        Get-VerifiedHostActivity $activityPath $capture $label
+    } else { Get-ExternalActivity $label $capture }
+    $summaries[$label] = Get-RunSummary $label $capture $activity
+}
+if ($EnforceBudget) { Assert-ComparablePatrolTrials $trials $runs }
+else { Assert-MatchingReplaySetup $runs['A1'] $runs['A2'] }
 $pairs = foreach ($suffix in @('1', '2')) {
     $a = $summaries["A$suffix"]
     $b = $summaries["B$suffix"]
@@ -136,7 +207,14 @@ $pairs = foreach ($suffix in @('1', '2')) {
         AllocationRegression = $b.ManagedBytesPerFrame -gt $a.ManagedBytesPerFrame + [Math]::Max(4096, 0.10 * $a.ManagedBytesPerFrame)
     }
 }
-[pscustomobject]@{ Runs = @($summaries.Values); Pairs = $pairs } | ConvertTo-Json -Depth 5
+$report = [ordered]@{ Runs = @($summaries.Values); Pairs = $pairs;
+    Evidence = if ($EnforceBudget) { 'BudgetEvidence' } else { 'DiagnosticOnly' } }
+if ($EnforceBudget) {
+    $report.Setup = [ordered]@{}
+    foreach ($field in $PatrolReplaySetupFields) { $report.Setup[$field] = $runs['A1'][$field] }
+    $report.Builds = [ordered]@{ A = $trials['A1'].build; B = $trials['B1'].build }
+}
+$report | ConvertTo-Json -Depth 6
 if ($EnforceBudget) {
     foreach ($run in $summaries.Values) {
         if ($run.OtherGodotActivity.BusySamples -gt 0) {

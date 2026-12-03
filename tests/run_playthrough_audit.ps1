@@ -17,6 +17,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\tools\godot_runtime.ps1')
 . (Join-Path $PSScriptRoot '..\tools\watcher_game_slot.ps1')
+. (Join-Path $PSScriptRoot '..\tools\audit_artifact_identity.ps1')
 if ($ObserveHost) { . (Join-Path $PSScriptRoot 'playthrough_host_counters.ps1') }
 $project = (Get-Location).Path
 $output = [IO.Path]::GetFullPath($OutputDirectory, $project)
@@ -179,10 +180,12 @@ function Invoke-Case($Case) {
         timeoutSeconds = $Case.timeoutSeconds; wallSeconds = $status.wallSeconds
         exitCode = $status.exitCode; timedOut = $status.timedOut
     }
+    if ($Case.phase -eq 'release') { $result.releaseArtifacts = $releaseArtifacts }
+    if ($ObserveHost) { $result.hostCounters = 'host-process.csv' }
     $logs = "$directory/stdout.log", "$directory/stderr.log"
     $pattern = '^\s*(?:ERROR:|SCRIPT ERROR:|SHADER ERROR:|FAIL(?:ED)?:|Unhandled exception)'
     $result.errorLines = @(Select-String -LiteralPath $logs -Encoding UTF8 -Pattern $pattern).Count
-    Add-Content -LiteralPath (Join-Path $output 'runs.jsonl') -Encoding UTF8 -Value ($result | ConvertTo-Json -Compress)
+    Add-Content -LiteralPath (Join-Path $output 'runs.jsonl') -Encoding UTF8 -Value ($result | ConvertTo-Json -Depth 4 -Compress)
     Write-Host "$name | exit=$($result.exitCode) errors=$($result.errorLines) timeout=$($result.timedOut) wall=$($result.wallSeconds)s"
     return $result
 }
@@ -199,12 +202,21 @@ if ('release' -in $cases.phase) {
         throw [ArgumentException]::new('Supply the Windows Voyage executable with -ReleaseExecutable.', 'ReleaseExecutable')
     }
     $ReleaseExecutable = Resolve-WatcherGameExecutable $ReleaseExecutable
+    $releaseArtifacts = Get-WindowsReleaseAuditArtifacts $ReleaseExecutable
 }
 
 $failed = 0
 foreach ($case in $cases) {
     $result = Invoke-Case $case
     if ($result.exitCode -ne 0 -or $result.timedOut) { $failed++ }
+}
+if ('release' -in $cases.phase) {
+    $completedArtifacts = Get-WindowsReleaseAuditArtifacts $ReleaseExecutable
+    foreach ($artifact in $releaseArtifacts.Keys) {
+        if ($releaseArtifacts[$artifact].sha256 -ne $completedArtifacts[$artifact].sha256) {
+            throw [IO.InvalidDataException]::new("Release audit artifact changed during collection: $($releaseArtifacts[$artifact].path)")
+        }
+    }
 }
 Write-Host "$($cases.Count) cases, $failed nonzero or timed out"
 exit [int]($failed -gt 0)

@@ -77,11 +77,11 @@
 
 正式游戏回归另通过近/中景雨丝视差、石阶及木面着雨、海雾遮挡截段、主海面与潮池反射、岸物搁浅复浮和双视口环境切换。最终雨花测试的 179 对同帧 RGBA 完全一致，其中 108 对位于物理步之间的 0.2–0.8 插值段。离岸 CPU/GPU 水线最大差为 8.786 mm。主工作区构建 0 警告、0 错误，领域测试 41/41。
 
-新旧工程准备好已有导入缓存和对应程序集后，在项目根目录执行。下面两条命令分别采集同一固定机位的 A/B/B/A、读取已有样本。输出目录使用新的路径以保留逐帧 JSON。Windows GPU 活动采样沿用涉水测试的观察器。复算随包数据时省略 `-EnforceBudget` 即可输出统计，加上该选项会因实测到外部负载而拒绝签收。
+新旧工程准备好已有导入缓存和对应程序集后，在项目根目录执行。下面两条命令分别采集同一固定机位的 A/B/B/A、诊断复算随包样本。输出目录使用新的路径以保留逐帧 JSON。按现行门禁验收时，用 `-ObserveGpu -EnforceBudget` 重新采集四轮。 [巡岛配对采样](../guides/performance.md#回归)
 
 ```powershell
 & .\tools\measure_patrol_pair.ps1 -BeforeProject $beforeProject -AfterProject $afterProject -OutputDirectory $captureDirectory -Case storm -ObserveGpu
-& .\tools\compare_patrol_frames.ps1 -CaptureDirectory $captureDirectory -EnforceBudget
+& .\tools\compare_patrol_frames.ps1 -CaptureDirectory $captureDirectory
 ```
 
 建议独占机门禁为同输入、同设备两对均超过才报警。根 GPU P95 容差取 **0.5 ms 与 5% 的较大值**，整帧 P99 取 **1 ms 与 5% 的较大值**，引擎显存峰值容差 **10%**，全进程托管分配容差取每帧 **4 KiB 与 10% 的较大值**。相位、增益、卷浪数量和可选旁路监控先检验可比性。建议 1080p 的体验目标为整帧 **P95 ≤16.67 ms、P99 ≤22 ms**。30 分钟持续回放另记驱动驻留显存、进程私有内存、GPU 时钟与功耗，检查切换相机、停雨和退场后是否回到预热水位。持续游玩和冷启动使用独立的采样窗口。[整场采集器](../../tests/PatrolFrameAudit.gd) · [启动计时](../../tests/StartupTiming.gd)
