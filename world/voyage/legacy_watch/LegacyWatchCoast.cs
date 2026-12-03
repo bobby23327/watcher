@@ -53,7 +53,23 @@ public partial class LegacyWatchCoast : Node3D, IVoyageBatchedScene
     VoyageSceneAssembly IVoyageBatchedScene.BeginAssembly()
     {
         _assembling = true;
-        return new(this, InstallBranches, InitializeMaterials, BakedSectionGroups);
+        return new(this, InstallBranches, InitializeMaterials, BakedSectionGroups, PrepareBranch);
+    }
+
+    private static IEnumerable<Action> PrepareBranch(Node branch)
+    {
+        if (branch is not CoastalRopeBridge bridge) return null;
+        var steps = bridge.BeginStreamedAssembly();
+        var strain = bridge.GetNode<RopeStrain>("RopeStrain");
+        var audioMode = strain.ProcessMode;
+        strain.ProcessMode = ProcessModeEnum.Disabled;
+        return AssembleBridge(steps, () => strain.ProcessMode = audioMode);
+    }
+
+    private static IEnumerable<Action> AssembleBridge(IEnumerable<Action> steps, Action enableAudio)
+    {
+        foreach (var step in steps) yield return step;
+        yield return enableAudio;
     }
 
     internal void PopulateBakedSections()

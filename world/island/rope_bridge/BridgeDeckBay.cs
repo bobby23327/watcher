@@ -63,6 +63,12 @@ internal partial class BridgeDeckBay : AnimatableBody3D, IPlayerContactReceiver,
 
     internal Transform3D BoardPose(int index) => _boards[index].Pose;
 
+    internal (Vector3 LocalRest, Vector2 Response) BoardSetup(int index)
+    {
+        var board = _boards[index];
+        return (board.Rest, new(board.Compliance, board.Lean));
+    }
+
     internal bool ReachesTread(Vector3 localFeet) =>
         Mathf.Abs(localFeet.X) <= _halfWidth + SideReach && Mathf.Abs(localFeet.Y) <= SoleReach;
 
