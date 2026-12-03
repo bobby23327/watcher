@@ -19,6 +19,11 @@ internal sealed class ModelPaintMaterials : IDisposable
             throw new InvalidOperationException("The Forward+ empty-surface material is missing.")
     };
 
+    internal ModelPaintPrograms.Retention CreateProgramRetention() => new(_programs);
+
+    internal void RetainBoundProgram(Material source, ModelPaintPrograms.Retention retention) =>
+        retention.Retain(_bindings[source].Program);
+
     internal void Retain(ModelPaintGeometry.Use use)
     {
         if (!_bindings.TryGetValue(use.Source, out var binding))

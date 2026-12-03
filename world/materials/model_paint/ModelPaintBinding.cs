@@ -12,6 +12,8 @@ internal sealed class ModelPaintBinding : IDisposable
     private int _users, _skinUsers;
     private bool _disposed;
 
+    internal ModelPaintPrograms.Program Program => _program;
+
     internal ModelPaintBinding(Material source, ModelPaintPrograms programs, Action<ModelPaintBinding> dirty)
     {
         _source = source;
@@ -70,14 +72,19 @@ internal sealed class ModelPaintBinding : IDisposable
             RenderingServer.MaterialSetShader(custom.GetRid(), custom.Shader?.GetRid() ?? default);
             return;
         }
-        // BaseMaterial3D has no public native-shader RID getter. GetRid flushes a pending permutation.
-        // Two distinct keys make the engine reinstall its original permutation, with the same uniforms.
         var standard = (BaseMaterial3D)_source;
-        var cull = standard.CullMode;
-        standard.CullMode = cull == BaseMaterial3D.CullModeEnum.Back
-            ? BaseMaterial3D.CullModeEnum.Front : BaseMaterial3D.CullModeEnum.Back;
+        if (standard.StencilMode != BaseMaterial3D.StencilModeEnum.Disabled)
+        {
+            // Stencil materials use the native shader. GetRid flushes the new material key.
+            standard.GetRid();
+            return;
+        }
+        // Without stencil, Godot keys the comparison but emits identical shader code for both values.
+        var comparison = standard.StencilCompare;
+        standard.StencilCompare = comparison == BaseMaterial3D.StencilCompareEnum.Always
+            ? BaseMaterial3D.StencilCompareEnum.Equal : BaseMaterial3D.StencilCompareEnum.Always;
         standard.GetRid();
-        standard.CullMode = cull;
+        standard.StencilCompare = comparison;
         standard.GetRid();
     }
 

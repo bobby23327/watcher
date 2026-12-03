@@ -67,7 +67,7 @@ Forward+ 的每帧 GPU 时间戳查询上限为 2048。渲染设备启动时读�
 
 ### 区块逐帧装配
 
-D3D12 航行开场在遮罩下预绘航线首用的材质。样本取自自然礁石的代理和近景、三岛远中景、旧岛碎石与植被，保留各自的顶点格式、实例类型和投影设置。材质绑定在样本节点上，读取目录时底层网格的材质槽为空。临时视口使用玩家镜头的抗锯齿和合成附件，每次绘制最多八个样本，绘制后释放。航程持有样本资源使对应着色器继续驻留。更改相关材质或顶点通道后，用烘焙器重建目录，从离港开始复测首次靠近、热返回及从港湾直接靠近平台。[管线样本烘焙器](../../world/voyage/pipeline_preparation/authoring/BakeVoyagePipelineCatalog.cs) · [正式开场准备](../../world/voyage/pipeline_preparation/VoyageSurfacePreparation.cs)
+D3D12 航行开场在遮罩下预绘航线首用的材质。样本取自自然礁石的代理和近景、三岛远中景、旧岛碎石与植被，保留各自的顶点格式、实例类型和投影设置。材质绑定在样本节点上，读取目录时底层网格的材质槽为空。临时视口使用玩家镜头的抗锯齿和合成附件，每次绘制最多八个样本，绘制后释放。航程持有样本资源和实际绘制时绑定的 ModelPaint 着色器，生产模型按同一组合键复用它们。更改相关材质或顶点通道后，用烘焙器重建目录，从离港开始复测首次靠近、热返回及从港湾直接靠近平台。[管线样本烘焙器](../../world/voyage/pipeline_preparation/authoring/BakeVoyagePipelineCatalog.cs) · [正式开场准备](../../world/voyage/pipeline_preparation/VoyageSurfacePreparation.cs)
 
 旧双岛的悬索桥在地形安装队列中分步接入桥板、护索和岸台。更改桥宽、锚点或受损板分布时，重新运行桥体烘焙并核对直接生成和流送生成的显示与碰撞。首次与热返回分别测量每步挂载、整段交接和完成后一物理步的可行走状态。[桥体烘焙器](../../world/island/rope_bridge/BakeLegacyBridgeDeck.cs) · [实际流送测试](../../tests/LegacyBridgeAssemblyTest.cs)
 

@@ -9,8 +9,9 @@ public partial class Main
 
     private readonly Viewport3DSuspension _openingDraw = new();
     private CanvasLayer _openingCover;
-    // Forward+ stores prepared PSOs on shader resources. Keep the compact catalog alive through the voyage.
+    // Forward+ stores prepared PSOs on the exact shader resources used to draw.
     private PackedScene _voyageSurfaceCatalog;
+    private ModelPaintPrograms.Retention _voyagePaintPrograms;
     private bool _openingHasGraphics;
     private bool _traceOpening;
     public bool OpeningComplete => _openingCover == null;
@@ -117,6 +118,8 @@ public partial class Main
     private async Task DrawVoyageSurfaces()
     {
         MarkOpeningPhase("voyage_surfaces_begin");
+        var paint = GetNode<ModelPaint>("/root/ModelPaint");
+        _voyagePaintPrograms = paint.CreateProgramRetention();
         var preparation = VoyageSurfacePreparation.Start(this, _voyageSurfaceCatalog);
         _openingCover.Call("show_surface_progress", 0, preparation.SampleCount);
         while (preparation.HasPending)
@@ -126,6 +129,7 @@ public partial class Main
             preparation.DrawNextBatch();
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             if (!IsInsideTree()) return;
+            preparation.RetainDrawnPrograms(paint, _voyagePaintPrograms);
             _openingCover.Call("show_surface_progress", preparation.Submitted, preparation.SampleCount);
         }
         preparation.QueueFree();
@@ -184,6 +188,8 @@ public partial class Main
 
     private void ReleaseOpeningDraw()
     {
+        _voyagePaintPrograms?.Dispose();
+        _voyagePaintPrograms = null;
         _voyageSurfaceCatalog = null;
         _openingDraw.Resume();
         if (IsInstanceValid(_submersion)) _submersion.DeferDryStartupCapture = false;

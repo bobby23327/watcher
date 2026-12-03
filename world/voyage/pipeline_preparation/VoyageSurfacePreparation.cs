@@ -50,4 +50,7 @@ internal partial class VoyageSurfacePreparation : Node
         _view.AddChild(_batch);
         _view.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
+
+    internal void RetainDrawnPrograms(ModelPaint paint, ModelPaintPrograms.Retention retention) =>
+        paint.RetainBoundPrograms(_batch, retention);
 }
