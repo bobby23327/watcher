@@ -2,6 +2,7 @@ using Godot;
 using Watcher.Domain.Bridges;
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 [Tool]
 [GlobalClass]
@@ -95,6 +96,8 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
         }
     }
 
+    [Export] public BridgeBakedDeck BakedDeck { get; set; }
+
     public float RiderLoad => _motion.RiderLoad;
     internal float WindSwaySpeed => _air.SwaySpeed;
     private readonly BridgeMotion _motion = new();
@@ -111,11 +114,17 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
     private Vector3[] _rest = [];
     private float[] _rolls = [];
     private bool _rebuildPending = false;
+    private bool _streamingAssembly;
 
     public override void _Ready()
     {
         ProcessPhysicsPriority = DeckPhysicsPriority;
-        Rebuild();
+        if (_streamingAssembly)
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+        }
+        else Rebuild();
     }
 
     public Error SetWeather(WatchStation.SeaState state)
@@ -130,7 +139,8 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
     public Vector3 SampleDeckPosition(float progress)
     {
         if (!(progress >= 0f && progress <= 1f)) throw new ArgumentOutOfRangeException(nameof(progress));
-        if (_bays.Length == 0) throw new InvalidOperationException("The bridge deck has not been built.");
+        if (_bays.Length == 0 || _streamingAssembly)
+            throw new InvalidOperationException("The bridge deck has not been built.");
         float position = progress * _bays.Length;
         int bay = BayIndex(progress);
         return ToGlobal(_centers[bay].Lerp(_centers[bay + 1], position - bay));
@@ -144,7 +154,7 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
 
     private void QueueRebuild()
     {
-        if (IsNodeReady() && !_rebuildPending)
+        if (IsNodeReady() && !_rebuildPending && !_streamingAssembly)
         {
             _rebuildPending = true;
             Callable.From(Rebuild).CallDeferred();
@@ -154,9 +164,49 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
     private void Rebuild()
     {
         _rebuildPending = false;
-        var condition = Condition?.Compile(ArticulatedBays, BridgeJoinery.PlanksPerBay)
-            ?? BridgeCondition.Compile(ArticulatedBays, BridgeJoinery.PlanksPerBay, [], []);
-        _motion.Configure(MainAnchor, OuterAnchor, CableSag, ClearWidth, ArticulatedBays);
+        var condition = CompileCondition();
+        ConfigureMotion();
+        StartAssembly(RestPoints());
+        BuildComponents(condition);
+        Pose(0);
+        FinishAssembly();
+    }
+
+    internal IEnumerable<Action> BeginStreamedAssembly()
+    {
+        if (IsInsideTree() || _assembly != null || _streamingAssembly)
+            throw new InvalidOperationException("Streamed bridge assembly requires a newly instantiated, detached bridge.");
+        if (!BatchDeckVisuals || BakedDeck == null)
+            throw new InvalidDataException($"Streamed bridge {SceneFilePath} must reference baked deck batches.");
+        ConfigureMotion();
+        var rest = RestPoints();
+        var condition = CompileCondition();
+        BakedDeck.ValidateLayout(rest, this, condition);
+        _streamingAssembly = true;
+        return StreamComponents(BakedDeck, rest, condition);
+    }
+
+    internal BridgeBakedDeck BakeDeck()
+    {
+        if (IsInsideTree()) throw new InvalidOperationException("Bake the bridge from its detached scene.");
+        ConfigureMotion();
+        return BridgeBakedDeck.Bake(this, RestPoints(), _motion, CompileCondition());
+    }
+
+    private void ConfigureMotion() => _motion.Configure(MainAnchor, OuterAnchor, CableSag, ClearWidth, ArticulatedBays);
+
+    private BridgeCondition CompileCondition() => Condition?.Compile(ArticulatedBays, BridgeJoinery.PlanksPerBay)
+        ?? BridgeCondition.Compile(ArticulatedBays, BridgeJoinery.PlanksPerBay, [], []);
+
+    private Vector3[] RestPoints()
+    {
+        var rest = new Vector3[ArticulatedBays + 1];
+        for (int i = 0; i < rest.Length; i++) rest[i] = _motion.RestingPoint((float)i / ArticulatedBays);
+        return rest;
+    }
+
+    private void StartAssembly(Vector3[] rest)
+    {
         _riders.Clear();
         if (GodotObject.IsInstanceValid(_assembly))
         {
@@ -166,23 +216,18 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
         _assembly = new Node3D();
         _assembly.Name = "SuspensionAssembly";
         AddChild(_assembly);
-        BuildComponents(condition);
-        Pose(0);
-        GetNode<Marker3D>("MainLanding").Position = MainAnchor;
-        GetNode<Marker3D>("OuterLanding").Position = OuterAnchor;
+        _rest = rest;
+        _bays = new BridgeDeckBay[ArticulatedBays];
+        _centers = new Vector3[rest.Length];
+        _banks = new Vector3[rest.Length];
+        _rolls = new float[rest.Length];
+        _air = new BridgeAerodynamics(ArticulatedBays);
+        _deckVisuals = BatchDeckVisuals ? new BridgeDeckVisuals(_rest, _motion.Across) : null;
     }
 
     private void BuildComponents(BridgeCondition condition)
     {
         var joinery = new BridgeJoinery();
-        _bays = new BridgeDeckBay[ArticulatedBays];
-        _centers = new Vector3[ArticulatedBays + 1];
-        _banks = new Vector3[ArticulatedBays + 1];
-        _rest = new Vector3[ArticulatedBays + 1];
-        _rolls = new float[ArticulatedBays + 1];
-        _air = new BridgeAerodynamics(ArticulatedBays);
-        for (int i = 0; i < _rest.Length; i++) _rest[i] = _motion.RestingPoint((float)i / ArticulatedBays);
-        _deckVisuals = BatchDeckVisuals ? new BridgeDeckVisuals(_rest, _motion.Across) : null;
         for (int i = 0; i < ArticulatedBays; i++)
         {
             bool suspended = i > 0 && i < ArticulatedBays - 1;
@@ -191,19 +236,78 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
             _assembly.AddChild(bay);
         }
         _deckVisuals?.Build(_assembly, joinery, ClearWidth);
-        SetProcess(_deckVisuals != null && !Engine.IsEditorHint());
-        BuildRopes(joinery, condition);
-    }
-
-    private void BuildRopes(BridgeJoinery joinery, BridgeCondition condition)
-    {
         var shoreCords = new List<BridgeRigVisuals.ShoreCord>();
         AddLanding(joinery, MainAnchor, _motion.Horizontal, "MainMooring", shoreCords);
         AddLanding(joinery, OuterAnchor, -_motion.Horizontal, "OuterMooring", shoreCords);
-        _rig = new BridgeRopes();
-        _rig.Name = "HandropesAndHangers";
-        _rig.Prepare(_bays, joinery.MakeHitch(), _rest, _motion.Across, ClearWidth, shoreCords, condition);
+        PrepareRig(condition);
+        for (int bay = 0; bay < _bays.Length; bay++) _rig.BuildGuards(bay, _rest);
+        foreach (var step in _rig.BuildVisuals(joinery.MakeHitch(), shoreCords)) step();
+    }
+
+    private IEnumerable<Action> StreamComponents(BridgeBakedDeck deck, Vector3[] rest, BridgeCondition condition)
+    {
+        yield return () => StartStreamedMount(rest, condition);
+        for (int section = 0; section < deck.SectionCount; section++)
+        {
+            int index = section;
+            yield return () => MountBakedBays(deck, index);
+            yield return () => MountBakedSection(deck, index);
+        }
+        yield return () => _assembly.AddChild(deck.InstantiateMainMooring());
+        yield return () => _assembly.AddChild(deck.InstantiateOuterMooring());
+        foreach (var step in _rig.BuildVisuals(deck.Hitch, deck.ReadShoreCords())) yield return step;
+        yield return CompleteStreamedMount;
+    }
+
+    private void StartStreamedMount(Vector3[] rest, BridgeCondition condition)
+    {
+        StartAssembly(rest);
+        UpdateDeckPath();
+        PrepareRig(condition);
+    }
+
+    private void PrepareRig(BridgeCondition condition)
+    {
+        _rig = new BridgeRopes { Name = "HandropesAndHangers" };
+        _rig.Prepare(_bays, _rest, _motion.Across, ClearWidth, condition);
         _assembly.AddChild(_rig);
+    }
+
+    private void MountBakedBays(BridgeBakedDeck deck, int section)
+    {
+        int first = section * BridgeDeckVisuals.BaysPerSection;
+        int end = Math.Min(first + BridgeDeckVisuals.BaysPerSection, _bays.Length);
+        for (int i = first; i < end; i++)
+        {
+            var bay = deck.InstantiateBay(this, i);
+            _bays[i] = bay;
+            bay.Transform = BayPose(i);
+            _rig.BuildGuards(i, _rest);
+            _rig.RefitBay(i, _centers, _banks, 0f, 0f, _wind, _air);
+            _assembly.AddChild(bay);
+        }
+    }
+
+    private void MountBakedSection(BridgeBakedDeck deck, int index)
+    {
+        var (mesh, bounds) = deck.ReadSection(index);
+        _deckVisuals.AttachSection(_assembly, index, mesh, bounds, ClearWidth);
+    }
+
+    private void CompleteStreamedMount()
+    {
+        _deckVisuals.Capture(_bays, reset: true);
+        _rig.PublishPose(_centers, _rolls, _air);
+        FinishAssembly();
+    }
+
+    private void FinishAssembly()
+    {
+        GetNode<Marker3D>("MainLanding").Position = MainAnchor;
+        GetNode<Marker3D>("OuterLanding").Position = OuterAnchor;
+        _streamingAssembly = false;
+        SetPhysicsProcess(!Engine.IsEditorHint());
+        SetProcess(_deckVisuals != null && !Engine.IsEditorHint());
     }
 
     private void AddLanding(BridgeJoinery joinery, Vector3 at, Vector3 travel, string id,
@@ -236,7 +340,7 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
 
     public override void _Notification(int what)
     {
-        if (what == NotificationResetPhysicsInterpolation && IsNodeReady())
+        if (what == NotificationResetPhysicsInterpolation && IsNodeReady() && !_streamingAssembly)
             _deckVisuals?.Capture(_bays, reset: true);
     }
 
@@ -295,23 +399,27 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
 
     private void Pose(float delta)
     {
-        int bays = _bays.Length;
-        for (int i = 0; i < _centers.Length; i++)
+        UpdateDeckPath();
+        for (int i = 0; i < _bays.Length; i++)
         {
-            var u = (float)i / bays;
-            var wind = _air.Pose(i);
-            _centers[i] = _rest[i] + _motion.Across * wind.Sway + Vector3.Up * (_motion.HeightOffset(u) + wind.Heave);
-            _rolls[i] = _motion.BankAngle(u, wind.Roll);
-            _banks[i] = _motion.Across.Rotated(_motion.Horizontal, _rolls[i]);
-        }
-        for (int i = 0; i < bays; i++)
-        {
-            if (delta > 0f && (i == 0 || i == bays - 1)) continue;
+            if (delta > 0f && (i == 0 || i == _bays.Length - 1)) continue;
             _bays[i].Transform = BayPose(i);
             _bays[i].AnimateBoards(delta);
         }
         _deckVisuals?.Capture(_bays, reset: delta == 0f);
         _rig.Refit(_centers, _banks, _rolls, delta, delta * EnvironmentRate, _wind, _air);
+    }
+
+    private void UpdateDeckPath()
+    {
+        for (int i = 0; i < _centers.Length; i++)
+        {
+            var u = (float)i / _bays.Length;
+            var wind = _air.Pose(i);
+            _centers[i] = _rest[i] + _motion.Across * wind.Sway + Vector3.Up * (_motion.HeightOffset(u) + wind.Heave);
+            _rolls[i] = _motion.BankAngle(u, wind.Roll);
+            _banks[i] = _motion.Across.Rotated(_motion.Horizontal, _rolls[i]);
+        }
     }
 
     private Transform3D BayPose(int index)

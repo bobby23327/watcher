@@ -1,4 +1,5 @@
 using Godot;
+using System;
 using Watcher.Domain.Bridges;
 using System.Collections.Generic;
 
@@ -44,20 +45,20 @@ internal sealed class BridgeRigVisuals
         _bounds = bounds.Grow(width * 0.5f + windAndRigClearance);
     }
 
-    internal void Build(BridgeCondition condition, ArrayMesh hitch, List<ShoreCord> shore)
+    internal IEnumerable<Action> Build(BridgeCondition condition, ArrayMesh hitch, List<ShoreCord> shore)
     {
         var deck = BindCords(condition);
         BindShoreCords(deck, shore);
         var near = new List<Color>(deck);
         BindTails(near, condition.Breaks.Count, Cord.Fray, FrayStrands);
         var cables = deck.FindAll(binding => (Cord)binding.B == Cord.Carrier);
-        Batch("RigNear", Tube(10, 6), Material(Hemp, "rope_detail", true), near, 0f, NearRange);
-        Batch("RigMiddle", Tube(5, 2), Material(Hemp, "rope_detail", false), deck, NearRange, FarRange);
-        Batch("MainCablesFar", Tube(4, 1), Material(Hemp, "rope_detail", false), cables, FarRange, 0f);
-        Batch("CloveHitches", hitch, Material(Hitch), BindHitches(), 0f, NearRange);
+        yield return () => Batch("RigNear", Tube(10, 6), Material(Hemp, "rope_detail", true), near, 0f, NearRange);
+        yield return () => Batch("RigMiddle", Tube(5, 2), Material(Hemp, "rope_detail", false), deck, NearRange, FarRange);
+        yield return () => Batch("MainCablesFar", Tube(4, 1), Material(Hemp, "rope_detail", false), cables, FarRange, 0f);
+        yield return () => Batch("CloveHitches", hitch, Material(Hitch), BindHitches(), 0f, NearRange);
         var strips = BindRibbons(condition);
-        Batch("CanvasNear", Strip(20), Material(Ribbon, "ribbon_detail", true), strips, 0f, NearRange);
-        Batch("CanvasMiddle", Strip(7), Material(Ribbon, "ribbon_detail", false), strips, NearRange, FarRange);
+        yield return () => Batch("CanvasNear", Strip(20), Material(Ribbon, "ribbon_detail", true), strips, 0f, NearRange);
+        yield return () => Batch("CanvasMiddle", Strip(7), Material(Ribbon, "ribbon_detail", false), strips, NearRange, FarRange);
     }
 
     private void BindShoreCords(List<Color> bindings, List<ShoreCord> shore)

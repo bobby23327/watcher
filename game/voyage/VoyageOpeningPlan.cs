@@ -21,6 +21,8 @@ public partial class VoyageOpeningPlan : Node
     {
         var departure = _departure ?? throw new InvalidOperationException("Prepare the voyage before requesting landing assets.");
         var paths = new Godot.Collections.Dictionary<StringName, string>();
+        if (VoyageSurfacePreparation.Supported)
+            paths.Add(VoyageSurfacePreparation.ResourceKey, VoyageSurfacePreparation.ScenePath);
         if (departure.Route != Main.OpeningRoute.Offshore)
             paths.Add("HomeBerth", departure.Chart.Coasts.Single(coast => coast.Id == departure.Chart.HomeBerth.Id).CollisionAndTerrain);
         if (RequiresOpeningLighthouse(departure.Route))

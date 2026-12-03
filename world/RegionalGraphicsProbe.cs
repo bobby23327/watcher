@@ -23,7 +23,7 @@ internal sealed class RegionalGraphicsProbe
 
     internal SubViewport View { get; }
 
-    internal RegionalGraphicsProbe(Viewport root, RegionalGraphicsSources sources)
+    internal RegionalGraphicsProbe(Viewport root, RegionalGraphicsSources sources, Camera3D observer = null)
     {
         View = new SubViewport
         {
@@ -33,7 +33,7 @@ internal sealed class RegionalGraphicsProbe
             PositionalShadowAtlas16Bits = root.PositionalShadowAtlas16Bits,
             PositionalShadowAtlasSize = sources.SpotShadows || sources.OmniShadows.Count > 0 ? PositionalShadowPixels : 0
         };
-        _camera = CreateCamera(root);
+        _camera = CreateCamera(root, observer ?? root.GetCamera3D());
         View.AddChild(_camera);
         _sun = CreateSun();
         View.AddChild(_sun);
@@ -45,9 +45,8 @@ internal sealed class RegionalGraphicsProbe
         }
     }
 
-    private static Camera3D CreateCamera(Viewport root)
+    private static Camera3D CreateCamera(Viewport root, Camera3D active)
     {
-        var active = root.GetCamera3D();
         var world = root.FindWorld3D();
         var environment = active?.Environment ?? world.Environment ?? world.FallbackEnvironment;
         var attachments = new CompositorEffect
