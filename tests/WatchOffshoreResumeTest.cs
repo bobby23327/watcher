@@ -248,7 +248,8 @@ public partial class WatchOffshoreResumeTest : WatchStartupTest
 
     private async Task CheckMooringRecovery()
     {
-        Game.GetNode<ConfirmationDialog>("%ConfirmRecovery").EmitSignal(AcceptDialog.SignalName.Confirmed);
+        Game.Voyage.RequestBerthFromMenu();
+        Require(Game.Voyage.IsPlacing, "The offshore recovery fixture did not begin placement.");
         var timer = Stopwatch.StartNew();
         while (Game.Voyage.IsPlacing)
         {

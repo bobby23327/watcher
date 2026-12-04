@@ -19,7 +19,7 @@ public partial class Main
     internal DebugLocationRegistry DebugLocations { get; private set; }
     private bool CanUseDebugTools => DebugToolsEnabled && OS.IsDebugBuild();
     private bool CanAdjustWorld => _voyage?.IsPlacing != true;
-    private bool CanOpenDebugTools => CanUseDebugTools && !_confirmRecovery.Visible &&
+    private bool CanOpenDebugTools => CanUseDebugTools && !_presentation.Prompts.Kind.HasValue &&
         _session is Session.Patrol or Session.PauseMenu;
     private bool CanSelectDebugView => CanOpenDebugTools && CanAdjustWorld && !_mouseCaptureSuspended;
     private bool HasDebugControl => _debugPanelOpen || _debugCameraActive || DebugFlightActive;
@@ -425,7 +425,7 @@ public partial class Main
 
     public override void _UnhandledInput(InputEvent input)
     {
-        if (_mouseCaptureSuspended) return;
+        if (_mouseCaptureSuspended || _presentation.Prompts.Kind.HasValue) return;
         bool handled = DebugFlightActive ? Player.HandleDebugFlightInput(input) :
             _debugCameraActive && IsInstanceValid(DebugCamera) && DebugCamera.HandleInput(input);
         if (handled) GetViewport().SetInputAsHandled();

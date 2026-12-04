@@ -23,6 +23,7 @@ internal partial class UiPresentationHub : CanvasLayer
 
     internal Theme InkTheme { get; private set; }
     internal NarrativeOverlay Story => _story;
+    internal LiquidPrompt Prompts { get; private set; }
     internal bool HasBackdrop => _hasBackdrop;
 
     public override void _Ready()
@@ -39,6 +40,8 @@ internal partial class UiPresentationHub : CanvasLayer
         AddChild(_story);
         _story.Bind(SeaInkAssets.Ink, SeaInkAssets.Brass);
         _story.SetPresenting(false);
+        Prompts = new() { Name = "LiquidPrompt" };
+        AddChild(Prompts);
         SetProcess(false);
     }
 
@@ -68,6 +71,7 @@ internal partial class UiPresentationHub : CanvasLayer
         _focusView.SetMotion(preferences.AnimateInterface);
         _backdrop.ApplyAppearance(preferences.AnimateInterface, preferences.InkOpacity);
         _story.ApplyAppearance(preferences);
+        Prompts.Apply(preferences);
         RefreshCenterPoint();
         RefreshFocus();
         SetProcess(_backdrop.Visible && preferences.AnimateInterface);
@@ -163,12 +167,14 @@ internal partial class UiPresentationHub : CanvasLayer
         _gale = gale;
         if (_focusView.Visible) PublishEnvironment();
         _story.ApplyConditions(_wind, _sag);
+        Prompts.SetWeather(_wind, _gale, _sag);
     }
 
     internal void SetVoltageSag(float sag)
     {
         _sag = sag;
         _story.ApplyConditions(_wind, sag);
+        Prompts.SetWeather(_wind, _gale, sag);
         if (!_focusView.Visible) return;
         _focusView.ApplySag(sag);
         PublishEnvironment();

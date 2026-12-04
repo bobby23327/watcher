@@ -27,7 +27,6 @@ public partial class Main : IslandVisit
     public Marker3D Start { get; private set; }
     private CanvasLayer _breakPanel;
     private SettingsPanel _settings;
-    private ConfirmationDialog _confirmRecovery;
     private CoastalSubmersion _submersion;
     private VoyageRuntime _voyage;
     internal VoyageRuntime Voyage => _voyage;
@@ -47,7 +46,6 @@ public partial class Main : IslandVisit
         Start = GetNode<Marker3D>("PlayerStart");
         _breakPanel = GetNode<CanvasLayer>("PatrolBreak");
         _settings = GetNode<SettingsPanel>("SettingsPanel");
-        _confirmRecovery = GetNode<ConfirmationDialog>("%ConfirmRecovery");
         base._Ready();
         var assets = GetNodeOrNull<ResourcePreloader>("OpeningAssets");
         var departure = PrepareDeparture(assets);
@@ -136,24 +134,19 @@ public partial class Main : IslandVisit
 
     private void BindVoyageMenu()
     {
-        _confirmRecovery.ProcessMode = ProcessModeEnum.Always;
         var save = GetNode<Button>("%SaveAndExit");
         var recover = GetNode<Button>("%RecoverVoyage");
         save.Show();
         recover.Show();
         BindVoyageExitMenu(save);
-        recover.Pressed += () => _confirmRecovery.PopupCentered();
-        _confirmRecovery.Confirmed += ReturnToBerth;
-        _confirmRecovery.WindowInput += OnRecoveryWindowInput;
+        recover.Pressed += () => ShowRecoveryPrompt(recover);
     }
 
-    private void OnRecoveryWindowInput(InputEvent input)
+    private void ShowRecoveryPrompt(Button opener)
     {
-        // The embedded window owns the input stream until the confirmation closes.
-        Player.ReceiveInteractionInput(input, acceptsInput: false);
-        if (input is not InputEventJoypadButton || !input.IsActionPressed("ui_cancel")) return;
-        _confirmRecovery.SetInputAsHandled();
-        _confirmRecovery.GetCancelButton().EmitSignal(BaseButton.SignalName.Pressed);
+        _presentation.Prompts.Present(LiquidPromptKind.ReturnToBerth, new(UiText.Label("UI_RECOVERY"),
+            UiText.Label("UI_RECOVERY_EXPLAIN"), new(UiText.Label("UI_CONFIRM_RETURN"), ReturnToBerth),
+            new(UiText.Label("UI_CANCEL"), opener.GrabFocus)), opener);
     }
 
     private void ReturnToBerth()
@@ -300,7 +293,12 @@ public partial class Main : IslandVisit
     {
         if (!IsNodeReady() || !OpeningComplete) return;
         _presentation.ObserveDevice(input);
-        bool available = !VoyageExitOpen && !_confirmRecovery.Visible && !_mouseCaptureSuspended;
+        if (_presentation.Prompts.Kind.HasValue)
+        {
+            RoutePromptInput(input);
+            return;
+        }
+        bool available = !_mouseCaptureSuspended;
         if (available && _session == Session.Settings && _settings.HandleControlInput(input))
         {
             GetViewport().SetInputAsHandled();
@@ -318,6 +316,12 @@ public partial class Main : IslandVisit
         bool interactionHandled = Player.ReceiveInteractionInput(input, patrol && !sessionHandled);
         if (sessionHandled || interactionHandled)
             GetViewport().SetInputAsHandled();
+    }
+
+    private void RoutePromptInput(InputEvent input)
+    {
+        Player.ReceiveInteractionInput(input, acceptsInput: false);
+        if (_presentation.Prompts.HandleInput(input)) GetViewport().SetInputAsHandled();
     }
 
     private bool HandleSessionKey(Key key, InputEventKey keyboard = null)

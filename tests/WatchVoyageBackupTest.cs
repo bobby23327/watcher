@@ -13,6 +13,7 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
     private const double HourTolerance = 0.1;
     private const string MissingBerth = "no_such_berth";
     private const string IncompatibleArchivePattern = ".incompatible-*";
+    private static readonly TimeSpan PauseMenuTimeout = TimeSpan.FromSeconds(8);
     private static readonly Vector3 BlockedLandingOffset = Vector3.Right * 4f;
     private string PrimaryPath => ProjectSettings.GlobalizePath(SavePath);
     private string BackupPath => PrimaryPath + ".bak";
@@ -26,7 +27,7 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
         var args = OS.GetCmdlineUserArgs();
         if (args.Length > 0)
         {
-            await CheckClosing(args);
+            await CheckClosing(ParseClosingCase(args));
             return;
         }
         try
@@ -48,14 +49,16 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
 
     private enum ClosingCase { PendingBerth, FuturePrimary }
 
-    private async Task CheckClosing(string[] args)
-    {
-        var scenario = args switch
+    private static ClosingCase ParseClosingCase(string[] args) =>
+        args switch
         {
             ["--close-pending"] => ClosingCase.PendingBerth,
             ["--close-future"] => ClosingCase.FuturePrimary,
             _ => throw new ArgumentException("Choose --close-pending or --close-future.", nameof(args)),
         };
+
+    private async Task CheckClosing(ClosingCase scenario)
+    {
         try
         {
             WriteClosingFixture(scenario);
@@ -63,15 +66,8 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
             var backup = File.ReadAllBytes(BackupPath);
             await OpenFromStartup();
             await AwaitPlacement();
-            if (scenario == ClosingCase.PendingBerth) StartMenuRecovery();
-            Root.EmitSignal(Window.SignalName.CloseRequested);
-            var dialog = Game.GetNode<ConfirmationDialog>("%VoyageExitBlocked");
-            Require(dialog.Visible, $"Closing {scenario} did not offer explicit choices.");
-            dialog.GetCancelButton().EmitSignal(Button.SignalName.Pressed);
-            Require(!dialog.Visible, $"Cancelling {scenario} did not return to the patrol.");
-            Root.EmitSignal(Window.SignalName.CloseRequested);
-            Require(dialog.Visible, $"Closing {scenario} a second time bypassed the unresolved save.");
-            dialog.FindChild("ExitWithoutSaving", true, false).EmitSignal(Button.SignalName.Pressed);
+            if (scenario == ClosingCase.PendingBerth) await StartMenuRecovery();
+            await ExitWithoutSaving(scenario);
             Require(primary.AsSpan().SequenceEqual(File.ReadAllBytes(PrimaryPath)), $"Closing {scenario} replaced the primary.");
             Require(backup.AsSpan().SequenceEqual(File.ReadAllBytes(BackupPath)), $"Closing {scenario} replaced the backup.");
             GD.Print($"F5 close request preserved both {scenario} voyage files byte for byte.");
@@ -80,6 +76,18 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
         const double ExitTimeoutSeconds = 1d;
         await ToSignal(CreateTimer(ExitTimeoutSeconds), SceneTreeTimer.SignalName.Timeout);
         throw new TimeoutException($"The game ignored the {scenario} window close request.");
+    }
+
+    private async Task ExitWithoutSaving(ClosingCase scenario)
+    {
+        var prompt = LiquidPromptTestInput.Find(Game);
+        Root.EmitSignal(Window.SignalName.CloseRequested);
+        await LiquidPromptTestInput.WaitForReveal(prompt, LiquidPromptKind.VoyageExit);
+        LiquidPromptTestInput.Choose(prompt, LiquidPromptSlot.Cancel);
+        Require(prompt.Kind == null, $"Cancelling {scenario} did not return to the patrol.");
+        Root.EmitSignal(Window.SignalName.CloseRequested);
+        await LiquidPromptTestInput.WaitForReveal(prompt, LiquidPromptKind.VoyageExit);
+        LiquidPromptTestInput.Choose(prompt, LiquidPromptSlot.Alternative);
     }
 
     private void WriteClosingFixture(ClosingCase scenario)
@@ -95,9 +103,16 @@ public partial class WatchVoyageBackupTest : WatchStartupTest
         File.WriteAllText(PrimaryPath, envelope.ToJsonString());
     }
 
-    private void StartMenuRecovery()
+    private async Task StartMenuRecovery()
     {
-        Game.GetNode<ConfirmationDialog>("%ConfirmRecovery").EmitSignal(AcceptDialog.SignalName.Confirmed);
+        LiquidPromptTestInput.Press(Root, Key.Escape);
+        var recovery = Game.GetNode<Button>("%RecoverVoyage");
+        await LiquidPromptTestInput.WaitFor(this, recovery.IsVisibleInTree, PauseMenuTimeout, "The pause menu did not open.");
+        await ToSignal(this, SignalName.ProcessFrame);
+        LiquidPromptTestInput.Click(recovery);
+        var prompt = LiquidPromptTestInput.Find(Game);
+        await LiquidPromptTestInput.WaitForReveal(prompt, LiquidPromptKind.ReturnToBerth);
+        LiquidPromptTestInput.Choose(prompt, LiquidPromptSlot.Confirm);
         Require(Game.Voyage.IsPlacing, "The close fixture did not start menu recovery.");
     }
 

@@ -165,6 +165,7 @@ UI_CAPTION_SUPPLY_CRATE_BROKEN,木箱碎裂,Wooden crate splinters
 UI_SAVE_AND_EXIT,保存并退出,Save and exit
 UI_EXIT_WITHOUT_SAVING,不保存并退出,Exit without saving
 UI_RETRY_VOYAGE_SAVE,重试保存,Retry save
+UI_RETRY_LANDING,重试落位,Retry placement
 UI_VOYAGE_SAVE_WAIT,航程正在等待落位。重试可在落位后保存。,The voyage is waiting for a safe placement. Retry to finish placement before saving.
 UI_VOYAGE_SAVE_WAITING,正在等待航程落位…,Waiting for the voyage to settle…
 UI_VOYAGE_SAVE_FAILED,无法保存航程。原有存档已保留。,The voyage could not be saved. Your existing save is preserved.

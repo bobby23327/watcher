@@ -82,11 +82,9 @@ public partial class WatchVoyageSaveTest : WatchStartupTest
             await FinishBoatTransfer();
             Require(Player.Piloting, "The save-and-exit fixture did not take the helm.");
             boat.SetAnchor(false);
-            using var pause = new InputEventKey { PhysicalKeycode = Key.Escape, Pressed = true };
-            Input.ParseInputEvent(pause);
-            Input.FlushBufferedEvents();
+            LiquidPromptTestInput.Press(Root, Key.Escape);
             await WaitFor(() => Game.GetNode<CanvasLayer>("PatrolBreak").Visible, "The pause menu did not open.");
-            VerifyPauseExitSnapshot();
+            await VerifyPauseExitSnapshot();
             GD.Print("Pause Save and exit captured the actual free helm and carried all cards into the snapshot.");
         }
         finally
@@ -97,7 +95,7 @@ public partial class WatchVoyageSaveTest : WatchStartupTest
         await WaitFor(() => false, "Save and exit did not close the game.");
     }
 
-    private void VerifyPauseExitSnapshot()
+    private async Task VerifyPauseExitSnapshot()
     {
         var current = Game.Voyage.GlobalPlayerPosition;
         Require(Game.Voyage.SaveNow(), "Unable to write the initial exit fixture.");
@@ -105,9 +103,11 @@ public partial class WatchVoyageSaveTest : WatchStartupTest
         var save = Game.GetNode<Button>("%SaveAndExit");
         using (new FileStream(PrimaryPath, FileMode.Open, FileAccess.Read, FileShare.None))
             save.EmitSignal(Button.SignalName.Pressed);
-        var dialog = Game.GetNode<ConfirmationDialog>("%VoyageExitBlocked");
-        Require(dialog.Visible && File.ReadAllText(PrimaryPath) == before, "A failed pause save bypassed the exit choices.");
-        dialog.GetOkButton().EmitSignal(Button.SignalName.Pressed);
+        var prompt = LiquidPromptTestInput.Find(Game);
+        Require(prompt.Kind == LiquidPromptKind.VoyageExit && File.ReadAllText(PrimaryPath) == before,
+            "A failed pause save bypassed the exit choices.");
+        await LiquidPromptTestInput.WaitForReveal(prompt, LiquidPromptKind.VoyageExit);
+        LiquidPromptTestInput.Choose(prompt, LiquidPromptSlot.Confirm);
         var loaded = Storage.Load().Snapshot;
         Require(loaded.Player.Driving && loaded.Boat.Mooring == VoyageSaveMooring.Free &&
             loaded.Player.Position == new VoyageSavePosition(current.X, current.Y, current.Z) &&

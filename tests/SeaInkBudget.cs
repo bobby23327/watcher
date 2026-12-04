@@ -11,6 +11,7 @@ using Watcher.Domain.Investigation;
 public partial class SeaInkBudget : AsyncSceneTest
 {
     private const double FocusCaptionBudgetMs = 0.06, DiscoveryBudgetMs = 0.08, MenuBudgetMs = 0.35;
+    private const double LiquidPromptBudgetMs = 0.25;
     private const int PairCount = 4, FramesPerBlock = 72, WarmupFrames = 48, CaptureTimeoutFrames = 120;
     private static readonly TimeSpan SettleTime = TimeSpan.FromSeconds(0.45);
     private static readonly Vector2I RasterSize = new(1920, 1080);
@@ -20,7 +21,7 @@ public partial class SeaInkBudget : AsyncSceneTest
         + "海上风势正在转强，请保持守听并等待下一次通联。";
     private const string Note = "已确认第七海事岸台呼号。";
 
-    private enum Mode { Idle, FocusCaption, Discovery, Pause, Settings, Logbook }
+    private enum Mode { Idle, FocusCaption, Discovery, Pause, Settings, SettingsPrompt, Logbook }
     private readonly record struct Scenario(string Name, Mode Mode, double BudgetMs, SettingsPanel.Page Page = default);
     private readonly record struct Quantiles(double P50, double P95, double P99)
     {
@@ -181,11 +182,19 @@ public partial class SeaInkBudget : AsyncSceneTest
 
     private static IEnumerable<Scenario> Scenarios()
     {
+        var prompt = new Scenario("settings-controls+liquid-prompt", Mode.SettingsPrompt,
+            LiquidPromptBudgetMs, SettingsPanel.Page.Controls);
+        if (OS.GetCmdlineUserArgs().Contains("--liquid-prompt-only"))
+        {
+            yield return prompt;
+            yield break;
+        }
         yield return new("focus+caption", Mode.FocusCaption, FocusCaptionBudgetMs);
         yield return new("discovery-rim+note", Mode.Discovery, DiscoveryBudgetMs);
         yield return new("pause", Mode.Pause, MenuBudgetMs);
         foreach (var page in Enum.GetValues<SettingsPanel.Page>())
             yield return new($"settings-{page}", Mode.Settings, MenuBudgetMs, page);
+        yield return prompt;
         yield return new("logbook-detail", Mode.Logbook, MenuBudgetMs);
     }
 
@@ -193,12 +202,14 @@ public partial class SeaInkBudget : AsyncSceneTest
     {
         var baseline = new Block[PairCount];
         var active = new Block[PairCount];
+        var comparison = scenario.Mode == Mode.SettingsPrompt
+            ? new Scenario("settings-controls", Mode.Settings, MenuBudgetMs, scenario.Page) : default;
         await Warmup(scenario, frozen);
         for (int pair = 0; pair < PairCount; pair++)
         {
             bool activeFirst = pair % 2 == 1;
-            var first = await Measure(activeFirst ? scenario : default, frozen);
-            var second = await Measure(activeFirst ? default : scenario, frozen);
+            var first = await Measure(activeFirst ? scenario : comparison, frozen);
+            var second = await Measure(activeFirst ? comparison : scenario, frozen);
             baseline[pair] = activeFirst ? second : first;
             active[pair] = activeFirst ? first : second;
         }
@@ -221,15 +232,7 @@ public partial class SeaInkBudget : AsyncSceneTest
 
     private void Present(Scenario scenario, PauseFrame frozen)
     {
-        _discovery?.Free();
-        _discovery = null;
-        _presentation.SetPresenting(false);
-        _presentation.Story.ClearCaption();
-        _presentation.ClearBackdrop();
-        _presentation.SetReading(false);
-        _pause.Hide();
-        _settings.Hide();
-        _logbook.Hide();
+        ClearPresentation();
         switch (scenario.Mode)
         {
             case Mode.Idle: break;
@@ -246,6 +249,7 @@ public partial class SeaInkBudget : AsyncSceneTest
                 _pause.GetNode<Button>("Menu/Actions/Resume").GrabFocus();
                 break;
             case Mode.Settings: ShowSettings(scenario.Page, frozen); break;
+            case Mode.SettingsPrompt: ShowSettingsPrompt(scenario.Page, frozen); break;
             case Mode.Logbook:
                 _presentation.SetReading(true);
                 _presentation.ShowBackdrop(frozen);
@@ -253,6 +257,20 @@ public partial class SeaInkBudget : AsyncSceneTest
                 break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
         }
+    }
+
+    private void ClearPresentation()
+    {
+        _discovery?.Free();
+        _discovery = null;
+        _presentation.SetPresenting(false);
+        _presentation.Story.ClearCaption();
+        _presentation.ClearBackdrop();
+        _presentation.SetReading(false);
+        _presentation.Prompts.Dismiss();
+        _pause.Hide();
+        _settings.Hide();
+        _logbook.Hide();
     }
 
     private void ShowCaption()
@@ -268,6 +286,14 @@ public partial class SeaInkBudget : AsyncSceneTest
         _settings.SelectPage(page);
         _settings.Show();
         _settings.GetNode<HBoxContainer>("%Tabs").GetChild<Button>((int)page).GrabFocus();
+    }
+
+    private void ShowSettingsPrompt(SettingsPanel.Page page, PauseFrame frozen)
+    {
+        ShowSettings(page, frozen);
+        _presentation.Prompts.Present(LiquidPromptKind.SettingsBack, new("保存设置？",
+            "你有尚未保存的设置。", new("保存", _settings.Hide), new("继续编辑", _settings.Show),
+            new("放弃", _settings.Hide), LiquidPromptSlot.Cancel));
     }
 
     private void VerifyVisible(Scenario scenario)
@@ -293,14 +319,22 @@ public partial class SeaInkBudget : AsyncSceneTest
                 Require(_presentation.HasBackdrop && _pause.Visible, "The pause layer must show the frozen HDR backdrop.");
                 break;
             case Mode.Settings:
-                Require(_presentation.HasBackdrop && _settings.GetPage<Control>(scenario.Page).IsVisibleInTree(),
-                    "The settings page must show over the frozen HDR backdrop.");
-                break;
+            case Mode.SettingsPrompt: VerifySettings(scenario); break;
             case Mode.Logbook:
                 Require(_presentation.HasBackdrop && _logbook.FindChild("Illustration", owned: false) is TextureRect
                      illustration && illustration.IsVisibleInTree(), "The event article and its illustration must be visible.");
                 break;
         }
+    }
+
+    private void VerifySettings(Scenario scenario)
+    {
+        Require(_presentation.HasBackdrop && _settings.GetPage<Control>(scenario.Page).IsVisibleInTree(),
+            "The settings page must show over the frozen HDR backdrop.");
+        if (scenario.Mode != Mode.SettingsPrompt) return;
+        Require(_presentation.Prompts.Phase == LiquidRevealPhase.Open &&
+            _presentation.Prompts.ButtonFor(LiquidPromptSlot.Alternative).IsVisibleInTree(),
+            "The three-choice liquid prompt must complete its reveal before sampling.");
     }
 
     private async Task<Block> Sample(Scenario scenario)
@@ -334,7 +368,7 @@ public partial class SeaInkBudget : AsyncSceneTest
             $"Godot {Engine.GetVersionInfo()["string"]}, engine {engine}, managed {managed}, template={OS.HasFeature("template")}.");
         string warmup = FormattableString.Invariant($"{WarmupFrames} frames and {SettleTime.TotalSeconds:F2}s minimum settle");
         GD.Print($"{PairCount} alternating A/B pairs, {FramesPerBlock} samples per block, {warmup}, " +
-            $"vsync {DisplayServer.WindowGetVsyncMode(Root.GetWindowId())}. A is empty Canvas (draws=0, processing=0).");
+            $"vsync {DisplayServer.WindowGetVsyncMode(Root.GetWindowId())}. A is empty Canvas or the matching page without a prompt.");
     }
 
     private static bool Report(Scenario scenario, Block[] baseline, Block[] active)
@@ -349,7 +383,8 @@ public partial class SeaInkBudget : AsyncSceneTest
         string budget = FormattableString.Invariant($"paired P95 delta={delta:F4}, budget={scenario.BudgetMs:F2}");
         string wall = FormattableString.Invariant($"sample wall seconds A={baseline.Sum(b => b.WallSeconds):F2} B={active.Sum(b => b.WallSeconds):F2}");
         GD.Print($"{(passed ? "PASS" : "FAIL")} {scenario.Name} GPU ms (P50/P95/P99) A={off} B={on}, {budget}, pairs=[{pairs}], " +
-            $"Canvas draws A=0 B={active.Min(b => b.MinDraws)}–{active.Max(b => b.MaxDraws)}, " +
+            $"Canvas draws A={baseline.Min(b => b.MinDraws)}–{baseline.Max(b => b.MaxDraws)} " +
+            $"B={active.Min(b => b.MinDraws)}–{active.Max(b => b.MaxDraws)}, " +
             $"{wall}.");
         return passed;
     }

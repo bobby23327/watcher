@@ -103,21 +103,6 @@ unique_name_in_owner = true
 visible = false
 mouse_filter = 2
 
-[node name="ConfirmRecovery" type="ConfirmationDialog" parent="."]
-unique_name_in_owner = true
-title = "返回 WATCH 起点"
-ok_button_text = "返回"
-dialog_text = "将你和工作艇送回 WATCH 内港。工作艇会在水中下锚。"
-cancel_button_text = "取消"
-
-[node name="VoyageExitBlocked" type="ConfirmationDialog" parent="."]
-unique_name_in_owner = true
-process_mode = 3
-initial_position = 1
-visible = false
-dialog_hide_on_ok = false
-dialog_autowrap = true
-
 [node name="SettingsPanel" parent="." node_paths=PackedStringArray("Shore", "Station") instance=ExtResource("settings")]
 Shore = NodePath("../WatchStation/Weather/Sea/Surf")
 Station = NodePath("../WatchStation")

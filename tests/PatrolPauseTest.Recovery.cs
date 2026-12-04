@@ -116,18 +116,17 @@ public partial class PatrolPauseTest
     private async Task CheckRecoveryConfirmationCancel()
     {
         var frozen = ReadSample();
-        ConfirmationDialog dialog;
+        LiquidPrompt prompt;
         SetInputKey(Key.E, true);
         try
         {
-            dialog = await OpenRecoveryConfirmation();
-            await ToSignal(this, SignalName.ProcessFrame);
+            prompt = await OpenRecoveryConfirmation();
         }
         finally { SetInputKey(Key.E, false); }
         Require(Paused && MenuVisible, "Opening the recovery confirmation resumed the world.");
         PressJoypad(JoyButton.B);
-        await WaitFor(() => !dialog.Visible, "Gamepad B did not close the recovery confirmation.");
-        Require(MenuVisible && !Voyage.IsPlacing, "Cancelling the confirmation left the pause menu.");
+        Require(prompt.Kind == null && MenuVisible && !Voyage.IsPlacing && FindButton("%RecoverVoyage").HasFocus(),
+            "Gamepad B did not return focus to the pause menu's safe berth entry.");
         await CheckFrozen(frozen, "Cancelled recovery confirmation");
         await CheckHelmInteractionAfterDialog();
     }
@@ -269,27 +268,26 @@ public partial class PatrolPauseTest
         return scene;
     }
 
-    private async Task<ConfirmationDialog> OpenRecoveryConfirmation()
+    private async Task<LiquidPrompt> OpenRecoveryConfirmation()
     {
         await WaitForPauseMenu();
         await Click(FindButton("%RecoverVoyage"));
-        var dialog = _game.GetNode<ConfirmationDialog>("%ConfirmRecovery");
-        Require(dialog.Visible, "The return-to-berth button did not open its confirmation.");
-        return dialog;
+        var prompt = LiquidPromptTestInput.Find(_game);
+        await LiquidPromptTestInput.WaitForReveal(prompt, LiquidPromptKind.ReturnToBerth);
+        return prompt;
     }
 
     private async Task BeginRecovery()
     {
-        var dialog = await OpenRecoveryConfirmation();
-        await ConfirmRecovery(dialog.GetOkButton());
+        var prompt = await OpenRecoveryConfirmation();
+        ConfirmRecovery(prompt.ButtonFor(LiquidPromptSlot.Confirm));
         Require(!MenuVisible && Voyage.IsPlacing,
-            $"Confirming did not hand over to streaming. Dialog {dialog.Visible}, menu {MenuVisible}, paused {Paused}, placing {Voyage.IsPlacing}.");
-        await WaitFor(() => !dialog.Visible && (!Paused || MenuVisible), "Live streaming did not start after confirmation.");
+            $"Confirming did not hand over to streaming. Prompt {prompt.Kind}, menu {MenuVisible}, paused {Paused}, placing {Voyage.IsPlacing}.");
+        await WaitFor(() => prompt.Kind == null && (!Paused || MenuVisible), "Live streaming did not start after confirmation.");
     }
 
-    private async Task ConfirmRecovery(Button button)
+    private static void ConfirmRecovery(Button button)
     {
-        await ToSignal(this, SignalName.ProcessFrame);
         Require(button.IsVisibleInTree() && !button.Disabled && button.HasFocus(),
             $"The recovery dialog did not focus '{button.Text}' for confirmation.");
         PressJoypad(JoyButton.A);
