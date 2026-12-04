@@ -128,7 +128,7 @@ public partial class VoyageStreaming
             float farError = inView ? view.ErrorPixels(bounds, profile.FarErrorMeters) : 0f;
             float middleError = inView ? view.ErrorPixels(bounds, profile.MiddleErrorMeters) : 0f;
             Hlod.Select(farError, middleError, nearRequired, available.Near);
-            if ((Hlod.NeedsPublication(available, seconds) || NeedsNearReveal(IsHome)) && !owner.TryClaimFrame()) return false;
+            if ((Hlod.NeedsPublication(available, seconds) || NeedsNearReveal(ShowsNear)) && !owner.TryClaimFrame()) return false;
             Hlod.Step(available, seconds);
             ApplyHlodVisibility();
             return true;
@@ -143,17 +143,16 @@ public partial class VoyageStreaming
         private IslandHlodAvailability AvailableTiers()
         {
             bool far = Proxy.Available;
-            bool near = IsHome || (IsReady && (Terrain.WantsEntry || !far));
+            bool near = IsHome ? (!ShowsProxy || !far || Terrain.Available) : IsReady && (Terrain.WantsEntry || !far);
             return new(near, Middle.Available && far, far);
         }
 
         private void ApplyHlodVisibility()
         {
             bool blend = Hlod.IsTransitioning;
-            bool near = Hlod.Displayed == IslandVisualTier.Near;
             bool far = Hlod.Displayed == IslandVisualTier.Far;
             bool middle = Hlod.Displayed == IslandVisualTier.Mid;
-            SetNearVisibility(IsHome || near);
+            SetNearVisibility(ShowsNear);
             SetFarVisible(blend || far || middle);
             Middle.Show = blend || middle;
             Middle.ApplyVisibility();
@@ -161,5 +160,7 @@ public partial class VoyageStreaming
                 _probeVisible && (blend || far || middle), Hlod.MidCoverage);
             Middle.HlodProxy?.Present(_probeVisible && !blend && middle, _probeVisible && blend, false, Hlod.MidCoverage);
         }
+
+        private bool ShowsNear => Hlod.Displayed == IslandVisualTier.Near || (IsHome && !ShowsProxy);
     }
 }

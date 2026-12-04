@@ -53,6 +53,14 @@ public partial class VoyageBakedSections : Node3D
         return true;
     }
 
+    internal bool RetireNext()
+    {
+        if (_next == 0) return true;
+        // Baked sections are appended after the authored children such as the occluder.
+        GetChild<MeshInstance3D>(GetChildCount() - 1).Free();
+        return --_next == 0;
+    }
+
     private Material LocalMaterial(Material source)
     {
         if (!source.ResourceLocalToScene) return source;

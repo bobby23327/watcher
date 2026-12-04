@@ -53,7 +53,7 @@ public partial class LegacyWatchCoast : Node3D, IVoyageBatchedScene
     VoyageSceneAssembly IVoyageBatchedScene.BeginAssembly()
     {
         _assembling = true;
-        return new(this, InstallBranches, InitializeMaterials, BakedSectionGroups, PrepareBranch);
+        return new(this, InstallBranches, InitializeMaterials, BakedSectionGroups, PrepareBranch, retireInBatches: true);
     }
 
     private static IEnumerable<Action> PrepareBranch(Node branch)

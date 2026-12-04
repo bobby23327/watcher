@@ -16,13 +16,17 @@ internal sealed class VoyageSceneAssembly
     private IEnumerator<Action> _branchSteps;
     private int _attached;
     private int _sectionGroup;
+    private int _retiredSectionGroup;
+    private int _retiredBranches;
+    internal bool RetireInBatches { get; }
 
     public VoyageSceneAssembly(Node3D scene, NodePath[] paths, Action complete, NodePath[] sections = null,
-        Func<Node, IEnumerable<Action>> prepareBranch = null)
+        Func<Node, IEnumerable<Action>> prepareBranch = null, bool retireInBatches = false)
     {
         if (scene.IsInsideTree() || paths.Length == 0)
             throw new InvalidOperationException("A voyage assembly needs detached scene branches.");
         _complete = complete;
+        RetireInBatches = retireInBatches;
         _branches = ResolveBranches(scene, paths, prepareBranch);
         _sections = ResolveSections(scene, sections ?? []);
         foreach (var section in _sections) section.Prepare();
@@ -54,6 +58,19 @@ internal sealed class VoyageSceneAssembly
         _branchSteps?.Dispose();
         _branchSteps = null;
         for (; _attached < _branches.Length; _attached++) _branches[_attached].Root.Free();
+    }
+
+    internal bool RetireNext()
+    {
+        if (_retiredSectionGroup < _sections.Length)
+        {
+            if (_sections[_retiredSectionGroup].RetireNext()) _retiredSectionGroup++;
+            return false;
+        }
+        if (_retiredBranches == _attached) return true;
+        _branches[_attached - 1 - _retiredBranches].Root.Free();
+        _retiredBranches++;
+        return false;
     }
 
     private bool AdvanceBranch()

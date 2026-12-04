@@ -231,6 +231,14 @@ function Get-LocalGodotLaunch([string] $ProjectRoot, [string[]] $GodotArguments)
     $localInstall = Join-Path $localCache $packageName
     $engineCache = Get-GodotEngineCache $localCache
     $install = Join-Path $engineCache $packageName
+    $nativeEditorPath = Join-Path $ProjectRoot '.godot/native-startup/editor-package.txt'
+    if (!$env:WATCHER_GODOT_DIRECTORY -and !$env:WATCHER_GODOT_ENGINE_CACHE -and
+        (Test-Path -LiteralPath $nativeEditorPath -PathType Leaf)) {
+        $install = (Get-Content -Encoding UTF8 -LiteralPath $nativeEditorPath -Raw).Trim()
+        if ((Split-Path -Leaf $install) -ne $packageName -or !(Test-Path -LiteralPath (Join-Path $install '.installed'))) {
+            throw [IO.FileNotFoundException]::new("The registered Watcher Godot editor does not match '$packageName': '$install'.")
+        }
+    }
     $profile = Get-GodotProfileDirectory $localInstall $install
     Initialize-LocalGodot $install $packageName $profile "$sdkVersion.stable.mono" $exportTemplate
     return @{

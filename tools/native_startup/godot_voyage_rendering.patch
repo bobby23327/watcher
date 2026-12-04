@@ -1,0 +1,275 @@
+diff --git a/core/object/worker_thread_pool.h b/core/object/worker_thread_pool.h
+--- a/core/object/worker_thread_pool.h
++++ b/core/object/worker_thread_pool.h
+@@ -279 +279 @@
+-	static WorkerThreadPool *get_named_pool(const StringName &p_name);
++	static WorkerThreadPool *get_named_pool(const StringName &p_name, int p_thread_count = -1);
+diff --git a/core/object/worker_thread_pool.cpp b/core/object/worker_thread_pool.cpp
+--- a/core/object/worker_thread_pool.cpp
++++ b/core/object/worker_thread_pool.cpp
+@@ -42 +42,2 @@
+-HashMap<StringName, WorkerThreadPool *> WorkerThreadPool::named_pools;
++HashMap<StringName, WorkerThreadPool *> WorkerThreadPool::named_pools;
++static Mutex named_pools_mutex;
+@@ -839 +840,15 @@
+-void WorkerThreadPool::exit_languages_threads() {
++void WorkerThreadPool::exit_languages_threads() {
++	if (this == singleton) {
++		LocalVector<WorkerThreadPool *> pools;
++		{
++			MutexLock lock(named_pools_mutex);
++			for (const KeyValue<StringName, WorkerThreadPool *> &entry : named_pools) {
++				pools.push_back(entry.value);
++			}
++		}
++		// Named workers also enter the scripting languages while running tasks.
++		for (WorkerThreadPool *pool : pools) {
++			pool->exit_languages_threads();
++		}
++	}
++
+@@ -902 +917,2 @@
+-WorkerThreadPool *WorkerThreadPool::get_named_pool(const StringName &p_name) {
++WorkerThreadPool *WorkerThreadPool::get_named_pool(const StringName &p_name, int p_thread_count) {
++	MutexLock lock(named_pools_mutex);
+@@ -908 +924 @@
+-		pool->init();
++		pool->init(p_thread_count);
+diff --git a/servers/rendering/renderer_rd/pipeline_compilation_pool_rd.h b/servers/rendering/renderer_rd/pipeline_compilation_pool_rd.h
+new file mode 100644
+--- /dev/null
++++ b/servers/rendering/renderer_rd/pipeline_compilation_pool_rd.h
+@@ -0,0 +1,15 @@
++#pragma once
++
++#include "core/object/worker_thread_pool.h"
++#include "core/os/os.h"
++
++inline WorkerThreadPool *get_render_pipeline_compilation_pool() {
++#ifdef D3D12_ENABLED
++	// Driver calls can take seconds. Frame-critical groups must have their own workers.
++	if (OS::get_singleton()->get_current_rendering_driver_name() == "d3d12") {
++		static WorkerThreadPool *pool = WorkerThreadPool::get_named_pool(SNAME("D3D12PipelineCompilation"), 2);
++		return pool;
++	}
++#endif
++	return WorkerThreadPool::get_singleton();
++}
+diff --git a/servers/rendering/renderer_rd/pipeline_deferred_rd.h b/servers/rendering/renderer_rd/pipeline_deferred_rd.h
+--- a/servers/rendering/renderer_rd/pipeline_deferred_rd.h
++++ b/servers/rendering/renderer_rd/pipeline_deferred_rd.h
+@@ -33 +33,2 @@
+-#include "servers/rendering/rendering_device.h"
++#include "servers/rendering/rendering_device.h"
++#include "servers/rendering/renderer_rd/pipeline_compilation_pool_rd.h"
+@@ -69 +70 @@
+-		task = WorkerThreadPool::get_singleton()->add_template_task(this, &PipelineDeferredRD::_create, c, true, "PipelineCompilation");
++		task = get_render_pipeline_compilation_pool()->add_template_task(this, &PipelineDeferredRD::_create, c, true, "PipelineCompilation");
+@@ -74 +75 @@
+-			WorkerThreadPool::get_singleton()->wait_for_task_completion(task);
++			get_render_pipeline_compilation_pool()->wait_for_task_completion(task);
+diff --git a/servers/rendering/renderer_rd/pipeline_hash_map_rd.h b/servers/rendering/renderer_rd/pipeline_hash_map_rd.h
+--- a/servers/rendering/renderer_rd/pipeline_hash_map_rd.h
++++ b/servers/rendering/renderer_rd/pipeline_hash_map_rd.h
+@@ -33 +33,2 @@
+-#include "core/object/worker_thread_pool.h"
++#include "core/object/worker_thread_pool.h"
++#include "servers/rendering/renderer_rd/pipeline_compilation_pool_rd.h"
+@@ -98 +99 @@
+-			WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id);
++			get_render_pipeline_compilation_pool()->wait_for_task_completion(task_id);
+@@ -151 +152 @@
+-		WorkerThreadPool::TaskID task_id = WorkerThreadPool::get_singleton()->add_template_task(creation_object, creation_function, p_key, p_high_priority, "PipelineCompilation");
++		WorkerThreadPool::TaskID task_id = get_render_pipeline_compilation_pool()->add_template_task(creation_object, creation_function, p_key, p_high_priority, "PipelineCompilation");
+@@ -174 +175 @@
+-			WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id_to_wait);
++			get_render_pipeline_compilation_pool()->wait_for_task_completion(task_id_to_wait);
+@@ -212 +213,11 @@
+-
++
++	bool has_pending_compilation() {
++		MutexLock lock(local_mutex);
++		for (const KeyValue<uint32_t, WorkerThreadPool::TaskID> &entry : compilation_tasks) {
++			if (!get_render_pipeline_compilation_pool()->is_task_completed(entry.value)) {
++				return true;
++			}
++		}
++		return false;
++	}
++
+diff --git a/servers/rendering/renderer_rd/storage_rd/material_storage.h b/servers/rendering/renderer_rd/storage_rd/material_storage.h
+--- a/servers/rendering/renderer_rd/storage_rd/material_storage.h
++++ b/servers/rendering/renderer_rd/storage_rd/material_storage.h
+@@ -86 +86,2 @@
+-
++
++		virtual bool defer_destruction() { return false; }
+diff --git a/servers/rendering/renderer_rd/storage_rd/material_storage.cpp b/servers/rendering/renderer_rd/storage_rd/material_storage.cpp
+--- a/servers/rendering/renderer_rd/storage_rd/material_storage.cpp
++++ b/servers/rendering/renderer_rd/storage_rd/material_storage.cpp
+@@ -2191,2 +2191,2 @@
+-		//clear data if exists
+-		if (shader->data) {
++		// A renderer can still have background jobs using this data.
++		if (shader->data && !shader->data->defer_destruction()) {
+diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h
+--- a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h
++++ b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h
+@@ -318 +318,2 @@
+-		ShaderData();
++		ShaderData();
++		bool defer_destruction() override;
+@@ -322 +323,2 @@
+-	SelfList<ShaderData>::List shader_list;
++	SelfList<ShaderData>::List shader_list;
++	LocalVector<ShaderData *> retired_shaders;
+@@ -380 +382,2 @@
+-
++
++	void free_retired_shaders(bool p_wait = false);
+diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
+--- a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
+@@ -569 +569,13 @@
+-
++
++bool SceneShaderForwardClustered::ShaderData::defer_destruction() {
++#ifdef D3D12_ENABLED
++	if (OS::get_singleton()->get_current_rendering_driver_name() == "d3d12" && pipeline_hash_map.has_pending_compilation()) {
++		MutexLock lock(SceneShaderForwardClustered::singleton_mutex);
++		shader_list_element.remove_from_list();
++		SceneShaderForwardClustered::singleton->retired_shaders.push_back(this);
++		return true;
++	}
++#endif
++	return false;
++}
++
+@@ -636 +648,22 @@
+-	material_storage->material_free(debug_shadow_splits_material);
++	material_storage->material_free(debug_shadow_splits_material);
++	free_retired_shaders(true);
++}
++
++void SceneShaderForwardClustered::free_retired_shaders(bool p_wait) {
++	LocalVector<ShaderData *> retired;
++	{
++		MutexLock lock(singleton_mutex);
++		if (retired_shaders.is_empty()) {
++			return;
++		}
++		retired = std::move(retired_shaders);
++	}
++
++	for (ShaderData *data : retired) {
++		if (p_wait || !data->pipeline_hash_map.has_pending_compilation()) {
++			memdelete(data);
++		} else {
++			MutexLock lock(singleton_mutex);
++			retired_shaders.push_back(data);
++		}
++	}
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+@@ -296 +296,2 @@
+-void RenderForwardClustered::update() {
++void RenderForwardClustered::update() {
++	scene_shader.free_retired_shaders();
+diff --git a/modules/mono/managed_callable.cpp b/modules/mono/managed_callable.cpp
+--- a/modules/mono/managed_callable.cpp
++++ b/modules/mono/managed_callable.cpp
+@@ -82,4 +82 @@
+-	if (object_id != ObjectID()) {
+-		return object_id;
+-	}
+-	return CSharpLanguage::get_singleton()->get_managed_callable_middleman()->get_instance_id();
++	return object_id;
+@@ -114 +111,5 @@
+-		delegate_handle(p_delegate_handle), trampoline(p_trampoline), object_id(p_object_id) {
++		delegate_handle(p_delegate_handle), trampoline(p_trampoline), object_id(p_object_id) {
++	// Signals can still query the target ID after C# finalizes the middleman.
++	if (object_id == ObjectID()) {
++		object_id = CSharpLanguage::get_singleton()->get_managed_callable_middleman()->get_instance_id();
++	}
+diff --git a/modules/raycast/raycast_occlusion_cull.h b/modules/raycast/raycast_occlusion_cull.h
+--- a/modules/raycast/raycast_occlusion_cull.h
++++ b/modules/raycast/raycast_occlusion_cull.h
+@@ -71 +71,2 @@
+-		RID scenario_rid;
++		RID scenario_rid;
++		bool ready_for_cull = false;
+@@ -129,2 +130,5 @@
+-		Thread *commit_thread = nullptr;
+-		bool commit_done = true;
++		struct SceneCommit {
++			Thread thread;
++			SafeFlag done;
++		};
++		SceneCommit *commit = nullptr;
+diff --git a/modules/raycast/raycast_occlusion_cull.cpp b/modules/raycast/raycast_occlusion_cull.cpp
+--- a/modules/raycast/raycast_occlusion_cull.cpp
++++ b/modules/raycast/raycast_occlusion_cull.cpp
+@@ -45 +45,2 @@
+-void RaycastOcclusionCull::RaycastHZBuffer::clear() {
++void RaycastOcclusionCull::RaycastHZBuffer::clear() {
++	ready_for_cull = false;
+@@ -382,6 +383,6 @@
+-	if (commit_thread) {
+-		if (commit_thread->is_started()) {
+-			commit_thread->wait_to_finish();
+-		}
+-		memdelete(commit_thread);
+-		commit_thread = nullptr;
++	if (commit) {
++		if (commit->thread.is_started()) {
++			commit->thread.wait_to_finish();
++		}
++		memdelete(commit);
++		commit = nullptr;
+@@ -402 +403 @@
+-	scenario->commit_done = true;
++	scenario->commit->done.set();
+@@ -408,7 +409,7 @@
+-	if (commit_thread == nullptr) {
+-		commit_thread = memnew(Thread);
+-	}
+-
+-	if (commit_thread->is_started()) {
+-		if (commit_done) {
+-			commit_thread->wait_to_finish();
++	if (commit == nullptr) {
++		commit = memnew(SceneCommit);
++	}
++
++	if (commit->thread.is_started()) {
++		if (commit->done.is_set()) {
++			commit->thread.wait_to_finish();
+@@ -476,2 +477,2 @@
+-	commit_done = false;
+-	commit_thread->start(&Scenario::_commit_scene, this);
++	commit->done.clear();
++	commit->thread.start(&Scenario::_commit_scene, this);
+@@ -522 +523,2 @@
+-	ERR_FAIL_COND(p_scenario.is_valid() && !scenarios.has(p_scenario));
++	ERR_FAIL_COND(p_scenario.is_valid() && !scenarios.has(p_scenario));
++	buffers[p_buffer].ready_for_cull = false;
+@@ -601 +603,2 @@
+-	RaycastHZBuffer &buffer = buffers[p_buffer];
++	RaycastHZBuffer &buffer = buffers[p_buffer];
++	buffer.ready_for_cull = false;
+@@ -608 +611,5 @@
+-	scenario.update();
++	scenario.update();
++	// The current scene can refer to geometry in the old world frame.
++	if (scenario.commit->thread.is_started() || scenario.ebr_scene[scenario.current_scene_idx] == nullptr) {
++		return;
++	}
+@@ -619 +626,2 @@
+-	buffer.update_mips();
++	buffer.update_mips();
++	buffer.ready_for_cull = true;
+@@ -626 +634,2 @@
+-	return &buffers[p_buffer];
++	RaycastHZBuffer &buffer = buffers[p_buffer];
++	return buffer.ready_for_cull ? &buffer : nullptr;

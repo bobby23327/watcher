@@ -5,7 +5,9 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Raw')] [string] $ShaderCacheDirectory,
     [Parameter(Mandatory, ParameterSetName = 'Verified')] [string[]] $CaptureManifest,
     [Parameter(Mandatory, ParameterSetName = 'Verified')] [string] $BaselineReleaseDirectory,
-    [Parameter(Mandatory)] [string] $OutputDirectory
+    [Parameter(Mandatory, ParameterSetName = 'Editor')] [string] $EditorProjectDirectory,
+    [Parameter(Mandatory, ParameterSetName = 'Raw')]
+    [Parameter(Mandatory, ParameterSetName = 'Verified')] [string] $OutputDirectory
 )
 
 Set-StrictMode -Version Latest
@@ -345,8 +347,58 @@ function Publish-OpeningBundle([string] $Build, [string] $Target, [hashtable] $P
     }
 }
 
-$verified = $PSCmdlet.ParameterSetName -eq 'Verified'
+function Install-OpeningEditorContainer([string] $Path, [byte[]] $PackedBytes) {
+    [byte[]] $bytes = $PackedBytes
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        $existing = [IO.File]::ReadAllBytes($Path)
+        $existingHash = Get-OpeningByteHash $existing
+        if ($existingHash -ceq (Get-OpeningByteHash $PackedBytes)) { return $false }
+        $layout = Read-OpeningVariantLayout $existing $Path
+        $variants = [object[]]::new($layout.Count)
+        Merge-OpeningVariants $variants $layout $existing $Path $false
+        Merge-OpeningVariants $variants (Read-OpeningVariantLayout $PackedBytes $Path) $PackedBytes $Path $false
+        $bytes = Build-OpeningContainer $variants
+        if ($existingHash -ceq (Get-OpeningByteHash $bytes)) { return $false }
+    }
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path))
+    $temporary = "$Path.$([Guid]::NewGuid()).tmp"
+    try {
+        [IO.File]::WriteAllBytes($temporary, $bytes)
+        [IO.File]::Move($temporary, $Path, $true)
+    } finally {
+        if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
+    }
+    return $true
+}
+
+function Install-OpeningEditorCache([string] $Build, [string] $Project) {
+    if (!(Test-Path -LiteralPath (Join-Path $Project 'project.godot') -PathType Leaf)) {
+        throw [IO.FileNotFoundException]::new("Expected a Godot project at '$Project'.")
+    }
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead((Join-Path $Build $openingPackName)))
+    try {
+        $index = Read-OpeningPackIndex $reader
+        if ($index.ShaderCount -eq 0) { throw 'The Windows Voyage package contains no baked D3D12 shaders.' }
+        $written = 0
+        foreach ($entry in $index.Entries.Values) {
+            if (!$entry.Path.StartsWith($openingCachePrefix, [StringComparison]::Ordinal) -or
+                $entry.Path.Substring($openingCachePrefix.Length) -cnotmatch $openingCachePathPattern) { continue }
+            $path = Join-Path $Project $entry.Path
+            if (Install-OpeningEditorContainer $path (Read-OpeningPackedContainer $reader $entry)) { $written++ }
+        }
+        Write-Host "Installed $written of $($index.ShaderCount) D3D12 ShaderRD containers into $Project."
+    } finally {
+        $reader.Dispose()
+    }
+}
+
 $build = Resolve-OpeningDirectory $ReleaseDirectory
+if ($PSCmdlet.ParameterSetName -eq 'Editor') {
+    Install-OpeningEditorCache $build (Resolve-OpeningDirectory $EditorProjectDirectory)
+    return
+}
+
+$verified = $PSCmdlet.ParameterSetName -eq 'Verified'
 $baseline = $null
 $excluded = @($build)
 if ($verified) {

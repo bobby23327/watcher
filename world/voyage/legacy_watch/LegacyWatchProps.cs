@@ -32,7 +32,7 @@ public partial class LegacyWatchProps : Node3D, IVoyageBatchedScene
     VoyageSceneAssembly IVoyageBatchedScene.BeginAssembly()
     {
         PrepareFacilities();
-        return new(this, InstallBranches, null);
+        return new(this, InstallBranches, null, retireInBatches: true);
     }
 
     private void PrepareFacilities()

@@ -5,7 +5,7 @@ using System.IO;
 
 internal sealed class VoyageSceneSlot
 {
-    public enum Phase { Unloaded, Reading, Prepared, Staged, Installing, AwaitingGraphics, Warming, Installed, Failed }
+    public enum Phase { Unloaded, Reading, Prepared, Staged, Installing, AwaitingGraphics, Warming, Installed, Retiring, Failed }
     public enum Layer { Near, Proxy }
     public enum GraphicsPreparation { Immediate, Warmup }
 
@@ -25,7 +25,7 @@ internal sealed class VoyageSceneSlot
     public bool Available => State == Phase.Installed && CollisionAvailable;
     public bool CollisionAvailable => (State is Phase.AwaitingGraphics or Phase.Warming or Phase.Installed) &&
         _scene.IsInsideTree() && Engine.GetPhysicsFrames() > _installedAt;
-    public bool HasScene => State is Phase.Staged or Phase.Installing or Phase.AwaitingGraphics or Phase.Warming or Phase.Installed;
+    public bool HasScene => State is Phase.Staged or Phase.Installing or Phase.AwaitingGraphics or Phase.Warming or Phase.Installed or Phase.Retiring;
     public bool HasAsset => State == Phase.Prepared || HasScene;
     public bool CanInstall => State is Phase.Prepared or Phase.Staged or Phase.Installing or Phase.AwaitingGraphics ||
         State == Phase.Warming && (_warmup.CanAdvance || _warmup.IsComplete);
@@ -137,7 +137,7 @@ internal sealed class VoyageSceneSlot
         }
         RequireState(Phase.Installing);
         if (!_assembly.AttachNext()) return false;
-        _assembly = null;
+        if (!_assembly.RetireInBatches) _assembly = null;
         return true;
     }
 
@@ -169,6 +169,24 @@ internal sealed class VoyageSceneSlot
     }
 
     public bool NeedsReveal(bool show) => show && State == Phase.Installed && !_scene.Visible;
+
+    internal bool RetireStep()
+    {
+        if (State == Phase.Installed && _assembly?.RetireInBatches == true)
+        {
+            _scene.Hide();
+            _scene.ProcessMode = Node.ProcessModeEnum.Disabled;
+            State = Phase.Retiring;
+            return false;
+        }
+        if (State == Phase.Retiring)
+        {
+            if (!_assembly.RetireNext()) return false;
+            _assembly = null;
+        }
+        Deactivate();
+        return true;
+    }
 
     public void Deactivate()
     {
