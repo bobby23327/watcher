@@ -56,7 +56,7 @@ CloudResolveSample cloud_at(ivec2 cell, float scene_km, float depth_scale, float
 	bool rain = rain_history(geometry.z);
 	if (!rain && color.a > 0.002 && geometry.x > scene_km) { color = vec4(0.0); }
 	color.rgb += vec3(1.0, 0.89, 0.73) * read_shafts(cell);
-	return CloudResolveSample(color * weight, weight, geometry.x, rain ? 0.0 : color.a * weight);
+	return CloudResolveSample(color * weight, weight, geometry.x, (rain || wall_history(geometry.z)) ? 0.0 : color.a * weight);
 }
 
 struct CloudFilter {
@@ -142,9 +142,9 @@ vec4 filter_cloud(vec2 pixel, float scene_km, out float front_km, out float beam
 	return taps.sum / max(taps.total, min_valid_weight);
 }
 
-// Discharge light exists only on the lattice traced this frame, so it is reconstructed from that lattice alone.
-vec3 filter_discharge(vec2 pixel, float scene_km) {
-	if (!discharge_published()) { return vec3(0.0); }
+// Rotating lights and flashes are reconstructed from the lattice traced this frame.
+vec3 filter_transient_light(vec2 pixel, float scene_km) {
+	if (!transient_light_published()) { return vec3(0.0); }
 	FreshLattice lattice = fresh_lattice(pixel, textureSize(cloud_color, 0));
 	float depth_scale = 4.0 / max(0.008, 0.08 * scene_km);
 	vec3 sum = vec3(0.0);
@@ -176,7 +176,7 @@ void main() {
 		frag_color.rgb *= view_lighting.x;
 		return;
 	}
-	frag_color.rgb += filter_discharge(gl_FragCoord.xy, scene_km);
+	frag_color.rgb += filter_transient_light(gl_FragCoord.xy, scene_km);
 	frag_color.rgb = fogged_cloud(frag_color, uv);
 	if (beam_opacity > 0.002 && front < min(scene_km, view_lighting.z)) {
 		vec3 origin = ray_origin(uv, world_from_clip, eye_m.xyz);

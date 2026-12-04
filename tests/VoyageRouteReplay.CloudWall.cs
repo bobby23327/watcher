@@ -137,14 +137,14 @@ public partial class VoyageRouteReplay
     {
         var origin = Runtime.Origin;
         using var near = WallWeather.SpawnStormCell(WeatherCellKind.Thundershower, new Vector2(-470, -940) - origin,
-            CellLifetime, BudgetReplaySeed + 1);
+            CellLifetime, BudgetReplaySeed + 1, StormCellStart.Mature);
         using (WallWeather.SpawnStormCell(WeatherCellKind.Thundershower, new Vector2(1050, -1400) - origin,
-            CellLifetime, BudgetReplaySeed + 2))
+            CellLifetime, BudgetReplaySeed + 2, StormCellStart.Mature))
         {
             await WallSteadyView("wall_two_showers", "two-showers");
         }
         using var deep = WallWeather.SpawnStormCell(WeatherCellKind.Supercell, new Vector2(2700, -4100) - origin,
-            CellLifetime, BudgetReplaySeed + 3);
+            CellLifetime, BudgetReplaySeed + 3, StormCellStart.Mature);
         await WallSteadyView("wall_mixed_cells", "mixed-cells");
     }
 

@@ -15,9 +15,6 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private const float BandTransport = 0.36f;
     private const float LightRainRate = 6f;
     private const float DenseRainRate = 40f;
-    private static readonly Transform3D LaunchGlassFromHull = new Transform3D(new Basis(Vector3.Right, 0.2254f),
-        new Vector3(-0.25f, 2.3505143f, -0.6985015f)).AffineInverse();
-    private static readonly Vector4 LaunchRoof = new(3.28f, -1.28f, 1.27f, 1.22f);
     private static readonly StringName LaunchCoverEnabled = "launch_cover_enabled";
     private static readonly StringName LaunchFromWorld = "launch_cover_from_world";
     private GpuParticles3D _near;
@@ -55,9 +52,9 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         BindPrecipitationCover(_midStreaks);
         BindPrecipitationCover(_nearStreaks);
         BindPrecipitationCover(_bands);
-        SetLaunchDropParameter("launch_glass_from_hull", LaunchGlassFromHull);
+        SetLaunchDropParameter("launch_glass_from_hull", LaunchRainCover.GlassFromHull);
         SetLaunchDropParameter("launch_glass_half_size", BoatWindscreen.PaneSize * 0.5f);
-        SetLaunchDropParameter("launch_roof", LaunchRoof);
+        SetLaunchDropParameter("launch_roof", LaunchRainCover.Roof);
     }
 
     private static ShaderMaterial DrawMaterial(GpuParticles3D pool) =>

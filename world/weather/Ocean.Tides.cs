@@ -3,7 +3,7 @@ using System;
 
 public partial class Ocean
 {
-    private const double SemidiurnalCyclesPerDay = 2;
+    internal const double SemidiurnalCyclesPerDay = 2d;
     private const double TidePeriodHours = IslandClock.HoursPerDay / SemidiurnalCyclesPerDay;
     private const float SolarTideFraction = 1f / 3f;
     private const float NearshoreSwellFraction = 0.22f;
@@ -70,9 +70,11 @@ public partial class Ocean
         WaveEnvelope = TideLevel + _oceanFft.RmsMeters.X * NearshoreSwellFraction;
     }
 
+    internal static double SemidiurnalTidePhase(double hour) => Math.Tau * hour / TidePeriodHours;
+
     internal static float ClockTide(IslandClock clock, float meanAmplitude)
     {
-        double solarAngle = Math.Tau * (clock?.Hour ?? 0d) / TidePeriodHours;
+        double solarAngle = SemidiurnalTidePhase(clock?.Hour ?? 0d);
         float solar = (float)Math.Sin(solarAngle);
         if (clock?.MoonMode != LunarCycleMode.Synodic) return meanAmplitude * solar;
         double lunarAngle = solarAngle - SemidiurnalCyclesPerDay * clock.SynodicPhaseRadians;

@@ -13,6 +13,10 @@ bool rain_history(float age) {
 	return age >= RAIN_HISTORY_AGE_BASE;
 }
 
+bool wall_history(float age) {
+	return age >= 2.0 * HISTORY_AGES_PER_CATEGORY && !rain_history(age);
+}
+
 float history_anchor_km(vec3 geometry) {
 	return rain_history(geometry.z) ? min(geometry.x, geometry.y) : geometry.x;
 }

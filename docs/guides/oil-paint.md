@@ -17,6 +17,8 @@
 
 自动接入覆盖 MeshInstance3D 的空材质槽、原网格材质、逐面覆盖，以及 MultiMeshInstance3D。材质对象保留原有身份，可以在游戏里继续换贴图、调颜色和改变粗糙度。同配置共享着色程序。依赖独立透明合成的水幕或飞沫可在自己的空间着色程序中声明 `MODEL_PAINT_OPTICAL` 以保留原光学计算。标准材质的高级光学和特殊绘制组合由适配器检查。[运行时绑定](../../world/materials/model_paint/ModelPaintBinding.cs) · [标准材质适配和边界](../../world/materials/model_paint/ModelPaintStandard.cs)
 
+未开启模板测试的标准材质在退出彩绘时，通过两个共用着色代码的模板比较键恢复原生着色器。场景流送可以沿用原剔除方向的原生缓存。 [运行时恢复](../../world/materials/model_paint/ModelPaintBinding.cs)
+
 - **纹理烘焙**：`BakeImpasto` 用固定种子生成 512² 可平铺的 `impasto.png`。R、G 储存两方向颜料坡度，B 储存堆积高度权重，A 储存相邻笔触冷暖权重。烘焙起伏尺度 3.2 mm，材质默认每 1.6 m 平铺一次。着色器按表面朝向在三坐标平面采样加权，把坡度变换为受光法线扰动，并用颜料权重形成冷暖并置；部分材质按笔触高度调节粗糙度、腐蚀或盐层。[纹理烘焙](../../world/materials/BakeImpasto.cs) · [三平面采样](../../world/materials/impasto.gdshaderinc)
 - 塔墙以 5.4 m、玄武岩以 13.6 m 平铺粗笔触，WATCH 石灰岩结合沿倾斜沉积层的非周期色块和 18 m、3.8 m 两档矿物色图。导入的混凝土、金属、胡桃木和织物按模型局部尺度取色。船体和舵轮用自身坐标，守塔人的皮革用模型记录的手套静止姿态坐标。纹理通过 mipmap 在远处逐步合并。[石灰岩](../../prototypes/twin_review/erosion/limestone_surface.gdshaderinc) · [颜料母版](../../world/materials/painted_finish.gdshader) · [船艇笔触](../../game/voyage/boat/launch_brush.gdshaderinc) · [衣物与手套](../../game/keeper/keeper_finish.gdshader)
 - 实体材质在引入 `solar_land_light` 前声明 `PAINTED_FORM_LIGHT`，在 fragment 内、调用 `land_sky_fill` 前赋值 `painted_form_strength`（0–1）。该权重控制直射漫反射的明暗分组和日间天光的冷色。金属与湿面继续按各自的粗糙度计算高光和清漆反射，石拱的天空可见度进一步限制洞内照度。正式巡视内的陆地、船和玩家共用所属站点的云影投影。[材质受光](../../world/materials/painted_form.gdshaderinc) · [光源和云影](../../world/weather/solar_land_light.gdshaderinc) · [实机验收](../tasks/painted-coastal-forms.md)
@@ -43,7 +45,9 @@
 
 ### 油画预设
 
-每次进入巡视时，`IslandVisit` 在首帧前读取 `user://oil-paint.cfg`。有本机配置时使用其中的算法与参数，面板显示「自定义」。文件缺失时使用内置的「项目默认」`ProjectDefault`。配置无效时报告路径和读取错误。
+`高光保护` 会在细笔和粗笔结果合成后恢复被削弱的窄亮纹。合成器只对亮度确有下降的候选像素检查相邻颜色和深度，依照两侧亮度及深度连续性将原始 HDR 色混回。船边碎光、近岸白沫和星点可共享此路径。随包的 Release 预设使用饱和度 1.20、中性冷暖和 0.85 的高光保护。[高光保留](../../world/materials/oil_paint/paint_finish.gdshaderinc) · [Release 预设](../../world/materials/oil_paint/release-default.cfg)
+
+每次进入巡视时，`IslandVisit` 在首帧前读取 `user://oil-paint.cfg`。有本机配置时使用其中的算法与参数，面板显示「自定义」。文件缺失时，Release 读取随包提供的四象限预设，使用固定 6 px 笔触（以 1080p 计）。编辑器和 Debug 使用内置的「项目默认」`ProjectDefault`。配置无效时报告路径和读取错误。[Release 预设](../../world/materials/oil_paint/release-default.cfg) · [Windows 导出](voyage.md#导出预设)
 
 Debug 巡视按 `F3` 打开控制台渲染页，可在该页切换灰阶。按 `F4` 开关滤镜。分屏可拖动分界线。「保存此组」把算法和 24 个参数写入本机，供下次进入时自动加载。「读回」可在当前巡视载入上次保存的配置，「恢复项目默认」将当前参数切回内置四象限预设。再次保存后，本机配置才会更新。[访问初始化](../../game/IslandVisit.cs) · [参数与存档](../../world/materials/oil_paint/OilPaintProfile.cs) · [控制面板](../../game/debug/render/OilPaintPanel.cs)
 
@@ -72,7 +76,8 @@ Debug 巡视按 `F3` 打开控制台渲染页，可在该页切换灰阶。按 `
 
 ## 景深、色调映射和暗部颗粒
 
-- **镜头远焦与局部环境**。远焦虚化从 115 m 开始，在 300 m 内渐入，虚化量为 0.009。崖壁与塔身的远近层次主要由空气透视形成。SSAO 半径 0.78、强度 1.15、幂 1.25、直射影响 0.18，SSR 参与屏幕空间反射。[环境参数](../../world/weather/sky.tscn)
+- **镜头远焦与局部环境**。远焦虚化从 300 m 开始，在接下来的 300 m 内渐入，虚化量为 0.009。空气透视承担岸崖、塔身和港口近中景的距离层次。SSAO 半径 0.78、强度 1.15、幂 1.25、直射影响 0.18，SSR 参与屏幕空间反射。 [环境参数](../../world/weather/sky.tscn)
+- 查看胸挂、驾驶台或抬起望远镜时，玩家相机在原生景深中短暂把焦点移向手边。望远镜贴眼后拓宽清晰范围，使近浮标和远岛均可观察。结束查看后恢复环境的远焦。玩家离开遮蔽处时较快降低曝光，进入暗处后较慢恢复增益。近距离直视转动的菲涅尔透镜也影响曝光。镜头稳定模式恢复环境属性，闪光减弱关闭直视灯口的附加曝光响应。[玩家镜头曝光与景深](../../game/PatrolPlayer.LensPresentation.cs)
 - **高亮输出与 SDR/HDR**：场景线性多尺度 Glow（Mix 0.085，开启归一化，输入亮度上限 128）之后进入色调映射。SDR 使用 ACES 与一维 `PigmentLUT`（暗部偏冷、高端略暖）；窗口实际启用 HDR 时切 AgX 并关闭 SDR 颜色校正；HDR 2D 提供线性高动态范围 Canvas 缓冲，实际输出由窗口、系统与屏幕协商。[显示曲线](../../world/lighting/hdr/MaritimeDisplayCurve.cs) · [环境参数](../../world/weather/sky.tscn) · [HDR 回归](../tasks/beacon-hdr.md)
 - **暗部颗粒与灰阶**：`ShadowGrain` 读当前屏幕图像，用固定像素哈希生成细颗粒并折回线性缓冲，主要覆盖显示值约 0.012–0.40 的暗区。灰阶模式用 Rec.709 权重计算亮度，可原位对照海面、崖壁、远雾和灯芯的明度关系。[暗部颗粒](../../world/materials/shadow_grain.gdshader) · [明度参考帧](../tasks/nordic-light.md#画面验收)
 

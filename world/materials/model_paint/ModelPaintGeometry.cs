@@ -50,6 +50,11 @@ internal sealed class ModelPaintGeometry(GeometryInstance3D geometry)
         return instance != null && mesh is ArrayMesh arrays && (arrays.SurfaceGetFormat(slot) & mask) == mask;
     }
 
+    internal void RetainBoundPrograms(ModelPaintMaterials materials, ModelPaintPrograms.Retention retention)
+    {
+        foreach (var usage in _bound) materials.RetainBoundProgram(usage.Source, retention);
+    }
+
     internal void Clear(ModelPaintMaterials materials, ModelPaintMaterials.ReleaseMode mode = ModelPaintMaterials.ReleaseMode.Restore)
     {
         foreach (var usage in _bound) materials.Release(usage, mode);

@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 public partial class VoyageRouteReplay
 {
     private static readonly string[] LaunchCostCandidates =
-        ["sun-filter-medium", "shore-spray-half", "far-focus-off", "screen-reflections-off",
+        ["sun-filter-medium", "shore-spray-half", "far-focus-on", "screen-reflections-off",
          "static-water-occlusion-off", "ambient-occlusion-off", "shadow-grain-off"];
 
     private void ValidateLaunchCostStudy()
@@ -78,7 +78,7 @@ public partial class VoyageRouteReplay
         var sea = _game.Station.Ocean.Sea;
         var surf = sea.GetNode<Surf>("Surf");
         var air = _game.Station.Ocean.Atmosphere;
-        var dof = (CameraAttributesPractical)air.CameraAttributes;
+        var dof = (CameraAttributesPractical)(_game.Player.Lens.Attributes ?? air.CameraAttributes);
         var quality = RenderQuality.Current(Root, surf, _game.Station.BeaconSignal);
         var water = (ShaderMaterial)sea.MaterialOverride;
         var grain = _game.GetNode<ColorRect>("PaintFinish/ShadowGrain");
@@ -88,7 +88,7 @@ public partial class VoyageRouteReplay
             "sun-filter-medium" => CompareCost(quality, quality with { SunShadows = RenderingServer.ShadowQuality.SoftMedium },
                 setting => setting.Apply(Root, surf, _game.Station.BeaconSignal)),
             "shore-spray-half" => CompareCost(surf.Resolution, Surf.SprayResolution.Half, value => surf.Resolution = value),
-            "far-focus-off" => CompareCost(dof.DofBlurFarEnabled, false, value => dof.DofBlurFarEnabled = value),
+            "far-focus-on" => CompareCost(dof.DofBlurFarEnabled, true, value => dof.DofBlurFarEnabled = value),
             "screen-reflections-off" => CompareCost(air.Environment.SsrEnabled, false, value => air.Environment.SsrEnabled = value),
             "static-water-occlusion-off" => CompareCost(water.GetShaderParameter(occluderCount).AsInt32(), 0,
                 value => water.SetShaderParameter(occluderCount, value)),

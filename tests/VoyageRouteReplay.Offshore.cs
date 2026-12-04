@@ -7,9 +7,10 @@ using System.Threading.Tasks;
 public partial class VoyageRouteReplay
 {
     private const int OffshoreSamples = 360;
+    private const int MaximumStormDriftWarmupFrames = 1800;
     private const float OffshoreProbeYaw = 0f;
     private readonly record struct OffshoreProbe(string Name, Vector2 ChartView, SeaPhenomenonKind? Large = null,
-        bool Glow = false, bool FullFlotsam = false);
+        bool Glow = false, bool FullFlotsam = false, bool StormDrift = false);
 
     private async Task RunOffshoreProbes()
     {
@@ -20,6 +21,7 @@ public partial class VoyageRouteReplay
             new("empty", view),
             new("glow", view, Glow: true),
             new("flotsam", view, FullFlotsam: true),
+            new("storm-drift", view, StormDrift: true),
             new("fog", view, SeaPhenomenonKind.Fog),
             new("ice", view, SeaPhenomenonKind.Ice),
             new("dual", view, SeaPhenomenonKind.Ice, Glow: true),
@@ -34,7 +36,7 @@ public partial class VoyageRouteReplay
         const string prefix = "offshore-case=";
         foreach (string option in OS.GetCmdlineUserArgs())
             if (option.StartsWith(prefix, StringComparison.Ordinal)) return option[prefix.Length..] == name;
-        return name != "whale" || HasOption("offshore-capture");
+        return name != "storm-drift" && (name != "whale" || HasOption("offshore-capture"));
     }
 
     private async Task MeasureOffshorePair(OffshoreProbe probe)
@@ -43,7 +45,7 @@ public partial class VoyageRouteReplay
         for (int i = 0; i < states.Length; i++)
         {
             bool active = states[i];
-            Runtime.SetOffshoreForReplay(active);
+            Runtime.SetOffshoreForReplay(active || probe.StormDrift);
             _game.Station.Ocean.Sea.RestoreVoyageWaveTime(36);
             string label = $"offshore-{probe.Name}-{(active ? "on" : "off")}-{i + 1}";
             await PlaceOffshoreProbe(probe, active);
@@ -58,11 +60,27 @@ public partial class VoyageRouteReplay
         Boat.Tie(new(local.X, _game.Station.SeaHeightAt(local), local.Y), OffshoreProbeYaw);
         _game.Player.TakeHelm(Boat.Seat, OffshoreProbeYaw, -0.09f);
         for (int i = 0; i < 12; i++) await NextFrame();
+        if (probe.StormDrift) await PlaceStormDriftProbe(probe.ChartView, active);
         if (!active) return;
         if (probe.Large is { } large)
             Runtime.ForceOffshoreEncounter(large, probe.ChartView - Vector2.Down * LargeProbeDistance(large), 1f);
         if (probe.Glow)
             Runtime.ForceOffshoreEncounter(SeaPhenomenonKind.Bioluminescence, probe.ChartView - Vector2.Down * 21f, 1f);
+    }
+
+    private async Task PlaceStormDriftProbe(Vector2 view, bool active)
+    {
+        var clock = _game.Station.Clock;
+        double now = clock.PlaybackSeconds;
+        var sources = new OffshoreDriftSource[active ? StormDriftField.Capacity : 0];
+        for (int i = 0; i < sources.Length; i++)
+        {
+            Vector2 position = view + new Vector2((i % 6 - 2.5f) * 12f, -i / 6 * 22f - 14f);
+            sources[i] = new((ulong)i + 1, now, position.X, position.Y, 0f, 0f, clock.Hour);
+        }
+        Runtime.SetStormDriftReplay(new(false, 0f, 0f, sources));
+        for (int i = 0; i < MaximumStormDriftWarmupFrames && !Runtime.StormDriftReplayReady; i++) await NextFrame();
+        if (!Runtime.StormDriftReplayReady) throw new InvalidOperationException("Storm drift replay did not fill its track budget.");
     }
 
     private static float LargeProbeDistance(SeaPhenomenonKind kind) => kind switch

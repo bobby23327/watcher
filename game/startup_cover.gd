@@ -21,6 +21,10 @@ func _process(_delta: float) -> void:
 func show_phase(label: StringName) -> void:
 	status.text = label
 
+func show_surface_progress(completed: int, total: int) -> void:
+	status.text = tr(&"UI_STARTUP_PIPELINES") % [completed, total]
+	show_project_warmup(completed < total)
+
 func show_native_status(active: bool) -> void:
 	elapsed.visible = not active
 	set_process(not active)

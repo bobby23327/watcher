@@ -23,6 +23,12 @@ internal sealed class KeeperLocomotionAnimation(PatrolPlayer player, KeeperMotio
     internal bool ReadyForCall => Mode == KeeperBaseMotion.Ground &&
         (_ground.Settled || player.CurrentMovement is (Move.Walking or Move.Sprinting) && Gait > CallGaitThreshold);
 
+    internal void ResetPresentation()
+    {
+        _ground.ResetPresentation();
+        _reset = true;
+    }
+
     internal void SamplePhysics(float dt, bool reset, Vector3 supportRelativeVelocity)
     {
         _reset |= reset;
@@ -55,7 +61,7 @@ internal sealed class KeeperLocomotionAnimation(PatrolPlayer player, KeeperMotio
 
     private KeeperBaseMotion SelectMode()
     {
-        if (player.Piloting) return KeeperBaseMotion.Helm;
+        if (player.Piloting) return player.LeavingHelm ? KeeperBaseMotion.Ground : KeeperBaseMotion.Helm;
         if (player.CurrentMovement == Move.Climbing) return KeeperBaseMotion.Ladder;
         if (player.CurrentMedium != SurveyWalker.Medium.Land) return KeeperBaseMotion.Water;
         return player.CurrentMovement switch

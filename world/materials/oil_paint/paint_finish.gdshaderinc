@@ -14,9 +14,13 @@ const float FINISH_SKY_DEPTH = 0.000001;
 const float FINISH_REFERENCE_TILE = 155.0;
 const float FINISH_METRES_PER_TILE = 8.0;
 const float FINISH_SKY_TILE_CYCLES = 9.0;
-const float FINISH_DEPTH_CONTINUITY = 0.12;
+const float FINISH_DEPTH_CONTINUITY = 0.08;
+const float FINISH_MIN_DEPTH_SPAN_METRES = 0.03;
+const float FINISH_DEPTH_SLOPE_WEIGHT = 0.25;
+const float FINISH_GLINT_REACH_1080P = 2.0;
 const vec2 FINISH_GLINT_VALUE = vec2(0.020, 0.090);
 const vec2 FINISH_DETAIL_CONTRAST = vec2(0.08, 0.55);
+const vec2 FINISH_GLINT_PAINT_LOSS = vec2(0.025, 0.13);
 const vec2 FINISH_SPECULAR_SHARE = vec2(0.24, 0.74);
 const float FINISH_PROTECT_OPAQUE_SPECULAR = 2.0;
 const vec2 FINISH_SHADOW_ADAPTATION = vec2(0.008, 0.065);
@@ -108,33 +112,59 @@ vec3 anchored_finish_marks(vec3 paint, ivec2 pixel, ivec2 size) {
 	return color * exp2(vec3(0.25, 0.015, -0.23) * (ridge.a - 0.5) * p.broken);
 }
 
-float finish_neighbour_value(ivec2 pixel, ivec2 size, float depth, float center) {
-	float nearby = finish_depth(pixel, size);
-	float width = max(FINISH_SKY_DEPTH, FINISH_DEPTH_CONTINUITY * depth);
-	float continuity = 1.0 - smoothstep(width, 2.0 * width, abs(nearby - depth));
-	vec3 color = max(texelFetch(scene, clamp(pixel, ivec2(0), size - 1), 0).rgb, vec3(0.0));
-	return mix(center, dot(color, LUMA), continuity);
+float finish_scene_value(ivec2 pixel) {
+	return dot(max(texelFetch(scene, pixel, 0).rgb, vec3(0.0)), LUMA);
 }
 
-float fine_highlight_retention(ivec2 pixel, ivec2 size, float center) {
-	float depth = finish_depth(pixel, size);
-	float across = 0.5 * (finish_neighbour_value(pixel + ivec2(1, 0), size, depth, center)
-		+ finish_neighbour_value(pixel - ivec2(1, 0), size, depth, center));
-	float along = 0.5 * (finish_neighbour_value(pixel + ivec2(0, 1), size, depth, center)
-		+ finish_neighbour_value(pixel - ivec2(0, 1), size, depth, center));
-	float contrast = 1.0 - min(across, along) / center;
-	return smoothstep(FINISH_GLINT_VALUE.x, FINISH_GLINT_VALUE.y, center)
-		* smoothstep(FINISH_DETAIL_CONTRAST.x, FINISH_DETAIL_CONTRAST.y, contrast);
+float finish_depth_width(float device_depth, float distance) {
+	vec4 z = p.inverse_projection_z;
+	// Convert a tolerance in metres using the local slope of the inverse projection.
+	float depth_per_metre = abs((device_depth * z.z + z.w) / (z.x + distance * z.z));
+	return depth_per_metre * max(FINISH_MIN_DEPTH_SPAN_METRES, distance * FINISH_DEPTH_CONTINUITY);
 }
 
-float highlight_retention(ivec2 pixel, ivec2 size, vec3 original) {
+float finish_glint_axis(ivec2 before, ivec2 after, float device_depth, float width, float center) {
+	float shoulder = max(finish_scene_value(before), finish_scene_value(after));
+	float contrast = 1.0 - shoulder / center;
+	if (contrast <= FINISH_DETAIL_CONTRAST.x) return 0.0;
+	float detail = smoothstep(FINISH_DETAIL_CONTRAST.x, FINISH_DETAIL_CONTRAST.y, contrast);
+	vec2 sides = vec2(texelFetch(depth_buffer, before, 0).r, texelFetch(depth_buffer, after, 0).r);
+	if (device_depth == 0.0) return all(equal(sides, vec2(0.0))) ? detail : 0.0;
+	if (any(equal(sides, vec2(0.0)))) return 0.0;
+	vec2 delta = sides - device_depth;
+	// A tilted surface has opposing device-depth slopes. A contour breaks that agreement.
+	float discontinuity = max(abs(delta.x + delta.y), FINISH_DEPTH_SLOPE_WEIGHT * max(abs(delta.x), abs(delta.y)));
+	return detail * (1.0 - smoothstep(width, 2.0 * width, discontinuity));
+}
+
+float fine_highlight_retention(ivec2 pixel, ivec2 size, float device_depth, float distance, float center) {
+	int reach = max(1, int(round(FINISH_GLINT_REACH_1080P * float(size.y) / REFERENCE_HEIGHT)));
+	ivec2 along_x = ivec2(reach, 0), along_y = ivec2(0, reach), limit = size - 1;
+	float width = device_depth > 0.0 ? finish_depth_width(device_depth, distance) : 0.0;
+	float across = finish_glint_axis(max(pixel - along_x, ivec2(0)), min(pixel + along_x, limit), device_depth, width, center);
+	float along = finish_glint_axis(max(pixel - along_y, ivec2(0)), min(pixel + along_y, limit), device_depth, width, center);
+	return max(across, along) * smoothstep(FINISH_GLINT_VALUE.x, FINISH_GLINT_VALUE.y, center);
+}
+
+vec3 recover_highlight(ivec2 pixel, ivec2 size, float device_depth, float distance, vec3 original, vec3 painted) {
+	bool finish_protection = finish.highlight_source > 0.0;
+	float strength = finish_protection ? 1.0 : p.glare;
+	if (strength <= 0.0) return painted;
 	float center = dot(max(original, vec3(0.0)), LUMA);
-	if (center <= FINISH_GLINT_VALUE.x) return 0.0;
-	float fine = fine_highlight_retention(pixel, size, center);
-	if (finish.highlight_source != FINISH_PROTECT_OPAQUE_SPECULAR) return fine;
-	float specular = dot(max(texelFetch(opaque_specular, pixel, 0).rgb, vec3(0.0)), LUMA);
-	float share = smoothstep(FINISH_SPECULAR_SHARE.x, FINISH_SPECULAR_SHARE.y, specular / center);
-	return max(fine, smoothstep(FINISH_GLINT_VALUE.x, FINISH_GLINT_VALUE.y, specular) * share);
+	if (center <= FINISH_GLINT_VALUE.x) return painted;
+	vec3 change = original - painted;
+	if (!finish_protection) {
+		float loss = dot(change, LUMA);
+		if (loss <= FINISH_GLINT_PAINT_LOSS.x * center) return painted;
+		strength *= smoothstep(FINISH_GLINT_PAINT_LOSS.x, FINISH_GLINT_PAINT_LOSS.y, loss / center);
+	}
+	float retention = fine_highlight_retention(pixel, size, device_depth, distance, center);
+	if (finish.highlight_source == FINISH_PROTECT_OPAQUE_SPECULAR) {
+		float specular = dot(max(texelFetch(opaque_specular, pixel, 0).rgb, vec3(0.0)), LUMA);
+		float share = smoothstep(FINISH_SPECULAR_SHARE.x, FINISH_SPECULAR_SHARE.y, specular / center);
+		retention = max(retention, smoothstep(FINISH_GLINT_VALUE.x, FINISH_GLINT_VALUE.y, specular) * share);
+	}
+	return painted + (strength * retention) * change;
 }
 
 vec3 mesopic_finish(vec3 color) {

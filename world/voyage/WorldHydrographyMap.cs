@@ -11,6 +11,7 @@ public partial class WorldHydrographyMap : Resource
         SeaHabitat.Canister | SeaHabitat.Fog | SeaHabitat.Ice | SeaHabitat.Whale | SeaHabitat.Seal | SeaHabitat.Bioluminescence;
 
     [Export] public WorldHydrographyArea[] Areas { get; set; } = [];
+    [Export] public WorldSurfaceCurrentBand[] SurfaceCurrents { get; set; } = [];
 
     internal void Validate(Rect2 chart)
     {

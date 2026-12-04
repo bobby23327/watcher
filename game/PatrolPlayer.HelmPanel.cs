@@ -16,6 +16,7 @@ public partial class PatrolPlayer
     private HelmButton _pressedKey;
     private bool _panelPressDown;
     private bool _panelUsesPad;
+    private bool _panelReturnSettle;
     private float _panelViewWeight;
     private Vector2 _panelCursor;
     private float _panelReach, _handHeight, _heightSpeed, _handColumn, _columnSpeed, _strokeAmount;
@@ -95,6 +96,7 @@ public partial class PatrolPlayer
         _handInput.CancelEquipment(this);
         ReleaseHelmGrips();
         _panelUsesPad = usesPad;
+        _panelReturnSettle = false;
         UsingHelmPanel = true;
         HelmPanelModeChanged?.Invoke();
         var viewport = GetViewport();
@@ -119,10 +121,12 @@ public partial class PatrolPlayer
 
     internal void CloseHelmPanel(bool animateCap = false)
     {
+        if (!animateCap) _panelReturnSettle = false;
         if (_stroke == ButtonStroke.Held) _helmBoat.Panel.SetPumpHeld(false);
         if (animateCap && _strokeAmount > 0) _stroke = ButtonStroke.Release;
         else ResetButtonStroke();
         if (!UsingHelmPanel) return;
+        _panelReturnSettle = animateCap && _panelViewWeight > 0f;
         UsingHelmPanel = false;
         _handInput.CancelHelmInspection();
         ReleaseDeckGrip();
@@ -135,13 +139,33 @@ public partial class PatrolPlayer
 
     private void AdvanceHelmPanel(float delta)
     {
-        _panelViewWeight = Mathf.MoveToward(_panelViewWeight, UsingHelmPanel ? 1 : 0, delta / ViewAlignSeconds);
+        AdvancePanelAim(delta);
         if (UsingHelmPanel && _panelUsesPad) MovePanelCursor(delta);
         AdvanceDeckGrip(delta);
         var target = HandTarget;
         if (target is { } key) ApproachKey(_helmBoat.Panel.KeyCenter(key), delta);
         AdvancePanelReach(target.HasValue, delta);
         AdvanceButtonStroke(delta);
+    }
+
+    private void AdvancePanelAim(float delta)
+    {
+        float previous = _panelViewWeight;
+        float target = UsingHelmPanel ? 1f : 0f;
+        _panelViewWeight = Mathf.MoveToward(previous, target, delta / ViewAlignSeconds);
+        if (_panelViewWeight != target || previous == target || (!UsingHelmPanel && !_panelReturnSettle)) return;
+        _panelReturnSettle = false;
+        if (!HasControlInput) return;
+        float direction = HelmPanelAim().GetEuler().X <= _pitch ? -1f : 1f;
+        SettleHelmView(_helmBoat.Panel.GlobalPosition, UsingHelmPanel ? direction : -direction);
+    }
+
+    private Basis HelmPanelAim()
+    {
+        var toPanel = _helm.ToLocal(_helmBoat.Panel.GlobalPosition) - Vector3.Up * HelmEyeHeight;
+        // The panel shares this view with the port pull rope and starboard lamp handle.
+        toPanel.X *= .12f;
+        return Basis.LookingAt(toPanel.Normalized());
     }
 
     private void AdvancePanelReach(bool reaching, float delta)

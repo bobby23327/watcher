@@ -8,7 +8,7 @@ internal enum PatrolInteractionKind
     PushDoor, LowerAnchor, RaiseAnchor, TuneBearing, OperateBench,
     TakeBoatHook, ReturnBoatHook, ListenRadio, RecordRadio,
     OpenOffshoreCanister, RepairOffshoreHull, PryRustedBox, TakeBoxItem, TakeLooseItem, PunchSaveClock, TakeSupplyDrop,
-    RestAtCot,
+    RestAtCot, TakeStrandedFlotsam,
 }
 
 internal readonly record struct PatrolFocus(PatrolInteractionKind Kind, ulong TargetId, StringName Action, bool Engaged);
@@ -27,7 +27,8 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
     internal bool CanPresentFocus => Kind switch
     {
         PatrolInteractionKind.TakeHelm or
-            PatrolInteractionKind.OpenOffshoreCanister or PatrolInteractionKind.RepairOffshoreHull =>
+            PatrolInteractionKind.OpenOffshoreCanister or PatrolInteractionKind.RepairOffshoreHull or
+            PatrolInteractionKind.TakeStrandedFlotsam =>
             Facing >= BoatFocusFacing && HasLiveTarget,
         PatrolInteractionKind.PushDoor or PatrolInteractionKind.OperateBench or
             PatrolInteractionKind.TakeBoatHook or PatrolInteractionKind.ReturnBoatHook or
@@ -51,7 +52,8 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
         return new(kind, target, (-eye.GlobalBasis.Z).Dot(offset.Normalized()), offset.LengthSquared(), stableId);
     }
 
-    internal bool Matches(PatrolInteractionChoice other) => Offered && Kind == other.Kind && ReferenceEquals(Target, other.Target);
+    internal bool Matches(PatrolInteractionChoice other) => Offered && Kind == other.Kind && ReferenceEquals(Target, other.Target) &&
+        (Kind != PatrolInteractionKind.TakeStrandedFlotsam || StableId == other.StableId);
 
     internal bool Outranks(PatrolInteractionChoice other)
     {
@@ -173,6 +175,8 @@ internal sealed class PatrolInteraction : IDisposable
 
     internal void PresentTreatmentResult(bool healed) =>
         _voyage?.ShowInteractionNotice(UiText.Label(healed ? "UI_TREATMENT_USED" : "UI_TREATMENT_FULL_HEALTH"));
+
+    internal void PresentBlockedHelmExit() => _voyage?.ShowInteractionNotice(UiText.Label("UI_VOYAGE_DECK_BLOCKED"));
 
     internal void AttachVoyage(VoyageRuntime voyage)
     {

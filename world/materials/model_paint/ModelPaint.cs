@@ -119,6 +119,15 @@ public partial class ModelPaint : Node
         else shape.Clear(_materials);
     }
 
+    internal ModelPaintPrograms.Retention CreateProgramRetention() => _materials.CreateProgramRetention();
+
+    internal void RetainBoundPrograms(Node subtree, ModelPaintPrograms.Retention retention)
+    {
+        if (subtree is GeometryInstance3D geometry && _locations.TryGetValue(geometry, out int index))
+            _geometry[index].RetainBoundPrograms(_materials, retention);
+        foreach (var child in subtree.GetChildren()) RetainBoundPrograms(child, retention);
+    }
+
     public override void _ExitTree()
     {
         if (!_observing) return;

@@ -14,6 +14,8 @@ public partial class PatrolStorm : Node
     private const float MinimumWindSlamSpeed = 17f;
     private const float WindSlamGaleRise = 0.45f;
     private const float WindStumbleSeconds = 0.32f;
+    private const float ShelterTransitionSeconds = 0.24f;
+    private const float ShelterFovDegrees = 1.5f;
     private readonly StormHeadMotion _head = new();
     private readonly StormVibration _pad = new();
     private WatchStation _station;
@@ -32,9 +34,13 @@ public partial class PatrolStorm : Node
     private float _waveRefractory;
     private float? _previousMeasuredGale;
     private float _stumble;
+    private float _shelterBlend;
     private StormWaterPressure _pressure;
     internal PatrolStormInteraction Interaction => _interaction;
     internal PatrolExposure Exposure => _exposure;
+    internal float ShelterFovOffset => _player.Comfort.ReducedMotion ? 0f : -ShelterFovDegrees * _shelterBlend;
+
+    internal void SetLaunch(SurveyBoat launch) => _probe.Launch = launch;
 
     internal void Bind(PatrolPlayer player, WatchStation station)
     {
@@ -90,6 +96,7 @@ public partial class PatrolStorm : Node
         _previousMeasuredGale = null;
         _inOvertoppingWave = false;
         _stumble = 0;
+        _shelterBlend = 0;
         _pressure?.Clear();
         _player.Lens.Fov = _player.BaseVerticalFov;
     }
@@ -115,6 +122,7 @@ public partial class PatrolStorm : Node
         }
         _previousMeasuredGale = measuredGale;
         _exposure = exposure;
+        if (exposure.Sheltered) _wetLens.SetDrivingRain(0f);
         _stumble = Mathf.Max(0, _stumble - delta);
         SampleOvertopping();
         _pressure?.Advance(delta, _player.GlobalPosition, _station.Clock.RateMultiplier);
@@ -151,14 +159,18 @@ public partial class PatrolStorm : Node
         if (!_player.Lens.TopLevel) basis = _player.GlobalBasis * basis;
         var wind = _exposure.Downwind;
         float side = wind.Dot(basis.X);
+        bool sheltered = _exposure.Sheltered || (_exposure.Rain > 0f && _probe.IsSheltered(
+            _player.Lens.TopLevel ? origin : _player.ToGlobal(origin)));
+        _shelterBlend = Mathf.MoveToward(_shelterBlend, sheltered ? 1f : 0f, delta / ShelterTransitionSeconds);
         PresentHead(delta, origin, aim, movementFov, side);
-        PresentEnvironment(delta, new Vector2(side, -wind.Dot(basis.Y)));
+        PresentEnvironment(delta, new Vector2(side, -wind.Dot(basis.Y)), sheltered);
     }
 
     private void PresentSubmerged(Vector3 origin, Vector3 aim)
     {
         _wetLens.SetDrivingRain(0);
         _head.Reset();
+        _shelterBlend = 0f;
         _optics.Reset();
         _breath.Reset();
         _pad.Stop();
@@ -171,27 +183,29 @@ public partial class PatrolStorm : Node
     private void PresentHead(float delta, Vector3 origin, Vector3 aim, float movementFov, float side)
     {
         bool moving = !_player.Comfort.ReducedMotion;
-        if (moving) _head.Advance(delta, _exposure, side, _player.TelescopeRaise);
+        float openAir = 1f - _shelterBlend;
+        if (moving) _head.Advance(delta, _exposure, side, _player.TelescopeRaise, openAir);
         var lens = _player.Lens;
         lens.Rotation = moving ? aim + _head.Angle : aim;
         lens.Position = moving ? origin - Vector3.Up * _head.Drop : origin;
-        lens.Fov = _player.BaseVerticalFov + (moving ? movementFov + _head.FovOffset : 0f);
+        lens.Fov = _player.BaseVerticalFov + (moving ? movementFov + _head.FovOffset * openAir + ShelterFovOffset : 0f);
     }
 
-    private void PresentEnvironment(float delta, Vector2 projectedWind)
+    private void PresentEnvironment(float delta, Vector2 projectedWind, bool sheltered)
     {
         InterfaceWindSampled?.Invoke(projectedWind * Mathf.Clamp(_exposure.WindSpeed / HorizontalWind.GaleSpeed, 0f, 1f),
             _exposure.Gale);
         _waveRefractory = Mathf.Max(0, _waveRefractory - delta);
         float speed = _station.Ocean.SampleAt(_player.EyePosition()).WindSpeed;
         float structure = Mathf.SmoothStep(7, HorizontalWind.GaleSpeed, speed);
-        _pad.Advance(delta, structure, _exposure.Load);
+        _pad.Advance(delta, structure * (1f - _shelterBlend), _exposure.Load);
         float localFlow = _exposure.WindSpeed * Mathf.Lerp(0.85f, 1.25f, _exposure.Gust);
         var basis = _player.Lens.GlobalBasis;
         float facing = Mathf.Max(0, basis.Z.Dot(_exposure.Downwind)) * Mathf.SmoothStep(-0.55f, -0.1f, -basis.Z.Y);
         float storm = Mathf.SmoothStep(9, 17, _exposure.WindSpeed);
-        _wetLens.SetDrivingRain(_exposure.Rain * facing * storm);
-        float beadRain = _exposure.Rain * Mathf.Lerp(1f, GaleRainBeadFraction, storm);
+        float exposedRain = sheltered ? 0f : _exposure.Rain;
+        _wetLens.SetDrivingRain(exposedRain * facing * storm);
+        float beadRain = exposedRain * Mathf.Lerp(1f, GaleRainBeadFraction, storm);
         if (!_player.Comfort.ReducedMotion) _optics.Advance(delta, beadRain, projectedWind * localFlow);
         _breath.Advance(delta, _player.Lens, _exposure.Breath, _exposure.Downwind * localFlow);
     }
@@ -221,7 +235,7 @@ public partial class PatrolStorm : Node
         var eye = _player.Lens;
         var direction = (source - eye.GlobalPosition).Normalized();
         float splash = load * (1 - Mathf.SmoothStep(5, 22, distance)) * Mathf.Max(0, -eye.GlobalBasis.Z.Dot(direction));
-        if (splash <= 0.08f || _station.Exposure.Sample(eye.GlobalPosition).Sheltered) return;
+        if (splash <= 0.08f || _probe.IsSheltered(eye.GlobalPosition)) return;
         var uv = eye.UnprojectPosition(source) / eye.GetViewport().GetVisibleRect().Size;
         _wetLens.Splash(uv.Clamp(Vector2.One * 0.08f, Vector2.One * 0.92f), splash);
         _head.Recoil(splash);
@@ -279,6 +293,7 @@ public partial class PatrolStorm : Node
         _pressure = null;
         _interaction.DoorSlam -= DoorSlam;
         _interaction.Unbind();
+        _probe.Launch = null;
         _station = null;
         _player = null;
     }

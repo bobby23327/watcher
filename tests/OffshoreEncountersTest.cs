@@ -17,24 +17,31 @@ public sealed partial class OffshoreEncountersTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
+        bool driftOnly = Array.IndexOf(OS.GetCmdlineUserArgs(), "storm-drift-only") >= 0;
         try
         {
             await Open();
-            VerifyHydrography();
-            await VerifyRates();
-            VerifyFogDriftBound();
-            VerifyStormCycle();
-            await VerifyHookAndChart();
-            await VerifyMaintenance();
-            VerifyStoredProgress();
+            if (driftOnly) await VerifyStormDriftPickup();
+            else await VerifyExistingEncounters();
         }
         finally
         {
             Send(Hook, false);
             await Close();
         }
-        GD.Print("OffshoreEncountersTest passed: habitats, storm latch, rebased hook, chart and locker, dock repair and save.");
         Quit();
+    }
+
+    private async Task VerifyExistingEncounters()
+    {
+        VerifyHydrography();
+        await VerifyRates();
+        VerifyFogDriftBound();
+        VerifyStormCycle();
+        await VerifyHookAndChart();
+        await VerifyMaintenance();
+        VerifyStoredProgress();
+        GD.Print("OffshoreEncountersTest passed: habitats, storm latch, rebased hook, chart and locker, dock repair and save.");
     }
 
     private async Task Open()
@@ -174,9 +181,7 @@ public sealed partial class OffshoreEncountersTest : AsyncSceneTest
         Player.TakeHelm(Boat.Seat, 0, 0);
         await Ticks(8);
         Require(Voyage.Origin.Length() >= 1024f, "The fixture did not traverse the origin shift.");
-        Voyage.ExecuteInteraction(PatrolInteractionKind.LeaveHelm);
-        await Ticks(4);
-        Require(!Player.Piloting, "The offshore fixture stayed at the helm.");
+        await LeaveHelm();
     }
 
     private async Task GetHook()
@@ -236,13 +241,20 @@ public sealed partial class OffshoreEncountersTest : AsyncSceneTest
         Player.TakeHelm(Boat.Seat, berth.Yaw, 0f);
         await Ticks(8);
         Boat.SetAnchor(true);
-        Voyage.ExecuteInteraction(PatrolInteractionKind.LeaveHelm);
-        await Ticks(4);
+        await LeaveHelm();
         Boat.RestoreOffshoreCondition(5, 0f);
         Voyage.ExecuteInteraction(PatrolInteractionKind.RepairOffshoreHull);
         Require(Boat.HullCondition == 60, "A damaged launch could not be made fit to return to sea.");
         Voyage.ExecuteInteraction(PatrolInteractionKind.RepairOffshoreHull);
         Require(Boat.HullCondition == 85, "A salvaged material was not applied to the hull.");
+    }
+
+    private async Task LeaveHelm()
+    {
+        Voyage.ExecuteInteraction(PatrolInteractionKind.LeaveHelm);
+        for (int tick = 0; tick < Engine.PhysicsTicksPerSecond * 4 && Player.PresentingBoatTransfer; tick++)
+            await Ticks(1);
+        Require(!Player.Piloting && !Player.PresentingBoatTransfer, "The offshore fixture stayed at the helm.");
     }
 
     private void VerifyStoredProgress()

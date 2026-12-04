@@ -1,5 +1,7 @@
 // The local X axis points downwind at anvil height. All lengths are in kilometres.
 uniform vec2 anvil_slip = vec2(0.0);
+// Cloud scale, tower erosion, precipitation share and delayed shelf/anvil spread.
+uniform vec4 storm_evolution = vec4(1.0, 0.0, 1.0, 0.0);
 const vec3 CELL_MIN = vec3(-31.0, 0.12, -26.0);
 const vec3 CELL_MAX = vec3(38.0, 17.8, 27.0);
 const float CELL_SKIN_KM = 0.24;
@@ -12,6 +14,7 @@ uniform vec4 hp_hook = vec4(-8.7, 0.8, 4.9, 7.0);
 uniform int storm_neighbor_count = 0;
 uniform vec4 storm_neighbor_cells[4];
 uniform vec4 storm_neighbor_frames[4];
+uniform vec4 storm_neighbor_evolution[4];
 uniform vec4 storm_neighbor_forward[4];
 uniform vec4 storm_neighbor_rear[4];
 uniform vec4 storm_neighbor_hook[4];
@@ -21,13 +24,14 @@ struct ConvectiveCell {
     vec2 axis;
     vec2 slip;
     bool compact;
+    vec4 evolution;
     vec4 forward_rain;
     vec4 rear_rain;
     vec4 hook_rain;
 };
 
 ConvectiveCell primary_storm() {
-    return ConvectiveCell(storm_cell, cell_axis, anvil_slip, compact_cell, hp_forward, hp_rear, hp_hook);
+    return ConvectiveCell(storm_cell, cell_axis, anvil_slip, compact_cell, storm_evolution, hp_forward, hp_rear, hp_hook);
 }
 
 ConvectiveCell storm_at(int slot) {
@@ -36,7 +40,7 @@ ConvectiveCell storm_at(int slot) {
     vec4 frame = storm_neighbor_frames[i];
     vec4 rain = storm_neighbor_forward[i];
     return ConvectiveCell(storm_neighbor_cells[i], frame.xy, frame.zw, rain.z == 0.0,
-            rain, storm_neighbor_rear[i], storm_neighbor_hook[i]);
+            storm_neighbor_evolution[i], rain, storm_neighbor_rear[i], storm_neighbor_hook[i]);
 }
 
 vec3 cell_frame(ConvectiveCell cell, vec3 v) {
@@ -162,17 +166,24 @@ float shower_distance(ConvectiveCell cell, vec3 p) {
 	vec2 tilt = cell_frame(cell, vec3(rain_slope.x, 0.0, rain_slope.y)).xz;
 	vec2 offset = p.xz - tilt * max(0.0, 1.2 - p.y);
 	float shaft = max(length(offset) - 1.37 - 0.22 * billow, p.y - 1.25);
-	return min(cloud, shaft);
+	return min(cloud, shaft + (1.0 - cell.evolution.z) * 1.75);
 }
 
 float cell_distance(ConvectiveCell cell, vec3 p) {
-	if (cell.compact) { return shower_distance(cell, p); }
+	float scale = cell.evolution.x;
+	if (scale < 1.0) {
+		vec3 cloud_base = vec3(0.0, 1.2, 0.0);
+		p = cloud_base + (p - cloud_base) / scale;
+	}
+	if (cell.compact) { return shower_distance(cell, p) * scale; }
 	vec3 rising = rotating_inflow(p);
 	rising.y -= cloud_clock * 0.032;
 	vec3 ice = p - vec3(cell.slip.x, 0.0, cell.slip.y);
 	float billow = cell_billow(cell, rising);
-	float base = joined_clouds(shelf_distance(cell, p, billow), tower_distance(p, billow), 2.0);
-	return max(0.30 - p.y, joined_clouds(base, anvil_distance(p, cell_billow(cell, ice)), 2.0));
+	float shelf = shelf_distance(cell, p, billow) + 4.5 * cell.evolution.w;
+	float base = joined_clouds(shelf, tower_distance(p, billow), 2.0) + 16.0 * cell.evolution.y;
+	float anvil = anvil_distance(p, cell_billow(cell, ice)) + 6.0 * cell.evolution.w;
+	return max(0.30 - p.y, joined_clouds(base, anvil, 2.0)) * scale;
 }
 
 const vec3 RAIN_CORE_KM = vec3(0.0, 1.40, -2.0);
@@ -228,7 +239,8 @@ const float STORM_RAIN_RANGE_KM = 112.0;
 
 // Accumulate only droplets between the sea and the nearest opaque cloud surface.
 vec2 core_rain(ConvectiveCell cell, vec3 eye, vec3 ray, float limit_km) {
-	if (cell.compact || cell.location.z < 0.001 || (eye.y < 0.0 && ray.y <= 0.0)) { return vec2(0.0); }
+	float precipitation = cell.location.z * cell.evolution.z;
+	if (cell.compact || precipitation < 0.001 || (eye.y < 0.0 && ray.y <= 0.0)) { return vec2(0.0); }
 	vec2 tilt = core_tilt(cell);
 	vec3 o = slant_to_core(eye - RAIN_CORE_KM, tilt), d = slant_to_core(ray, tilt);
 	vec2 span = rain_chord(o, d);
@@ -247,7 +259,7 @@ vec2 core_rain(ConvectiveCell cell, vec3 eye, vec3 ray, float limit_km) {
 		if (optical > 7.0) { break; }
 	}
 	float a = 1.0 - exp(-optical);
-	return vec2(moment / max(a, 0.00001), a * cell.location.z * (1.0 - anomaly));
+	return vec2(moment / max(a, 0.00001), a * precipitation * (1.0 - anomaly));
 }
 
 #ifdef CLOUD_VIEW_LIGHTING

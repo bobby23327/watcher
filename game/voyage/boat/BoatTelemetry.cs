@@ -1,10 +1,15 @@
 using Godot;
 
-internal readonly record struct BoatTelemetry(ulong Tick, float SpeedThroughWater, float Steering,
+internal readonly record struct BoatTelemetry(ulong Tick, float SpeedThroughWater, float WheelAngle,
     float LeverPosition, BoatGear Gear, float Throttle, BoatEngineMode EngineMode, float EngineRpm,
     float ShaftLoad, float PropellerGrip, float PlaningBlend, float BowSlamStrength, Vector3 ApparentGravity,
     Vector3 LocalSpin, Vector3 LocalAngularAcceleration)
 {
+    internal float RudderAngle { get; init; }
+    internal float WheelVisualDeg { get; init; }
+    internal float VisualJitterDeg { get; init; }
+    internal float SteerDemand { get; init; }
+    internal float Effort01 { get; init; }
     internal float WiperAngleRadians { get; init; }
     internal float VoltageScale { get; init; }
     internal float BilgeLiters { get; init; }

@@ -16,7 +16,8 @@ public partial class KeeperDefeatTest : WatchStartupTest
             await OpenFromStartup();
             await WaitFor(() => Player.HasControlInput, "The opening did not release the keeper.");
             var opening = Game.Voyage.GlobalPlayerPosition;
-            await DefeatAndRestore(KeeperVitals.FullHealth, opening);
+            await DefeatAndRestore(KeeperVitals.FullHealth, opening, checkCamera: true);
+            await CheckWalkingAfterRecovery();
             await CheckPunchCheckpoint();
         }
         finally { await ClosePatrol(); }
@@ -70,13 +71,17 @@ public partial class KeeperDefeatTest : WatchStartupTest
             "Defeat kept automatic weather when the punched checkpoint used the same preset in preview mode.");
     }
 
-    private async Task DefeatAndRestore(float health, VoyagePosition position)
+    private async Task DefeatAndRestore(float health, VoyagePosition position, bool checkCamera = false)
     {
         var eyes = Game.GetNode<KeeperHealthOverlay>("KeeperHealthOverlay").Eyes;
         Player.Vitals.ApplyDamage(KeeperVitals.FullHealth);
         await WaitFor(() => Player.DefeatRagdoll.Active, "Zero health failed to start the ragdoll.");
         Require(!Player.HasControlInput && Player.Lens.Current, "Defeat did not preserve the first-person lens or stop input.");
+        if (checkCamera) await CheckVisibleHeadFollow(eyes);
         await WaitFor(() => eyes.IsClosed, "The keeper's eyes never closed.");
+        if (checkCamera) await SimulateStaleLegPose();
+        await WaitFor(() => eyes.Closure < .60f, "The keeper's eyes never began to open after placement.");
+        CheckRecoveredLegs();
         await WaitFor(() => Player.HasControlInput, "The checkpoint did not hand control back.");
         Require(eyes.IsOpen && !Player.DefeatRagdoll.Active, "Control resumed with the eyes closed or the ragdoll active.");
         Require(Player.Vitals.Health == health, $"Restored {Player.Vitals.Health} health instead of {health}.");
@@ -85,13 +90,86 @@ public partial class KeeperDefeatTest : WatchStartupTest
         Require(offset.Length() < .55f, "Defeat did not return to the last checkpoint.");
     }
 
-    private async Task WaitFor(Func<bool> ready, string failure)
+    private async Task CheckVisibleHeadFollow(EyeTransition eyes)
+    {
+        const float VisibleTravel = .075f;
+        var start = Player.Lens.GetCameraTransform().Origin;
+        await WaitFor(() => eyes.IsMoving || Player.Lens.GetCameraTransform().Origin.DistanceTo(start) >= VisibleTravel,
+            "The defeat camera neither followed the head nor began closing the eyes.", sampleRenderedFrames: true);
+        Require(eyes.IsOpen, "The eyes began closing before the first-person camera followed the falling head.");
+    }
+
+    private async Task SimulateStaleLegPose()
+    {
+        await WaitFor(() => !Player.DefeatRagdoll.Active, "The ragdoll did not release its skeleton behind closed eyes.");
+        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        int shin = KeeperBody.RequireBone(rig, "ShinL");
+        // Live gait only writes joint rotation, so a leftover local offset would survive every step.
+        rig.SetBonePosePosition(shin, rig.GetBoneRest(shin).Origin + Vector3.Back * .12f);
+        rig.SetBonePoseScale(shin, Vector3.One * 1.12f);
+    }
+
+    private void CheckRecoveredLegs()
+    {
+        const float MaximumStandingBootLift = .045f;
+        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        Require(!Player.HasControlInput && !Player.Piloting && Player.CurrentMedium == SurveyWalker.Medium.Land,
+            "The recovery fixture did not land on foot with controls still locked.");
+        foreach (string name in new[] { "BootL", "BootR" })
+        {
+            int bone = KeeperBody.RequireBone(rig, name);
+            float lift = rig.GetBoneGlobalPose(bone).Origin.Y - rig.GetBoneGlobalRest(bone).Origin.Y;
+            Require(lift <= MaximumStandingBootLift, $"{name} still used the airborne pose as the eyes opened ({lift:F3} m lift).");
+        }
+    }
+
+    private async Task CheckWalkingAfterRecovery()
+    {
+        const int MinimumWalkingPoses = 12;
+        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        var bones = new int[6];
+        for (int side = 0; side < 2; side++)
+        {
+            string suffix = side == 0 ? "L" : "R";
+            bones[side * 3] = KeeperBody.RequireBone(rig, "Thigh" + suffix);
+            bones[side * 3 + 1] = KeeperBody.RequireBone(rig, "Shin" + suffix);
+            bones[side * 3 + 2] = KeeperBody.RequireBone(rig, "Boot" + suffix);
+        }
+        int poses = 0;
+        bool shapePreserved = true;
+        void Observe()
+        {
+            if (!Player.HasCurrentFloor || Player.GetRealVelocity().Slide(Vector3.Up).Length() < .2f) return;
+            poses++;
+            shapePreserved &= LegShapeMatchesRest(rig, bones);
+        }
+        rig.SkeletonUpdated += Observe;
+        Input.ActionPress("survey_forward");
+        try { await WaitFor(() => poses >= MinimumWalkingPoses, "The recovered keeper did not walk on the dock."); }
+        finally { Input.ActionRelease("survey_forward"); rig.SkeletonUpdated -= Observe; }
+        Require(shapePreserved, "The rendered legs retained altered bone lengths or scales while walking after recovery.");
+    }
+
+    private static bool LegShapeMatchesRest(Skeleton3D rig, int[] bones)
+    {
+        const float Tolerance = .002f;
+        foreach (int bone in bones)
+        {
+            var rest = rig.GetBoneRest(bone);
+            var pose = rig.GetBonePose(bone);
+            if (rest.Origin.DistanceTo(pose.Origin) > Tolerance ||
+                rest.Basis.Scale.DistanceTo(pose.Basis.Scale) > Tolerance) return false;
+        }
+        return true;
+    }
+
+    private async Task WaitFor(Func<bool> ready, string failure, bool sampleRenderedFrames = false)
     {
         ulong started = Time.GetTicksMsec();
         while (!ready())
         {
             if (Time.GetTicksMsec() - started >= TimeLimitSeconds * 1000) throw new TimeoutException(failure);
-            await ToSignal(this, SignalName.PhysicsFrame);
+            await ToSignal(this, sampleRenderedFrames ? SignalName.ProcessFrame : SignalName.PhysicsFrame);
         }
     }
 }

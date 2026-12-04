@@ -1,4 +1,5 @@
 using Godot;
+using System;
 using Watcher.Domain.Bridges;
 using System.Collections.Generic;
 
@@ -52,8 +53,7 @@ public partial class BridgeRopes : Node3D
     private BridgeRigVisuals _visuals;
     internal ImageTexture StateTexture => _state.Texture;
 
-    internal void Prepare(BridgeDeckBay[] deck, ArrayMesh hitch, Vector3[] rest, Vector3 across, float width,
-        List<BridgeRigVisuals.ShoreCord> shoreCords, BridgeCondition condition)
+    internal void Prepare(BridgeDeckBay[] deck, Vector3[] rest, Vector3 across, float width, BridgeCondition condition)
     {
         _deck = deck;
         _width = width;
@@ -62,33 +62,31 @@ public partial class BridgeRopes : Node3D
         _run = rest[^1] - _origin;
         _along = _run.Slide(Vector3.Up).Normalized();
         _condition = condition;
+        _hands = new HandSpan[deck.Length, 2];
+        _handLengths = new float[deck.Length];
         _torn = new TornHandrail[condition.Breaks.Count];
         for (int i = 0; i < _torn.Length; i++) _torn[i] = new TornHandrail();
         _state = new DeformationTexture(Mathf.Max(rest.Length, BridgeFreeEnd.Nodes), FirstFreeEndRow + 2 * _torn.Length);
         _visuals = new BridgeRigVisuals(this, _state, rest, across, width);
-        MakeGuards(rest);
-        _visuals.Build(condition, hitch, shoreCords);
     }
 
-    private void MakeGuards(Vector3[] rest)
+    internal IEnumerable<Action> BuildVisuals(ArrayMesh hitch, List<BridgeRigVisuals.ShoreCord> shoreCords) =>
+        _visuals.Build(_condition, hitch, shoreCords);
+
+    internal void BuildGuards(int bay, Vector3[] rest)
     {
-        _hands = new HandSpan[_deck.Length, 2];
-        _handLengths = new float[_deck.Length];
-        for (int bay = 0; bay < _deck.Length; bay++)
+        float chord = rest[bay].DistanceTo(rest[bay + 1]);
+        _handLengths[bay] = chord + (8f / 3f) * MidspanHandropeSag * MidspanHandropeSag / chord;
+        for (int side = 0; side < 2; side++)
         {
-            float chord = rest[bay].DistanceTo(rest[bay + 1]);
-            _handLengths[bay] = chord + (8f / 3f) * MidspanHandropeSag * MidspanHandropeSag / chord;
-            for (int side = 0; side < 2; side++)
+            if (_condition.TryGetBreak(new(bay, (HandrailSide)side), out _)) continue;
+            var flex = new FlexibleSpan(this, HandropeTravel, HandropeFrequencyHz, HandropeDamping);
+            _hands[bay, side] = new HandSpan
             {
-                if (_condition.TryGetBreak(new(bay, (HandrailSide)side), out _)) continue;
-                var flex = new FlexibleSpan(this, HandropeTravel, HandropeFrequencyHz, HandropeDamping);
-                _hands[bay, side] = new HandSpan
-                {
-                    Flex = flex, Rail = MakeGuard(_deck[bay], flex, HandRope),
-                    Lower = bay % 3 != 1 ? MakeGuard(_deck[bay], flex, 0.014f) : null,
-                    Diagonal = bay % 2 == side ? MakeGuard(_deck[bay], flex, 0.012f) : null
-                };
-            }
+                Flex = flex, Rail = MakeGuard(_deck[bay], flex, HandRope),
+                Lower = bay % 3 != 1 ? MakeGuard(_deck[bay], flex, 0.014f) : null,
+                Diagonal = bay % 2 == side ? MakeGuard(_deck[bay], flex, 0.012f) : null
+            };
         }
     }
 
@@ -104,17 +102,26 @@ public partial class BridgeRopes : Node3D
     internal void Refit(Vector3[] centers, Vector3[] banks, float[] rolls, float delta, float windDelta,
         HorizontalWind wind, BridgeAerodynamics air)
     {
-        WriteDeck(centers, rolls);
         for (int bay = 0; bay < _deck.Length; bay++)
+            RefitBay(bay, centers, banks, delta, windDelta, wind, air);
+        PublishPose(centers, rolls, air);
+    }
+
+    internal void RefitBay(int bay, Vector3[] centers, Vector3[] banks, float delta, float windDelta,
+        HorizontalWind wind, BridgeAerodynamics air)
+    {
+        var toBay = _deck[bay].Transform.AffineInverse();
+        for (int side = 0; side < 2; side++)
         {
-            var toBay = _deck[bay].Transform.AffineInverse();
-            for (int side = 0; side < 2; side++)
-            {
-                var pins = Ends(centers, banks, bay, side * 2 - 1);
-                if (_condition.TryGetBreak(new(bay, (HandrailSide)side), out int index)) RefitTails(index, pins, wind, air, delta);
-                else RefitHand(_hands[bay, side], pins, bay, side, toBay, wind, delta, windDelta, air.Time);
-            }
+            var pins = Ends(centers, banks, bay, side * 2 - 1);
+            if (_condition.TryGetBreak(new(bay, (HandrailSide)side), out int index)) RefitTails(index, pins, wind, air, delta);
+            else RefitHand(_hands[bay, side], pins, bay, side, toBay, wind, delta, windDelta, air.Time);
         }
+    }
+
+    internal void PublishPose(Vector3[] centers, float[] rolls, BridgeAerodynamics air)
+    {
+        WriteDeck(centers, rolls);
         _visuals.Wind(air.Airflow, air.Phase);
         _state.Upload();
     }

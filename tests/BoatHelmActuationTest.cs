@@ -28,6 +28,12 @@ public partial class BoatHelmActuationTest : AsyncSceneTest
         Require(helm.LeverDemand == demand && helm.Throttle > 0f, "Releasing input must maintain the lever.");
         Step(helm, default, 1, permitted: false);
         Require(helm.Gear == BoatGear.Neutral && helm.LeverDemand == 0f, "Interlocking must clear propulsion.");
+        Step(helm, new(0f, 1f), 1, permitted: false);
+        Step(helm, new(0f, 1f), 30);
+        Require(helm.Throttle == 0f, "Restoring thrust permission must wait for a held throttle to be released.");
+        Step(helm, default, 1);
+        Step(helm, new(0f, 1f), 30);
+        Require(helm.Throttle > 0f, "A fresh throttle command must work after restoring permission.");
     }
 
     private static void CheckReversal()
@@ -61,13 +67,33 @@ public partial class BoatHelmActuationTest : AsyncSceneTest
     private static void CheckWheel()
     {
         var helm = new BoatHelm();
-        Step(helm, new(.75f, 0f), 50);
-        Step(helm, default, 30);
-        Require(Mathf.Abs(helm.Steering - .75f) < .01f, "Stationary helm must retain some slack at its given angle.");
-        Step(helm, default, 38, speed: 12f);
-        Require(Mathf.Abs(helm.Steering) < .01f, "Hull motion must center the rudder on release.");
-        helm.KickWheel(-1f);
-        Require(helm.Steering < -.01f, "Side pressure must deflect the wheel in the direction of its load.");
+        Step(helm, new(0f, 0f, WheelTarget: .75f), 150);
+        float held = helm.Dynamics.WheelAngle;
+        Require(Mathf.Abs(held - .75f) < .04f, "A stationary mouse target must become the wheel angle.");
+        Step(helm, default, 60);
+        Require(helm.Dynamics.WheelAngle == held && helm.Dynamics.WheelVelocity == 0f, "A stationary wheel must retain its release angle.");
+        VerifyMovingRelease(helm);
+        helm.Reset();
+        helm.Step(default, true, 12f, Tick, seaState: 1f, roll: 5f);
+        Require(helm.Dynamics.KickImpulse01 == 0f, "The first roll sample must seed without a kick.");
+        helm.Step(default, true, 12f, Tick, seaState: 1f, roll: 5.08f);
+        Require(helm.Dynamics.KickImpulse01 == 1f && helm.Dynamics.WheelVelocity < 0f,
+            "A storm roll change must deflect the wheel against the hull roll.");
+    }
+
+    private static void VerifyMovingRelease(BoatHelm helm)
+    {
+        Step(helm, new(1f, 0f), 240, speed: 12f);
+        Require(helm.Dynamics.WheelAngle == 1f, "Full effort must reach the lock at cruise speed.");
+        for (int tick = 1; tick <= 186; tick++)
+        {
+            Step(helm, default, 1, speed: 12f);
+            var state = helm.Dynamics;
+            Require(state.WheelAngle >= -.06f && state.RudderAngle >= -.04f, "Full-speed release overshot the center limit.");
+            if (tick >= 156)
+                Require(Mathf.Abs(state.WheelAngle) <= .05f && Mathf.Abs(state.RudderAngle) <= .05f && Mathf.Abs(state.WheelVelocity) <= .10f,
+                    "Full-speed release failed to settle within 2.60 seconds.");
+        }
     }
 
     private static void CheckPropellerLoad()

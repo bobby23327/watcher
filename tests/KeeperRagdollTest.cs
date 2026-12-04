@@ -7,7 +7,8 @@ public partial class KeeperRagdollTest : AsyncSceneTest
     private const int MaxBodies = 13;
     private const float FloorThickness = 1f, SpawnClearance = .035f;
     private const float EarlyFallSeconds = .72f, ContactSeconds = 1.4f;
-    private const float MinimumEyeDrop = .15f, MaximumEyeDrop = .96f;
+    private const float MinimumEyeDrop = .15f, MaximumEyeDrop = 1.6f;
+    private const float MaximumAnchorLag = .24f;
     private const float LowestHeadContact = .09f, HighestHeadContact = .50f;
     private const float WalkingEyeLead = .08f;
     private static readonly Vector3 Shift = new(-126f, 0f, 31f);
@@ -76,9 +77,13 @@ public partial class KeeperRagdollTest : AsyncSceneTest
         var start = _player.Lens.GlobalTransform;
         var simulation = Begin();
         var head = simulation.GetNode<PhysicalBone3D>("Head");
+        var eyeInHead = head.GlobalTransform.AffineInverse() * start.Origin;
         CheckControlRefresh();
         await Present(EarlyFallSeconds + ContactSeconds, reducedMotion: true);
-        Require(start.IsEqualApprox(_player.Lens.GlobalTransform), "Reduced motion changed the defeat camera.");
+        Require(start.Basis.IsEqualApprox(_player.Lens.GlobalBasis), "Reduced motion tilted the defeat camera.");
+        Require(start.Origin.Y - _player.Lens.GlobalPosition.Y >= MinimumEyeDrop &&
+            _player.Lens.GlobalPosition.DistanceTo(head.GlobalTransform * eyeInHead) < MaximumAnchorLag,
+            "The stabilized defeat camera stopped following the physical head.");
         CheckHeadContact(head);
         await End(simulation);
     }

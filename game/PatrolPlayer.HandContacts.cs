@@ -42,14 +42,13 @@ public partial class PatrolPlayer
         var axes = ReadControlAxes();
         if (UsingHelmPanel) return new(axes.X, -axes.Y);
         float? leverTarget = _leverGrab && Mathf.IsZeroApprox(axes.Y) ? _handDrive.Y : null;
-        return new(_wheelGrab && Mathf.IsZeroApprox(axes.X) ? _handDrive.X : axes.X,
-            -axes.Y, leverTarget);
+        return new(axes.X, -axes.Y, leverTarget, _wheelGrab ? _handDrive.X : null);
     }
 
     internal bool TryGetDeviceHand(KeeperHand hand, out KeeperHandContact contact)
     {
         contact = default;
-        if (!HasControlInput) return false;
+        if (!HasControlInput || LeavingHelm) return false;
         if (_climb.Active) return _climb.TryRung(hand, out contact) && CanTouch(hand, contact);
         if (Piloting && DeckGripContact(hand, out contact)) return true;
         if (hand == KeeperHand.Right && Piloting && _panelReach > 0)

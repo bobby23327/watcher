@@ -32,7 +32,9 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
             throw new NotSupportedException("Sky cache validation requires Forward+.");
         SetUp();
         CheckLivePouch();
+        await CheckKernelCoverage();
         await CheckFrozenTiles();
+        await CheckOverlappingPublication();
         await CheckFlashCut();
         await CheckCloudDescriptorSlotReuse();
         await CheckStationCapture();
@@ -61,6 +63,9 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
         var server = RenderingServer.Singleton;
         CheckReloadAndReentry(_air, (server, RenderingServer.SignalName.FramePreDraw, MaritimeLight.MethodName.PublishClouds));
         CheckReloadAndReentry(_tiled, (server, RenderingServer.SignalName.FramePostDraw, SeaSkyReflection.MethodName.OnFrameDrawn));
+        if (_staggered.GetShaderParameter("sea_sky_bound").AsBool() || Atlas(_staggered) != null ||
+            _staggered.GetShaderParameter("sea_sky_current_ggx").As<Texture2D>() != null)
+            throw new InvalidOperationException("The detached sky cache left textures on the water material.");
         CheckReloadAndReentry(shadows,
             (server, RenderingServer.SignalName.FramePostDraw, SeaCloudShadows.MethodName.ReadIslandLight),
             (this, SignalName.NodeAdded, SeaCloudShadows.MethodName.OnNodeAdded),
@@ -106,6 +111,24 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
         return cache;
     }
 
+    private async Task CheckKernelCoverage()
+    {
+        using var step = Image.CreateEmpty(96, 1, false, Image.Format.Rgba8);
+        step.FillRect(new Rect2I(48, 0, 48, 1), Colors.White);
+        using var source = ImageTexture.CreateFromImage(step);
+        var view = SeaSkyReflection.CreateFilterView("GgxStep", SeaSkyReflection.LoadFilterShader(), source,
+            new Vector2I(48, 90), out _);
+        Root.AddChild(view);
+        view.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = view.GetTexture().GetImage();
+        float narrow = image.GetPixel(19, 24).R, wide = image.GetPixel(2, 87).R;
+        view.QueueFree();
+        GD.Print($"GGX across the sky step, narrow {narrow:F3}, wide {wide:F3}.");
+        if (narrow < 0.03f || narrow > 0.17f || wide < 0.27f || wide > 0.44f)
+            throw new InvalidOperationException("The GGX roughness levels did not broaden the sky footprint.");
+    }
+
     private async Task CheckFrozenTiles()
     {
         Vector3 morning = new Vector3(0f, 0.355f, 0.935f).Normalized();
@@ -132,6 +155,30 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
         await CheckWaterSample();
     }
 
+    private async Task CheckOverlappingPublication()
+    {
+        var sun = new Vector3(0.08f, 0.374f, 0.935f).Normalized();
+        var previous = Atlas(_staggered);
+        const float clock = 5f;
+        SetSky(sun, clock);
+        _sky.SetShaderParameter("mammatus_cover", 0.35f);
+        _tiled.Update(Anchor, sun, WeatherPreset.SeaBreeze, clock, 0.15f);
+        if (!_tiled.Capturing) throw new InvalidOperationException("The next sky update did not start during interpolation.");
+        for (int frame = 0; frame < 3; frame++) await DrawStaggered(sun, clock);
+        if (Atlas(_staggered) != previous || !_tiled.Capturing)
+            throw new InvalidOperationException("The next complete sky interrupted an interpolating generation.");
+        _tiled.Update(Anchor, sun, WeatherPreset.SeaBreeze, clock, InitialDuration);
+        if (Atlas(_staggered) == previous || _tiled.Capturing)
+            throw new InvalidOperationException("The waiting sky did not publish after interpolation.");
+        _sky.SetShaderParameter("mammatus_cover", 0f);
+    }
+
+    private async Task DrawStaggered(Vector3 sun, float clock)
+    {
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        _tiled.Update(Anchor, sun, WeatherPreset.SeaBreeze, clock, 0f);
+    }
+
     private async Task CheckFlashCut()
     {
         Vector3 sun = new Vector3(0.05f, 0.355f, 0.935f).Normalized();
@@ -144,7 +191,15 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
         Tick(sun, 6f, FrameSeconds);
         if (Atlas(_staggered) == previous || _staggered.GetShaderParameter("sea_sky_blend").AsSingle() != 1f)
             throw new InvalidOperationException("Flash waited behind ordinary tiles.");
-        await CompleteCapture(sun, 6f);
+        var cut = Atlas(_staggered);
+        for (int frame = 0; frame < 2; frame++) await DrawStaggered(sun, 6f);
+        if (Atlas(_staggered) != cut || _staggered.GetShaderParameter("sea_sky_current_filtered").AsBool())
+            throw new InvalidOperationException("An unfinished cut prefilter reached the water.");
+        await DrawStaggered(sun, 6f);
+        if (!_staggered.GetShaderParameter("sea_sky_current_filtered").AsBool() ||
+            _staggered.GetShaderParameter("sea_sky_previous_filtered").AsBool() ||
+            _staggered.GetShaderParameter("sea_sky_blend").AsSingle() != 0f)
+            throw new InvalidOperationException("The cut did not begin its transition from raw to filtered sky.");
         CompareAtlases("flash cut");
     }
 

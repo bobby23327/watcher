@@ -30,6 +30,7 @@
 | 改海谱、挡浪、破浪、白沫、潮池、折射或水面倒影 | [海面、海岸与潮池](guides/coast.md) |
 | 改渲染次序或画质设置 | [渲染链路](rendering.md) |
 | 新增着色器、运行时材质或渲染变体，复查 Release 首用 | [D3D12 着色器烘焙自检](guides/d3d12-shader-baking.md) |
+| 全面调查着色器漏编，定位程序化内容的首用长帧 | [着色器漏编排查手册](guides/shader-coverage-audit.md) |
 | 改表面厚涂、全屏油画、景深、色调映射或暗部颗粒 | [厚涂、油画与显示](guides/oil-paint.md) |
 | 改灯塔聚光、海雾、灯室雾流、体素反弹光或远光 | [灯塔与体积光](guides/lighting.md) |
 | 改分层降雨、湿面、拍岸飞沫、水下镜头、湿膜或暴雨镜头 | [风雨、飞沫与镜头](guides/storm-effects.md) |

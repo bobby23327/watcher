@@ -15,6 +15,17 @@ public partial class KeeperTelescopeTest
             COLOR = vec4(vec3(max(0.0, (UV.y - 0.3) * 3.5)), 1.0);
         }
         """;
+    private const string LensCard = """
+        shader_type canvas_item;
+        render_mode unshaded, blend_disabled;
+        void fragment() {
+            float tone = clamp((UV.x - 0.82) * 12.0, 0.10, 0.90);
+            if (abs(UV.x - 0.5) < 0.07 && abs(UV.y - 0.5) < 0.07) {
+                tone = mix(0.10, 0.90, mod(floor(FRAGCOORD.x), 2.0));
+            }
+            COLOR = vec4(vec3(tone), 1.0);
+        }
+        """;
 
     private async Task CheckPolarizerRender()
     {
@@ -39,7 +50,47 @@ public partial class KeeperTelescopeTest
         GD.Print("The telescope polarizer preserved shadows, warmed compressed glare and kept independent glass material instances.");
     }
 
-    private (SubViewport Viewport, Material Glass) GradeView(ShaderMaterial ramp, float polarizer)
+    private static TelescopeSight GradeSight(float polarizer) =>
+        new(1f, Vector2.Zero, 14f, Camera3D.KeepAspectEnum.Height, polarizer, TelescopeFilter.Clear, null, string.Empty);
+
+    private async Task CheckGlassEffectsRender()
+    {
+        using var card = new Shader { Code = LensCard };
+        using var material = new ShaderMaterial { Shader = card };
+        var sample = GradeView(material, 0f);
+        var sight = GradeSight(0f);
+        try
+        {
+            for (int i = 0; i < 3; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var sharp = sample.Viewport.GetTexture().GetImage();
+            sample.View.Present(sight with { Effects = new(.82f, 0f, Dispersion: false) });
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var blurred = sample.Viewport.GetTexture().GetImage();
+            Require(CardContrast(blurred) < CardContrast(sharp) * .7f, "Defocus did not soften fine contrast.");
+            sample.View.Present(sight with { Effects = new(0f, 1f, Dispersion: true) });
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var veiled = sample.Viewport.GetTexture().GetImage();
+            CheckLensEdge(sharp, veiled);
+        }
+        finally { sample.Viewport.QueueFree(); }
+        GD.Print("The telescope softened detail on refocus, split colors at the rim and veiled the lower edge while leaving the center clear.");
+    }
+
+    private static float CardContrast(Image image) => Mathf.Abs(image.GetPixel(128, 128).G - image.GetPixel(129, 128).G);
+
+    private static void CheckLensEdge(Image sharp, Image veiled)
+    {
+        var clearEdge = sharp.GetPixel(220, 128);
+        var colorEdge = veiled.GetPixel(220, 128);
+        Require(colorEdge.R < clearEdge.R - .006f && colorEdge.B > clearEdge.B + .006f,
+            "The field edge did not separate red and blue on the ramp.");
+        Require(veiled.GetPixel(128, 226).G > sharp.GetPixel(128, 226).G + .016f,
+            "Condensation did not lift the dark field at the lower rim.");
+        Require(Mathf.Abs(CardContrast(veiled) - CardContrast(sharp)) < GradeError,
+            "Edge condensation or dispersion altered the center of the field.");
+    }
+
+    private (SubViewport Viewport, TelescopeView View, Material Glass) GradeView(ShaderMaterial ramp, float polarizer)
     {
         var viewport = new SubViewport { Size = GradeSize, Disable3D = true, UseHdr2D = true,
             RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
@@ -49,9 +100,8 @@ public partial class KeeperTelescopeTest
         viewport.AddChild(scope);
         var view = scope.GetNode<TelescopeView>("View");
         view.GetNode<Control>("Reticle").Hide();
-        view.Present(new(1f, Vector2.Zero, 14f, Camera3D.KeepAspectEnum.Height, polarizer, TelescopeFilter.Clear,
-            null, string.Empty));
-        return (viewport, view.GetNode<ColorRect>("Glass").Material);
+        view.Present(GradeSight(polarizer));
+        return (viewport, view, view.GetNode<ColorRect>("Glass").Material);
     }
 
     private static void CheckGradeRamp(Image clear, Image filtered)

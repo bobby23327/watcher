@@ -74,6 +74,8 @@ flowchart TD
 
 同一过程相邻阶段使用同类单体时保留单体位置；新过程首段或单体类型切换时重新设置路线。阶段效果先创建候选描述并校验容量再替换旧句柄，由 `SeaChanged` 或 `ProgramChanged` 触发的后续切换会排队以避免嵌套修改。[阶段安装与事务](../../world/weather/Weather.Programs.cs) · [编译后的阶段](../../world/weather/processes/CompiledWeatherProcess.cs)
 
+正式过程的超级单体和小雷暴分别用 90、45 环境秒成形，分别在连续单体阶段结束前的 150、75 秒衰减。短事件的成形和衰减各至多占总时长三分之一。衰减期间云团继续沿原航迹移动，雨核、放电能量和外流先于云体减弱。天气快照保留成熟开场，可用于直接对照云形。[单体时序](../../world/weather/CloudWind.cs) · [连续阶段寿命](../../world/weather/Weather.Programs.cs)
+
 航程存档保存正式天气的过程资源路径、阶段索引、阶段内环境秒、放置种子和自动或编排模式。读档从该过程的开场重建海况过渡、风雨与单体路径，并在保存的阶段时点继续。对流路径采用近似时间步，放电以放置种子重新调度，后续自动选段使用本次会话的随机序列。云墙沿用独立的海图存档。外海风暴判定和暴雨临近提示的天气输入来自正式过程。[天气恢复](../../world/weather/Weather.Programs.cs) · [航程存档](voyage.md#航程存档)
 
 ### 剧情时钟与天光
@@ -105,6 +107,8 @@ flowchart TD
 
 剧情通过 `station.Ocean.StartCloudWall()` 启动同一事件。锋面沿海图推进，风雨按各自测点到锋面的距离演变。塔灯根据灯塔位置的遮光程度调整灯口和扫光。切换背景天气时云墙继续推进。锋后有约 32 环境秒一组的阵风，沿途影响雨线、短风浪和被吹离浪峰的沫丝。航程保存初始锋面、方向、速度、种子、成形时长及已过的环境秒。读档和切换航行原点都延续同一地理位置。早期存档里的活动云墙按成熟状态恢复。[云墙状态](../../world/weather/Weather.CloudWall.cs)
 
+以测点处弯曲的锋线为准，云墙风速从锋前 490 米平滑增强，降雨从锋前 50 米渐入。两者在锋后 500 米达到完整强度，深处保持完整强度下的阵风和雨带起伏。成熟云墙自身的风速与雨率分别在 20–36 m/s 和 22–70 mm/h 之间变化。云墙采样保留更强的背景风雨。[风雨采样](../../architecture/Watcher.Domain/Weather/SquallFront.cs) · [降雨渐入曲线](../../world/weather/rain_field/rain_field_math.gdshaderinc)
+
 「外海雷暴」可在观察方向前方交替布置小雷暴和超级单体。两次选择小雷暴即可从同一机位看两处雨区，也可先在天气快照中选超级单体，再增加一团局部小雷暴。
 
 ### 雷暴与局地影响
@@ -113,8 +117,8 @@ flowchart TD
 
 - **风雨合成。** 各雷暴在测点处贡献局地外流，降雨按背景与各雨柱在该点的最大雨率合成。云墙按测点与锋面的距离贡献风雨，随后依优先级叠加局地玩法影响。手动接管的风雨通道保留设置值。[采样入口](../../world/weather/Weather.cs) · [局地影响](../../world/weather/influences/WeatherInfluenceSet.cs)
 - **局部影响 `AddInfluence(...)`**：可同时影响风、雨或乳状云，区域支持全域或世界 X/Z 圆形软边；普通局部影响覆盖与高度无关（单体降雨另有高度和斜率）。持续时间含淡入淡出（默认各 0.5 环境秒），句柄 `Cancel()` 或 `Dispose()` 可提前触发剩余淡出。[区域描述](../../world/weather/influences/WeatherArea.cs)
-- **并发单体。** `SpawnStormCell(kind, centerXZ, durationSeconds, seed)` 在当前物理世界的 XZ 米坐标生成小雷暴或超级单体。背景过程保留自己的云团，站点另外支持四个独立事件。返回的句柄只撤销对应云团。每团有自己的雨区和放电位置，推进时统一采样上一步的邻团外流。外围和冷池内部可分别改变邻团的强度与移动。[并发单体与采样](../../world/weather/Weather.ConvectiveCells.cs) · [放电调度](../../world/weather/Weather.StormDischarges.cs)
-- **乳状云区域。** 全域云锋可与四处局部圆形覆盖并存。一个局部位置留给天气过程，跟随过程云团移动，其余三个供影响系统使用，重叠处取最大覆盖值。[云区上传](../../world/weather/MammatusCoverage.cs)
+- **并发单体。** `SpawnStormCell(kind, centerXZ, durationSeconds, seed)` 在当前物理世界的 XZ 米坐标生成小雷暴或超级单体。站点同时支持一个过程云团和四个独立事件。独立事件默认逐渐成形并在寿命结束前沿途衰减。`StormCellStart.Mature` 可用于从成熟态开始的场景。释放句柄立即撤销对应云团。各团推进时统一采样上一步的邻团外流。[并发单体与采样](../../world/weather/Weather.ConvectiveCells.cs) · [放电调度](../../world/weather/Weather.StormDischarges.cs)
+- **乳状云区域。** 全域云锋可与四处局部圆形覆盖并存。过程覆盖区随云团移动，半径和局部强度默认用 45 环境秒过渡。全域云锋的阶段过渡默认 30 秒，过程可独立指定。其余三个局部位置供影响系统使用，重叠处取最大覆盖值。[覆盖过渡](../../world/weather/Weather.Programs.cs) · [云区上传](../../world/weather/MammatusCoverage.cs)
 - **分清测点**：玩家和近身雨取眼部/镜头位置，表面湿度和局部声源取各自接收点，控制台读数取当前相机位置（约每 0.25 s 刷新）。云层平流与海面风输入用区域量，局地静风区主要影响内部对象与近场表现。[玩家暴露](../../game/storm/PatrolExposure.cs) · [表面降雨](../../world/weather/rain_surfaces/SurfaceRain.cs) · [雨声](../../world/soundscape/rain/RainSoundscape.cs) · [实时读数](runtime.md#运行时调试控制台)
 
 ## 统一雨场实验
@@ -160,5 +164,7 @@ flowchart TD
 | 自动列表、显式过程、阶段边界、重演与接管 | [WeatherDirectorTest](../../tests/WeatherDirectorTest.cs) |
 | 局地风雨、影响叠加、单体生命周期与清理 | [WeatherInfluenceTest](../../tests/WeatherInfluenceTest.cs) · [WindReceiverTest](../../tests/WindReceiverTest.cs) |
 | 正式站点登陆与擦过、快照与自动切换 | [WeatherProcessIntegration](../../tests/WeatherProcessIntegration.cs) |
+
+正式巡视的固定机位画面对照可用 `& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --resolution 1920x1080 --script res://tests/WeatherLifecycleReplay.cs '--' 'res://.godot/weather-lifecycle/replay'`。回放从游戏使用的过程资源采样成形、成熟和消散。命令的输出目录后加 `--timings` 可单独记录真实帧时，包括在役过程叠加四团独立雷暴的 20× 工况。[图形回放](../../tests/WeatherLifecycleReplay.cs)
 
 [完整命令](../validation.md) · [天气任务索引](../tasks/index/weather.md)

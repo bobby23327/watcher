@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 internal sealed class BridgeDeckVisuals
 {
@@ -36,10 +37,20 @@ internal sealed class BridgeDeckVisuals
 
     internal void Build(Node3D root, BridgeJoinery joinery, float width)
     {
+        int index = 0;
+        foreach (var (mesh, bounds) in Bake(joinery))
+            AttachSection(root, index++, mesh, bounds, width);
+    }
+
+    internal IEnumerable<(ArrayMesh Mesh, Aabb Bounds)> Bake(BridgeJoinery joinery)
+    {
         var wood = (ShaderMaterial)joinery.Wood.Duplicate();
         wood.SetShaderParameter("skinned_grain", true);
-        foreach (var section in _sections) section.Build(root, wood, joinery.Fittings, width);
+        foreach (var section in _sections) yield return section.Bake(wood, joinery.Fittings);
     }
+
+    internal void AttachSection(Node3D root, int index, ArrayMesh mesh, Aabb bounds, float width) =>
+        _sections[index].Attach(root, mesh, bounds, width);
 
     internal void Capture(BridgeDeckBay[] bays, bool reset)
     {
@@ -55,7 +66,7 @@ internal sealed class BridgeDeckVisuals
     private sealed class Section
     {
         private readonly int _firstBay;
-        private readonly Skeleton3D _skeleton;
+        private Skeleton3D _skeleton;
         private readonly Transform3D[] _previous;
         private readonly Transform3D[] _current;
         private readonly Transform3D[] _presented;
@@ -69,7 +80,6 @@ internal sealed class BridgeDeckVisuals
             _firstBay = first;
             Origin = origin;
             int boards = bays * BridgeJoinery.PlanksPerBay;
-            _skeleton = new Skeleton3D { Name = $"DeckSection{first:D2}", Position = origin };
             _previous = new Transform3D[boards];
             _current = new Transform3D[boards];
             _presented = new Transform3D[boards];
@@ -83,21 +93,27 @@ internal sealed class BridgeDeckVisuals
             _bounds = bone == 0 ? bounds : _bounds.Merge(bounds);
         }
 
-        internal void Build(Node3D root, Material wood, Material fittings, float width)
+        internal (ArrayMesh Mesh, Aabb Bounds) Bake(Material wood, Material fittings)
         {
+            var mesh = new ArrayMesh();
+            _timber.Commit(mesh, wood, keepGrain: true);
+            _lashings.Commit(mesh, fittings, keepGrain: false);
+            _timber = _lashings = null;
+            return (mesh, _bounds);
+        }
+
+        internal void Attach(Node3D root, ArrayMesh mesh, Aabb bounds, float width)
+        {
+            _skeleton = new Skeleton3D { Name = $"DeckSection{_firstBay:D2}", Position = Origin };
             var skin = new Skin();
             for (int i = 0; i < _current.Length; i++)
             {
                 _skeleton.AddBone($"Plank{i:D2}");
                 skin.AddBind(i, Transform3D.Identity);
             }
-            var mesh = new ArrayMesh();
-            _timber.Commit(mesh, wood, keepGrain: true);
-            _lashings.Commit(mesh, fittings, keepGrain: false);
-            _timber = _lashings = null;
             var deck = new MeshInstance3D
             {
-                Name = "Deck", Mesh = mesh, Skeleton = "..", Skin = skin, CustomAabb = _bounds
+                Name = "Deck", Mesh = mesh, Skeleton = "..", Skin = skin, CustomAabb = bounds
             };
             deck.SetInstanceShaderParameter("deck_half_width", width * 0.5f);
             _skeleton.AddChild(deck);

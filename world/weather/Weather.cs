@@ -88,6 +88,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     private StormDischarges _lightning;
     internal StormDischarges Discharges => _announcedDischarge ?? _visibleDischarge ?? _lightning;
     private Vector4 _clearingCell;
+    private Vector4 _clearingCellEvolution;
     private float _environmentRate = 1;
 
     public float EnvironmentRate
@@ -416,6 +417,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
             var cell = _clearingCell;
             cell.Z *= _lightning.ClearingGain;
             _air.Clouds.SetShaderParameter("storm_cell", cell);
+            _air.Clouds.SetShaderParameter("storm_evolution", _clearingCellEvolution);
             return;
         }
         _clearingCell = default;

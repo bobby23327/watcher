@@ -11,15 +11,30 @@ public partial class PatrolPlayer
     private static readonly float BowLookRange = Mathf.DegToRad(13f);
     private static readonly float HelmRollPulseLimit = Mathf.DegToRad(2.8f);
     private static readonly float HelmPitchPulseLimit = Mathf.DegToRad(4.0f);
+    private static readonly float WaveNodStarts = Mathf.DegToRad(.55f), WaveNodFull = Mathf.DegToRad(3.2f);
+    private static readonly float WaveCrestLift = Mathf.DegToRad(.35f), WaveTroughDrop = Mathf.DegToRad(.24f);
+    private static readonly float HelmSlamPitch = Mathf.DegToRad(.72f), HelmSettlePitch = Mathf.DegToRad(.42f);
+    private const float HelmSlamPeakSeconds = .053f, HelmSettlePeakSeconds = .043f;
     private const float PlacementFloorClearance = 0.10f;
+    private const float HelmEffortResponse = 10f;
+    private const float HelmJitterTransfer = .03f;
+    private static readonly float HelmEffortLean = Mathf.DegToRad(1.2f);
     internal static readonly float HelmLookLimit = Mathf.DegToRad(85f);
     private Marker3D _helm;
+    private CameraAttributes _onFootLensAttributes;
+    private CameraAttributesPractical _helmNavigationOptics;
     private Node _onFootParent;
     private bool _changingMount;
     private float _boatLookYaw;
     private float _helmLookIdle;
+    private float _helmEffortRoll;
     private BoatSpring _slowRoll, _slowPitch, _returnLook;
+    private CameraAngularImpulse _helmSlam, _helmSettle;
+    private float _helmSlamAngle, _helmSettleAngle;
     private uint _horizonPlacement;
+
+    [Export] public bool HelmEffortLeanEnabled { get; set; } = true;
+    [Export] public bool HelmJitterTransferEnabled { get; set; }
 
     internal bool Piloting => IsInstanceValid(_helm);
     internal float VoyageYaw => Piloting ? _helm.GlobalRotation.Y + _boatLookYaw : LookYaw;
@@ -29,7 +44,11 @@ public partial class PatrolPlayer
 
     internal void FeelBowImpact(float strength)
     {
-        if (Piloting && _controlsEnabled) _storm?.FeelBowImpact(strength);
+        if (!Piloting || !_controlsEnabled) return;
+        _storm?.FeelBowImpact(strength);
+        if (!ViewMotionEnabled) return;
+        var limit = Vector3.Right * HelmSlamPitch;
+        _helmSlam.Add(-limit * strength, limit);
     }
 
     internal void FeelHelmKick(float strength)
@@ -50,6 +69,7 @@ public partial class PatrolPlayer
         MountUnder(helm);
         _helm = helm;
         _helmBoat = boat;
+        SetHelmNavigationFocus(true);
         _controls.ReleaseHeld();
         SeedHorizon();
         ReleaseHelmGrips();
@@ -64,6 +84,22 @@ public partial class PatrolPlayer
         Lens.Transform = SeatedView();
         Lens.Fov = BaseVerticalFov;
         ResetPhysicsInterpolation();
+    }
+
+    private void SetHelmNavigationFocus(bool navigating)
+    {
+        if (navigating == (_helmNavigationOptics != null)) return;
+        if (!navigating)
+        {
+            Lens.Attributes = _onFootLensAttributes;
+            _helmNavigationOptics = null;
+            return;
+        }
+        var source = _onFootLensAttributes ?? Lens.GetWorld3D().CameraAttributes;
+        if (source is not CameraAttributesPractical { DofBlurFarEnabled: true } focus) return;
+        _helmNavigationOptics = (CameraAttributesPractical)focus.Duplicate();
+        _helmNavigationOptics.DofBlurFarEnabled = false;
+        Lens.Attributes = _helmNavigationOptics;
     }
 
     private void SetHelmLook(Marker3D helm, float yaw, float pitch)
@@ -88,6 +124,7 @@ public partial class PatrolPlayer
     private void LeaveHelm()
     {
         if (_onFootParent == null) return;
+        SetHelmNavigationFocus(false);
         CloseHelmPanel();
         _panelReach = _reachSpeed = 0;
         _panelViewWeight = 0;
@@ -130,12 +167,21 @@ public partial class PatrolPlayer
     private void StepHelm(float delta)
     {
         AdvanceHelmPanel(delta);
+        SetHelmNavigationFocus(!UsingHelmPanel && _panelViewWeight == 0f);
         if (HasControlInput && !UsingHelmPanel) Turn(_controls.LookDelta(delta), _controls.InvertPadY);
         AdvanceHorizon(delta);
+        AdvanceHelmEffort(delta);
+        AdvanceHelmMicroMotion(delta);
         if (_controlsEnabled) _storm?.SamplePhysics(delta);
         var view = SeatedView();
-        if (_controlsEnabled && _storm != null) _storm.Present(delta, view.Origin, view.Basis.GetEuler(), 0f);
-        else Lens.Transform = view;
+        float previousFraming = _framingFov;
+        float framing = AdvanceFramingFov(delta, _pitch);
+        if (_controlsEnabled && _storm != null) _storm.Present(delta, view.Origin, view.Basis.GetEuler(), framing);
+        else
+        {
+            Lens.Transform = view;
+            if (framing != previousFraming) Lens.Fov = BaseVerticalFov + framing;
+        }
     }
 
     private void SeedHorizon()
@@ -144,6 +190,20 @@ public partial class PatrolPlayer
         var attitude = _helm.GlobalBasis.Orthonormalized().GetEuler();
         _slowRoll.Reset(attitude.Z);
         _slowPitch.Reset(attitude.X);
+        _helmEffortRoll = 0f;
+        ResetHelmMicroMotion();
+    }
+
+    private void AdvanceHelmEffort(float delta)
+    {
+        if (Comfort.ReducedMotion || !HasControlInput || !HelmEffortLeanEnabled)
+        {
+            _helmEffortRoll = 0f;
+            return;
+        }
+        var helm = _helmBoat.Telemetry;
+        float target = HelmEffortLean * helm.SteerDemand * helm.Effort01;
+        _helmEffortRoll = Mathf.Lerp(_helmEffortRoll, target, 1f - Mathf.Exp(-HelmEffortResponse * delta));
     }
 
     private void AdvanceHorizon(float delta)
@@ -165,11 +225,13 @@ public partial class PatrolPlayer
         var horizon = HelmHorizon(deck.GetEuler());
         var localAim = deck.Transposed() * horizon * Basis.FromEuler(new Vector3(_pitch, _boatLookYaw, 0));
         if (_panelViewWeight > 0)
+            localAim = localAim.Slerp(HelmPanelAim(), Mathf.SmoothStep(0, 1, _panelViewWeight));
+        if (ViewMotionEnabled)
         {
-            var toPanel = _helm.ToLocal(_helmBoat.Panel.GlobalPosition) - Vector3.Up * HelmEyeHeight;
-            // The panel shares this view with the port pull rope and starboard lamp handle.
-            toPanel.X *= .12f;
-            localAim = localAim.Slerp(Basis.LookingAt(toPanel.Normalized()), Mathf.SmoothStep(0, 1, _panelViewWeight));
+            float jitter = HelmJitterTransferEnabled ? Mathf.DegToRad(_helmBoat.Telemetry.VisualJitterDeg) * HelmJitterTransfer : 0f;
+            float roll = _helmEffortRoll + jitter;
+            if (roll != 0f || _helmSettleAngle != 0f)
+                localAim *= Basis.FromEuler(new Vector3(_helmSettleAngle, 0f, roll));
         }
         return new(localAim, Vector3.Up * HelmEyeHeight);
     }
@@ -179,8 +241,39 @@ public partial class PatrolPlayer
         if (Comfort.ReducedMotion) return new Basis(Vector3.Up, attitude.Y);
         float roll = Mathf.AngleDifference(_slowRoll.Position, attitude.Z);
         float pitch = Mathf.AngleDifference(_slowPitch.Position, attitude.X);
+        float nod = ViewMotionEnabled ? WaveNod(pitch) + _helmSlamAngle : 0f;
         return Basis.FromEuler(new(_slowPitch.Position * (1f - SlowPitchCompensation)
-            + Mathf.Clamp(pitch, -HelmPitchPulseLimit, HelmPitchPulseLimit), attitude.Y,
+            + Mathf.Clamp(pitch, -HelmPitchPulseLimit, HelmPitchPulseLimit) + nod, attitude.Y,
             _slowRoll.Position * (1f - SlowRollCompensation) + Mathf.Clamp(roll, -HelmRollPulseLimit, HelmRollPulseLimit)));
+    }
+
+    private static float WaveNod(float pitch) =>
+        WaveCrestLift * Mathf.SmoothStep(WaveNodStarts, WaveNodFull, pitch)
+        - WaveTroughDrop * Mathf.SmoothStep(WaveNodStarts, WaveNodFull, -pitch);
+
+    private void SettleHelmView(Vector3 location, float direction)
+    {
+        if (!HasControlInput) return;
+        _helmBoat.PlayHelmSettle(location);
+        if (!ViewMotionEnabled) return;
+        var limit = Vector3.Right * HelmSettlePitch;
+        _helmSettle.Add(limit * direction, limit);
+    }
+
+    private void AdvanceHelmMicroMotion(float delta)
+    {
+        if (!ViewMotionEnabled)
+        {
+            ResetHelmMicroMotion();
+            return;
+        }
+        _helmSlamAngle = _helmSlam.Advance(delta, HelmSlamPeakSeconds).X;
+        _helmSettleAngle = _helmSettle.Advance(delta, HelmSettlePeakSeconds).X;
+    }
+
+    private void ResetHelmMicroMotion()
+    {
+        _helmSlam = _helmSettle = default;
+        _helmSlamAngle = _helmSettleAngle = 0f;
     }
 }

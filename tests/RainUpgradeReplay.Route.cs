@@ -72,10 +72,10 @@ public partial class RainUpgradeReplay
                     StormLeaseSeconds, rain: RainInfluence.AtLeast(SquallRainMmH), fadeInSeconds: 0));
                 break;
             case Route.Thundershower:
-                _weatherLease = Weather.SpawnStormCell(WeatherCellKind.Thundershower, local, StormLeaseSeconds, Seed);
+                _weatherLease = Weather.SpawnStormCell(WeatherCellKind.Thundershower, local, StormLeaseSeconds, Seed, StormCellStart.Mature);
                 break;
             case Route.Supercell:
-                _weatherLease = Weather.SpawnStormCell(WeatherCellKind.Supercell, local, StormLeaseSeconds, Seed);
+                _weatherLease = Weather.SpawnStormCell(WeatherCellKind.Supercell, local, StormLeaseSeconds, Seed, StormCellStart.Mature);
                 break;
             case Route.CloudWall: StageCloudWall(); break;
             default: throw new InvalidOperationException($"No sea weather for {_options.Route}.");

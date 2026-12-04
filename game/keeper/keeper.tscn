@@ -76,6 +76,7 @@ cast_shadow = 0
 material_override = SubResource("complexion")
 
 [node name="HeadShadow" parent="Model/Skeleton3D/HeadMount/Head" instance=ExtResource("head_shadow")]
+layers = 1
 
 [node name="SouWester" parent="Model/Skeleton3D/HeadMount" instance=ExtResource("hat")]
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, -1.48, -0.118)

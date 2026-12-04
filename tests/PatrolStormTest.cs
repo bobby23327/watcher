@@ -92,12 +92,20 @@ public partial class PatrolStormTest : AsyncSceneTest
 
     private async Task CheckShelter()
     {
+        var storm = _game.GetNode<PatrolStorm>("Storm");
         _weather.SetConditions(new AirConditions(270, HorizontalWind.GaleSpeed, 40));
         Spawn(_game.Station.Shelter.ToGlobal(new Vector3(0, 0.1f, 2.6f)));
         await Frames(90);
         Require(_game.Station.Shelter.Encloses(_player.EyePosition()), "Shelter fixture is outside the tower.");
+        Require(storm.Exposure.Sheltered && storm.Exposure.Rain == 0f, "Tower cover must stop rain at the lens.");
         Require(Mathf.Abs(_player.Velocity.X) < 0.02f && Mathf.Abs(_player.Lens.Rotation.Z) < 0.001f
-            && Mathf.IsEqualApprox(_player.Lens.Fov, _baseFov), "Exterior forces leaked into the service room.");
+            && Mathf.IsEqualApprox(storm.ShelterFovOffset, -1.5f), "The service room must settle and gently narrow the view.");
+        var comfort = _player.Comfort;
+        _player.ApplyCameraComfort(comfort with { ReducedMotion = true });
+        await Frames(18);
+        Require(storm.ShelterFovOffset == 0f && Mathf.IsEqualApprox(_player.Lens.Fov, _baseFov),
+            "Reduced motion must keep the chosen FOV in shelter.");
+        _player.ApplyCameraComfort(comfort);
     }
 
     private async Task CheckTelescope()

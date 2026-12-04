@@ -32,6 +32,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
             await CheckCarryAndWalk();
             await CheckHungSwing();
             await CheckInspection();
+            await CheckCameraFraming();
             await CheckTransfers();
             await CheckStowedGear();
             await CheckPointerAndPause();
@@ -112,6 +113,45 @@ public partial class KeeperChestHooksTest : WatchStartupTest
             Require(Root.GetVisibleRect().HasPoint(screen) && screen.X > previous, $"Hook {hook} offscreen or out of order: {screen}.");
             previous = screen.X;
         }
+    }
+
+    private async Task CheckCameraFraming()
+    {
+        var lens = Player.Lens;
+        var forward = -lens.GlobalBasis.Z;
+        var originalComfort = Player.Comfort;
+        var comfort = originalComfort with { ReducedMotion = false };
+        var authoredAttributes = lens.Attributes;
+        Player.ApplyCameraComfort(comfort);
+        var upward = forward.Slide(Vector3.Up).Normalized().Lerp(Vector3.Up, .67f).Normalized();
+        await AimAt(lens.GlobalPosition + upward * 12f);
+        await Frames(54);
+        Require(lens.Fov >= comfort.VerticalFov + 2f && lens.Fov <= comfort.VerticalFov + 3.5f,
+            $"Upward framing reached {lens.Fov}° from a {comfort.VerticalFov}° base.");
+        await AimAt(lens.GlobalPosition + forward * 12f);
+        KeyInput(Key.Tab, true);
+        await Frames(54);
+        Require(lens.Fov <= comfort.VerticalFov - 1.5f && lens.Fov >= comfort.VerticalFov - 2f,
+            $"Chest framing reached {lens.Fov}° from a {comfort.VerticalFov}° base.");
+        CheckChestFocus(lens);
+        Player.ApplyCameraComfort(comfort with { ReducedMotion = true });
+        await Frames(4);
+        Require(Mathf.IsEqualApprox(lens.Fov, comfort.VerticalFov), "Camera stabilization did not undo chest framing.");
+        Require(lens.Attributes == authoredAttributes, "Camera stabilization did not restore the original camera attributes.");
+        KeyInput(Key.Tab, false);
+        Player.ApplyCameraComfort(comfort);
+        await Frames(54);
+        Require(Mathf.Abs(lens.Fov - comfort.VerticalFov) < .05f, "Closing chest inspection left a framing offset.");
+        Player.ApplyCameraComfort(originalComfort);
+    }
+
+    private void CheckChestFocus(Camera3D lens)
+    {
+        if (RenderingServer.GetRenderingDevice() == null) return;
+        var worldAttributes = Station.Ocean.Atmosphere.CameraAttributes as CameraAttributesPractical;
+        Require(worldAttributes is { DofBlurFarDistance: > 100f }, "Chest focus modified the shared world attributes.");
+        Require(lens.Attributes is CameraAttributesPractical { DofBlurFarDistance: < 2f, DofBlurFarEnabled: true },
+            "Chest inspection did not move the player's focus to the equipment.");
     }
 
     private async Task CheckTransfers()

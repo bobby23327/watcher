@@ -62,6 +62,15 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
         if (!active) ChangeSupport(null);
     }
 
+    protected bool TryAcquirePlatformFloor(RigidBody3D platform)
+    {
+        ApplyFloorSnap();
+        if (!FootContacts.TryFloor(this, out var contact) || contact.Collider != platform) return false;
+        _placed = false;
+        UpdateSupport(contact);
+        return true;
+    }
+
     private void UpdateSupport(FootContact? supported)
     {
         SupportingBody = supported?.Collider as RigidBody3D;

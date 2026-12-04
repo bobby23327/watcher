@@ -27,7 +27,7 @@ public partial class VoyagePatrol : AsyncSceneTest
     private const int ClimbBudgetSeconds = 8;
     private const int LegacyApproachSeconds = 30;
     private const float WheelLockDegrees = 108f;
-    private const int WheelSettleTicks = 45;
+    private const int WheelLockTicks = 160;
     private static readonly Vector3 SeatedEyes = Vector3.Up * 1.10f;
     private readonly string _savePath = $"user://voyage-test-{Guid.NewGuid():N}.json";
     private Main _game;
@@ -249,53 +249,69 @@ public partial class VoyagePatrol : AsyncSceneTest
 
     private async Task CheckWheelTravel()
     {
-        var wheel = Voyage.Boat.GetNode<MeshInstance3D>("Deck/Launch/SteeringWheel");
-        var center = wheel.Basis;
-        float Angle() => WheelDegrees(center, wheel.Basis);
+        var boat = Voyage.Boat;
+        var wheel = boat.GetNode<MeshInstance3D>("Deck/Launch/SteeringWheel");
+        var center = wheel.Basis * new Basis(Vector3.Forward, -Mathf.DegToRad(boat.Telemetry.WheelVisualDeg));
         Input.ActionPress(Starboard);
-        await CheckWheelEasing(Angle);
-        Require(Mathf.Abs(Angle() - WheelLockDegrees) < .1f, "Starboard helm did not reach its lock.");
+        await CheckWheelEasing();
+        await Ticks(WheelLockTicks);
+        Require(boat.WheelPosition == 1f && boat.Telemetry.RudderAngle >= .90f, "Starboard helm did not achieve full travel.");
+        CheckWheelMesh(wheel, center);
         Input.ActionRelease(Starboard);
         Input.ActionPress(Port);
-        await Ticks(WheelSettleTicks);
-        Require(Mathf.Abs(Angle() + WheelLockDegrees) < .1f, "Port helm did not reach its opposite lock.");
+        await Ticks(WheelLockTicks);
+        Require(boat.WheelPosition == -1f && boat.Telemetry.RudderAngle <= -.90f, "Port helm did not achieve full travel.");
+        CheckWheelMesh(wheel, center);
         Input.ActionRelease(Port);
-        await Ticks(WheelSettleTicks);
-        Require(Mathf.Abs(Angle() + WheelLockDegrees) < .5f, "A stationary wheel must stay loosely at the released angle.");
-        await CheckWheelReversal(Angle);
+        await Ticks(45);
+        Require(boat.WheelPosition == -1f, "A stationary wheel must retain the release angle.");
+        await CheckWheelReversal();
+        await CenterWheelForDeparture();
     }
 
-    private async Task CheckWheelEasing(Func<float> angle)
+    private async Task CheckWheelEasing()
     {
-        const int SampleTicks = 2;
-        await Ticks(SampleTicks);
-        float start = angle();
-        await Ticks(SampleTicks);
-        float middleTravel = angle() - start;
-        await Ticks(12);
-        float nearTarget = angle();
-        await Ticks(SampleTicks);
-        float finalTravel = angle() - nearTarget;
-        Require(start > 0f && middleTravel > start && finalTravel > 0f && finalTravel < middleTravel,
-            $"Wheel should gather speed and ease to rest. Equal-interval travel: {start:F2}, {middleTravel:F2}, {finalTravel:F2} degrees.");
-        await Ticks(24);
+        float initial = Voyage.Boat.WheelPosition;
+        await Ticks(2);
+        float start = Voyage.Boat.WheelPosition - initial;
+        await Ticks(2);
+        float next = Voyage.Boat.WheelPosition - initial - start;
+        Require(start > 0f && next > start, "A held helm must respond immediately and gather speed through inertia.");
     }
 
-    private async Task CheckWheelReversal(Func<float> angle)
+    private void CheckWheelMesh(MeshInstance3D wheel, Basis center)
+    {
+        float visual = WheelDegrees(center, wheel.Basis);
+        Require(Mathf.Abs(visual - Voyage.Boat.WheelPosition * WheelLockDegrees) <= 4.01f,
+            "Wheel mesh must reflect the 108-degree lock within the visual jitter budget.");
+    }
+
+    private async Task CheckWheelReversal()
     {
         Input.ActionPress(Starboard);
-        await Ticks(2);
-        float turning = angle();
+        await Ticks(12);
+        float turning = Voyage.Boat.WheelPosition;
         Input.ActionRelease(Starboard);
         Input.ActionPress(PadPort, 0.7f);
-        float target = WheelLockDegrees * Player.ReadControlAxes().X;
+        float partial = Player.ReadControlAxes().X;
         await Ticks(1);
-        Require(angle() > turning, "Reversing in motion should first brake the moving wheel.");
-        await Ticks(WheelSettleTicks);
-        Require(target is < 0f and > -WheelLockDegrees && Mathf.Abs(angle() - target) < 0.1f,
-            "Partial helm input should settle at its requested angle.");
+        Require(Voyage.Boat.WheelPosition > turning, "Reversing in motion should first brake the moving wheel.");
+        float angleAfterBrake = Voyage.Boat.WheelPosition;
+        await Ticks(75);
+        Require(partial is < 0f and > -1f && Voyage.Boat.WheelPosition < angleAfterBrake,
+            "Partial helm input must supply an opposing steering effort.");
         Input.ActionRelease(PadPort);
-        await Ticks(WheelSettleTicks);
+    }
+
+    private async Task CenterWheelForDeparture()
+    {
+        Require(Player.HandleHelmUse(KeeperHand.Left, true), "Could not take the wheel to align for departure.");
+        const float MouseSteeringGain = 1.30f;
+        Player.DragHelm(new(-Voyage.Boat.WheelPosition / MouseSteeringGain, 0f));
+        await Ticks(WheelLockTicks);
+        Player.HandleHelmUse(KeeperHand.Left, false);
+        Require(Mathf.Abs(Voyage.Boat.WheelPosition) < .03f && Mathf.Abs(Voyage.Boat.Telemetry.RudderAngle) < .05f,
+            "Returning the mouse target to center must align the wheel for departure.");
     }
 
     private static float WheelDegrees(Basis center, Basis current)

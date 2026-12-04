@@ -77,10 +77,10 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private WatchStation _station;
     private VoyageStreaming _voyageCoasts;
     private static readonly StringName[] TransportParameters =
-        { "cloud_drift", "cell_axis", "storm_cell", "anvil_slip", "compact_cell", "mammatus_cover", "rain_slope", "pouch_field",
+        { "cloud_drift", "cell_axis", "storm_cell", "storm_evolution", "anvil_slip", "compact_cell", "mammatus_cover", "rain_slope", "pouch_field",
           "mammatus_chart_origin_km", "mammatus_patch_count", "mammatus_patches", "mammatus_feather_km", "hp_forward", "hp_rear", "hp_hook" };
     private static readonly StringName[] NeighborParameters =
-        ["storm_neighbor_cells", "storm_neighbor_frames", "storm_neighbor_forward", "storm_neighbor_rear", "storm_neighbor_hook"];
+        ["storm_neighbor_cells", "storm_neighbor_frames", "storm_neighbor_evolution", "storm_neighbor_forward", "storm_neighbor_rear", "storm_neighbor_hook"];
     private const float WallShadowStepKm = 0.0015f;
     private const float WallStrengthStep = 1f / 255f;
     private const float WallCarrierRelativeTolerance = 0.012f;
@@ -173,6 +173,7 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     public override void _EnterTree()
     {
         ConnectSignals();
+        if (_sky != null) _receivers.Add(_sky);
         if (_lastWallFront.W > 0f) RestoreWallReceivers();
         if (_station != null || _voyageCoasts != null)
             new Callable(this, MethodName.RebindLiveReceivers).CallDeferred();
@@ -332,6 +333,7 @@ public partial class SeaCloudShadows : Node, ISerializationListener
         if (_canReadLight) _islandProjection = CreateProjection("IslandCloudProbe", IslandSunlight.CropSide,
             NearDomainMeters * IslandSunlight.CropSide / MapSide, shader, banks, billows);
         _receivers.Add(water);
+        _receivers.Add(sky);
     }
 
     private void CreateCascade(Cascade cascade, string name, Shader shader, Texture2D banks, Texture3D billows)

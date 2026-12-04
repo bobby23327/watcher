@@ -4,6 +4,7 @@ internal sealed class StormNeighborUniforms
 {
     private readonly Vector4[] _cells = new Vector4[Weather.MaxEventStorms];
     private readonly Vector4[] _frames = new Vector4[Weather.MaxEventStorms];
+    private readonly Vector4[] _evolution = new Vector4[Weather.MaxEventStorms];
     private readonly Vector4[] _forward = new Vector4[Weather.MaxEventStorms];
     private readonly Vector4[] _rear = new Vector4[Weather.MaxEventStorms];
     private readonly Vector4[] _hook = new Vector4[Weather.MaxEventStorms];
@@ -12,10 +13,11 @@ internal sealed class StormNeighborUniforms
 
     internal void Set(int slot, CloudWind cell)
     {
-        _changed |= _cells[slot] != cell.CellLocation || _frames[slot] != cell.CellFrame ||
+        _changed |= _cells[slot] != cell.CellLocation || _frames[slot] != cell.CellFrame || _evolution[slot] != cell.CellEvolution ||
             _forward[slot] != cell.ForwardLobe || _rear[slot] != cell.RearLobe || _hook[slot] != cell.HookLobe;
         _cells[slot] = cell.CellLocation;
         _frames[slot] = cell.CellFrame;
+        _evolution[slot] = cell.CellEvolution;
         _forward[slot] = cell.ForwardLobe;
         _rear[slot] = cell.RearLobe;
         _hook[slot] = cell.HookLobe;
@@ -28,6 +30,7 @@ internal sealed class StormNeighborUniforms
         {
             sky.SetShaderParameter("storm_neighbor_cells", _cells);
             sky.SetShaderParameter("storm_neighbor_frames", _frames);
+            sky.SetShaderParameter("storm_neighbor_evolution", _evolution);
             sky.SetShaderParameter("storm_neighbor_forward", _forward);
             sky.SetShaderParameter("storm_neighbor_rear", _rear);
             sky.SetShaderParameter("storm_neighbor_hook", _hook);

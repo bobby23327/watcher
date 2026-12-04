@@ -141,6 +141,7 @@ internal partial class UiPresentationHub : CanvasLayer
             PatrolInteractionKind.PunchSaveClock => "UI_PUNCH_SAVE_CLOCK",
             PatrolInteractionKind.RestAtCot => "UI_KEEPER_REST_AT_COT",
             PatrolInteractionKind.TakeSupplyDrop => "UI_TAKE_SUPPLY_DROP",
+            PatrolInteractionKind.TakeStrandedFlotsam => "UI_TAKE_SALVAGE",
             _ => throw new System.InvalidOperationException($"Unhandled UI focus kind {focus.Kind}."),
         });
         string binding = ControlPrompt.For(focus.Action, _hintDevice);

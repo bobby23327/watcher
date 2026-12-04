@@ -1,4 +1,5 @@
 using Godot;
+using System;
 using System.Collections.Generic;
 
 internal sealed class ModelPaintPrograms
@@ -9,6 +10,28 @@ internal sealed class ModelPaintPrograms
         internal readonly Key Key = key;
         internal readonly Shader Shader = shader;
         internal int Users;
+    }
+
+    internal sealed class Retention(ModelPaintPrograms owner) : IDisposable
+    {
+        private readonly HashSet<Program> _held = [];
+        private bool _disposed;
+
+        internal IReadOnlyCollection<Program> Programs => _held;
+
+        internal void Retain(Program program)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (program?.Shader != null && _held.Add(program)) program.Users++;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            foreach (var program in _held) owner.Release(program);
+            _held.Clear();
+        }
     }
 
     private readonly Dictionary<Key, Program> _variants = new();

@@ -13,15 +13,17 @@ internal sealed class VoyageSceneAssembly
     private readonly Branch[] _branches;
     private readonly VoyageBakedSections[] _sections;
     private readonly Action _complete;
+    private IEnumerator<Action> _branchSteps;
     private int _attached;
     private int _sectionGroup;
 
-    public VoyageSceneAssembly(Node3D scene, NodePath[] paths, Action complete, NodePath[] sections = null)
+    public VoyageSceneAssembly(Node3D scene, NodePath[] paths, Action complete, NodePath[] sections = null,
+        Func<Node, IEnumerable<Action>> prepareBranch = null)
     {
         if (scene.IsInsideTree() || paths.Length == 0)
             throw new InvalidOperationException("A voyage assembly needs detached scene branches.");
         _complete = complete;
-        _branches = ResolveBranches(scene, paths);
+        _branches = ResolveBranches(scene, paths, prepareBranch);
         _sections = ResolveSections(scene, sections ?? []);
         foreach (var section in _sections) section.Prepare();
         foreach (var branch in _branches) branch.Detach();
@@ -29,10 +31,14 @@ internal sealed class VoyageSceneAssembly
 
     public bool AttachNext()
     {
+        if (AdvanceBranch()) return false;
         if (_attached < _branches.Length)
         {
-            _branches[_attached++].Attach();
-            return _attached == _branches.Length && _sections.Length == 0 && _complete == null;
+            var branch = _branches[_attached];
+            _branchSteps = branch.Steps?.GetEnumerator();
+            branch.Attach();
+            _attached++;
+            return _branchSteps == null && _attached == _branches.Length && _sections.Length == 0 && _complete == null;
         }
         if (_sectionGroup < _sections.Length)
         {
@@ -45,10 +51,25 @@ internal sealed class VoyageSceneAssembly
 
     public void FreeUnattached()
     {
+        _branchSteps?.Dispose();
+        _branchSteps = null;
         for (; _attached < _branches.Length; _attached++) _branches[_attached].Root.Free();
     }
 
-    private static Branch[] ResolveBranches(Node3D scene, NodePath[] paths)
+    private bool AdvanceBranch()
+    {
+        if (_branchSteps == null) return false;
+        if (_branchSteps.MoveNext())
+        {
+            _branchSteps.Current();
+            return true;
+        }
+        _branchSteps.Dispose();
+        _branchSteps = null;
+        return false;
+    }
+
+    private static Branch[] ResolveBranches(Node3D scene, NodePath[] paths, Func<Node, IEnumerable<Action>> prepare)
     {
         var branches = new Branch[paths.Length];
         for (int i = 0; i < paths.Length; i++)
@@ -63,7 +84,7 @@ internal sealed class VoyageSceneAssembly
                 if (previous == branch || previous.IsAncestorOf(branch) || branch.IsAncestorOf(previous))
                     throw new InvalidDataException($"Voyage assembly branch {path} overlaps {paths[j]}.");
             }
-            branches[i] = new Branch(branch);
+            branches[i] = new Branch(branch, prepare?.Invoke(branch));
         }
         return branches;
     }
@@ -77,12 +98,13 @@ internal sealed class VoyageSceneAssembly
         return groups;
     }
 
-    private sealed class Branch(Node root)
+    private sealed class Branch(Node root, IEnumerable<Action> steps)
     {
         private readonly Node _parent = root.GetParent();
         private readonly int _index = root.GetIndex();
         private readonly List<(Node Node, Node Owner)> _owners = [];
         public Node Root { get; } = root;
+        public IEnumerable<Action> Steps { get; } = steps;
 
         public void Detach()
         {

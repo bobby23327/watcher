@@ -119,20 +119,23 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         var idleWheel = wheel.Basis;
         var idleLever = lever.GetParent<Node3D>().Basis;
         SendButton(MouseButton.Left, true);
+        Require(Player.ReadHelm().WheelTarget == Boat.WheelPosition, "A fresh wheel grab must start at the logical angle.");
         SendButton(MouseButton.Right, true);
         Input.ActionPress(LookRight);
         Input.ActionPress(LookUp);
         try { await Ticks(28); }
         finally { Input.ActionRelease(LookRight); Input.ActionRelease(LookUp); }
         var moved = Player.ReadHelm();
-        Require(moved.Steering > .25f && moved.LeverTarget > .25f, $"Dragging the held wheel and lever gave {moved}.");
+        Require(moved.Steering == 0f && moved.WheelTarget > .25f && moved.LeverTarget > .25f,
+            $"Dragging the held wheel and lever gave {moved}.");
         Require(!idleWheel.IsEqualApprox(wheel.Basis) && !idleLever.IsEqualApprox(lever.GetParent<Node3D>().Basis),
             "Helm drag must move both physical controls at anchor.");
         CheckRim(wheel);
         CheckAnchor(KeeperHand.Right, lever);
         Input.ActionPress("survey_left");
-        try { Require(Player.ReadHelm().Steering < -.9f, "The normal helm axis must override hand steering."); }
+        try { Require(Player.ReadHelm().Steering < -.9f, "The normal helm axis must be available during a mouse grab."); }
         finally { Input.ActionRelease("survey_left"); }
+        Require(Player.ReadHelm().WheelTarget == moved.WheelTarget, "Releasing the axis must restore the retained mouse target.");
         Player.CancelInteractions();
         await Ticks(3);
         Require(Player.ReadHelm() == default, "Cancelling left an active throttle or steering grab.");
@@ -172,14 +175,14 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
             await Ticks(45);
         }
         finally { rig.SkeletonUpdated -= Measure; }
-        GD.Print($"Helm lock-to-lock and return: {samples} rendered skeleton samples, max palm drift {maxError * 1000:F1} mm.");
+        GD.Print($"Helm sweep and release: {samples} rendered skeleton samples, max palm drift {maxError * 1000:F1} mm.");
         Require(samples > 40 && maxError < .004f, "The posed glove slipped on its original point on the wheel.");
     }
 
     private async Task HoldSteering(string action)
     {
         Input.ActionPress(action);
-        try { await Ticks(48); }
+        try { await Ticks(155); }
         finally { Input.ActionRelease(action); }
     }
 

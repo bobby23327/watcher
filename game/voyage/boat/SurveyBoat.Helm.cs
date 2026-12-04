@@ -1,20 +1,27 @@
 using Godot;
+using System;
+using Watcher.Domain.Voyage;
 
 public partial class SurveyBoat
 {
-    private const float KickbackMinimumSpeed = 6f;
-    private const float KickbackMinimumSteering = 0.35f;
-    private const float KickbackRefractorySeconds = 0.35f;
+    private const float KickThreshold = .65f;
+    private const float KickRearm = .40f;
+    private const float KickCooldown = .40f;
+    private const float ClunkThreshold = .25f;
+    private const float ClunkCooldown = .20f;
     private readonly BoatHelm _helmControl = new();
     private BoatMotionSample _motionSample;
-    private float _kickbackTimer;
+    private float _kickTimer, _clunkTimer;
+    private bool _kickArmed = true;
+
+    [Export] public BoatHelmTuning HelmTuning { get; set; }
 
     internal BoatTelemetry Telemetry { get; private set; }
     internal BoatEngine Engine => _helmControl.Engine;
     internal BoatDeckDevices DeckDevices { get; private set; }
     internal float LeverPosition => _helmControl.LeverPosition;
     internal float LeverDemand => _helmControl.LeverDemand;
-    internal float WheelPosition => _helmControl.Steering;
+    internal float WheelPosition => _helmControl.Dynamics.WheelAngle;
 
     private void BindDeckDevices()
     {
@@ -23,20 +30,29 @@ public partial class SurveyBoat
         Panel.DeckDevices = DeckDevices;
     }
 
-    internal void StepHelm(float delta, HelmIntent intent, bool nearby, bool pilotActive, bool holdPosition,
-        CharacterBody3D walker)
+    public override void _Notification(int what)
     {
-        bool permitThrust = pilotActive && !holdPosition && Mooring == BoatMooring.Free && nearby;
-        bool preview = pilotActive && nearby && !holdPosition && Mooring != BoatMooring.Free;
-        float steeringSpeed = Mooring == BoatMooring.Free ? AheadThroughWaterSpeed : 0f;
-        _helmControl.Step(intent, permitThrust, steeringSpeed, delta, preview);
-        var drive = new Vector2(_helmControl.Steering, _helmControl.Throttle);
+        if (what == NotificationUnpaused) ResetHelmRollSample();
+    }
+
+    internal void StepHelm(float delta, HelmIntent intent, bool nearby, bool pilotActive, bool holdPosition,
+        CharacterBody3D walker, float seaState = 0f, float tension = 0f)
+    {
+        bool canOperate = pilotActive && nearby;
+        bool free = Mooring == BoatMooring.Free;
+        bool canPropel = canOperate && free && !holdPosition;
+        float steeringSpeed = free && !holdPosition ? AheadThroughWaterSpeed : 0f;
+        float roll = AngularVelocity.Dot(GlobalBasis.Orthonormalized().Z);
+        if (!_helmControl.Step(canOperate ? intent : default, canPropel, steeringSpeed, delta,
+            leverPreview: canOperate && !free && !holdPosition, seaState: seaState, tension: tension, roll: roll)) return;
+        var drive = new Vector2(_helmControl.Dynamics.RudderAngle, _helmControl.Throttle);
         StepForces(delta, drive, nearby, holdPosition, walker, mechanicalHelm: true);
-        AdvanceHelmFeedback(delta, nearby, pilotActive);
+        AdvanceHelmFeedback(delta, nearby);
+        DispatchHelmFeedback(delta, canOperate);
         AdvanceHazardFault(delta);
     }
 
-    private void AdvanceHelmFeedback(float delta, bool nearby, bool pilotActive)
+    private void AdvanceHelmFeedback(float delta, bool nearby)
     {
         var (gravity, spin, acceleration) = _motionSample.Observe(GlobalBasis, LinearVelocity, AngularVelocity, GetGravity().Length(), delta);
         float grip = _propeller.Grip;
@@ -46,11 +62,16 @@ public partial class SurveyBoat
         float throttle = WakeInput.Throttle;
         float authority = EngineAuthority;
         Engine.Step(throttle, grip, load, delta, authority);
-        float speed = ThroughWaterSpeed;
-        _kickbackTimer -= delta;
-        if (pilotActive) FeelSteeringLoad(speed, acceleration.Z);
-        Telemetry = new(Godot.Engine.GetPhysicsFrames(), speed, _helmControl.Steering, LeverPosition, _helmControl.Gear,
-            throttle, Engine.Mode, Engine.Rpm, load, grip, PlaningBlend, slam, gravity, spin, acceleration);
+        ref readonly HelmDynamics helm = ref _helmControl.Dynamics;
+        Telemetry = new(Godot.Engine.GetPhysicsFrames(), ThroughWaterSpeed, helm.WheelAngle, LeverPosition, _helmControl.Gear,
+            throttle, Engine.Mode, Engine.Rpm, load, grip, PlaningBlend, slam, gravity, spin, acceleration)
+        {
+            RudderAngle = helm.RudderAngle,
+            WheelVisualDeg = helm.WheelVisualDeg,
+            VisualJitterDeg = helm.VisualJitterDeg,
+            SteerDemand = helm.SteerDemand,
+            Effort01 = helm.Effort01,
+        };
         if (nearby)
             _feedback.PresentMechanical(Telemetry, _helmControl.Shifted, Engine.LeverTremorDegrees, WakeInput, _propeller.ScrubStrength, authority);
     }
@@ -58,17 +79,33 @@ public partial class SurveyBoat
     internal void RecordCabinTelemetry(float wiperAngle, float voltage, float waterLiters) =>
         Telemetry = Telemetry with { WiperAngleRadians = wiperAngle, VoltageScale = voltage, BilgeLiters = waterLiters };
 
-    private void FeelSteeringLoad(float speed, float rollAcceleration)
+    private void DispatchHelmFeedback(float delta, bool canOperate)
     {
-        if (_kickbackTimer > 0f || speed < KickbackMinimumSpeed || Mathf.Abs(WheelPosition) < KickbackMinimumSteering) return;
-        float magnitude = Mathf.SmoothStep(1.5f, 5f, Mathf.Abs(rollAcceleration));
-        if (magnitude <= 0f) return;
-        _kickbackTimer = KickbackRefractorySeconds;
-        float impulse = _helmControl.KickWheel(-Mathf.Sign(rollAcceleration) * magnitude);
-        WheelKicked?.Invoke(impulse);
+        _kickTimer = Math.Max(0f, _kickTimer - delta);
+        _clunkTimer = Math.Max(0f, _clunkTimer - delta);
+        ref readonly HelmDynamics helm = ref _helmControl.Dynamics;
+        float kick = helm.KickImpulse01;
+        if (kick <= KickRearm) _kickArmed = true;
+        if (_kickArmed && kick > KickThreshold)
+        {
+            _kickArmed = false;
+            if (canOperate && _kickTimer <= 0f)
+            {
+                _kickTimer = KickCooldown;
+                WheelKicked?.Invoke(kick);
+            }
+        }
+        if (canOperate && helm.SlackClunk01 > ClunkThreshold && _clunkTimer <= 0f)
+        {
+            _clunkTimer = ClunkCooldown;
+            WheelClunked?.Invoke(helm.SlackClunk01);
+        }
     }
 
-    internal event System.Action<float> WheelKicked;
+    internal event Action<float> WheelKicked;
+    internal event Action<float> WheelClunked;
+
+    internal void PlayHelmSettle(Vector3 position) => _feedback.PlayHelmSettle(position);
 
     internal bool ToggleEngine()
     {
@@ -77,12 +114,16 @@ public partial class SurveyBoat
         return starting;
     }
 
+    internal void ResetHelmRollSample() => _helmControl.ResetRollSample();
+
     internal void ResetHelm()
     {
         _helmControl.Reset();
         _motionSample = default;
-        _kickbackTimer = 0f;
+        _kickArmed = true;
+        _kickTimer = _clunkTimer = 0f;
         Telemetry = default;
+        _feedback.ResetMechanicalWheel();
     }
 
     internal void RestoreCruisingState()

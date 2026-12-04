@@ -41,6 +41,8 @@ internal sealed partial class VoyageRuntime
         if (clock.Outranks(choice)) choice = clock;
         var rest = KeeperRestChoice();
         if (rest.Outranks(choice)) choice = rest;
+        var flotsam = StrandedFlotsamChoice();
+        if (flotsam.Outranks(choice)) choice = flotsam;
         var drop = SupplyDropChoice();
         return drop.Outranks(choice) ? drop : choice;
     }
@@ -93,7 +95,7 @@ internal sealed partial class VoyageRuntime
         switch (kind)
         {
             case Kind.TakeHelm: TakeHelm(); break;
-            case Kind.LeaveHelm: LeaveHelm(); break;
+            case Kind.LeaveHelm: _player.AnimateHelmExit(); break;
             case Kind.TakeBoatHook: _boatHook.Take(_player.Lens.GlobalTransform); break;
             case Kind.ReturnBoatHook: ReturnBoatHook(); break;
             case Kind.OpenOffshoreCanister: OpenOffshoreCanister(); break;
@@ -101,6 +103,7 @@ internal sealed partial class VoyageRuntime
             case Kind.PunchSaveClock: PunchSaveClock(target); break;
             case Kind.RestAtCot: RestAtCot(target); break;
             case Kind.TakeSupplyDrop: TakeSupplyDrop(target); break;
+            case Kind.TakeStrandedFlotsam: TakeStrandedFlotsam(target); break;
             case Kind.TuneBearing: TuneBeacon(); break;
             case Kind.RetryPlacement:
                 _loadingSeconds = 0f;
@@ -115,19 +118,6 @@ internal sealed partial class VoyageRuntime
     {
         ReturnBoatHook();
         _player.AnimateHelmEntry(_boat, HelmBoardingPitch);
-    }
-
-    private void LeaveHelm()
-    {
-        Vector3 feet = _boat.DeckExit.GlobalPosition;
-        if (!_player.HasStandingRoom(feet))
-        {
-            NotifyPlayer(UiText.Label("UI_VOYAGE_DECK_BLOCKED"));
-            return;
-        }
-        var start = _player.CaptureBoatTransfer(_boat);
-        _player.PlaceVoyager(feet, _boat.Seat.GlobalRotation.Y, 0f, Vector3.Zero);
-        _player.StartBoatTransfer(_boat, KeeperBoatAction.LeaveHelm, start);
     }
 
     private void TuneBeacon()

@@ -10,7 +10,6 @@ const HAT_ERROR_M := 0.0015
 const LANTERN_ERROR_M := 0.0011
 const NORMAL_MERGE_ANGLE := 25.0
 const INFLUENCES_PER_VERTEX := 4
-const HEAD_LAYER := 1 << 17
 
 
 func _initialize() -> void:
@@ -50,8 +49,8 @@ func _bake_head() -> Error:
 	var surface := _surface()
 	_simplify(surface, (head.get_node("keeper_head") as MeshInstance3D).mesh, HEAD_ERROR_M)
 	_simplify(surface, (hat.get_node("keeper_hat") as MeshInstance3D).mesh, HAT_ERROR_M)
+	# The patrol lens culls the display meshes' layer before collecting shadow casters.
 	var caster := _caster("HeadShadow", surface)
-	caster.layers = HEAD_LAYER
 	head.free()
 	hat.free()
 	return _save(caster, "keeper_head_shadow")

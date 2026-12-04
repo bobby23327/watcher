@@ -25,6 +25,9 @@ const float FAR_CLOUD_LIGHT_LOD = 2.0;
 const vec2 DECK_JITTER_FADE_KM = vec2(5.0, 12.0);
 const float NEAR_DECK_JITTER_GAIN = 0.32;
 const float FAR_DECK_JITTER_GAIN = 0.12;
+#ifdef CLOUD_COMPUTE
+const float PRIMARY_FAR_DECK_JITTER_GAIN = 0.45;
+#endif
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
 #include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
@@ -232,6 +235,18 @@ float pendant_step_km(vec3 p, float distance_km, vec3 ray, float deck_step_km) {
 	return step_km;
 }
 
+float cloud_deck_sample_km(float start_km, vec2 interval, float offset) {
+#ifdef CLOUD_COMPUTE
+	if (primary_cloud_view()) {
+		// The interval centre keeps the taper independent of the current noise sample.
+		float center_km = start_km + 0.5 * (interval.x + interval.y);
+		float far_weight = smoothstep(DECK_JITTER_FADE_KM.x, DECK_JITTER_FADE_KM.y, center_km);
+		offset += (0.5 - offset) * ((1.0 - PRIMARY_FAR_DECK_JITTER_GAIN) * far_weight);
+	}
+#endif
+	return start_km + mix(interval.x, interval.y, offset);
+}
+
 vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, CloudLighting light) {
 #ifndef CLOUD_COMPUTE
 	// Without temporal accumulation, the projected footprint at grazing incidence needs less jitter than at the zenith.
@@ -257,7 +272,7 @@ vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 			along += step_km;
 		} else {
 			vec2 interval = cloud_step_interval(i, intervals, span, stretch);
-			distance_km = band.distances.x + mix(interval.x, interval.y, offset);
+			distance_km = cloud_deck_sample_km(band.distances.x, interval, offset);
 			step_km = interval.y - interval.x;
 		}
 		vec3 p = cloud_sample_position(eye_km, ray, distance_km, drift);
@@ -348,7 +363,7 @@ vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
 	CloudLighting light = cloud_lighting(ray);
 	float haze = mix(FAIR_HAZE_PER_KM, STORM_HAZE_PER_KM, squall);
 #ifdef CLOUD_COMPUTE
-	// Accumulated history integrates the full interval.
+	// Start with the full interval before the primary view tapers distant steps.
 	float offset = cloud_march_jitter(pixel);
 #else
 	float offset = mix(0.18, 0.82, cloud_march_jitter(pixel));

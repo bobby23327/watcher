@@ -69,6 +69,10 @@ Debug 测开场时分别记录应用目录和工作区 `.godot/shader_cache` 是
 
 ### 区块逐帧装配
 
+D3D12 航行开场在遮罩下预绘航线首用的材质。样本取自自然礁石的代理和近景、三岛远中景、旧岛碎石与植被，保留各自的顶点格式、实例类型和投影设置。材质绑定在样本节点上，读取目录时底层网格的材质槽为空。临时视口使用玩家镜头的抗锯齿和合成附件，每次绘制最多八个样本，绘制后释放。航程持有样本资源和实际绘制时绑定的 ModelPaint 着色器，生产模型按同一组合键复用它们。更改相关材质或顶点通道后，用烘焙器重建目录，从离港开始复测首次靠近、热返回及从港湾直接靠近平台。[管线样本烘焙器](../../world/voyage/pipeline_preparation/authoring/BakeVoyagePipelineCatalog.cs) · [正式开场准备](../../world/voyage/pipeline_preparation/VoyageSurfacePreparation.cs)
+
+旧双岛的悬索桥在地形安装队列中分步接入桥板、护索和岸台。更改桥宽、锚点或受损板分布时，重新运行桥体烘焙并核对直接生成和流送生成的显示与碰撞。首次与热返回分别测量每步挂载、整段交接和完成后一物理步的可行走状态。[桥体烘焙器](../../world/island/rope_bridge/BakeLegacyBridgeDeck.cs) · [实际流送测试](../../tests/LegacyBridgeAssemblyTest.cs)
+
 同一 `SceneTree` 的站点建筑、站点细节、航行岛岸和海上巨构共享逐帧装配额度。后台读取可在等待额度时继续。已有等待项在后续进程帧依次获得额度，停止请求的项会退出等待。开场和回泊的同步装配仍用于确保落点齐备；海上开场后按距离逐段显现的本岛海岸也使用运行时额度。[共享额度](../../world/RegionalStreamFrameBudget.cs) · [海上开场](../../game/voyage/OffshoreVoyageOpening.cs)
 
 岛岸离树后，`ModelPaint` 当帧注销网格，每帧最多还原一个已无使用者的材质。材质重新被引用时取消还原。显式关闭模型厚涂时立即还原全部材质。退场采样用 `paint_retire_pending` 核对积压和清空时机。[材质生命周期](../../world/materials/model_paint/ModelPaintMaterials.cs) · [航行逐帧采样](../../tests/VoyageReplayAudit.cs)

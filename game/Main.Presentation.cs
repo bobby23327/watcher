@@ -107,6 +107,7 @@ public partial class Main
         Player.ShowButtonHints = preferences.ShowButtonHints;
         Player.ApplyInterfaceTextSize(preferences);
         Player.ApplyCameraComfort(preferences.Camera);
+        Player.SetLensReducedFlashes(preferences.ReduceFlashes);
         ApplyKeeperHealthPreferences(preferences);
         Station.Ocean.SetReducedFlashes(preferences.ReduceFlashes);
     }

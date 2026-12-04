@@ -13,6 +13,7 @@ float sea_sky_level_offset(int level) {
 }
 
 vec2 sea_sky_level_uv(vec2 uv, int level) {
-	return (vec2(0.5, sea_sky_level_offset(level) + 0.5)
-			+ clamp(uv, vec2(0.0), vec2(1.0)) * (sea_sky_level_side(level) - 1.0)) / SEA_SKY_FILTER_SIZE;
+	float side = sea_sky_level_side(level);
+	float offset = 2.0 * (SEA_SKY_FIRST_FILTER_SIDE - side);
+	return (vec2(0.5, offset + 0.5) + clamp(uv, vec2(0.0), vec2(1.0)) * (side - 1.0)) / SEA_SKY_FILTER_SIZE;
 }

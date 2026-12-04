@@ -2,11 +2,16 @@
 
 Windows Voyage 图形导出用 Shader Baker 将中间着色器写入 PCK。正式运行还可能生成导出时未遇到的材质变体。按受影响的玩家路线查找新写入的 D3D12 ShaderRD 缓存，并把需要的变体补进同一构建。最终图形与计算管线在玩家机器上由驱动创建，首绘耗时单独验收。 [发行开场与计时](performance.md#release-正式开场)
 
-D3D12 开场加载阶段预绘接触高度、外海泡沫输运、带状泡膜和接触膜，各使用一个临时视口并在绘制后释放。根视口在不透明开场遮罩下预绘 `sea_ink` 和 `etched_brass`。调整这些阶段时，复测港湾首次走动与登船，并用原生追踪核对正式视口是否绑定预绘创建的管线。 [港湾 Canvas 验收](../tasks/opening-canvas-warmup-2026-12-02.md)
+D3D12 开场加载阶段预绘接触高度、外海泡沫输运、带状泡膜、接触膜和海面天空 GGX，各使用一个临时视口并在绘制后释放。根视口在不透明开场遮罩下预绘 `sea_ink` 和 `etched_brass`。调整这些阶段时，复测港湾首次走动与登船，并用原生追踪核对正式视口是否绑定预绘创建的管线。 [港湾 Canvas 验收](../tasks/opening-canvas-warmup-2026-12-02.md)
+
+自然礁石、岛岸和巨构中的刚性表面使用 ModelPaint 在运行时组合的代码。`voyage_shader_programs.scn` 保存这些组合及巨构倒影、飞沫的材质供导出器编译。改动列出的着色器、包含文件或组合器后，编译 Debug，再运行 `& .\tools\godot.ps1 --headless --script res://world/voyage/pipeline_preparation/authoring/BakeVoyageShaderPrograms.cs` 重建该资源。按实际模型接近路线核对发布包的缓存哈希。 [导出样本生成器](../../world/voyage/pipeline_preparation/authoring/BakeVoyageShaderPrograms.cs)
 
 ## 判断是否需要检查
 
+全项目盘点、正式路线回放、PCK 索引对比和长帧归因见[着色器漏编排查手册](shader-coverage-audit.md)。
+
 - 检查本次差异、未跟踪资源和调用方。新增或改变着色器、着色器包含文件、运行时创建的材质、粒子处理材质、合成通道、视口或渲染配置时，找出它们在 Release 的首次使用点。新模型沿用现有着色器时，也检查它是否第一次启用新的材质或渲染组合。
+- 程序化生成的物体也要沿正式工厂检查。以自然礁石为例，代理会在远海流送时通过 `VoyageReefKit.CreateVisual` 创建网格并绑定 `reef_stone.gdshader`。用真实代理和近景材质制作烘焙样本，核对发布包中的着色器容器，并从代理尚未生成的位置复测首用。[礁石工厂](../../world/voyage/obstacles/reefs/VoyageReefKit.cs)
 - 按玩家实际进入的位置选用例。普通港湾开场用 `release-boot-harbour-1080p`。影响塔区或外海续档时，加测 `release-boot-summit` 或 `release-boot-offshore`。航行或区域流送用实际到达该内容的路线，确认镜头、天气、画质和输入确实触发它。 [Release 用例清单](../../tests/playthrough_audit.json) · [旧岛缓存流程](performance.md#旧岛接近的发行缓存)
 - 显示状态和首绘时序分别提供线索。新写出的 `*.d3d12.cache` 记录 ShaderRD 缓存缺项；时间线上的管线创建指向驱动首用。直接以 `RenderingDevice` 创建的着色器也要检查编译和管线耗时，其耗时可能出现在空的 ShaderRD 缓存目录之外。 [引擎计时接入](../../tools/native_startup/README.md) · [计算管线准备](../../game/StartupComputePreparation.cs)
 

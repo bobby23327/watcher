@@ -5,6 +5,7 @@ using Watcher.Domain.Acoustics;
 
 public partial class ImmersionAudio
 {
+    private const float MasterPreGainDb = 4f;
     private const float MasterCeilingDb = -2f;
     private const float ThunderDuckSeconds = 0.12f;
     private const float ExteriorThunderDuckDb = -7f, ShelterThunderDuckDb = -3f;
@@ -40,7 +41,8 @@ public partial class ImmersionAudio
             Threshold = -23f, Ratio = 2.6f, Mix = 0.65f, Gain = 3f, AttackUs = 1800, ReleaseMs = 210
         };
         OutputBus = AddBus("Diegetic", "Master", night);
-        AudioServer.AddBusEffect(AudioServer.GetBusIndex(OutputBus), new AudioEffectHardLimiter { CeilingDb = MasterCeilingDb });
+        var limiter = new AudioEffectHardLimiter { PreGainDb = MasterPreGainDb, CeilingDb = MasterCeilingDb };
+        AudioServer.AddBusEffect(AudioServer.GetBusIndex(OutputBus), limiter);
         _thunderHold = _thunderTarget = _thunderFocus = 0;
         _exteriorFocus.VolumeDb = _shelterFocus.VolumeDb = 0;
     }

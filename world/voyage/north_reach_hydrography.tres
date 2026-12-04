@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://world/voyage/WorldHydrographyMap.cs" id="map"]
 [ext_resource type="Script" path="res://world/voyage/WorldHydrographyArea.cs" id="area"]
+[ext_resource type="Script" path="res://world/voyage/WorldSurfaceCurrentBand.cs" id="current"]
 
 [sub_resource type="Resource" id="channel_flank"]
 script = ExtResource("area")
@@ -58,6 +59,31 @@ Id = "legacy-basalt"
 Bounds = Rect2(-1380, 570, 490, 620)
 Habitat = 128
 
+[sub_resource type="Resource" id="watch_current"]
+script = ExtResource("current")
+Bounds = Rect2(-480, -1620, 960, 1920)
+StormSource = Rect2(-90, -1350, 190, 125)
+Residual = Vector2(-0.015, 1.18)
+Flood = Vector2(0.39, 1.55)
+FloodLagHours = 0.5
+
+[sub_resource type="Resource" id="kittiwake_current"]
+script = ExtResource("current")
+Bounds = Rect2(-320, 1190, 1940, 950)
+StormSource = Rect2(1260, 1570, 110, 180)
+Residual = Vector2(-1.14, 0.015)
+Flood = Vector2(-0.75, 0.46)
+FloodLagHours = 1.5
+
+[sub_resource type="Resource" id="legacy_current"]
+script = ExtResource("current")
+Bounds = Rect2(-2620, 490, 1830, 790)
+StormSource = Rect2(-2350, 810, 120, 130)
+Residual = Vector2(1.14, 0.015)
+Flood = Vector2(0.92, -0.35)
+FloodLagHours = 2.25
+
 [resource]
 script = ExtResource("map")
 Areas = Array[ExtResource("area")]([SubResource("channel_flank"), SubResource("north_eddy"), SubResource("east_front"), SubResource("southern_wake"), SubResource("deep_trough"), SubResource("cold_stream"), SubResource("legacy_haulout")])
+SurfaceCurrents = Array[ExtResource("current")]([SubResource("watch_current"), SubResource("kittiwake_current"), SubResource("legacy_current")])

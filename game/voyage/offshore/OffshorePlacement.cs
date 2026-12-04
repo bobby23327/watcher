@@ -25,6 +25,7 @@ internal sealed class OffshorePlacement
 
     internal IReadOnlyList<Vector2> SealSites => _sealSites ??= FindSealSites();
     internal IReadOnlyList<WorldHydrographyArea> Areas => _map.Areas;
+    internal VoyageChart Chart => _chart;
 
     internal bool TryArea(SeaHabitat habitat, Vector2 at, out WorldHydrographyArea result)
     {

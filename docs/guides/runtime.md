@@ -43,15 +43,17 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 [KeeperTension](../../architecture/Watcher.Domain/Keeper/KeeperTension.cs) 汇总伤势下限、落水余波和剧情输入，输出归一化强度与主因。伤势在 60% 生命以下逐渐增加紧张度，25% 及以下保持拉满。重复落水刷新短暂余波。剧情可以调用 `SetStoryLevel` 设置持续压力。自语按主因选词并沿用原有冷却，持物动作读取强度。[自语](../../game/narrative/PlayerRemarks.cs) · [手部表现](../../game/keeper/KeeperHandMotion.cs)
 
-[KeeperHealthOverlay](../../game/ui/injury/KeeperHealthOverlay.cs) 在健康安静时关闭绘制，受伤时使用一个无需读取屏幕的边缘遮罩。短时血量读数与暂停页采用相同百分比。独立的 [EyeTransition](../../game/ui/injury/EyeTransition.cs) 支持闭眼、保持和睁眼。归零时由 [Main](../../game/Main.KeeperVitals.cs) 交接布娃娃和眼位，等航程落位后睁眼并交回控制。落点持续受阻时可重试或不保存并退出。开启减晕时保持原视角，用淡入淡出表达睁闭眼。[布娃娃](../../game/keeper/KeeperRagdoll.cs) · [正式流程回归](../../tests/KeeperDefeatTest.cs)
+[KeeperHealthOverlay](../../game/ui/injury/KeeperHealthOverlay.cs) 在健康安静时关闭绘制，受伤时使用一个无需读取屏幕的边缘遮罩。短时血量读数与暂停页采用相同百分比。独立的 [EyeTransition](../../game/ui/injury/EyeTransition.cs) 支持闭眼、保持和睁眼。归零后镜头跟随布娃娃头部移动，用已有的碰撞扫描避开场景几何，跟随转角限制在 12° 内。开启减晕时镜头沿同一路径移动，并保持倒地前的朝向。航程落位后先重新准备腿部骨骼和姿势，再睁眼并交回控制。落点持续受阻时可重试或不保存并退出。[布娃娃](../../game/keeper/KeeperRagdoll.cs) · [正式流程回归](../../tests/KeeperDefeatTest.cs)
 
 ### 玩家交互
 
 玩家每次按下交互键后，在物理步复核屏幕提示选中的目标。按住登船键只登船一次。推门与举镜持续到松键、入水或离开可操作状态。船上测向与岸上工位共用键盘 B，工位只接受当前巡视玩家从可操作一侧发出的输入。打开菜单、设置或调试面板会取消待执行和持续交互。持键返回巡视时须先松开，再发起下一次操作。[玩家交互](../../game/PatrolInteraction.cs) · [船上交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [工位](../../world/island/window_facilities/FacilityBench.cs)
 
-正式玩家使用已绑骨的 Tripo 守望员。制服、左右手套、头和雨帽各自装配。头和雨帽随头骨旋转，第 18 渲染层由第一人称镜头排除。正式场景与灰模预览共用骨架和模型。[正式装配](../../game/keeper/keeper.tscn) · [分件与制作记录](../../prototypes/keeper_models/README.md)
+正式玩家使用已绑骨的 Tripo 守望员。制服、左右手套、头和雨帽各自装配。头和雨帽的可见网格随头骨旋转，使用第一人称镜头排除的第 18 层。头和雨帽共用一个随头骨旋转的低模投影代理，位于世界层，只绘制阴影。正式场景与灰模预览共用骨架和模型。[正式装配](../../game/keeper/keeper.tscn) · [投影烘焙](../../game/keeper/authoring/bake_keeper_shadows.gd) · [阴影回归](../../tests/KeeperHeadShadow.gd) · [分件与制作记录](../../prototypes/keeper_models/README.md)
 
 走跑时在角色插值位置上计算眼位，沿身体朝向略微前移，并给近裁剪面四角留出碰撞余量。低头上限随步态平滑收至巡走 73°、疾跑 67°，深低头时转向由身体及时跟上。胸椎分担横向转头，头骨在动作混合后将低头、抬头、左右转动分别限制在 50°、36°、55° 内，叠加转头和低头时共享活动范围。[行走镜头](../../game/locomotion/PatrolView.cs) · [头骨约束](../../game/keeper/KeeperMotionRig.cs)
+
+落地弹簧使用相对支撑面的下落速度。重踏沿用步态接触节拍，急坠叠加有界的偏航和侧倾。静止视点随呼吸轻微起伏，疾跑、攀梯和游泳上岸后在约 4 秒内恢复。主动抬头超过 35° 时逐步扩展垂直视野，最多增加 3.2°。查看胸挂时最多收窄 1.8°，并平滑将焦点移向胸挂。镜头稳定模式关闭这些新增变化。[视点惯性](../../game/locomotion/PatrolViewMotion.cs) · [构图](../../game/PatrolPlayer.Framing.cs) · [景深](../../game/PatrolPlayer.LensPresentation.cs)
 
 [基础动作](../../game/keeper/KeeperLocomotionAnimation.cs)按陆地、空中、梯子、水中和驾驶位采样。状态变化时从上一帧实际姿势向新动作过渡，陆上的走、跑和蹲行共用落脚相位。可将新的持物或反应姿态接到[上半身混合](../../game/keeper/KeeperUpperBodyAnimation.cs)，按手分配动作。脚底与掌心由同一轮解算落到地面、梯档或设备握点。新交互继续使用世界空间掌心接口。
 
@@ -103,6 +105,8 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 #### 望远镜与撬扳
 
 握持望远镜时按住该手的使用键约 0.3 秒举镜，拉筒伸出，倍率平滑升到 6 倍，环视灵敏度按倍率降低。镜中叠层画出密位分划（每 5 mil 一刻）和只读潮高标尺，量程随站点潮汐配置，分划随镜筒实际指向和呼吸微动。举镜时滚轮或十字键上下转动前环，在清镜与黄色偏振镜之间切换。偏振保留低亮区域的层次，压缩镜中的高光。[望远镜](../../game/keeper/items/TelescopeItem.cs) · [分划](../../game/keeper/items/TelescopeReticle.cs) · [用例](../../tests/KeeperTelescopeTest.cs)
+
+伸筒、落位和对焦复用近身机械音，贴眼收尾轻抬后回正。举镜或切换近远焦时短暂柔焦，举镜期间每约 85 毫秒最多做一次 80 米测距。目镜使用同一份画面拷贝绘制场阑和边缘色散。冷风或强雨在边缘积成薄雾，举镜时呼气会周期性带走薄雾，寒湿持续时镜缘会重新凝结。镜头稳定模式保留倍率和分划，关闭新增的过冲和动态光学变化。[望远镜光学状态](../../game/keeper/items/TelescopeOptics.cs) · [目镜光路](../../game/keeper/items/telescope_view.gdshader)
 
 主岛港口补给栈桥一侧放着一只锈箱。手持撬扳并站到双手够得到盖沿的位置，按 `E` 楔入盖沿，双手握杆分三次发力。移动、移开视线或失去控制会归还撬扳，封条已弹开时保留开箱结果。开箱后对准看得见的物资，按 `E` 即刻取得并播放短动作。物资先到空手，双手满时进首个空钩。空手可暂持物资，收起的旧装备继续留在原挂具。[锈箱](../../world/interaction/rusted_box/RustedBox.cs) · [取物接入](../../game/PatrolInteraction.Boxes.cs) · [用例](../../tests/KeeperRustedBoxTest.cs)
 
@@ -173,6 +177,7 @@ float height = station.SeaHeightAt(new Vector2(12, 30));
 | --- | --- |
 | 正式加载界面与巡视首帧交接 | Forward+ 运行 [StartupTiming.gd](../../tests/StartupTiming.gd)，检查辅助视口先于主视口绘制、首帧仍被加载层覆盖及随后的撤场。 |
 | 巡视、设置、控制台与镜头交接 | [RuntimeDebugConsoleTest](../../tests/RuntimeDebugConsoleTest.cs) · [PlayerPatrol](../../tests/PlayerPatrol.cs) · [StationSmoke](../../tests/StationSmoke.cs) · [PatrolSettingsTest](../../tests/PatrolSettingsTest.cs) · [PatrolGymRoute](../../tests/PatrolGymRoute.cs) |
+| 镜头惯性、视野与光学交接 | [PatrolCameraMotionTest](../../tests/PatrolCameraMotionTest.cs) · [KeeperChestHooksTest](../../tests/KeeperChestHooksTest.cs) · [KeeperTelescopeTest](../../tests/KeeperTelescopeTest.cs) · 发行用例 `release-camera-presentation` 记录首次举镜、入座、湿窗和驾驶台。[用例清单](../../tests/playthrough_audit.json) |
 | 码头梯、艇梯、锚机、门及工位的输入选择 | [WatchPlayerInteractionTest](../../tests/WatchPlayerInteractionTest.cs) · [WatchHarbourPassage](../../tests/WatchHarbourPassage.cs) · [WatchWindowPatrol](../../tests/WatchWindowPatrol.cs) |
 | 正式暂停、失焦、手柄确认、保存和回泊重试 | [PatrolPauseTest](../../tests/PatrolPauseTest.cs) · [回泊失败及重试](../../tests/PatrolPauseTest.Recovery.cs) · [VoyagePatrol](../../tests/VoyagePatrol.cs) |
 | 暂停抓帧失败与重试 | Forward+ 运行 [PatrolPauseCaptureFailureTest](../../tests/PatrolPauseCaptureFailureTest.cs)，验证缺少 HDR 与 GPU 绑定失败后的菜单、继续巡视和下一次抓帧。[PauseFrameCaptureTest](../../tests/PauseFrameCaptureTest.cs) 检查失败与取消后的纹理占用。 |

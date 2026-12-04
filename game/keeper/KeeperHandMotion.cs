@@ -136,7 +136,7 @@ internal sealed class KeeperHandMotion
         _flowPhase = (_flowPhase + (Travel - _localWind) * (.62f * dt)).PosMod(Mathf.Tau * 100);
         _localAcceleration = local * Acceleration;
         Swim.Advance(player, Travel, dt);
-        Drop = SurveyWalker.EyeHeight - player.PostureHeight;
+        Drop = player.LeavingHelm ? 0f : SurveyWalker.EyeHeight - player.PostureHeight;
         Aim = Mathf.Clamp(player.VoyagePitch, -.78f, .85f);
         _time = Mathf.PosMod(_time + dt, Mathf.Tau * 100);
         Breath = Mathf.Sin(_time * 1.47f);

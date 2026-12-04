@@ -9,10 +9,19 @@ public partial class PatrolPlayer
 
     internal void ReleaseKeeperForDefeat()
     {
+        ResetLensPresentation();
         if (!Piloting) return;
         var seated = GlobalTransform;
+        ClearBoatTransfer();
         LeaveHelm();
         GlobalTransform = seated;
+    }
+
+    internal void PresentRecoveredKeeper()
+    {
+        // The checkpoint is visible before player physics gets its first chance to report floor contact.
+        if (!Piloting && CurrentMedium == Medium.Land) CurrentMovement = Movement.Standing;
+        _keeper.ResetRecoveryPose();
     }
 
     protected override bool MeasuresSupportImpact => VitalityEnabled && HasControlInput &&

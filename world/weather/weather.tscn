@@ -37,6 +37,7 @@ WindSpeed = 0.0
 
 [node name="Weather" type="Node3D"]
 script = ExtResource("1")
+SkyReflectionQuality = 1
 DirectionalSkyBlend = 0.45
 Processes = Array[ExtResource("process_type")]([ExtResource("sea_breeze"), ExtResource("storm_landfall"), ExtResource("storm_offshore"), ExtResource("global_mammatus"), ExtResource("coastal_shower"), ExtResource("dead_calm")])
 PreviewCatalog = ExtResource("previews")

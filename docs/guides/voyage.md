@@ -136,7 +136,11 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 三岛码头梯和两侧船梯使用通用 `PatrolLadder`。抓梯后 `W/S` 攀爬，手脚跟随梯档。水面交接随潮位，船梯的脚点跟随船体，跨舷两段均检查净空。坐下和离座使用船体局部动作，动作结束后恢复推进和步行。[攀爬](../../game/locomotion/PatrolClimb.cs) · [驾驶动作](../../game/keeper/KeeperBoatTransfer.cs) · [正式交互回归](../../tests/WatchPlayerInteractionTest.cs)
 
+离座过程中玩家仍随船运动。动作结束时以当前船姿复查驾驶席后方落点的船体支撑和站立净空，同一物理步接上移动甲板。落点受阻时保留驾驶席，可清理后重试。[离座交接](../../game/PatrolPlayer.BoatTransfer.cs) · [航行中离座回归](../../tests/WatchPlayerInteractionTest.cs)
+
 驾驶席眼位距设计水线 **1.98 米**。抬高的座椅和加高的窗框让视线越过仪表台和窗沿，便于看清船首附近的水面。入座时镜头向下 **17°**，画面同时保留前窗视野和方向盘。顶棚、窗框上沿和棚顶设备抬高 **0.32 米**，前窗下沿和雨刮支点保持原位。[驾驶视线回归](../../tests/VoyagePatrol.cs) · [窗格和棚顶碰撞回归](../../tests/SurveyBoatTest.Hull.cs)
+
+入座和驾驶台对准结束时用短弹簧过冲与机械声表现落位。船首抬起、俯冲和拍击时叠加受限的轻抬或下顿。查看驾驶台时景深焦点移向仪表。镜头稳定模式停用新增的角度和景深过渡。[驾驶镜头](../../game/PatrolPlayer.Voyage.cs) · [驾驶台对准](../../game/PatrolPlayer.HelmPanel.cs)
 
 驾驶员双脚踩在驾驶台下的脚踏上。右手先开指松开油门，再抬腕、伸食指并略微前倾。指垫随按钮实际行程压到行程末端后触发，短暂停留再松开。退出面板时手腕沿原弧线退回，最后合指握住油门。期间左手保持在轮缘的同一个握点。[按键姿势](../../game/keeper/KeeperPanelMotion.cs) · [实际驾驶台回归](../../tests/KeeperDeviceControlsTest.Panel.cs) · [驾驶位姿势参考](../art-direction/helm-poses/README.md)
 
@@ -155,7 +159,7 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 | 舱底泵 | 按住 **抽水** 键手动排水。积水达 20 L 会自动抽，到 5 L 自动停。观察凹处积水与右舷排口可以判断泵是否在工作。 |
 | 雾笛 | 向下拉驾驶位左侧的配重绳。船体摇晃或转向时，绳身从上至下依次摆动，拉紧后逐渐伸直。岸壁能产生延迟回声，邻近的海鸥会受惊起飞。 |
 
-主岛出港时测向仪默认指向 `KITTIWAKE`，可主动切换至 `LEGACY` 或 `WATCH`。反打时轮盘先减速。航速越高，松手后回正越明显。驾驶视点随座椅移动，衰减约 65% 的慢速横摇，保留短促的拍浪。离座后恢复步行镜头。[改型前的驾驶位画面](../media/survey-launch-helm.webp)
+主岛出港时测向仪默认指向 `KITTIWAKE`，可主动切换至 `LEGACY` 或 `WATCH`。键盘和手柄对单侧 108° 的轮盘施力，鼠标抓舵后拖动轮盘目标角。反打时轮盘先减速，再跨过机械虚位带动舵叶。沿船轴的对水速度低至 0.28 m/s 时松手留位，升至 0.36 m/s 后恢复回正。驾驶视点随座椅移动，衰减约 65% 的慢速横摇，保留短促的拍浪。减弱运动模式会关闭发力微倾。离座后恢复步行镜头。[船舵力学规格](../tasks/helm-dynamics-spec.md) · [改型前的驾驶位画面](../media/survey-launch-helm.webp)
 
 ### 船体、水面与听感
 
@@ -173,11 +177,11 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 螺旋桨按油门、桨盘浸没量和运动方向发出白水。短段局部白水留在桨后，航迹泡沫和水下气泡存入 **128 米见方、256²** 的随动水面纹理，以不超过 **30 Hz** 输运。旧白水在转弯后留在海图位置，过远或消散时停止更新。船首分水读取相对水速并贡献波纹法线。它沿用共享海面的原有高程和 CPU 水线查询。[尾迹调度](../../game/voyage/boat/BoatWake.cs) · [尾迹实现与回归](../tasks/boat-wake.md)
 
-推进力线低于质心，转弯与横风可产生倾侧。高速打舵时，侧浪冲量会短暂反推舵轮。桨盘出水会减小推进并升高发动机音调，船首拍浪会压低转速并触发船壳低频震动，飞沫命中前窗时会触发自动雨刮。船板和甲板保留退水湿痕，风速加快排干，积盐处的干湿反差较明显。[操纵与拍浪](../tasks/boat-handling.md) · [船体反馈与遥测](../../game/voyage/boat/SurveyBoat.Helm.cs)
+推进力线低于质心，转弯与横风可产生倾侧。船体横摇突变会短暂反推舵轮，偏航使用经过传动虚位和滞后的舵叶角。网格叠加的视觉微抖由海况、紧张度和高速水压决定。桨盘出水会减小推进并升高发动机音调，船首拍浪会压低转速并触发船壳低频震动，飞沫命中前窗时会触发自动雨刮。船板和甲板保留退水湿痕，风速加快排干，积盐处的干湿反差较明显。[操纵与拍浪](../tasks/boat-handling.md) · [船体反馈与遥测](../../game/voyage/boat/SurveyBoat.Helm.cs)
 
 夜航启用舷灯、尾灯和暖色灯。棚顶探照灯的主灯束射程 **65 米**，连同固定船首补光一起开关。平静水面保留轻微的水体散射灯斑，浪面在合适的角度反出暖白高光。右舷船尾小绿灯每 **2 秒**亮 **0.35 秒**。启动马达、雨刮换向、泵起转和亮灯共用电气负荷，仪表和舱灯短暂变暗后回亮。[电气负荷](../../game/voyage/boat/equipment/BoatElectrical.cs) · [灯束与岸雾](lighting.md#四类空气与散射效果)
 
-前窗保持全透明，雨刮负载取决于迎面雨量和飞沫。棚顶和窗格按船的插值位姿遮挡舱内环境雨，后部敞开。前窗的尺寸和角度用于遮雨、碰撞和飞沫命中判定。[挡风玻璃](../../game/voyage/boat/windscreen/BoatWindscreen.cs) · [通透性回归](../../tests/BoatWindscreenRender.cs) · [雨棚回归](../../tests/LaunchRainCoverTest.cs)
+干燥前窗保持通透。迎雨及飞沫在前窗表面产生局部折射和水痕，雨刮按实际转角清扫。棚顶和窗格随船遮挡舱内环境雨，后部敞开。眼位进入雨棚时玩家镜片停止新增雨珠，残迹继续排干。[挡风玻璃](../../game/voyage/boat/windscreen/BoatWindscreen.cs) · [玻璃画面回归](../../tests/BoatWindscreenRender.cs) · [雨棚回归](../../tests/LaunchRainCoverTest.cs)
 
 正常航行时，贴水泡沫、细水束和水珠由两舷独立发出，随浪高、相对水速和风变化。水束大轮廓用带光流和六向受光的序列帧，细水珠继续按弹道运动。越浪飞沫在实际船首、双舷、船尾的舷缘采样，用越缘水高、上升速度与来浪坡度控制卷沫和水雾。喷溅受船壳遮挡，迁移原点时随整片海面平移。[船周破浪](../../game/voyage/boat/BoatBreakingSpray.cs) · [定向受光与图集](../tasks/boat-spray-relight.md)
 
@@ -244,6 +248,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageBuoysTest.cs
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1280x720 --audio-driver Dummy --fixed-fps 60 --script res://tests/VoyageBuoysTest.cs '--' --render-signals
 & .\tools\godot.ps1 --headless --script res://tests/BoatHelmActuationTest.cs
+dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj -c Release --filter FullyQualifiedName~HelmDynamicsTests
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/KeeperDeviceControlsTest.cs '--' --helm-only
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/KeeperHelmBalanceTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/BoatWindscreenTest.cs
@@ -264,6 +269,7 @@ New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageBoundaryTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchPlayerInteractionTest.cs '--' --boarding-only
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchPlayerInteractionTest.cs '--' --moving-helm-only
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --fixed-fps 24 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --headless --script res://tests/SurveyBoatTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/BoatHullWetnessTest.cs

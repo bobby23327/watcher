@@ -7,12 +7,16 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
 {
     private const int Planks = BridgeJoinery.PlanksPerBay;
     private const int BoneWeights = 4;
+    private const int TangentComponents = 4;
+    private const float DirectionTolerance = 0.0002f;
     private const float PoseTolerance = 0.001f;
     private const string Fixture = "res://world/voyage/legacy_watch/terrain/rope_bridge.tscn";
     private const string Evidence = "res://.godot/bridge-deck-batch";
     private readonly Node3D _site = new();
     private readonly bool _capture = OS.GetCmdlineUserArgs().Contains("--capture");
+    private readonly bool _exactBatches = OS.GetCmdlineUserArgs().Contains("--exact-batches");
     private CoastalRopeBridge _reference;
+    private CoastalRopeBridge _procedural;
     private CoastalRopeBridge _batch;
     private int _triangles;
 
@@ -21,25 +25,182 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
         var fixture = GD.Load<PackedScene>(Fixture);
         _reference = fixture.Instantiate<CoastalRopeBridge>();
         _reference.BatchDeckVisuals = false;
+        _procedural = fixture.Instantiate<CoastalRopeBridge>();
+        _procedural.Hide();
         _batch = fixture.Instantiate<CoastalRopeBridge>();
         Require(_batch.BatchDeckVisuals, "The legacy scene did not enable its deck batches.");
-        foreach (var bridge in new[] { _reference, _batch })
+        var build = _batch.BeginStreamedAssembly();
+        foreach (var bridge in new[] { _reference, _procedural, _batch })
         {
             bridge.EnvironmentRate = 0f;
             bridge.SetWind(new HorizontalWind(0f, 0f));
             _site.AddChild(bridge);
         }
         Root.AddChild(_site);
+        foreach (var step in build) step();
         await ProcessedFrame();
         CompareGeometry();
+        CompareProceduralBatches();
+        CompareMoorings();
         ComparePoses();
         if (DisplayServer.GetName() != "headless") await CompareRendering();
+        _procedural.QueueFree();
         await CompareMotion();
         await CrossLoadedBridge();
         _site.QueueFree();
         await ToSignal(this, SceneTree.SignalName.ProcessFrame);
         GD.Print("Legacy bridge geometry, poses, origin shift and loaded crossing passed.");
         Quit();
+    }
+
+    private void CompareProceduralBatches()
+    {
+        for (int bay = 0; bay < _batch.ArticulatedBays; bay += BridgeDeckVisuals.BaysPerSection)
+        {
+            var source = Section(_procedural, bay);
+            var baked = Section(bay);
+            var sourceDeck = source.GetNode<MeshInstance3D>("Deck");
+            var bakedDeck = baked.GetNode<MeshInstance3D>("Deck");
+            Require(SameBounds(sourceDeck.CustomAabb, bakedDeck.CustomAabb), $"Section {bay} changed its culling bounds.");
+            Require(sourceDeck.CastShadow == bakedDeck.CastShadow, $"Section {bay} changed shadow casting.");
+            CompareMesh((ArrayMesh)sourceDeck.Mesh, (ArrayMesh)bakedDeck.Mesh, $"section {bay}", generatedDeck: true);
+            CompareSkin(source, baked, sourceDeck.Skin, bakedDeck.Skin);
+        }
+        const string hitches = "SuspensionAssembly/HandropesAndHangers/CloveHitches";
+        var sourceHitches = _procedural.GetNode<MultiMeshInstance3D>(hitches);
+        var bakedHitches = _batch.GetNode<MultiMeshInstance3D>(hitches);
+        CompareMesh((ArrayMesh)sourceHitches.Multimesh.Mesh, (ArrayMesh)bakedHitches.Multimesh.Mesh, "clove hitches");
+        string precision = _exactBatches ? "exactly" : "within renderer quantization";
+        GD.Print($"Procedural and baked bridge batches match {precision} in mesh channels, materials, culling bounds and skin bindings.");
+    }
+
+    private bool SameBounds(Aabb source, Aabb baked) => _exactBatches
+        ? source == baked
+        : SameBoundVector(source.Position, baked.Position) && SameBoundVector(source.Size, baked.Size);
+
+    private static bool SameBoundVector(Vector3 source, Vector3 baked) =>
+        WithinOneUlp(source.X, baked.X) && WithinOneUlp(source.Y, baked.Y) && WithinOneUlp(source.Z, baked.Z);
+
+    private static bool WithinOneUlp(float source, float baked) =>
+        float.IsFinite(source) && float.IsFinite(baked) &&
+        (source == baked || MathF.BitIncrement(source) == baked || MathF.BitDecrement(source) == baked);
+
+    private static void CompareSkin(Skeleton3D source, Skeleton3D baked, Skin sourceSkin, Skin bakedSkin)
+    {
+        Require(source.GetBoneCount() == baked.GetBoneCount() && sourceSkin.GetBindCount() == bakedSkin.GetBindCount(),
+            $"{source.Name} changed its bone or binding count.");
+        for (int bone = 0; bone < source.GetBoneCount(); bone++)
+            Require(source.GetBoneName(bone) == baked.GetBoneName(bone) && source.GetBonePose(bone) == baked.GetBonePose(bone),
+                $"{source.Name} changed bone {bone}.");
+        for (int bind = 0; bind < sourceSkin.GetBindCount(); bind++)
+            Require(sourceSkin.GetBindBone(bind) == bakedSkin.GetBindBone(bind) && sourceSkin.GetBindPose(bind) == bakedSkin.GetBindPose(bind),
+                $"{source.Name} changed skin binding {bind}.");
+    }
+
+    private void CompareMesh(ArrayMesh source, ArrayMesh baked, string name, bool generatedDeck = false)
+    {
+        Require(source.GetSurfaceCount() == baked.GetSurfaceCount(), $"{name} changed its surface count.");
+        bool allowDirectionRounding = generatedDeck && !_exactBatches;
+        for (int surface = 0; surface < source.GetSurfaceCount(); surface++)
+        {
+            Require(source.SurfaceGetFormat(surface) == baked.SurfaceGetFormat(surface), $"{name} changed its mesh format.");
+            using var expected = source.SurfaceGetArrays(surface);
+            using var actual = baked.SurfaceGetArrays(surface);
+            for (int channel = 0; channel < expected.Count; channel++)
+            {
+                var kind = (Mesh.ArrayType)channel;
+                Require(SameChannel(kind, expected[channel], actual[channel], allowDirectionRounding), $"{name}/{surface} changed {kind}.");
+            }
+            CompareMaterial(source.SurfaceGetMaterial(surface), baked.SurfaceGetMaterial(surface), name);
+        }
+    }
+
+    private static bool SameChannel(Mesh.ArrayType kind, Variant source, Variant baked, bool allowDirectionRounding)
+    {
+        if (source.VariantType != baked.VariantType) return false;
+        // Reading the indexed SurfaceTool arrays through an intermediate ArrayMesh adds one octahedral
+        // encode/decode before the final batch. The direct arrays path rounds once.
+        if (allowDirectionRounding && kind == Mesh.ArrayType.Normal && source.VariantType == Variant.Type.PackedVector3Array)
+            return SameNormals(source.AsVector3Array(), baked.AsVector3Array());
+        if (allowDirectionRounding && kind == Mesh.ArrayType.Tangent && source.VariantType == Variant.Type.PackedFloat32Array)
+            return SameTangents(source.AsFloat32Array(), baked.AsFloat32Array());
+        return source.VariantType switch
+        {
+            Variant.Type.Nil => true,
+            Variant.Type.PackedVector2Array => source.AsVector2Array().AsSpan().SequenceEqual(baked.AsVector2Array()),
+            Variant.Type.PackedVector3Array => source.AsVector3Array().AsSpan().SequenceEqual(baked.AsVector3Array()),
+            Variant.Type.PackedColorArray => source.AsColorArray().AsSpan().SequenceEqual(baked.AsColorArray()),
+            Variant.Type.PackedFloat32Array => source.AsFloat32Array().AsSpan().SequenceEqual(baked.AsFloat32Array()),
+            Variant.Type.PackedInt32Array => source.AsInt32Array().AsSpan().SequenceEqual(baked.AsInt32Array()),
+            Variant.Type.PackedByteArray => source.AsByteArray().AsSpan().SequenceEqual(baked.AsByteArray()),
+            _ => throw new InvalidOperationException($"Unexpected bridge mesh channel type {source.VariantType}."),
+        };
+    }
+
+    private static bool SameNormals(Vector3[] source, Vector3[] baked)
+    {
+        if (source.Length != baked.Length) return false;
+        for (int i = 0; i < source.Length; i++)
+            if (!(source[i].DistanceTo(baked[i]) < DirectionTolerance)) return false;
+        return true;
+    }
+
+    private static bool SameTangents(float[] source, float[] baked)
+    {
+        if (source.Length != baked.Length || source.Length % TangentComponents != 0) return false;
+        for (int i = 0; i < source.Length; i += TangentComponents)
+        {
+            if (source[i + 3] != baked[i + 3]) return false;
+            var a = new Vector3(source[i], source[i + 1], source[i + 2]);
+            var b = new Vector3(baked[i], baked[i + 1], baked[i + 2]);
+            if (!(a.DistanceTo(b) < DirectionTolerance)) return false;
+        }
+        return true;
+    }
+
+    private static void CompareMaterial(Material source, Material baked, string name)
+    {
+        if (source is ShaderMaterial wood && baked is ShaderMaterial saved)
+        {
+            Require(wood.Shader.ResourcePath == saved.Shader.ResourcePath &&
+                wood.GetShaderParameter("skinned_grain").AsBool() == saved.GetShaderParameter("skinned_grain").AsBool() &&
+                wood.GetShaderParameter("vertical_grain").AsBool() == saved.GetShaderParameter("vertical_grain").AsBool(),
+                $"{name} changed its wood finish.");
+            return;
+        }
+        if (source is StandardMaterial3D metal && baked is StandardMaterial3D fittings)
+        {
+            Require(metal.AlbedoColor == fittings.AlbedoColor && metal.Roughness == fittings.Roughness &&
+                metal.VertexColorUseAsAlbedo == fittings.VertexColorUseAsAlbedo && metal.VertexColorIsSrgb == fittings.VertexColorIsSrgb,
+                $"{name} changed its fittings material.");
+            return;
+        }
+        Require(source == null && baked == null, $"{name} changed its material type.");
+    }
+
+    private void CompareMoorings()
+    {
+        foreach (string name in new[] { "MainMooring", "OuterMooring" })
+        {
+            var reference = _procedural.GetNode<StaticBody3D>($"SuspensionAssembly/{name}");
+            var baked = _batch.GetNode<StaticBody3D>($"SuspensionAssembly/{name}");
+            foreach (var part in reference.GetChildren())
+            {
+                var saved = baked.GetNode<Node3D>(part.Name.ToString());
+                Require(saved.Transform == ((Node3D)part).Transform, $"Mooring {name}/{part.Name} moved.");
+                if (part is MeshInstance3D original)
+                {
+                    var instance = (MeshInstance3D)saved;
+                    CompareMesh((ArrayMesh)original.Mesh, (ArrayMesh)instance.Mesh, $"mooring {name}/{part.Name}");
+                    CompareMaterial(original.MaterialOverride, instance.MaterialOverride, $"mooring {name}/{part.Name}");
+                }
+                if (part is CollisionShape3D { Shape: ConcavePolygonShape3D shape })
+                {
+                    var collision = (ConcavePolygonShape3D)((CollisionShape3D)saved).Shape;
+                    Require(collision.GetFaces().AsSpan().SequenceEqual(shape.GetFaces()), $"Mooring {name}/{part.Name} changed collision.");
+                }
+            }
+        }
     }
 
     private void CompareGeometry()
@@ -98,7 +259,7 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
         var color = source[(int)Mesh.ArrayType.Color].AsColorArray();
         for (int i = 0; i < xyz.Length; i++, vertex++)
         {
-            Require(vertices[vertex] == xyz[i] && normals[vertex].DistanceTo(normal[i]) < 0.0002f && colors[vertex] == color[i],
+            Require(vertices[vertex] == xyz[i] && normals[vertex].DistanceTo(normal[i]) < DirectionTolerance && colors[vertex] == color[i],
                 $"Vertex data changed for bone {bone} at vertex {i}.");
             Require(bones[vertex * BoneWeights] == bone && weights[vertex * BoneWeights] == 1f,
                 $"Vertex {i} lost its rigid skin binding.");
@@ -123,7 +284,7 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
         for (int i = 0; i < original.Length; i++)
         {
             float difference = Mathf.Abs(original[i] - actual[vertex * 4 + i]);
-            Require(difference < 0.0002f, $"Deck tangent component {i} changed by {difference:G6}.");
+            Require(difference < DirectionTolerance, $"Deck tangent component {i} changed by {difference:G6}.");
         }
     }
 
@@ -216,6 +377,7 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
     private async Task CompareRendering()
     {
         _reference.SetPhysicsProcess(false);
+        _procedural.SetPhysicsProcess(false);
         _batch.SetPhysicsProcess(false);
         Root.HdrOutputRequested = false;
         var camera = new Camera3D { Fov = 60f, Current = true, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
@@ -245,17 +407,22 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
 
     private async Task CompareView(string name, bool expectAll, bool shadowed = true)
     {
-        var (before, oldDraws, oldTriangles, oldShadows) = await ReadView(batched: false);
-        var (after, newDraws, newTriangles, newShadows) = await ReadView(batched: true);
+        var (before, oldDraws, oldTriangles, oldShadows) = await ReadView(_reference);
+        var (after, newDraws, newTriangles, newShadows) = await ReadView(_batch);
+        var (fromProcedure, batchDraws, batchTriangles, batchShadows) = await ReadView(_procedural);
         using var reference = before;
         using var candidate = after;
+        using var procedural = fromProcedure;
         GD.Print($"{name}: visible draws {oldDraws} -> {newDraws}, primitives {oldTriangles} -> {newTriangles}, shadow draws {oldShadows} -> {newShadows}.");
         Require(newDraws < oldDraws && (!shadowed || newShadows < oldShadows), $"{name} deck batching increased render submissions.");
         if (expectAll) Require(newTriangles == oldTriangles, "Whole bridge primitive count changed.");
-        if (_capture) SaveImages(reference, candidate, name);
-        var (repeated, _, _, _) = await ReadView(batched: false);
+        Require(newDraws == batchDraws && newTriangles == batchTriangles && newShadows == batchShadows,
+            $"{name} baked bridge changed procedural batch submission counts.");
+        if (_capture) SaveImages(procedural, candidate, name);
+        var (repeated, _, _, _) = await ReadView(_reference);
         using (repeated) ComparePixels(reference, repeated, name + " reference repeat");
         ComparePixels(reference, candidate, name);
+        ComparePixels(procedural, candidate, name + " procedural batch");
     }
 
     private static void SaveImages(Image reference, Image candidate, string name)
@@ -265,10 +432,11 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
             candidate.SavePng($"{Evidence}/{name}-batch.png") == Error.Ok, $"Could not save the {name} comparison.");
     }
 
-    private async Task<(Image Image, int Draws, int Triangles, int ShadowDraws)> ReadView(bool batched)
+    private async Task<(Image Image, int Draws, int Triangles, int ShadowDraws)> ReadView(CoastalRopeBridge visible)
     {
-        _reference.Visible = !batched;
-        _batch.Visible = batched;
+        _reference.Visible = visible == _reference;
+        _procedural.Visible = visible == _procedural;
+        _batch.Visible = visible == _batch;
         for (int i = 0; i < 4; i++)
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         return (SdrReferenceCapture.Read(Root), Root.GetRenderInfo(Viewport.RenderInfoType.Visible, Viewport.RenderInfo.DrawCallsInFrame),
@@ -294,8 +462,10 @@ public partial class BridgeDeckBatchTest : AsyncSceneTest
         Require(changed < 64, $"Material, silhouette or shadow diverged in the {name} view.");
     }
 
-    private Skeleton3D Section(int bay) =>
-        _batch.GetNode<Skeleton3D>($"SuspensionAssembly/DeckSection{bay / BridgeDeckVisuals.BaysPerSection * BridgeDeckVisuals.BaysPerSection:D2}");
+    private Skeleton3D Section(int bay) => Section(_batch, bay);
+
+    private static Skeleton3D Section(CoastalRopeBridge bridge, int bay) =>
+        bridge.GetNode<Skeleton3D>($"SuspensionAssembly/DeckSection{bay / BridgeDeckVisuals.BaysPerSection * BridgeDeckVisuals.BaysPerSection:D2}");
 
     private Node3D Plank(int bay, int plank) =>
         _reference.GetNode<Node3D>($"SuspensionAssembly/DeckBay{bay:D2}/Plank{plank:D2}");

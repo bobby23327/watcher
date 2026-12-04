@@ -78,6 +78,13 @@ public partial class KeeperBody : Node3D
     internal KeeperLayerDelta LayerDelta(KeeperBodyLayerSlot slot) => _layers.Delta(slot);
     internal KeeperHandMotion Signals => _motion;
 
+    internal void ResetRecoveryPose()
+    {
+        _motionRig.ResetLegPoses();
+        _locomotion.ResetPresentation();
+        _layerReset = true;
+    }
+
     internal void PresentSalvagePickup(KeeperHand hand, bool afloat) => _salvage.Begin(hand, afloat);
 
     internal void CancelSalvagePickup() => _salvage.Cancel();

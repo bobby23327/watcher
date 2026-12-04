@@ -1,7 +1,7 @@
 using Godot;
 using System;
 
-internal readonly record struct WindscreenSplash(float Strength, float FlightSeconds)
+internal readonly record struct WindscreenSplash(float Strength, float FlightSeconds, Vector2 Center, float Radius)
 {
     private const float MaximumFlightSeconds = 0.72f;
     private const float GravityMetersPerSecondSquared = 9.81f;
@@ -26,7 +26,7 @@ internal readonly record struct WindscreenSplash(float Strength, float FlightSec
         float radius = Mathf.Lerp(MinimumSplashRadius, MaximumSplashRadius, Mathf.Sqrt(strength));
         float deposited = strength * (1f - Mathf.SmoothStep(0f, radius, clipped.DistanceTo(centre)));
         if (deposited <= 0f) return false;
-        hit = new(deposited, time);
+        hit = new(deposited, time, clipped, radius);
         return true;
     }
 

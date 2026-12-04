@@ -29,11 +29,11 @@ public partial class Weather
     {
         _startedStrikes = 0;
         var background = _cloudWind.HasCell ? _cloudWind.Preset : CurrentWeather.ToPreset();
-        float energy = _cloudWind.HasCell ? _cloudWind.CellVisibility :
+        float energy = _cloudWind.HasCell ? _cloudWind.CellEnergy :
             background == WeatherPreset.Squall ? Mathf.Lerp(0.7f, 1f, _weatherBlend.X) : 0f;
         AdvanceDischarge(_lightning, delta, frameSeconds, background, energy, _cloudWind.CenterKm);
         foreach (var storm in _stormEvents)
-            AdvanceDischarge(storm.Discharges, delta, frameSeconds, storm.Cloud.Preset, storm.Cloud.CellVisibility, storm.Cloud.CenterKm);
+            AdvanceDischarge(storm.Discharges, delta, frameSeconds, storm.Cloud.Preset, storm.Cloud.CellEnergy, storm.Cloud.CenterKm);
         bool wall = CloudWallActive;
         if (!ReferenceEquals(_lightningWall, _wall))
         {

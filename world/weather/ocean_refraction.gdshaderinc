@@ -59,7 +59,7 @@ float refraction_view_z(vec2 uv, float depth, mat4 inverse_projection) {
 }
 
 #ifndef SEA_REFRACTION_LOD_ZERO
-const vec2 REFRACTION_BLUR_PATH_M = vec2(0.75, 3.8);
+const vec2 REFRACTION_BLUR_SCATTER_DEPTH = vec2(0.035, 0.13);
 const vec2 REFRACTION_BLUR_COLUMN_M = vec2(0.22, 0.72);
 const float REFRACTION_BLUR_MIN_DEPTH_TOLERANCE_M = 0.08;
 const float REFRACTION_BLUR_DEPTH_TOLERANCE_PER_M = 0.009;
@@ -86,6 +86,7 @@ float refraction_mip_continuity(SeaRefractionView eye, vec2 uv) {
 	if (any(lessThan(first, ivec2(0))) || any(greaterThan(first + ivec2(REFRACTION_MIP_FOOTPRINT), size))) return 0.0;
 	vec2 depths = refraction_mip_depth_range(first, size);
 	float near_z = refraction_view_z(uv, depths.x, eye.inverse_projection);
+	if (near_z >= eye.surface.z) return 0.0;
 	float far_z = refraction_view_z(uv, depths.y, eye.inverse_projection);
 	float tolerance = REFRACTION_BLUR_MIN_DEPTH_TOLERANCE_M - near_z * REFRACTION_BLUR_DEPTH_TOLERANCE_PER_M;
 	return smoothstep(0.0, tolerance, eye.surface.z - near_z)
@@ -94,7 +95,8 @@ float refraction_mip_continuity(SeaRefractionView eye, vec2 uv) {
 
 float refraction_color_mip(SeaRefractionView eye, vec2 uv, float path_m, float column_m) {
 	float column = smoothstep(REFRACTION_BLUR_COLUMN_M.x, REFRACTION_BLUR_COLUMN_M.y, column_m);
-	float wanted = column * smoothstep(REFRACTION_BLUR_PATH_M.x, REFRACTION_BLUR_PATH_M.y, path_m);
+	float optical_depth = path_m * (SEA_WATER_SCATTERING_PER_M.g + squall * SEA_STORM_SCATTERING_PER_M.g);
+	float wanted = column * smoothstep(REFRACTION_BLUR_SCATTER_DEPTH.x, REFRACTION_BLUR_SCATTER_DEPTH.y, optical_depth);
 	if (wanted <= 0.0) return 0.0;
 	return wanted * refraction_mip_continuity(eye, uv);
 }
@@ -123,24 +125,25 @@ vec2 seabed_hit(SeaRefractionView eye, SeaBedRay ray, vec2 uv) {
 	return vec2(path_m, column_m);
 }
 
-vec2 bounded_refraction_offset(SeaRefractionView eye, SeaBedRay ray, float coverage) {
+vec2 bounded_refraction_offset(SeaRefractionView eye, SeaBedRay ray, float coverage, vec2 size) {
 	float shallow = smoothstep(REFRACTION_SHALLOW_RANGE_M.x, REFRACTION_SHALLOW_RANGE_M.y, ray.column_m);
 	float visible = smoothstep(REFRACTION_DISPLACEMENT_COVER_RANGE.x, REFRACTION_DISPLACEMENT_COVER_RANGE.y, coverage);
 	if (shallow * visible <= 0.0) return vec2(0.0);
 	vec4 clip = eye.projection * vec4(eye.surface + ray.direction * ray.path_m, 1.0);
 	if (clip.w <= 0.0) return vec2(0.0);
-	vec2 size = vec2(textureSize(sea_opaque_color, 0));
-	vec2 offset_px = (clip.xy / clip.w * 0.5 + 0.5 - eye.uv) * size;
+	vec2 offset_uv = clip.xy / clip.w * 0.5 + 0.5 - eye.uv;
+	vec2 offset_px = offset_uv * size;
 	float shift_limit_px = REFRACTION_SHIFT_LIMIT_SCREEN_HEIGHTS * size.y;
 	vec2 edge_px = min(eye.uv, 1.0 - eye.uv) * size;
 	float edge_limit_px = max(0.0, min(edge_px.x, edge_px.y) - REFRACTION_SCREEN_EDGE_PX);
-	// Shrinking the displacement keeps a single image as the source approaches the screen border.
-	float limit = edge_limit_px * (1.0 - exp(-shift_limit_px / max(edge_limit_px, REFRACTION_SCREEN_EDGE_PX)));
-	return offset_px * (shallow * visible * min(1.0, limit / max(length(offset_px), REFRACTION_SCREEN_EDGE_PX))) / size;
+	// This smooth limit stays inside both bounds as the source approaches the screen border.
+	float limit = edge_limit_px * shift_limit_px / (edge_limit_px + shift_limit_px);
+	return offset_uv * (shallow * visible * min(1.0, limit / max(length(offset_px), REFRACTION_SCREEN_EDGE_PX)));
 }
 
 SeaBedSample refracted_seabed(SeaRefractionView eye, SeaBedRay ray, vec2 original_path, float coverage) {
-	vec2 offset = bounded_refraction_offset(eye, ray, coverage);
+	vec2 size = vec2(textureSize(sea_opaque_color, 0));
+	vec2 offset = bounded_refraction_offset(eye, ray, coverage, size);
 	if (any(notEqual(offset, vec2(0.0)))) {
 		vec2 uv = eye.uv + offset;
 		vec2 hit = seabed_hit(eye, ray, uv);
@@ -152,7 +155,7 @@ SeaBedSample refracted_seabed(SeaRefractionView eye, SeaBedRay ray, vec2 origina
 			return SeaBedSample(textureLod(sea_opaque_color, uv, lod).rgb, hit);
 		}
 	}
-	ivec2 pixel = ivec2(eye.uv * vec2(textureSize(sea_opaque_color, 0)));
+	ivec2 pixel = ivec2(eye.uv * size);
 	return SeaBedSample(texelFetch(sea_opaque_color, pixel, 0).rgb, original_path);
 }
 

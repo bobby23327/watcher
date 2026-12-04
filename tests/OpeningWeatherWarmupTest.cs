@@ -5,7 +5,8 @@ using System.Threading.Tasks;
 
 public partial class OpeningWeatherWarmupTest : AsyncSceneTest
 {
-    private const int ExpectedPipelines = 2;
+    private const int ExpectedWarmupPipelines = 7;
+    private const int ExpectedLivePipelines = 3;
     private const int WarmupFrameLimit = 6;
     private const float FrameSeconds = 1f / 60f;
 
@@ -16,7 +17,7 @@ public partial class OpeningWeatherWarmupTest : AsyncSceneTest
         await DrawFrame();
         bool reference = Array.IndexOf(OS.GetCmdlineUserArgs(), "--without-preparation") >= 0;
         if (!reference) await VerifyWarmup();
-        await VerifyFirstUse(reference ? ExpectedPipelines : 0);
+        await VerifyFirstUse(reference ? ExpectedLivePipelines : 0);
         Quit();
     }
 
@@ -29,7 +30,7 @@ public partial class OpeningWeatherWarmupTest : AsyncSceneTest
         for (int frame = 0; frame < WarmupFrameLimit && !warmup.Complete; frame++) await DrawFrame();
         if (!warmup.Complete || warmup.GetChildCount() != 0)
             throw new InvalidOperationException("Opening weather preparation did not draw and release its targets.");
-        CheckPipelines("Opening weather preparation", before, ExpectedPipelines, start);
+        CheckPipelines("Opening weather preparation", before, ExpectedWarmupPipelines, start);
     }
 
     private async Task VerifyFirstUse(int expected)
@@ -37,7 +38,7 @@ public partial class OpeningWeatherWarmupTest : AsyncSceneTest
         using var water = new ShaderMaterial { Shader = GD.Load<Shader>("res://world/weather/ocean.gdshader") };
         using var sky = new ShaderMaterial { Shader = GD.Load<Shader>("res://world/weather/sky_composited.gdshader") };
         var foam = new FoamTransport();
-        var reflection = new SeaSkyReflection();
+        var reflection = new SeaSkyReflection { Quality = SeaSkyReflection.ReflectionQuality.StaggeredGgx };
         Root.AddChild(foam);
         Root.AddChild(reflection);
         foam.Setup(Vector2.Right);
@@ -45,9 +46,21 @@ public partial class OpeningWeatherWarmupTest : AsyncSceneTest
         double before = CanvasPipelines();
         long start = Stopwatch.GetTimestamp();
         foam.UpdateTransport(FrameSeconds, FrameSeconds, Vector2.Zero, water);
-        reflection.Update(Vector3.Up, Vector3.Up, WeatherPreset.SeaBreeze, 0f, FrameSeconds);
-        await DrawFrame();
+        await CompleteReflection(reflection);
+        if (!water.GetShaderParameter("sea_sky_current_filtered").AsBool())
+            throw new InvalidOperationException("The prepared sky GGX pipeline did not reach the water.");
         CheckPipelines("First live foam and sky draw", before, expected, start);
+    }
+
+    private async Task CompleteReflection(SeaSkyReflection reflection)
+    {
+        for (int frame = 0; frame < WarmupFrameLimit; frame++)
+        {
+            reflection.Update(Vector3.Up, Vector3.Up, WeatherPreset.SeaBreeze, 0f, FrameSeconds);
+            await DrawFrame();
+            if (!reflection.Capturing) return;
+        }
+        throw new TimeoutException("The first sky GGX texture did not complete.");
     }
 
     private static double CanvasPipelines() => Performance.GetMonitor(Performance.Monitor.PipelineCompilationsCanvas);

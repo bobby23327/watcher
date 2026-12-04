@@ -250,14 +250,20 @@ public partial class KeeperDeviceControlsTest
 
     private async Task CheckPanelReleasesMouseGrip()
     {
+        SendButton(MouseButton.Left, true);
         SendButton(MouseButton.Right, true);
         try
         {
             PanelKey(true);
+            Require(Player.ReadHelm().WheelTarget == null, "The panel must release the mouse wheel target.");
             SendRightTrigger(1);
+            SendButton(MouseButton.Left, false);
             SendButton(MouseButton.Right, false);
             PanelKey(false);
             SendRightTrigger(0);
+            SendButton(MouseButton.Left, true);
+            Require(Player.ReadHelm().WheelTarget == Boat.WheelPosition, "Closing the panel must allow a new wheel grab.");
+            SendButton(MouseButton.Left, false);
             SendButton(MouseButton.Right, true);
             Input.ActionPress(LookUp);
             await Ticks(12);
@@ -266,6 +272,7 @@ public partial class KeeperDeviceControlsTest
         finally
         {
             Input.ActionRelease(LookUp);
+            SendButton(MouseButton.Left, false);
             SendButton(MouseButton.Right, false);
             PanelKey(false);
             SendRightTrigger(0);

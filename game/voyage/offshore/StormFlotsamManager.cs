@@ -47,10 +47,12 @@ internal sealed partial class StormFlotsamManager
     {
         _placement = placement;
         _visuals = new(owner, ocean);
+        Drift = new(placement.Chart);
     }
 
     internal ReadOnlySpan<FlotsamVisualItem> Items => _ordered.AsSpan(0, _items.Count);
     internal int StormCycle => _cycle;
+    internal StormDriftField Drift { get; }
     internal void SetReplayItems(FlotsamVisualItem[] items) => _replayItems = items;
 
     internal void Reset(ulong seed, OffshoreVoyageState saved)
@@ -66,6 +68,7 @@ internal sealed partial class StormFlotsamManager
         if (saved != null) _collected.UnionWith(saved.CollectedIds);
         ResetWindow();
         RestoreRetirement(saved?.RetiringItems);
+        Drift.Restore(saved?.Drift);
     }
 
     private void ResetWindow()
@@ -125,10 +128,15 @@ internal sealed partial class StormFlotsamManager
     {
         _boatChart = new Vector2(boatPosition.X, boatPosition.Z) + origin;
         _items.Clear();
+        Drift.Step(now);
         if (visible)
         {
             if (_replayItems == null) GatherGenerated(now, protectedId, hiddenId);
-            else GatherReplay(hiddenId);
+            else
+            {
+                GatherReplay(hiddenId);
+                Drift.GatherAfloat(now, _boatChart, _items, MaximumGroups);
+            }
         }
         _items.CopyTo(_ordered);
         _visuals.Step(_ordered.AsSpan(0, _items.Count), origin, boatPosition, delta, protectedId);
@@ -138,6 +146,7 @@ internal sealed partial class StormFlotsamManager
     {
         EnsureWindow(VoyageChartIndex.Cell(_boatChart));
         GatherRetiring(protectedId, hiddenId);
+        Drift.GatherAfloat(now, _boatChart, _items, MaximumGroups);
         GatherWindow(now, hiddenId);
     }
 
@@ -261,7 +270,7 @@ internal sealed partial class StormFlotsamManager
     internal void Collect(ulong id, FlotsamKind kind)
     {
         if (id == 0 || _collected.Contains(id)) throw new InvalidOperationException($"Offshore item {id} was already recovered.");
-        if (!CollectRetiring(id)) _collected.Add(id);
+        if (Drift.Collect(id) || !CollectRetiring(id)) _collected.Add(id);
         if (kind == FlotsamKind.Canister) _foundCanister = true;
     }
 
@@ -288,7 +297,8 @@ internal sealed partial class StormFlotsamManager
         Array.Sort(ids);
         var retiring = new OffshoreRetiringItem[_retiring.Count];
         for (int i = 0; i < retiring.Length; i++) retiring[i] = CaptureRetirement(_retiring[i]);
-        return new(_seed, _cycle, _epoch, _stormArmed, _stormHigh, _stormLow, ids, retiring, condition, parts, fouling, canister, resume);
+        return new(_seed, _cycle, _epoch, _stormArmed, _stormHigh, _stormLow, ids, retiring, condition, parts, fouling,
+            canister, resume, Drift.Capture());
     }
 
     private static OffshoreRetiringItem CaptureRetirement(Retirement item) =>

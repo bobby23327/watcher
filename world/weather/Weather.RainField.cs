@@ -7,7 +7,6 @@ public partial class Weather
     private const int ProcessRainSource = 0;
     private const float NearbyCurtainRadiusMetres = 112f;
     private const float WhiteoutRainMillimetresPerHour = 40f, WhiteoutWindMetresPerSecond = 20f, WhiteoutGust = 0.8f;
-    private const float WhiteoutWallDepthMetres = 760f;
     private readonly RainWhiteout _rainWhiteout = new();
     private WeatherRainField _rainField, _rainFieldBuilder;
     private ulong _rainInfluenceRevision;
@@ -67,7 +66,7 @@ public partial class Weather
         if (field.Front.Strength > 0f)
         {
             float depth = -CloudWallDistanceAt(eye);
-            if (depth >= RainFieldMath.WallRainStart() && depth <= WhiteoutWallDepthMetres) return true;
+            if (depth >= RainFieldMath.WallRainStart() && depth <= RainFieldMath.WallFullStrengthDepth()) return true;
         }
         var wind = WindAt(eye);
         return wind.Speed >= WhiteoutWindMetresPerSecond

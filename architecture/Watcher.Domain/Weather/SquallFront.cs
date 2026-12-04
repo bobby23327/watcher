@@ -14,9 +14,8 @@ public sealed class SquallFront
     private const double BroadFrequency = 0.69d, LocalFrequency = 2.05d;
     private const double MaximumBendMetres = BroadBendMetres + LocalBendMetres;
     private const double CoverStartsMetres = -80d, FullCoverMetres = 240d;
-    private const double GustBeginsMetres = -490d, GustArrivesMetres = -60d;
-    private const double RainBeginsMetres = 110d, RainCoreMetres = 760d;
-    private const float InteriorWindTrough = 13f, InteriorWindRange = 16f, LeadingGustBoost = 7f;
+    private const double WindBeginsMetres = -490d;
+    private const float InteriorWindTrough = 20f, InteriorWindRange = 16f;
     private const float RainBandTrough = 22f, RainBandRange = 48f;
     private double _slowBandPhase, _gustBandPhase;
     public float FromDegrees { get; }
@@ -124,18 +123,18 @@ public sealed class SquallFront
         if (Strength == 0f) return false;
         double reach = radiusMetres * (Math.Abs(East) + Math.Abs(South));
         double plane = PlaneDepth(eastMetres, southMetres);
-        if (plane + reach + MaximumBendMetres <= GustBeginsMetres) return false;
-        if (plane - MaximumBendMetres > GustBeginsMetres) return true;
+        if (plane + reach + MaximumBendMetres <= WindBeginsMetres) return false;
+        if (plane - MaximumBendMetres > WindBeginsMetres) return true;
         // The sine derivatives bound the additional depth reachable along the curved edge.
         const double bendSlope = KilometresPerMetre * (BroadBendMetres * BroadFrequency + LocalBendMetres * LocalFrequency);
-        return plane + BendMetres(AlongKm(eastMetres, southMetres)) + reach * (1d + bendSlope) > GustBeginsMetres;
+        return plane + BendMetres(AlongKm(eastMetres, southMetres)) + reach * (1d + bendSlope) > WindBeginsMetres;
     }
 
     public AirReading SampleAir(AirReading air, double eastMetres, double southMetres)
     {
         var wind = SampleWind(air.Wind, eastMetres, southMetres, out double depth, out float band);
-        float rain = depth <= RainBeginsMetres ? air.RainRate :
-            Math.Max(air.RainRate, Strength * Smooth(RainBeginsMetres, RainCoreMetres, depth) * (RainBandTrough + RainBandRange * band));
+        float rain = depth <= RainFieldMath.WallRainStart() ? air.RainRate : Math.Max(air.RainRate,
+            Strength * RainFieldMath.WallRainEnvelope((float)depth) * (RainBandTrough + RainBandRange * band));
         return new(wind, rain);
     }
 
@@ -148,19 +147,18 @@ public sealed class SquallFront
         double normalMetres = East * eastMetres + South * southMetres;
         depth = PlaneMetres - normalMetres;
         band = 0f;
-        if (Strength == 0f || depth <= GustBeginsMetres - MaximumBendMetres) return wind;
+        if (Strength == 0f || depth <= WindBeginsMetres - MaximumBendMetres) return wind;
         double along = AlongKm(eastMetres, southMetres);
         depth += BendMetres(along);
-        float gust = Strength * Smooth(GustBeginsMetres, GustArrivesMetres, depth);
-        if (gust == 0) return wind;
-        float surge = 1f - Smooth(150d, 1900d, depth);
+        float windWeight = Strength * Smooth(WindBeginsMetres, RainFieldMath.WallFullStrengthDepth(), depth);
+        if (windWeight == 0f) return wind;
         double slow = Math.Sin(along * 1.8 + _slowBandPhase);
         // Gusts cross a fixed point about every 32 s; the sub-kilometre band travels with the outflow.
         double passing = Math.Sin(normalMetres * 0.01 + along * 1.45 + _gustBandPhase + 0.65 * slow);
         band = (float)(0.5 + 0.5 * (0.77 * passing + 0.23 * slow));
-        float outflowSpeed = InteriorWindTrough + LeadingGustBoost * surge + InteriorWindRange * band;
+        float outflowSpeed = InteriorWindTrough + InteriorWindRange * band;
         var outflow = new WindReading(FromDegrees, Math.Max(wind.Speed, outflowSpeed));
-        return wind.BlendTo(outflow, gust);
+        return wind.BlendTo(outflow, windWeight);
     }
 
     private static void ValidateChartPoint(double eastMetres, double southMetres)

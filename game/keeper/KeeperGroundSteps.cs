@@ -91,6 +91,12 @@ internal sealed class KeeperGroundSteps(PatrolPlayer player, KeeperMotionRig rig
     internal KeeperFootPose Foot(KeeperHand hand, float fraction) =>
         _previous.For(hand).Read(fraction).Blend(_current.For(hand).Read(fraction), fraction);
 
+    internal void ResetPresentation()
+    {
+        Active = false;
+        ResetGait();
+    }
+
     internal void Sample(float dt, bool reset, Vector3 supportRelativeVelocity)
     {
         bool eligible = !player.Piloting && player.CurrentMedium == SurveyWalker.Medium.Land && player.HasCurrentFloor
@@ -138,14 +144,19 @@ internal sealed class KeeperGroundSteps(PatrolPlayer player, KeeperMotionRig rig
     {
         Active = TryPlant(Neutral(KeeperHand.Left), out _left) && TryPlant(Neutral(KeeperHand.Right), out _right);
         _lastRoot = root;
-        _velocity = _acceleration = Vector3.Zero;
-        _pace = 0;
+        ResetGait();
+        if (Active) _previous = _current = new(Pose(KeeperHand.Left), Pose(KeeperHand.Right));
+    }
+
+    private void ResetGait()
+    {
+        _velocity = _acceleration = Travel = Vector3.Zero;
+        _pace = _speed = _backward = _sideways = 0;
         _phase = .5f;
         _step = Step.None;
         _launch = true;
         _nextStride = KeeperHand.Left;
         SprintWeight = CrouchWeight = Turn = 0;
-        if (Active) _previous = _current = new(Pose(KeeperHand.Left), Pose(KeeperHand.Right));
     }
 
     private void Advance(float dt)

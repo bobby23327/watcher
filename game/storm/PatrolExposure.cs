@@ -1,6 +1,7 @@
 using Godot;
 
-internal readonly record struct PatrolExposure(Vector3 Downwind, float WindSpeed, float Gale, float Gust, float Rain, float Breath)
+internal readonly record struct PatrolExposure(Vector3 Downwind, float WindSpeed, float Gale, float Gust, float Rain,
+    float Breath, bool Sheltered)
 {
     internal float Load => Gale * Mathf.Lerp(0.38f, 1f, Gust);
     internal float GustLoad => Gale * Gust;
@@ -26,6 +27,7 @@ internal sealed class PatrolExposureProbe
     private float _probeIn;
     private float _windAccess, _measuredWindAccess, _rainAccess;
     private bool _coverMeasured;
+    internal SurveyBoat Launch { get; set; }
 
     internal PatrolExposureProbe(WatchStation station, PatrolPlayer player)
     {
@@ -44,21 +46,27 @@ internal sealed class PatrolExposureProbe
 
     internal (PatrolExposure Exposure, float MeasuredWindSpeed, float MeasuredGale) Sample(float delta)
     {
-        var eye = _player.EyePosition();
+        var eye = _player.Piloting ? _player.Lens.GlobalPosition : _player.EyePosition();
         var weather = _station.Ocean;
         var air = weather.SampleAt(eye);
         float gale = Mathf.SmoothStep(7, HorizontalWind.GaleSpeed, air.WindSpeed);
         float cold = Mathf.Max(gale, Mathf.SmoothStep(0, 40, air.RainRate));
         var cover = _field.Sample(eye);
-        UpdateCover(eye, air, cover.Sheltered, cold > 0f, delta);
+        bool sheltered = cover.Sheltered || UnderLaunchRoof(eye);
+        UpdateCover(eye, air, sheltered, cold > 0f, delta);
         _windAccess = Mathf.MoveToward(_windAccess, _measuredWindAccess, delta / WindCoverTransitionSeconds);
         var heading = air.Heading;
         var downwind = new Vector3(heading.X, 0, heading.Y);
         float gust = _windAccess > 0f ? weather.GustAt(eye) : 0f;
         var exposure = new PatrolExposure(downwind, air.WindSpeed * _windAccess, gale * _windAccess,
-            gust, air.RainRate / 100f * _rainAccess, cold * cover.ColdBreathFactor);
+            gust, air.RainRate / 100f * _rainAccess, cold * cover.ColdBreathFactor, sheltered);
         return (exposure, air.WindSpeed * _measuredWindAccess, gale * _measuredWindAccess);
     }
+
+    internal bool IsSheltered(Vector3 eye) => _field.Sample(eye).Sheltered || UnderLaunchRoof(eye);
+
+    private bool UnderLaunchRoof(Vector3 eye) => GodotObject.IsInstanceValid(Launch)
+        && LaunchRainCover.Encloses(Launch.GlobalTransform, eye);
 
     private void UpdateCover(Vector3 eye, AirConditions air, bool sheltered, bool exposedToWeather, float delta)
     {

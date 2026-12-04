@@ -96,6 +96,31 @@ public sealed class SquallFrontTests
     }
 
     [TestMethod]
+    public void RainStartsFiftyMetresAheadAndBothChannelsReachFullStrengthAtFiveHundredMetres()
+    {
+        const float heading = 270f, speed = 8f;
+        const int seed = 73;
+        var air = new AirReading(new WindReading(10, 4), 0);
+        var curvedEdge = new SquallFront(heading, 0, speed, seed).DepthMetres(0, 0);
+        // Vary the front plane at a fixed chart point and phase to compare the depth envelope.
+        AirReading AtDepth(double depth) => new SquallFront(heading, depth - curvedEdge, speed, seed).SampleAir(air, 0, 0);
+
+        Assert.AreEqual(air, AtDepth(-490));
+        Assert.IsTrue(AtDepth(-70).Wind.Speed > air.Wind.Speed);
+        Assert.AreEqual(0f, AtDepth(-50).RainRate);
+        var early = AtDepth(-40);
+        var edge = AtDepth(0);
+        var interior = AtDepth(250);
+        var nearPeak = AtDepth(475);
+        var full = AtDepth(500);
+        Assert.IsTrue(early.RainRate > 0f && early.RainRate < edge.RainRate);
+        Assert.IsTrue(edge.RainRate < interior.RainRate && interior.RainRate < nearPeak.RainRate && nearPeak.RainRate < full.RainRate);
+        Assert.IsTrue(edge.Wind.Speed < interior.Wind.Speed && interior.Wind.Speed < nearPeak.Wind.Speed && nearPeak.Wind.Speed < full.Wind.Speed);
+        Assert.AreEqual(full, AtDepth(900));
+        Assert.AreEqual(full, AtDepth(3000));
+    }
+
+    [TestMethod]
     public void RestoringLongPlaybackKeepsMotionAndGeometryAtTheSameChartCoordinates()
     {
         var wall = SquallFront.Approaching(-2828, 919, 112, 3400, 7.5f, -9001);
