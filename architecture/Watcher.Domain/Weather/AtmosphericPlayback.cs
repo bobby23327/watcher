@@ -91,7 +91,7 @@ public sealed class AtmosphericPlayback
         ArgumentNullException.ThrowIfNull(stage);
         if (!keepOverrides) (_windOverride, _rainOverride) = (null, null);
         _stage = stage;
-        _entry = stage.DryBackground ? new(Current.Wind, 0) : Current;
+        _entry = Current;
         _profile = stage.DryBackground ? new(profile.Wind, 0) : profile;
         Age = 0;
         Current = WithOverrides(_entry);
@@ -143,14 +143,16 @@ public sealed class AtmosphericPlayback
             Current = WithOverrides(_entry.BlendTo(_profile, weight));
             return;
         }
-        var evolved = _stage.Evolution == AirEvolution.EntryWindLull ? Lull(_stage) : GustFront(_stage, transitionSeconds, gust);
+        var evolved = _stage.Evolution == AirEvolution.EntryWindLull
+            ? Lull(_stage, transitionSeconds) : GustFront(_stage, transitionSeconds, gust);
         Current = Target = WithOverrides(evolved);
     }
 
-    private AirReading Lull(StageAirDefinition stage)
+    private AirReading Lull(StageAirDefinition stage, float transitionSeconds)
     {
         float weight = Smooth((float)(Age / stage.Duration) / stage.CalmAt);
-        return new(new WindReading(_entry.Wind.FromDegrees, _entry.Wind.Speed * (1 - weight)), _entry.RainRate);
+        float rain = stage.DryBackground ? _entry.RainRate * (1f - Smooth((float)Age / transitionSeconds)) : _entry.RainRate;
+        return new(new WindReading(_entry.Wind.FromDegrees, _entry.Wind.Speed * (1 - weight)), rain);
     }
 
     private AirReading GustFront(StageAirDefinition stage, float transitionSeconds, float gust)

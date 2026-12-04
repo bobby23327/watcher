@@ -44,14 +44,8 @@ public partial class Weather
     private void RebaseWeatherCells(Vector2 shift)
     {
         _cloudWind.Rebase(shift);
+        _backgroundWind.Rebase(shift);
         foreach (var storm in _stormEvents) storm.Cloud.Rebase(shift);
-        if (_clearingCell.Z > 0)
-        {
-            _clearingCell.X += shift.X;
-            _clearingCell.Y += shift.Y;
-            _cloudWind.ApplyDrift(_air.Clouds);
-        }
-        _publishedCloudWind = (_cloudWind.LowDriftKm, ActiveCell.CellAxis);
         PublishCloudWind();
     }
 }

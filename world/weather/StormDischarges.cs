@@ -46,7 +46,6 @@ internal sealed class StormDischarges
         }
     }
     internal bool HasActiveStrike => _phase == Phase.Discharging;
-    internal bool IsLightingCloud => _phase == Phase.Discharging && Pulse.Cloud > 0;
     internal float ClearingGain => _phase == Phase.Clearing ? 1f - Mathf.SmoothStep(0f, ClearingSeconds, _age) : 0f;
 
     internal StormDischarges(Func<Transform3D> stationFrame, Func<Vector2, float> meanDepth, Func<Vector2, float> seaHeight, Func<int> nextSequence = null)

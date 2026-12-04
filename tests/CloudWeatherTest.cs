@@ -10,6 +10,7 @@ public partial class CloudWeatherTest : AsyncSceneTest
     private GpuParticles3D _rain;
     private float Cover => _sky.GetShaderParameter("mammatus_cover").AsSingle();
     private Vector4 Cell => _sky.GetShaderParameter("storm_cell").AsVector4();
+    private Vector2 Drift => _sky.GetShaderParameter("cloud_drift").AsVector2();
 
     protected override async Task RunTest()
     {
@@ -21,6 +22,8 @@ public partial class CloudWeatherTest : AsyncSceneTest
         _weather.TransitionSeconds = 0.1f;
         Require(Cell.Z == 0 && Cover == 0, "Sea breeze has a special cloud.");
         Select(WeatherPreset.Supercell);
+        Require(Cell.Z == 0, "The incoming tower skipped formation.");
+        _weather._Process(90);
         Require(Cell.Z > 0.99 && Cover == 0 && !Compact(), "Supercell preset lost its offshore tower.");
         VerifyHpRain();
         await VerifyMammatus();
@@ -54,7 +57,7 @@ public partial class CloudWeatherTest : AsyncSceneTest
     {
         _weather.SetConditions(new(270, 12, 20));
         Select(WeatherPreset.Mammatus);
-        Require(_weather.Conditions == new AirConditions(270, 12, 0), "Cloud formation jumped the wind or retained rain.");
+        Require(_weather.Conditions == new AirConditions(270, 12, 20), "Cloud formation jumped the wind or rain.");
         float quarter = _weather.MammatusBuildSeconds / 4;
         _weather._Process(quarter);
         float early = _weather.Conditions.WindSpeed;
@@ -102,17 +105,25 @@ public partial class CloudWeatherTest : AsyncSceneTest
 
     private async Task VerifyMammatus()
     {
-        _weather.SetConditions(new(270, 10, 45));
+        _weather.SetConditions(new(270, 10, 0));
+        var tower = Cell;
+        var drift = Drift;
         Select(WeatherPreset.Mammatus);
-        Require(!_rain.Emitting && Cell.Z == 0 && Cover == 0, "Mammatus must start dry without a tower.");
+        Require(!_rain.Emitting && Cell == tower && Cover == 0 && Drift == drift,
+            "Switching to mammatus moved the tower or the background cloud field.");
         _weather.Clock.SetRateMultiplier(0);
         _weather._Process(_weather.MammatusBuildSeconds);
-        Require(Cover == 0 && !_rain.Emitting, "A paused cloud deck must stay dry and stationary.");
+        Require(Cover == 0 && Cell == tower && Drift == drift && !_rain.Emitting,
+            "A paused cloud transition moved the sky.");
         _weather.Clock.SetRateMultiplier(20);
         _weather._Process(_weather.MammatusBuildSeconds * 0.5 / 20);
-        Require(Mathf.IsEqualApprox(Cover, 0.5f) && !_rain.Emitting, "Rain started before the deck closed.");
+        Require(Mathf.IsEqualApprox(Cover, 0.5f) && Cell.Z > 0 && Cell.Z < tower.Z &&
+            (Cell.X != tower.X || Cell.Y != tower.Y) && !_rain.Emitting,
+            "The tower must continue travelling and fading while the mammatus builds.");
         _weather.Clock.SetRateMultiplier(1);
+        float coverBefore = Cover;
         Select(WeatherPreset.SeaBreeze);
+        Require(Cover == coverBefore, "Cancelling the deck snapped the cloud coverage.");
         _weather._Process(_weather.MammatusBuildSeconds);
         Require(Cover == 0 && !_rain.Emitting, "A cancelled deck still triggered a storm.");
         Select(WeatherPreset.Mammatus);
@@ -132,7 +143,7 @@ public partial class CloudWeatherTest : AsyncSceneTest
         var camera = new Camera3D();
         Root.AddChild(camera);
         camera.MakeCurrent();
-        _weather._Process(0);
+        _weather._Process(45);
         Require(Cover == 0 && Compact() && Cell.Z > 0.99 && !_rain.Emitting, "Distant shower flooded the island.");
         var footprint = new Vector2(Cell.X, Cell.Y) + _weather.Conditions.Velocity * (1.2f / Weather.RainFallSpeed);
         camera.Position = new Vector3(footprint.X * 1000, 20, footprint.Y * 1000);
@@ -146,6 +157,8 @@ public partial class CloudWeatherTest : AsyncSceneTest
         _weather._Process(0);
         Require(!_rain.Emitting, "Rain persisted outside the small cell.");
         Select(WeatherPreset.DeadCalm);
+        Require(Cell.Z > 0.99 && Compact(), "Switching to dead calm removed the shower immediately.");
+        _weather._Process(75);
         Require(Cell.Z == 0 && Cover == 0 && !Compact(), "Previous weather leaked into dead calm.");
         camera.QueueFree();
     }

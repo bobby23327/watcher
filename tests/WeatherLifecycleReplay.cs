@@ -14,6 +14,7 @@ public partial class WeatherLifecycleReplay : AsyncSceneTest
     private const double AfternoonHour = 14;
     private const double FormationSampleAge = 30;
     private const double MixedStormSampleAge = 620;
+    private const float PreviewLookoutOffsetMetres = 2100f;
     private Main _game;
     private Weather _weather;
     private Camera3D _eye;
@@ -29,7 +30,9 @@ public partial class WeatherLifecycleReplay : AsyncSceneTest
         _output = ProjectSettings.GlobalizePath(OS.GetCmdlineUserArgs().First());
         Directory.CreateDirectory(_output);
         await OpenPatrol();
-        if (OS.GetCmdlineUserArgs().Contains("--timings")) await MeasureWeather();
+        var arguments = OS.GetCmdlineUserArgs();
+        if (arguments.Contains("--timings")) await MeasureWeather();
+        else if (arguments.Contains("--preview-transition")) await CapturePreviewTransition();
         else await CaptureProcesses();
         GD.Print($"Formal weather replay completed in {_output}.");
         Quit();
@@ -91,6 +94,21 @@ public partial class WeatherLifecycleReplay : AsyncSceneTest
         await Capture($"{name}-dispersed", dissipation * 0.45);
     }
 
+    private async Task CapturePreviewTransition()
+    {
+        _weather.ReplayPreview(WeatherPreset.Supercell);
+        Advance(90);
+        AimAtCell();
+        var view = -_eye.GlobalBasis.Z;
+        _eye.GlobalPosition += new Vector3(view.X, 0f, view.Z).Normalized() * PreviewLookoutOffsetMetres;
+        await Capture("preview-supercell", 0);
+        _weather.ReplayPreview(WeatherPreset.Mammatus);
+        await Capture("preview-switch", 0);
+        await Capture("preview-overlap-38s", 37.5);
+        await Capture("preview-overlap-75s", 37.5);
+        await Capture("preview-mammatus", 75);
+    }
+
     private WeatherProcess Start(string name)
     {
         var process = _weather.Processes.Single(process => process.ResourcePath.GetFile() == name + ".tres");
@@ -128,7 +146,7 @@ public partial class WeatherLifecycleReplay : AsyncSceneTest
             throw new IOException($"Could not write {label}.");
         var cell = _clouds.GetShaderParameter("storm_cell").AsVector4();
         var front = _clouds.GetShaderParameter("mammatus_cover").AsSingle();
-        GD.Print($"{label} stage={_weather.CurrentStage.DisplayName} cell={cell} mammatus={front:F3}");
+        GD.Print($"{label} stage={_weather.CurrentStage?.DisplayName ?? _weather.Preset.ToString()} cell={cell} mammatus={front:F3}");
     }
 
     private async Task MeasureWeather()
@@ -153,6 +171,10 @@ public partial class WeatherLifecycleReplay : AsyncSceneTest
                 new Vector2(position.X - 4000 - i * 1900, position.Z + 1900 + i * 1600), 360, Seed + i + 1);
         Advance(95);
         await MeasureFrames("five-cells-20x", 20f);
+        _weather.SetProcess(false);
+        _weather.ReplayPreview(WeatherPreset.Mammatus);
+        Advance(37.5);
+        await MeasureFrames("preview-transition-20x", 20f);
         foreach (var cell in cells) cell.Dispose();
     }
 

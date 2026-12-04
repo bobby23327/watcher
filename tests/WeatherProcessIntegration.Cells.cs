@@ -5,7 +5,7 @@ public partial class WeatherProcessIntegration
 {
     private void BeginCalmBackground()
     {
-        _weather.SelectPreset(WeatherPreset.SeaBreeze);
+        SettleClearSky();
         _weather.SetWindOverride(0, 0);
     }
 
@@ -178,7 +178,12 @@ public partial class WeatherProcessIntegration
         var shift = new Vector3(1024f, 0f, 512f);
         static Vector3 Point(int index) => new(23f * index, 2f, 11f * index);
         var unshifted = new float[12];
-        for (int i = 0; i < unshifted.Length; i++) unshifted[i] = _weather.GustAt(Point(i));
+        for (int sample = 0; sample < 60; sample++)
+        {
+            for (int i = 0; i < unshifted.Length; i++) unshifted[i] = _weather.GustAt(Point(i));
+            if (Array.Exists(unshifted, static gust => gust > 0f)) break;
+            _weather._Process(1);
+        }
         Require(Array.Exists(unshifted, static gust => gust > 0f), "The rebase probe must sample an active gust.");
         _weather.Position -= shift;
         _weather.SetVoyageOrigin(new Vector2(shift.X, shift.Z));

@@ -28,8 +28,9 @@ public partial class Weather
     private void UpdateLightning(float delta, float frameSeconds)
     {
         _startedStrikes = 0;
-        var background = _cloudWind.HasCell ? _cloudWind.Preset : CurrentWeather.ToPreset();
-        float energy = _cloudWind.HasCell ? _cloudWind.CellEnergy :
+        bool hasCurrentCell = _cloudWind.HasCell && !_stageCellPending;
+        var background = hasCurrentCell ? _cloudWind.Preset : CurrentWeather.ToPreset();
+        float energy = hasCurrentCell ? _cloudWind.CellEnergy :
             background == WeatherPreset.Squall ? Mathf.Lerp(0.7f, 1f, _weatherBlend.X) : 0f;
         AdvanceDischarge(_lightning, delta, frameSeconds, background, energy, _cloudWind.CenterKm);
         foreach (var storm in _stormEvents)

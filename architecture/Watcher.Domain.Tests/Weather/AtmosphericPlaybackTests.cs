@@ -15,8 +15,10 @@ public sealed class AtmosphericPlaybackTests
         var air = new AtmosphericPlayback();
         air.SetSnapshot(Air(12, 30));
         air.Begin(dry, Air(6, 15), false);
-        Assert.AreEqual(Air(12, 0), air.Current);
-        air.Advance(4, 2, 0);
+        Assert.AreEqual(Air(12, 30), air.Current);
+        air.Advance(1, 2, 0);
+        Assert.AreEqual(15f, air.Current.RainRate);
+        air.Advance(3, 2, 0);
         Assert.AreEqual(6f, air.Current.Wind.Speed);
         air.Advance(4, 2, 0);
         Assert.AreEqual(Air(0, 0), air.Current);

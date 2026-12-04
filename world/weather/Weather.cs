@@ -81,11 +81,10 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     private float _weatherClock = 0.0f;
     private double _cloudClock;
     private CloudWind _cloudWind;
+    private CloudWind _backgroundWind;
     private (Vector2 DriftKm, Vector2 CellAxis) _publishedCloudWind;
     private StormDischarges _lightning;
     internal StormDischarges Discharges => _announcedDischarge ?? _visibleDischarge ?? _lightning;
-    private Vector4 _clearingCell;
-    private Vector4 _clearingCellEvolution;
     private float _environmentRate = 1;
 
     public float EnvironmentRate
@@ -107,6 +106,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         BindCloudMaps();
         ApplyWeather(Vector2.Zero);
         _cloudWind = new CloudWind(FairWeather.Read());
+        _backgroundWind = new CloudWind(FairWeather.Read());
         SetConditions(FairWeather.Read());
         InitializeDirector();
         _daylightRevision = Clock.DaylightRevision;
@@ -372,14 +372,19 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
 
     private void AdvanceEnvironment(double seconds)
     {
-        if (_stormEvents.Count == 0 || seconds == 0) { AdvanceAtmosphere(seconds); return; }
+        if (seconds == 0 || (_stormEvents.Count == 0 && !_stageCellPending))
+        {
+            AdvanceAtmosphere(seconds);
+            return;
+        }
         while (seconds > 0)
         {
-            double step = seconds;
+            double step = _stageCellPending ? Math.Min(seconds, _cloudWind.RemainingSeconds) : seconds;
             foreach (var storm in _stormEvents) step = Math.Min(step, storm.Remaining);
             foreach (var storm in _stormEvents) storm.Remaining -= step;
             AdvanceAtmosphere(step);
             seconds -= step;
+            if (_stageCellPending && _cloudWind.RemainingSeconds <= 0d) InstallStageCell(seconds);
             ExpireEventCells();
         }
     }
@@ -405,6 +410,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
             + (DeadCalmCloudSpeedRatio - 1.0f) * _weatherBlend.Y;
         _cloudClock += deltaSeconds * speedRatio;
         var steering = HasProcess ? _influences.SampleGlobal(new(_atmosphere.WithOverrides(_stageAir.Reading))) : RegionalAir;
+        _backgroundWind.Advance(RegionalAir, (float)deltaSeconds);
         AdvanceConvectiveWinds(steering, (float)deltaSeconds);
         UpdateCoverage((float)deltaSeconds);
         if (_coverage.Active) _air.UpdatePouches((float)_cloudClock);
@@ -415,19 +421,9 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     private void PublishCloudWind()
     {
         PublishStormNeighbors();
-        // Keep the lit cloud's shape in the sky and reflection until its discharge fades.
-        if (_stormEvents.Count == 0 && _clearingCell.Z > 0 && _lightning.ClearingGain > 0)
-        {
-            var cell = _clearingCell;
-            cell.Z *= _lightning.ClearingGain;
-            _air.Clouds.SetShaderParameter("storm_cell", cell);
-            _air.Clouds.SetShaderParameter("storm_evolution", _clearingCellEvolution);
-            return;
-        }
-        _clearingCell = default;
-        _cloudWind.ApplyDrift(_air.Clouds);
+        _backgroundWind.ApplyDrift(_air.Clouds);
         ActiveCell.ApplyCell(_air.Clouds);
-        _publishedCloudWind = (_cloudWind.LowDriftKm, ActiveCell.CellAxis);
+        _publishedCloudWind = (_backgroundWind.LowDriftKm, ActiveCell.CellAxis);
     }
 
     internal void BindSunlight(WatchStation station) => _cloudShadows.BindIsland(station);

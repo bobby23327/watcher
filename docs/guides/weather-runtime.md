@@ -86,6 +86,8 @@ flowchart TD
 
 ### 六种天气快照
 
+切换到另一种天气时，普通云带和卷云沿已累计的漂移继续移动。当前雷暴沿原有路线逐渐减弱，乳状云同时从当前覆盖进度继续铺展或退去。过程在任一时刻使用一个雷暴槽位。切换为另一种雷暴预览时，原单体消散后新单体开始形成。暂停保留切换时的画面，恢复环境时钟后继续过渡。乳状云预览从有雨天气进入时，背景雨先按常规过渡时长减至零。
+
 控制台从 `PreviewCatalog` 读取天气快照，选择即调用 `ReplayPreview`。六项均保持末段且继续接受环境时钟。处于 `PresetPreview` 时兼容属性 `CurrentProcess` 和 `CurrentStage` 为空，监听 `ProgramChanged` 可更新界面。[预览目录](../../world/weather/processes/previews/standard.tres) · [运行属性](../../world/weather/Weather.Programs.cs)
 
 | 键 | 预览 | 实际编排 |
@@ -93,9 +95,9 @@ flowchart TD
 | 1 | 海风 | 常态海况与常态风雨配置。 |
 | 2 | 暴雨 | 暴雨海况。首道放电约 4.5 环境秒后，预设海面落点距岛心 280–430 m 并受海面检查约束。 |
 | 3 | 异常静海 | 静海配置、悬停雨滴和慢翻卷。 |
-| 4 | 超级单体 | 常态海况，外海生成一团 HP 超级单体（上风 40 km、横向偏移 −12 km，初始水平距离约 42 km）。 |
+| 4 | 超级单体 | 常态海况，外海生成一团 HP 超级单体（上风 40 km、横向偏移 −12 km，初始水平距离约 42 km）。形成约 90 环境秒，提前离开时最长约 150 环境秒消散。 |
 | 5 | 乳状云 | 默认 75 秒从上风铺至全盖。地面风前 60 秒平滑减至零并保持 15 秒无雨静风，第二段进入暴雨与阵风（约 5.5 秒达 40 mm/h）。 |
-| 6 | 小雷雨云团 | 常态海况，背景雨归零。单体上风 9 km、横向偏移 0.45 km，云下有随风倾斜的局部雨幡。 |
+| 6 | 小雷雨云团 | 常态海况，背景雨归零。单体上风 9 km、横向偏移 0.45 km，云下有随风倾斜的局部雨幡。形成约 45 环境秒，提前离开时最长约 75 环境秒消散。 |
 
 在控制台「天气」页独立调来风、风速和雨率。固定云形对照日照先设 `0×`，看移动和阶段切 `1×` 或更高倍率。自动「乳状云压境」与乳状云快照各有独立资源。[控制台操作](../../README.md#运行时调试控制台) · [乳状云预览](../../world/weather/processes/previews/mammatus.tres) · [开场放电示例](../../world/weather/processes/previews/squall.tres)
 
@@ -167,6 +169,6 @@ flowchart TD
 | 局地风雨、影响叠加、单体生命周期与清理 | [WeatherInfluenceTest](../../tests/WeatherInfluenceTest.cs) · [WindReceiverTest](../../tests/WindReceiverTest.cs) |
 | 正式站点登陆与擦过、快照与自动切换 | [WeatherProcessIntegration](../../tests/WeatherProcessIntegration.cs) |
 
-正式巡视的固定机位画面对照可用 `& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --resolution 1920x1080 --script res://tests/WeatherLifecycleReplay.cs '--' 'res://.godot/weather-lifecycle/replay'`。回放从游戏使用的过程资源采样成形、成熟和消散。命令的输出目录后加 `--timings` 可单独记录真实帧时，包括在役过程叠加四团独立雷暴的 20× 工况。[图形回放](../../tests/WeatherLifecycleReplay.cs)
+正式巡视的固定机位画面对照可用 `& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --resolution 1920x1080 --script res://tests/WeatherLifecycleReplay.cs '--' 'res://.godot/weather-lifecycle/replay'`。默认回放采样游戏实际过程的成形、成熟和消散。输出目录后加 `--preview-transition` 可核对从超级单体切到乳状云的画面。加 `--timings` 可记录真实帧时，包括四团独立雷暴同时存在时以 20× 环境倍率预览切换的工况。[图形回放](../../tests/WeatherLifecycleReplay.cs)
 
 [完整命令](../validation.md) · [天气任务索引](../tasks/index/weather.md)
