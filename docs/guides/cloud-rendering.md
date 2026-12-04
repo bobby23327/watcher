@@ -19,17 +19,17 @@
 
 | 云层 | 云底和云顶 | 视线范围与计算 |
 | --- | --- | --- |
-| 主积云带 | 常态 0.70–2.65 km，暴雨 0.65–4.25 km | 上限 40 km。晴天以 6 × 5 km 的网格分布云团，湿度场的水平尺度为暴雨时的 65%。目标步长约 180 m，每段 16–44 个区间，晴天掠射时最多 66 个。 |
-| 低碎云 | 常态 0.32–0.62 km，暴雨 0.28–0.61 km | 上限 12 km。目标步长约 100 m，每段 6–24 个区间，依赖上方云带的湿度分布。 |
+| 主积云带 | 常态 0.70–2.65 km，暴雨 0.65–4.25 km | 上限 40 km。晴天以 6 × 5 km 的网格分布云团，湿度场的水平尺度为暴雨时的 65%。基准区间 16–44 个（晴天掠射扩至 62 个），按晴雨在 1.25–2× 细化栅格上自适应步进：表层以细步长（晴天约 90 m）积分，未拉伸空域与中段切 `stride = 2`、深部不透明核切 `stride = 3`、深晴空按 `bank <= 0.02` 快速跨步。 |
+| 低碎云 | 常态 0.32–0.62 km，暴雨 0.28–0.61 km | 上限 12 km。基准区间 6–24 个，按晴雨在 1.15–1.65× 细化栅格上自适应步进（晴天表层约 61 m），依赖上方云带的湿度分布。 |
 | 高卷云 | 约 8 km | 上限 40 km。射线落到高空球壳后采样纤维状遮罩，在晴空合成阶段绘制。 |
 
-- **MSAA 剪影**。半分辨率格沿用固定射线，追踪深度从对应 2×2 全分辨率范围的所有 MSAA 样本取最远值。合成按每个 MSAA 样本的深度拒绝被近景截短的远侧候选，并检查云前缘是否在可见范围内。[追踪深度](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [上采样](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc)
+- **MSAA 剪影与开放天空上采样**。半分辨率格沿用固定射线，追踪深度从对应 2×2 全分辨率范围的所有 MSAA 样本取最远值。合成按每个 MSAA 样本的深度拒绝被近景截短的远侧候选，并检查云前缘是否在可见范围内；云隙光从颜色通道解耦为独立累加项以减少每次采样算术开销，开放天空像素的上采样权重轻微收紧插值曲线以在不增加采样的前提下恢复云缘锐度。[追踪深度](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [上采样](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc)
 
-- **历史累积与放电**。相机切换或天气跳变后，每帧重建一个棋盘格相位，合成从当帧相位补齐待重建像素。首次绘制、视图停绘后的恢复、反射类型切换和半分辨率任一维小于两格的视图在一帧追完。运动中的新云样本仅和前缘距离、类别及场景遮挡相符的历史混合。放电只写当帧的独立附件，穿过与对应云体和雨层相同的雾，脉冲变化时可继续复用背景云历史。双缓冲共用该附件，每个 1080p 视图约增加 3.96 MiB 显存。[追踪与累积](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [放电重建](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc) · [视图附件](../../world/weather/cloud_rendering/CloudRenderGpu.cs)
+- **历史累积与放电**。相机切换或天气跳变后，每帧重建一个棋盘格相位，合成从当帧相位补齐待重建像素。首次绘制、视图停绘后的恢复、反射类型切换和半分辨率任一维小于两格的视图在一帧追完。运动中的新云样本按前缘加权光学深度（前 65% 不透明度）计算重投影锚点，仅和前缘距离、类别及场景遮挡相符的历史混合（静止混合权重 0.14），开放天空在四邻域有效时叠加受局部包围盒约束的 Catmull–Rom 锐化，并在薄云边缘发生抖动漏采时保留经邻域裁剪的历史以消除边缘点状闪烁。放电只写当帧的独立附件，穿过与对应云体和雨层相同的雾，脉冲变化时可继续复用背景云历史。双缓冲共用该附件，每个 1080p 视图约增加 3.96 MiB 显存。[追踪与累积](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [放电重建](../../world/weather/cloud_rendering/cloud_resolve.gdshaderinc) · [视图附件](../../world/weather/cloud_rendering/CloudRenderGpu.cs)
 
-- **球壳曲率、噪声与视线积分**：主积云、碎云与卷云共享 **300 km** 视觉曲率半径（使岸上平视可见低处云岸），海面遮挡与上方约 150 m 贴海薄雾使用 **6,371 km** 半径。384² 可平铺 `marine_noise.tres` 给出大尺度湿度与空洞；144³ `cloud_billows.res` 在 RG8 保存云团形状（R）与细节侵蚀（G）。暴雨权重提升云带覆盖，对流单体入流侧在背景云带上留出空隙。每条射线裁出有效区间后按路径长分配采样（掠射偏前景），以 `1 − exp(−密度 × 消光系数 × 步长)` 累积至不透明度超约 `0.992` 提前退出；三阶散射复用日月方向光学厚度，结合 Draine–HG 定向散射与 Beer–Powder 褶皱厚度，闪电沿云体步进积分并被背景云与乳状云吸收散射。[云层边界](../../world/weather/maritime_cloud_density.gdshaderinc) · [球壳与衰减](../../world/weather/cloud_volume.gdshaderinc) · [视线积分与卷云](../../world/weather/maritime_sky.gdshaderinc) · [相函数](../../world/weather/cloud_scattering.gdshaderinc) · [湿度资源](../../world/weather/marine_noise.tres) · [烘焙入口](../../world/weather/authoring/BakeCloudBillows.cs)
-- **普通云自阴影**。光向 150 m 的近探针读取 144³ 原始层与边缘侵蚀，460 m 与 1,080 m 的探针分别读取 72³ 与 36³。迎光侧与背光侧的密度差控制云肩的明暗，背日方向的海平线提供漫射补光。乳状云继续使用云囊的自阴影路径。[光向样本](../../world/weather/maritime_sky.gdshaderinc) · [三维 mip 烘焙](../../world/weather/authoring/BakeCloudBillows.cs)
-- **远云采样稳定性**。主视口用时空蓝噪声分散云步进的偏移。每个棋盘格相位独立循环访问 32 个切片，同一云时钟值重复绘制时保持采样位置。无历史的天空和倒影使用固定像素散列，并在距相机 5–12 km 时将随机偏移从原幅度的 32% 渐收至 12%。积云和碎云按采样区间的实际长度过滤细节，远处新增区间时保留前面已有的采样位置。晴天云团之间的薄云密度较低，向阳云肩和背光云底根据沿光线采到的云体厚度分色。天空、云影与倒影共用这份密度场。[视线采样](../../world/weather/maritime_sky.gdshaderinc) · [积云密度](../../world/weather/maritime_cloud_density.gdshaderinc) · [蓝噪声回归](../../tests/CloudBlueNoiseTest.cs) · [云缘实机对照](../tasks/coastal-daylight.md)
+- **球壳曲率、噪声与视线积分**：主积云、碎云与卷云共享 **300 km** 视觉曲率半径（使岸上平视可见低处云岸），海面遮挡与上方约 150 m 贴海薄雾使用 **6,371 km** 半径。384² 可平铺 `marine_noise.tres` 给出大尺度湿度与空洞；144³ `cloud_billows.res` 在 RG8 保存云团形状（R）与细节侵蚀（G）。暴雨权重提升云带覆盖，对流单体入流侧在背景云带上留出空隙。每条射线裁出有效区间后按路径长分配采样（掠射偏前景），以 `1 − exp(−密度 × 消光系数 × 步长)` 累积至不透明度超约 `0.992` 提前退出；云缘侵蚀拉伸细节对比并在云缘带宽内轻度增强云瓣起伏，且在抖动后的实际采样点评估湿度 `sample_bank(p)` 以保持平移不变性并避免分层波纹。三阶散射复用日月方向光学厚度，结合 Draine–HG 定向散射与 Beer–Powder 褶皱厚度，闪电沿云体步进积分并被背景云与乳状云吸收散射。[云层边界](../../world/weather/maritime_cloud_density.gdshaderinc) · [球壳与衰减](../../world/weather/cloud_volume.gdshaderinc) · [视线积分与卷云](../../world/weather/maritime_sky.gdshaderinc) · [相函数](../../world/weather/cloud_scattering.gdshaderinc) · [湿度资源](../../world/weather/marine_noise.tres) · [烘焙入口](../../world/weather/authoring/BakeCloudBillows.cs)
+- **普通云自阴影**。光向 150 m 的近探针读取 144³ 原始层并以解析近似替代第二次三维侵蚀查询，460 m 与 1,080 m 的探针分别读取 72³ 与 36³。迎光侧与背光侧的密度差控制云肩的明暗，背日方向的海平线提供漫射补光。乳状云继续使用云囊的自阴影路径，且在纯云囊区间跳过无效的普通湿度查询。[光向样本](../../world/weather/maritime_sky.gdshaderinc) · [三维 mip 烘焙](../../world/weather/authoring/BakeCloudBillows.cs)
+- **远云采样稳定性**。主视口用时空蓝噪声分散云步进的偏移。四个棋盘格相位在同一周期内共享相同的时空蓝噪声切片以保持 2×2 解析滤波中的空间蓝噪声反相关抵消，各相位仍循环访问全部 32 个切片，同一云时钟值重复绘制时保持采样位置。主视口在距相机 6–13 km 以上才将远景拉伸步长的随机偏移渐收至 35%（近中景保留全幅抖动），无历史的天空和倒影使用固定像素散列并在 6–13 km 将偏移从 32% 渐收至 12%。侵蚀 mip 按像素角足迹与步长下限 `max(distance_km * cloud_pixel_rad, step_km * 0.40)` 共同决定：近景细步长保持 Mip 0 细节，远景拉伸步长维持沿光线奈奎斯特抗锯齿；且拉伸的远景步长不做空域跨步以避免漏采薄云缘。天空、云影与倒影共用这份密度场。[视线采样](../../world/weather/maritime_sky.gdshaderinc) · [积云密度](../../world/weather/maritime_cloud_density.gdshaderinc) · [蓝噪声回归](../../tests/CloudBlueNoiseTest.cs) · [云缘实机对照](../tasks/coastal-daylight.md)
 
 ## 云如何移动和翻卷
 
@@ -59,7 +59,7 @@
 
 沿推进法线和沿锋方向建立以公里为单位的坐标。平面在横向贯穿海图，弯曲前缘之后的云区持续延伸。厚云主体从锋面后退，前侧分布大小不一的隆起和凹口。主底面约在海拔 185 m，局部碎云可逼近 30 m。高处云塔向后收拢并继续向上延伸。晴侧仰望时，天空射线以锋后的云体为终点，高处采用较疏的采样，每条射线最多步进 36 次。贴海雨幕按沿锋位置形成稀疏和浓密的区域。[共享前锋](../../world/weather/cloud_wall_field.gdshaderinc) · [体积与雨幕](../../world/weather/cloud_wall_volume.gdshaderinc)
 
-云墙高塔与普通积云共用三维形状纹理的取样尺度和通道权重。大尺度凝结将云瓣连成厚云团，细部侵蚀留在云缘和凹处。沿视线较早积累的消光权重用于取样表面光照，法线以较宽的邻域估计，使亮面和暗部跨过细小褶皱保持连贯。日月方向的近探针和较粗的远探针读取同一密度场，积云的多阶散射函数据此计算亮边和自阴影。[云墙密度与光照](../../world/weather/cloud_wall_volume.gdshaderinc)
+云墙高塔与普通积云共用三维形状纹理的取样尺度和通道权重。大尺度凝结将云瓣连成厚云团，细部侵蚀留在云缘和凹处（塔身与云棚降低距离 mip 偏置以保留近中景边缘细节）。沿视线较早积累的消光权重用于取样表面光照，法线以较收紧的 60–190 m 邻域与低 mip 偏置估计，使亮面和暗部在保留立体褶皱的同时跨过微噪保持连贯。日月方向的近探针和较粗的远探针读取同一密度场，积云的多阶散射函数据此计算亮边和自阴影。[云墙密度与光照](../../world/weather/cloud_wall_volume.gdshaderinc)
 
 同一道锋面沿海图延展，种子和沿锋海图坐标决定高塔的起伏。前后两列云冠错开，密实的塔身长至约 10–20 km，向后过渡为稀薄上扬的冰砧。云冠之间留出可见蓝天的缺口。近远段共用云冠轮廓和噪声相位，12–24 km 逐渐淡出细密的凝结和侵蚀，24 km 以外以较粗的采样延续云体。
 

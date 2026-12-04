@@ -88,6 +88,12 @@ vec3 world_ray(vec2 uv, mat4 inverse_projection, vec3 origin) {
 	return normalize(unproject_world(uv, 0.5, inverse_projection) - origin);
 }
 
+float half_pixel_rad(vec2 uv, vec3 origin, vec3 ray, ivec2 size) {
+	if (temporal.w > 0.5) { return 0.0; }
+	vec2 neighbour = uv + vec2(0.0, 2.0 / float(max(size.y, 1)));
+	return length(world_ray(neighbour, world_from_clip, origin) - ray);
+}
+
 float scene_distance_km(vec2 uv, vec3 origin, float depth) {
 	if (depth <= 0.0) { return SKY_DEPTH_KM; }
 	return min(SKY_DEPTH_KM, length(unproject_world(uv, depth, world_from_clip) - origin) * WORLD_TO_KM);

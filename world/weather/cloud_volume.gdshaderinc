@@ -8,7 +8,10 @@ const vec2 BANK_FREQUENCY_PER_KM = vec2(0.013, 0.023);
 const float FAIR_BANK_SCALE = 0.65;
 const float BANK_MASK_LOD = 3.0;
 const vec3 EROSION_FREQUENCY_PER_KM = vec3(0.19, 0.24, 0.21);
-const float EROSION_DENSITY = 0.16;
+const float EROSION_DENSITY = 0.20;
+const vec2 EROSION_CONTRAST = vec2(0.22, 0.78);
+const vec2 EROSION_EDGE_BAND = vec2(0.10, 0.55);
+const float EROSION_BILLOW_GAIN = 0.28;
 const vec2 SCUD_FAIR_HEIGHTS_KM = vec2(0.32, 0.62);
 const vec2 SCUD_STORM_HEIGHTS_KM = vec2(0.28, 0.61);
 const vec2 SCUD_PARENT_COVERAGE = vec2(0.48, 0.90);
@@ -83,6 +86,11 @@ float cloud_range_visibility(float distance_km, float range_km) {
 	return 1.0 - smoothstep(0.75 * range_km, range_km, distance_km);
 }
 
+float cloud_step_distance(int index, float count, float span, float stretch) {
+	float fraction = min(float(index) / count, 1.0);
+	return span * mix(fraction, fraction * fraction, stretch);
+}
+
 vec2 cloud_step_interval(int index, float count, float span, float stretch) {
 	// Long grazing rays still need small steps near the eye to resolve the nearest cloud edges.
 	vec2 fraction = min(vec2(float(index), float(index + 1)) / count, vec2(1.0));
@@ -135,7 +143,11 @@ float erode_cloud_edge(vec3 advected_point, vec2 drift_km, float density, float 
 	vec3 slip = vec3(drift_km.x * DETAIL_WIND_EXCESS, length(drift_km) * DETAIL_UPDRAFT_RATIO,
 			drift_km.y * DETAIL_WIND_EXCESS);
 	float detail = textureLod(billows, (advected_point - slip) * EROSION_FREQUENCY_PER_KM, erosion_lod).g;
-	return max(0.0, density - EROSION_DENSITY * (1.0 - detail));
+	float crisp = smoothstep(EROSION_CONTRAST.x, EROSION_CONTRAST.y, detail);
+	float eroded = max(0.0, density - EROSION_DENSITY * (1.0 - crisp));
+	// Reinforce dense billow puffs near the cloud rim without inflating wispy fringes or opaque cores.
+	float edge_band = clamp(min((eroded - EROSION_EDGE_BAND.x) * 2.25, (0.95 - eroded) * 2.5), 0.0, 1.0);
+	return eroded * (1.0 + EROSION_BILLOW_GAIN * (crisp - 0.5) * edge_band);
 }
 
 float erode_cloud_edge(vec3 advected_point, vec2 drift_km, float density) {

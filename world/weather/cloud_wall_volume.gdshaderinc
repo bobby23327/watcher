@@ -60,10 +60,10 @@ const float WALL_PENDANT_CLEARANCE_KM = 0.028;
 const vec2 WALL_PENDANT_CONTACT_RANGE = vec2(0.90, 0.969);
 const vec2 WALL_DETAIL_RANGE_KM = vec2(12.0, 24.0);
 const vec2 WALL_MIP_RANGE_KM = vec2(3.5, 26.0);
-const float WALL_DISTANCE_MIP = 1.6;
-const float WALL_COARSE_MIP_BIAS = 0.9;
-const vec2 WALL_LIGHT_NORMAL_RADIUS_KM = vec2(0.065, 0.21);
-const float WALL_LIGHT_NORMAL_MIP_BIAS = 0.55;
+const float WALL_DISTANCE_MIP = 1.05;
+const float WALL_COARSE_MIP_BIAS = 0.50;
+const vec2 WALL_LIGHT_NORMAL_RADIUS_KM = vec2(0.06, 0.19);
+const float WALL_LIGHT_NORMAL_MIP_BIAS = 0.35;
 const float WALL_OPAQUE = 0.995;
 const float WALL_VISIBLE_WEIGHT = 0.00001;
 const int WALL_CLOUD_STEPS = 36;
@@ -105,7 +105,7 @@ vec2 wall_folds(float along, float cycle) {
 vec2 wall_shelf_billows(vec3 q, vec2 broad, float cycle, float lod) {
 	const vec3 warp_uv = vec3(0.46, 0.33, 0.51);
 	const vec3 tile_drift = vec3(-9.0, -21.0, 3.0);
-	const float erosion_lod_bias = 0.80;
+	const float erosion_lod_bias = 0.15;
 	vec3 uv = WALL_SHELF_BILLOW_AXES * (q * WALL_SHELF_BILLOW_UV_PER_KM);
 	uv += warp_uv * vec3(broad.y, broad.x - broad.y, broad.x) + cycle * tile_drift;
 	return textureLod(billows, uv + cloud_wall_motion.w, lod + erosion_lod_bias).rg - 0.5;
@@ -170,7 +170,7 @@ vec2 wall_tower_billows(vec3 position, vec2 broad, float cycle, float lod) {
 	const vec3 warp_uv = vec3(0.28, 0.42, 0.29);
 	const vec3 tile_drift = vec3(-5.0, -9.0, 4.0);
 	const vec3 tile_offset = vec3(0.19, 0.63, 0.41);
-	const float erosion_lod_bias = 1.00;
+	const float erosion_lod_bias = 0.30;
 	// The broad billows steer the finer folds locally so the cloud face has no single grain direction.
 	vec3 uv = WALL_TOWER_BILLOW_AXES * (position * CUMULUS_BILLOW_UV_PER_KM);
 	uv += warp_uv * vec3(broad.y, broad.x, broad.x - broad.y) + cycle * tile_drift + tile_offset;

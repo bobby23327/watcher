@@ -66,7 +66,8 @@ const vec2 PIGMENT_SHADE_RANGE = vec2(0.14, 0.43);
 const vec2 QUADRANT_SKY_HAZE_ELEVATION = vec2(0.025, 0.22);
 const vec2 QUADRANT_SKY_FREQUENCY = vec2(5.0, 8.0);
 const float QUADRANT_SKY_PIGMENT_LOAD = 0.44;
-const float SKY_QUADRANT_SOFTNESS = 0.38;
+const float SKY_QUADRANT_SOFTNESS = 0.12;
+const float SKY_QUADRANT_FUSION = 0.42;
 const float SKY_BAND_FIRMNESS = 0.80;
 const float SKY_TONE_RECOVERY = 0.85;
 const float SKY_TONE_LIMIT = 0.18;
@@ -435,6 +436,7 @@ vec3 paint_quadrants(ivec2 px, vec2 uv, vec2 texel, float device_depth, float de
 	float soft_edges = continuous_surface * (sky ? p.poster * SKY_QUADRANT_SOFTNESS : finish * shade * SPATIAL_SOFT_EDGE_WEIGHT);
 	float plane_contrast;
 	vec3 body = kuwahara(px, radius, source, confidence, coverage, soft_edges, p.form_keep > 0.0 || finish > 0.0, form_value, plane_contrast);
+	if (sky) body = mix(source, body, SKY_QUADRANT_FUSION);
 	float value = dot(body, LUMA);
 	float isolated_light = smoothstep(SPATIAL_GLINT_RANGE.x, SPATIAL_GLINT_RANGE.y, source_value - value);
 	float glint = isolated_light * smoothstep(SPATIAL_GLINT_LIT_RANGE.x, SPATIAL_GLINT_LIT_RANGE.y, source_value);

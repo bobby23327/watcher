@@ -22,12 +22,19 @@ const float MID_CLOUD_LIGHT_KM = 0.46;
 const float FAR_CLOUD_LIGHT_KM = 1.08;
 const float MID_CLOUD_LIGHT_LOD = 1.0;
 const float FAR_CLOUD_LIGHT_LOD = 2.0;
-const vec2 DECK_JITTER_FADE_KM = vec2(5.0, 12.0);
+const vec2 DECK_JITTER_FADE_KM = vec2(6.0, 13.0);
 const float NEAR_DECK_JITTER_GAIN = 0.32;
 const float FAR_DECK_JITTER_GAIN = 0.12;
 #ifdef CLOUD_COMPUTE
-const float PRIMARY_FAR_DECK_JITTER_GAIN = 0.45;
+const float PRIMARY_FAR_DECK_JITTER_GAIN = 0.35;
 #endif
+const vec2 CUMULUS_SKIN_OPACITY_RANGE = vec2(0.32, 0.50);
+const vec2 SCUD_SKIN_OPACITY_RANGE = vec2(0.22, 0.45);
+const float DEEP_CORE_OPACITY_LIMIT = 0.80;
+const float CLEAR_BANK_SKIP_THRESHOLD = 0.02;
+const float COARSE_EMPTY_STRETCH_LIMIT = 0.12;
+const vec2 CUMULUS_FINE_SCALE_RANGE = vec2(1.25, 2.0);
+const vec2 SCUD_FINE_SCALE_RANGE = vec2(1.15, 1.65);
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
 #include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
@@ -46,6 +53,7 @@ float cloud_wall_daylight(vec2 world_xz_km) {
 
 #ifndef CLOUD_COMPUTE
 void record_cloud_depth(float distance_km, float opacity, float cell) {}
+void record_deck_depth(float distance_km, float visible_weight) {}
 #endif
 
 vec3 shade_pendants(vec3 p, vec3 source, vec3 direct, vec3 ambient, vec3 phase, float density) {
@@ -86,7 +94,9 @@ vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, float bank, v
 		if (pendants >= 0.995) { return pendant_light; }
 	}
 	vec3 shoulder = p + source * NEAR_CLOUD_LIGHT_KM;
-	float nearby = erode_cloud_edge(shoulder, drift, cloud_density(shoulder, drift, footprint_lod.x, bank), footprint_lod.y);
+	float shoulder_raw = cloud_density(shoulder, drift, footprint_lod.x, bank);
+	// Approximate edge erosion on the near light probe to save a 3D erosion lookup per lit sample.
+	float nearby = max(0.0, shoulder_raw - 0.07 * smoothstep(0.0, 0.25, shoulder_raw));
 	vec2 distant = distant_cloud_light_density(p, source, drift, bank);
 	float bank_depth = dot(distant, vec2(7.2, 10.2));
 	float optical_depth = 1.6 * density + 4.7 * nearby + bank_depth;
@@ -183,6 +193,8 @@ struct CloudBand {
 	float target_step_km;
 	float haze_per_km;
 	float range_km;
+	float min_bank;
+	float skin_opacity_limit;
 	bool pendants;
 };
 
@@ -193,16 +205,26 @@ float marine_haze_visibility(vec3 eye_km, vec3 ray, float distance_km) {
 	return 1.0 - smoothstep(0.0, MARINE_HAZE_VISIBILITY_KM, path_km);
 }
 
-vec4 cloud_sample_light(vec3 p, vec3 world_km, vec3 view_ray, float distance_km, float step_km, float haze_per_km, CloudLighting light) {
-	vec2 drift = cloud_drift_km();
-	// A sample integrates a segment through the 3D field. Use its half-width to
-	// suppress substep erosion while keeping the broader cloud silhouette.
-	float erosion_texels = step_km * 0.5 * float(textureSize(billows, 0).x) * length(view_ray * EROSION_FREQUENCY_PER_KM);
+vec2 cloud_footprint_lod(vec3 view_ray, float distance_km, float step_km) {
+#ifdef CLOUD_COMPUTE
+	// Keep near fine steps at Mip 0 while matching stretched horizon steps to Nyquist along the ray.
+	float footprint_km = max(distance_km * cloud_pixel_rad, step_km * 0.40);
+#else
+	float footprint_km = step_km * 0.5;
+#endif
+	float erosion_texels = footprint_km * float(textureSize(billows, 0).x) * length(view_ray * EROSION_FREQUENCY_PER_KM);
 	float erosion_lod = log2(max(erosion_texels, 1.0));
-	float shape_lod = max(erosion_lod - 2.0, 0.0);
-	float bank = sample_bank(p);
-	float density = erode_cloud_edge(p, drift, cloud_density(p, drift, shape_lod, bank), erosion_lod);
-	if (density <= 0.0) { return vec4(0.0); }
+	return vec2(max(erosion_lod - 2.0, 0.0), erosion_lod);
+}
+
+float sample_eroded_density(vec3 p, vec2 drift, float bank, vec2 footprint_lod) {
+	return erode_cloud_edge(p, drift, cloud_density(p, drift, footprint_lod.x, bank), footprint_lod.y);
+}
+
+vec4 shade_cloud_sample(vec3 p, vec3 world_km, vec3 view_ray, float distance_km, float step_km,
+		float density, vec2 footprint_lod, float haze_per_km, CloudLighting light,
+		float bank, float transmittance) {
+	vec2 drift = cloud_drift_km();
 	float entrained = cloud_wall_entrainment(world_km);
 	float daylight = cloud_wall_daylight(world_km.xz);
 	const float entrained_density = 0.30;
@@ -212,12 +234,12 @@ vec4 cloud_sample_light(vec3 p, vec3 world_km, vec3 view_ray, float distance_km,
 	float projected_beam = wall_projected_beam_transmission(world_km, light.source);
 	vec3 beam = light.direct * (projected_beam * mix(1.0, entrained_beam, entrained));
 	vec3 ambient = light.ambient * mix(vec3(1.0), entrained_fill, entrained);
-	vec3 lit = scatter_cloud(p, light.source, drift, density, bank, vec2(shape_lod, erosion_lod), beam, ambient, light.phase) * daylight;
+	vec3 lit = scatter_cloud(p, light.source, drift, density, bank, footprint_lod, beam, ambient, light.phase) * daylight;
 	float opacity = 1.0 - exp(-density * EXTINCTION_PER_KM * step_km);
 	bool painted_haze = !physical_atmosphere() && maritime_visibility_profile.w <= 0.0;
 	float haze = painted_haze ? exp(-distance_km * haze_per_km) : 1.0;
 	emit_discharge(lit, world_discharge_scatter(world_km, view_ray), opacity * haze);
-	record_cloud_depth(distance_km, opacity, 0.0);
+	record_deck_depth(distance_km, transmittance * opacity);
 	if (painted_haze) { lit = mix(light.haze * daylight, lit, haze); }
 	return opacity * vec4(lit, 1.0);
 }
@@ -235,16 +257,16 @@ float pendant_step_km(vec3 p, float distance_km, vec3 ray, float deck_step_km) {
 	return step_km;
 }
 
-float cloud_deck_sample_km(float start_km, vec2 interval, float offset) {
+float cloud_deck_sample_km(float start_km, float end_km, float offset) {
 #ifdef CLOUD_COMPUTE
 	if (primary_cloud_view()) {
-		// The interval centre keeps the taper independent of the current noise sample.
-		float center_km = start_km + 0.5 * (interval.x + interval.y);
+		// Taper jitter only on far grazing intervals where stretched steps amplify horizon shimmer.
+		float center_km = 0.5 * (start_km + end_km);
 		float far_weight = smoothstep(DECK_JITTER_FADE_KM.x, DECK_JITTER_FADE_KM.y, center_km);
 		offset += (0.5 - offset) * ((1.0 - PRIMARY_FAR_DECK_JITTER_GAIN) * far_weight);
 	}
 #endif
-	return start_km + mix(interval.x, interval.y, offset);
+	return mix(start_km, end_km, offset);
 }
 
 vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, CloudLighting light) {
@@ -263,24 +285,57 @@ vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 	float deck_step_km = max(band.target_step_km, span / band.step_limits.y);
 	vec2 drift = cloud_drift_km();
 	vec4 layer = vec4(0.0);
-	for (int i = 0; band.pendants ? along < band.distances.y : i < steps; i++) {
+	int last_rewind = -1;
+	// Keep one density and one lighting call site in this loop to avoid DXC register spilling.
+	for (int i = 0; band.pendants ? along < band.distances.y : i < steps; ) {
 		float distance_km, step_km;
+		int stride = 1;
 		if (band.pendants) {
 			vec3 edge = cloud_sample_position(eye_km, ray, along, drift);
 			step_km = min(band.distances.y - along, pendant_step_km(edge, along, ray, deck_step_km));
 			distance_km = along + 0.5 * step_km;
 			along += step_km;
 		} else {
-			vec2 interval = cloud_step_interval(i, intervals, span, stretch);
-			distance_km = cloud_deck_sample_km(band.distances.x, interval, offset);
-			step_km = interval.y - interval.x;
+			if (layer.a >= DEEP_CORE_OPACITY_LIMIT) {
+				stride = 3;
+			} else if (layer.a >= band.skin_opacity_limit) {
+				stride = 2;
+			} else if (layer.a <= 0.002 && i > max(0, last_rewind + 1)
+					&& stretch * float(i) <= COARSE_EMPTY_STRETCH_LIMIT * intervals) {
+				// Skip empty air at stride 2 only while fine steps stay short; stretched horizon steps must not leap over thin clouds.
+				stride = 2;
+			}
+			float start_km = band.distances.x + cloud_step_distance(i, intervals, span, stretch);
+			float end_km = band.distances.x + cloud_step_distance(min(i + stride, steps), intervals, span, stretch);
+			step_km = end_km - start_km;
+			distance_km = cloud_deck_sample_km(start_km, end_km, offset);
 		}
 		vec3 p = cloud_sample_position(eye_km, ray, distance_km, drift);
+		// Evaluate bank at the jittered sample position so moisture boundaries stay shift-invariant.
+		bool pure_pendants = band.pendants && p.y + MAMMATUS_DESCENT_KM < 2.75 && mammatus_front(p.xz) >= 1.0;
+		float bank = pure_pendants ? 1.0 : sample_bank(p);
+		if (!band.pendants && bank <= band.min_bank) {
+			i += (stride > 1 && bank <= CLEAR_BANK_SKIP_THRESHOLD) ? 4 : stride;
+			continue;
+		}
+		vec2 footprint_lod = cloud_footprint_lod(ray, distance_km, step_km);
+		float density = sample_eroded_density(p, drift, bank, footprint_lod);
+		if (density <= 0.0) {
+			if (!band.pendants) { i += stride; }
+			continue;
+		}
+		if (!band.pendants && stride > 1 && layer.a < band.skin_opacity_limit && i > last_rewind) {
+			last_rewind = i;
+			i = max(0, i - 1);
+			continue;
+		}
 		vec3 outer_discharge = begin_discharge_layer();
-		vec4 sample_light = cloud_sample_light(p, eye_km + ray * distance_km, ray, distance_km, step_km, band.haze_per_km, light);
+		vec4 sample_light = shade_cloud_sample(p, eye_km + ray * distance_km, ray, distance_km, step_km,
+				density, footprint_lod, band.haze_per_km, light, bank, 1.0 - layer.a);
 		end_discharge_layer(outer_discharge, 1.0 - layer.a);
 		layer += (1.0 - layer.a) * sample_light;
 		if (layer.a > 0.992) { break; }
+		if (!band.pendants) { i += stride; }
 	}
 	return layer;
 }
@@ -368,13 +423,21 @@ vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
 #else
 	float offset = mix(0.18, 0.82, cloud_march_jitter(pixel));
 #endif
-	// Fair towers have a thin sunward skin. Long grazing segments need additional
-	// samples to resolve it, while frontal rays and the continuous storm deck keep their budget.
-	float grazing = (1.0 - squall) * (1.0 - anomaly) * (1.0 - smoothstep(0.05, 0.45, ray.y));
-	vec2 limits = CUMULUS_STEP_LIMITS + vec2(0.0, 22.0 * grazing);
-	float step_km = CUMULUS_STEP_KM * mix(1.0, 0.75, grazing);
-	CloudBand cumulus = CloudBand(deck, limits, step_km, haze, CLOUD_RANGE_KM, joined_scud);
-	CloudBand fragments = CloudBand(scud, SCUD_STEP_LIMITS, SCUD_STEP_KM, haze + SCUD_HAZE_PER_KM, SCUD_RANGE_KM, false);
+	// Ordinary bands run on a finer lattice so cloud skins integrate at fine step while
+	// empty air and opaque interiors advance at stride 2-4 without breaking shift invariance.
+	float fair = (1.0 - squall) * (1.0 - anomaly);
+	float grazing = fair * (1.0 - smoothstep(0.05, 0.45, ray.y));
+	float fine_scale = joined_scud ? 1.0 : mix(CUMULUS_FINE_SCALE_RANGE.x, CUMULUS_FINE_SCALE_RANGE.y, fair);
+	float scud_scale = mix(SCUD_FINE_SCALE_RANGE.x, SCUD_FINE_SCALE_RANGE.y, fair);
+	vec2 limits = (CUMULUS_STEP_LIMITS + vec2(0.0, 18.0 * grazing)) * fine_scale;
+	float deck_step_km = CUMULUS_STEP_KM / fine_scale;
+	float deck_min_bank = fair >= 1.0 ? 0.15 : 0.12;
+	float cumulus_skin_limit = mix(CUMULUS_SKIN_OPACITY_RANGE.x, CUMULUS_SKIN_OPACITY_RANGE.y, fair);
+	float scud_skin_limit = mix(SCUD_SKIN_OPACITY_RANGE.x, SCUD_SKIN_OPACITY_RANGE.y, fair);
+	CloudBand cumulus = CloudBand(deck, limits, deck_step_km, haze, CLOUD_RANGE_KM,
+			deck_min_bank, cumulus_skin_limit, joined_scud);
+	CloudBand fragments = CloudBand(scud, SCUD_STEP_LIMITS * scud_scale, SCUD_STEP_KM / scud_scale,
+			haze + SCUD_HAZE_PER_KM, SCUD_RANGE_KM, SCUD_PARENT_COVERAGE.x, scud_skin_limit, false);
 	return composite_cloud_bands(eye_km, ray, light, cumulus, fragments, offset);
 }
 

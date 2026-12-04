@@ -82,7 +82,7 @@ float fair_cumulus(vec3 p, float height, float bank, float billow) {
 	float envelope = 0.81 + 0.28 * bank + 1.30 * billow + 0.21 * fold - outline;
 	float margin = 1.0 - smoothstep(0.40, 0.50, max(abs(coord.x), abs(coord.y)));
 	float base = smoothstep(-0.035, 0.17, rise + 0.23 * billow);
-	float condensed = smoothstep(0.0, 0.18, envelope) * (0.13 + 0.80 * max(0.0, envelope));
+	float condensed = smoothstep(0.0, 0.14, envelope) * (0.14 + 0.82 * max(0.0, envelope));
 	return condensed * margin * base * smoothstep(0.15, 0.63, bank);
 }
 

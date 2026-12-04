@@ -46,17 +46,18 @@ struct CloudResolveSample {
 	float weight;
 	float front_km;
 	float beam_opacity;
+	float shafts;
 };
 
 CloudResolveSample cloud_at(ivec2 cell, float scene_km, float depth_scale, float spatial_weight) {
 	vec3 geometry = read_geometry(cell);
 	float weight = cloud_resolve_weight(geometry, scene_km, depth_scale, spatial_weight);
-	if (weight <= 0.0) { return CloudResolveSample(vec4(0.0), 0.0, geometry.x, 0.0); }
+	if (weight <= 0.0) { return CloudResolveSample(vec4(0.0), 0.0, geometry.x, 0.0, 0.0); }
 	vec4 color = texelFetch(cloud_color, cell, 0);
 	bool rain = rain_history(geometry.z);
 	if (!rain && color.a > 0.002 && geometry.x > scene_km) { color = vec4(0.0); }
-	color.rgb += vec3(1.0, 0.89, 0.73) * read_shafts(cell);
-	return CloudResolveSample(color * weight, weight, geometry.x, (rain || wall_history(geometry.z)) ? 0.0 : color.a * weight);
+	return CloudResolveSample(color * weight, weight, geometry.x,
+			(rain || wall_history(geometry.z)) ? 0.0 : color.a * weight, read_shafts(cell) * weight);
 }
 
 struct CloudFilter {
@@ -65,6 +66,7 @@ struct CloudFilter {
 	float best_opacity;
 	float front_km;
 	float beam_opacity;
+	float shafts;
 };
 
 void add_cloud_tap(inout CloudFilter taps, ivec2 cell, float scene_km, float depth_scale, float spatial_weight) {
@@ -77,6 +79,7 @@ void add_cloud_tap(inout CloudFilter taps, ivec2 cell, float scene_km, float dep
 	taps.beam_opacity += sample_cloud.beam_opacity;
 	taps.sum += sample_cloud.color;
 	taps.total += sample_cloud.weight;
+	taps.shafts += sample_cloud.shafts;
 }
 
 // The half pixels traced this frame: every second one on the checkerboard phase, unless the view was retraced.
@@ -113,23 +116,29 @@ void fill_pending(inout CloudFilter taps, vec2 pixel, ivec2 half_size, float sce
 	}
 }
 
+const float SKY_UPSAMPLE_SHARPNESS = 0.18;
+
 vec4 filter_cloud(vec2 pixel, float scene_km, out float front_km, out float beam_opacity) {
 	ivec2 half_size = textureSize(cloud_color, 0);
 	vec2 position = (pixel - 1.5) * 0.5;
 	float depth_scale = 4.0 / max(0.008, 0.08 * scene_km);
 	ivec2 base = ivec2(floor(position));
 	vec2 fraction = fract(position);
-	CloudFilter taps = CloudFilter(vec4(0.0), 0.0, 0.0, CLOUD_VISIBLE_KM, 0.0);
+	// Slightly steepening the interpolation curve on open-sky pixels recovers half-res edge crispness at zero tap cost.
+	vec2 sample_fraction = scene_km >= CLOUD_VISIBLE_KM
+			? mix(fraction, fraction * fraction * (3.0 - 2.0 * fraction), SKY_UPSAMPLE_SHARPNESS)
+			: fraction;
+	CloudFilter taps = CloudFilter(vec4(0.0), 0.0, 0.0, CLOUD_VISIBLE_KM, 0.0, 0.0);
 	bool pending = false;
 	for (int i = 0; i < 4; i++) {
 		ivec2 offset = ivec2(i & 1, i >> 1);
 		ivec2 cell = clamp(base + offset, ivec2(0), half_size - 1);
 		pending = pending || pending_history(read_geometry(cell).z);
-		vec2 weight = mix(1.0 - fraction, fraction, vec2(offset));
+		vec2 weight = mix(1.0 - sample_fraction, sample_fraction, vec2(offset));
 		add_cloud_tap(taps, cell, scene_km, depth_scale, weight.x * weight.y);
 	}
 	if (pending) {
-		taps = CloudFilter(vec4(0.0), 0.0, 0.0, CLOUD_VISIBLE_KM, 0.0);
+		taps = CloudFilter(vec4(0.0), 0.0, 0.0, CLOUD_VISIBLE_KM, 0.0, 0.0);
 		fill_pending(taps, pixel, half_size, scene_km, depth_scale);
 	}
 #ifdef CLOUD_MSAA
@@ -137,9 +146,12 @@ vec4 filter_cloud(vec2 pixel, float scene_km, out float front_km, out float beam
 #else
 	const float min_valid_weight = 0.10;
 #endif
+	float denom = max(taps.total, min_valid_weight);
 	front_km = taps.front_km;
-	beam_opacity = taps.beam_opacity / max(taps.total, min_valid_weight);
-	return taps.sum / max(taps.total, min_valid_weight);
+	beam_opacity = taps.beam_opacity / denom;
+	vec4 cloud = taps.sum / denom;
+	cloud.rgb += vec3(1.0, 0.89, 0.73) * (taps.shafts / denom);
+	return cloud;
 }
 
 // Rotating lights and flashes are reconstructed from the lattice traced this frame.

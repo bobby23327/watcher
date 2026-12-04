@@ -23,12 +23,13 @@ internal static class CloudBlueNoise
 
     internal readonly record struct PhaseSlices
     {
-        private const int PhaseOffset = SliceCount / CheckerboardPhases;
         private readonly Vector4 _clocks;
         internal Vector4 SliceIndices { get; }
 
+        // Keep all four checkerboard phases on the same STBN time slice per cycle so adjacent
+        // half-pixels retain spatial blue-noise anti-correlation in the 2×2 resolve filter.
         internal PhaseSlices(float clock)
-            : this(new Vector4(0, PhaseOffset, 2 * PhaseOffset, 3 * PhaseOffset), new Vector4(clock, clock, clock, clock)) { }
+            : this(Vector4.Zero, new Vector4(clock, clock, clock, clock)) { }
 
         private PhaseSlices(Vector4 slices, Vector4 clocks)
         {
