@@ -481,7 +481,7 @@ internal sealed partial class VoyageRuntime : Node3D
         Vector2 offset = target.Center - _frame.ChartPoint(Xz(_boat.GlobalPosition));
         if (offset.IsZeroApprox()) return;
         var forward = BoatDrive.Forward(_boat.GlobalRotation.Y);
-        float interference = _chart.ObstacleIndex.InterferenceAt(_frame.ChartPoint(Xz(_boat.GlobalPosition)));
+        float interference = _station.MagneticField.SampleAtWorld(_boat.GlobalPosition).ElectromagneticInterference;
         float seconds = Sea.VoyageWaveSeconds;
         _boat.BearingReceiver.ShowBearing(target.Callsign, forward.AngleTo(offset), interference, seconds);
     }

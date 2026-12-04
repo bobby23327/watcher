@@ -129,6 +129,18 @@ public partial class KeeperSalvageVoyageTest : WatchStartupTest
         await AimAt(target.GlobalPosition);
         await Until(() => Player.InteractionFocus.Kind == PatrolInteractionKind.TakeLooseItem, "No surface salvage focus.");
         var focused = (HandheldItem)GodotObject.InstanceFromId(Player.InteractionFocus.TargetId);
+        // Free the right chest hook cleanly so surface pickup has an open hook while swimming.
+        var before = Player.CaptureKeeper();
+        var freedRows = before.Items.Select(row => row.Id switch
+        {
+            KeeperItemId.MarineRadio => new KeeperSavedItem(KeeperItemId.MarineRadio, KeeperItemLocation.Parked, KeeperHand.Left, KeeperHand.Left, ParkedOrder: 0),
+            KeeperItemId.Compass => new KeeperSavedItem(KeeperItemId.Compass, KeeperItemLocation.Stowed, KeeperHand.Left, KeeperHand.Right),
+            KeeperItemId.Lantern => new KeeperSavedItem(KeeperItemId.Lantern, KeeperItemLocation.Held, KeeperHand.Right, KeeperHand.Right, Lit: row.Lit),
+            KeeperItemId.Marlinspike => new KeeperSavedItem(KeeperItemId.Marlinspike, KeeperItemLocation.Hook, Hook: ChestHook.MiddleRight),
+            _ => row,
+        }).ToArray();
+        using (var freeHook = Player.PrepareKeeper(new KeeperVoyageState(before.BoxOpen, freedRows))) freeHook.Apply();
+        await Until(SwimmingHandsAreFree, "Freeing the chest hook did not keep swimming hands free.");
         await Tap(Interact);
         Require(Capture(focused.VoyageItemId!.Value).Location == KeeperItemLocation.Hook, "Surface pickup must use an empty hook.");
         Require(SwimmingHandsAreFree(), "Swimming pickup occupied a propulsion hand.");

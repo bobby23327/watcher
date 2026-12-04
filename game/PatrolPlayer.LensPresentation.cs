@@ -6,6 +6,7 @@ public partial class PatrolPlayer
     private const float PanelFocusMarginMeters = .46f, PanelDefocusMeters = 2.4f;
     private const float TelescopeBodyCenterMeters = .06f, TelescopeFocusMarginMeters = .18f;
     private const float TelescopeDefocusMeters = 2.4f, TelescopeFocusStart = .05f, TelescopeFocusFull = .30f;
+    private const float CompassFocusMarginMeters = .14f, CompassDefocusMeters = 1.8f;
     private const float InspectionBlur = .026f;
     private const float TelescopeFocusReturnSeconds = .12f;
     private const float ExposureMeterSeconds = 1f / 30f;
@@ -86,7 +87,8 @@ public partial class PatrolPlayer
         }
         AdvanceEyeAdaptation(delta, authored.AutoExposureEnabled);
         bool changesFocus = _lensSupportsDof && (InspectingHooks || UsingHelmPanel || _viewingScope != null ||
-            _lensInspection != LensInspection.None || _telescopeBodyWeight > 0f || _telescopeFieldWeight > 0f);
+            _viewingCompass != null || _lensInspection != LensInspection.None ||
+            _telescopeBodyWeight > 0f || _telescopeFieldWeight > 0f);
         if (!changesFocus && _exposureStops == 0f)
         {
             if (current != null && current == _localLensAttributes) Lens.Attributes = previous;
@@ -145,6 +147,12 @@ public partial class PatrolPlayer
         }
         var eye = Lens.GetCameraTransform();
         var focus = InspectionFocus(eye, distant);
+        if (_viewingCompass is { } compass && compass.Raise > 0f)
+        {
+            var dial = compass.GetGlobalTransformInterpolated().Origin;
+            var near = NearFocus(eye, dial, CompassFocusMarginMeters, CompassDefocusMeters, distant.Amount);
+            focus = BlendFocus(focus, near, compass.Raise);
+        }
         AdvanceTelescopeFocus(delta, eye, distant.Amount);
         if (_telescopeFieldWeight == 0f && _telescopeBodyWeight == 0f) return focus;
         float worldWeight = 1f - _telescopeFieldWeight;

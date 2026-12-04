@@ -36,9 +36,14 @@ class ToolFile(Glb):
             materials.append(mat)
         nodes = [{"mesh":0,"name":"Housing"}]
         meshes = [{"primitives":primitives}]
-        for name,part in self.moving_parts:
-            nodes.append({"mesh":len(meshes),"name":name})
-            meshes.append({"primitives":[self.primitive(part,0)]})
+        for entry in self.moving_parts:
+            name, parts = entry[0], entry[1]
+            node = {"mesh":len(meshes),"name":name}
+            if len(entry) > 2 and entry[2] is not None:
+                node["translation"] = list(entry[2])
+            nodes.append(node)
+            pairs = parts if isinstance(parts, list) else [(parts, 0)]
+            meshes.append({"primitives":[self.primitive(part,slot) for part,slot in pairs]})
         return dict(asset={"version":"2.0","generator":"Watcher keeper workshop"},scene=0,
                     scenes=[{"nodes":list(range(len(nodes)))}],nodes=nodes,meshes=meshes,materials=materials)
 
@@ -206,8 +211,135 @@ def eye_draw():
     return d
 
 
+BLUED_STEEL = finish("283e54",.30,.82)
+VERMILION = finish("c4422c",.42,.08)
+RADIUM = [0.68, 0.86, 0.56]
+
+
+def compass():
+    """Open-face heavy brass mariner's pocket compass.
+    Origin is case center; dial faces +Y, 12 o'clock is -Z, suspension bail sits at +Z (6 o'clock)
+    so when clipped to a chest hook it hangs angled upward right-side-up toward the keeper's eyes."""
+    housing, dial, lume_pip, glass = surface(), surface(), surface(), surface()
+    # Heavy aged-brass cylindrical body with stepped bottom lip and recessed inner well.
+    turned(housing, [(-.0095,.0265),(-.0085,.0312),(-.0060,.0332),(.0055,.0332),
+                     (.0075,.0320),(.0075,.0294),(.0035,.0290)], BRASS, sides=48)
+    turned(housing, [(-.0068,.0335),(-.0050,.0339),(-.0032,.0335)], LIP, sides=48)
+    # Recessed inner well ring and brass lubber pip at 12 o'clock (-Z).
+    bore(housing, [(.0032,.0276),(.0088,.0276),(.0096,.0296),(.0076,.0316),
+                   (.0032,.0316),(.0032,.0276)], OXIDE, 48)
+    stud(housing, (0,.0082,-.0285), (.0018,.0012,.0028), VERMILION, BONE, 12)
+    stud(lume_pip, (0,.0088,-.0285), (.0009,.0006,.0012), CREAM, BONE, 10)
+    # Crown stem and brass lapel shackle loop at +Z (6 o'clock).
+    crown = [(0,-.0015,.0325),(0,-.0010,.0388)]
+    cord(housing, crown, .0042, BRASS, BONE, 14, (1,0,0))
+    stud(housing, (0,-.0010,.0385), (.0052,.0052,.0034), LIP, BONE, 16)
+    bail = [(0,-.0010+.0078*sin(tau*k/20),.0425+.0078*cos(tau*k/20)) for k in range(21)]
+    cord(housing, bail, .0014, LIP, BONE, 8, (1,0,0))
+    # Central brass pivot post on the dial floor.
+    turned(housing, [(.0034,.0034),(.0066,.0016)], LIP, sides=16)
+
+    # Planar UV dial disc at Y=+0.0036 (maps [0..1] to compass_dial.svg, -Z is top v=0, +X is right u=1).
+    dial_r = .0278
+    center = dial.point((0,.0036,0), CREAM, BONE, (.5,.5), 1)
+    ring = []
+    for k in range(48):
+        a = tau * k / 48
+        px, pz = dial_r * sin(a), -dial_r * cos(a)
+        ring.append(dial.point((px,.0036,pz), CREAM, BONE, (.5 + .5*sin(a), .5 - .5*cos(a)), 1))
+    for k in range(48):
+        dial.tri(center, ring[k], ring[(k+1)%48], (0,1,0))
+
+    # Convex crystal glass dome giving clearance for +/-16 deg vertical magnetic dip.
+    dome_rings, dome_r, dome_h, dome_y0 = 7, .0298, .0070, .0092
+    apex = glass.point((0, dome_y0 + dome_h, 0), GLASS, BONE, (.5,.5), 1)
+    prev = None
+    for j in range(1, dome_rings + 1):
+        el = (j / dome_rings) * (pi * .5)
+        r = dome_r * sin(el)
+        y = dome_y0 + dome_h * cos(el)
+        cur = []
+        for k in range(40):
+            a = tau * k / 40
+            px, pz = r * sin(a), -r * cos(a)
+            cur.append(glass.point((px, y, pz), GLASS, BONE, (.5 + .48*sin(el)*sin(a), .5 - .48*sin(el)*cos(a)), 1))
+        for k in range(40):
+            nk = (k + 1) % 40
+            if prev is None:
+                glass.tri(apex, cur[k], cur[nk], (0,1,0))
+            else:
+                glass.quad(prev[k], prev[nk], cur[nk], cur[k], (sin(tau*k/40), cos(el), -cos(tau*k/40)))
+        prev = cur
+
+    bezel_body, bezel_lume = compass_bezel()
+    needle_body, needle_lume = compass_needle()
+
+    dial_mat = dict(name="CompassDial", pbrMetallicRoughness={"baseColorFactor":[1,1,1,1],"metallicFactor":0,"roughnessFactor":.66})
+    lume_mat = dict(name="CompassLume", emissiveFactor=RADIUM, pbrMetallicRoughness={
+        "baseColorFactor":[.86,.93,.76,1],"metallicFactor":0,"roughnessFactor":.45})
+    clear_mat = dict(name="CompassGlass", alphaMode="BLEND", pbrMetallicRoughness={
+        "baseColorFactor":[.82,.92,.90,.13],"metallicFactor":.06,"roughnessFactor":.11})
+
+    moving = [
+        ("BezelRing", [(bezel_body, 0), (bezel_lume, 2)]),
+        ("NeedlePivot", [(needle_body, 0), (needle_lume, 2)], (0, .0068, 0)),
+    ]
+    ToolFile(moving).write(
+        [(housing, {"name":"KeeperFinish"}), (dial, dial_mat), (lume_pip, lume_mat), (glass, clear_mat)],
+        ITEMS / "compass.glb")
+
+
+def compass_bezel():
+    b, lume = surface(), surface()
+    bore(b, [(.0052,.0302),(.0106,.0294),(.0114,.0314),(.0108,.0346),
+             (.0060,.0348),(.0052,.0334),(.0052,.0302)], BRASS, 48)
+    # 36 knurled brass ridges around the perimeter for tactile vintage silhouette.
+    for i in range(36):
+        a = tau * i / 36
+        cx, cz = .0347 * cos(a), .0347 * sin(a)
+        cord(b, [(cx,.0064,cz),(cx,.0104,cz)], .00075, LIP, BONE, 5)
+    # Triangular brass + luminous heading marker at 12 o'clock (-Z).
+    pts = [(-.0036,.0116,-.0342),(.0036,.0116,-.0342),(0,.0116,-.0278),(0,.0132,-.0320)]
+    v = [b.point(p, VERMILION, BONE, (p[0]*20,p[2]*20), 1) for p in pts]
+    b.tri(v[0],v[2],v[3],(0,1,0))
+    b.tri(v[2],v[1],v[3],(0,1,0))
+    b.tri(v[1],v[0],v[3],(0,1,0))
+    stud(lume, (0,.0126,-.0312), (.0014,.0007,.0018), CREAM, BONE, 12)
+    # Opposite brass balance lug at 6 o'clock (+Z).
+    stud(b, (0,.0114,.0322), (.0026,.0011,.0016), LIP, BONE, 10)
+    return b, lume
+
+
+def compass_needle():
+    # Centered on pivot (0,0,0): vermilion north spearhead along -Z, blued-steel south tail along +Z.
+    n, lume = surface(), surface()
+    ridge = .0022
+    # North vermilion spearhead (-Z tip).
+    n_pts = [(0,.0003,-.0246),(-.0034,0,-.0022),(.0034,0,-.0022),(0,ridge,-.0040),(0,-.0005,-.0022)]
+    nv = [n.point(p, VERMILION, BONE, (p[0]*30,p[2]*30), 1) for p in n_pts]
+    n.tri(nv[0],nv[2],nv[3],(0,1,0))
+    n.tri(nv[1],nv[0],nv[3],(0,1,0))
+    n.tri(nv[2],nv[1],nv[3],(0,1,0))
+    n.tri(nv[0],nv[1],nv[4],(0,-1,0))
+    n.tri(nv[2],nv[0],nv[4],(0,-1,0))
+    # Subtle antique radium dot near the north tip.
+    stud(lume, (0,.0012,-.0172), (.0011,.0006,.0022), CREAM, BONE, 10)
+    # South blued-steel tail (+Z tip).
+    s_pts = [(0,.0002,.0224),(.0030,0,.0022),(-.0030,0,.0022),(0,ridge*.85,.0038),(0,-.0005,.0022)]
+    sv = [n.point(p, BLUED_STEEL, BONE, (p[0]*30,p[2]*30), 1) for p in s_pts]
+    n.tri(sv[0],sv[2],sv[3],(0,1,0))
+    n.tri(sv[1],sv[0],sv[3],(0,1,0))
+    n.tri(sv[2],sv[1],sv[3],(0,1,0))
+    n.tri(sv[0],sv[1],sv[4],(0,-1,0))
+    n.tri(sv[2],sv[0],sv[4],(0,-1,0))
+    # Central brass jewel bearing cap.
+    turned(n, [(-.0010,.0038),(.0024,.0034),(.0034,.0022),(.0038,.0012)], LIP, sides=20)
+    return n, lume
+
+
 if __name__ == "__main__":
     ITEMS.mkdir(exist_ok=True)
     radio()
     lantern()
     telescope()
+    compass()

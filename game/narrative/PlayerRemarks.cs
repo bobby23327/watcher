@@ -3,7 +3,7 @@ using System;
 using System.Collections.Generic;
 using Watcher.Domain.Keeper;
 
-internal enum PlayerRemarkKind { VoyageBoundary = 1 }
+internal enum PlayerRemarkKind { VoyageBoundary = 1, MagneticAnomaly = 2 }
 
 internal readonly record struct PlayerRemark(PlayerRemarkKind Kind, string LineId, string TranslationKey);
 
@@ -17,6 +17,12 @@ internal sealed class PlayerRemarks
         new("voyage-boundary.01", "UI_KEEPER_REMARK_BOUNDARY_CALM"),
         new("voyage-boundary.02", "UI_KEEPER_REMARK_BOUNDARY_CALM_2"),
         new("voyage-boundary.03", "UI_KEEPER_REMARK_BOUNDARY_CALM_3"),
+    ];
+    private static readonly Line[] MagneticAnomalyLines =
+    [
+        // Reserved hook for future magnetic anomaly dialogue; empty TranslationKey suppresses UI subtitles until authored.
+        new("magnetic-anomaly.01", ""),
+        new("magnetic-anomaly.02", ""),
     ];
     private static readonly Line BoundaryInjured = new("voyage-boundary.injured", "UI_KEEPER_REMARK_BOUNDARY_HURT");
     private static readonly Line BoundaryUrgent = new("voyage-boundary.urgent", "UI_KEEPER_REMARK_BOUNDARY_STORY");
@@ -38,6 +44,7 @@ internal sealed class PlayerRemarks
         var lines = kind switch
         {
             PlayerRemarkKind.VoyageBoundary => VoyageBoundaryLines,
+            PlayerRemarkKind.MagneticAnomaly => MagneticAnomalyLines,
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
         if (_rotations.TryGetValue(kind, out var rotation) && _activeSeconds < rotation.ReadyAt) return false;

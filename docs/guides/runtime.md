@@ -18,7 +18,7 @@
 | 站点、合成器和控制台 | [IslandVisit](../../game/IslandVisit.cs) 持有 [WatchStation](../../world/watch_station.tscn) 和基础合成器。Debug 控制台与调试相机由当前 `Main` 按需装配。 |
 | 调试机位 | [viewpoints.tscn](../../game/debug/camera/viewpoints.tscn) 中的 `Facility` 相对站点，`EyeMarker`、`TargetMarker` 相对设施。显式标记应指向不同的 `Marker3D`。 |
 | 站点设备、风雨、暴露区和海岸 | [WatchStation](../../world/WatchStation.cs) 持有设备索引、天气入口和时钟，[站点场景](../../world/watch_station.tscn) 装配接收者。 |
-| 纯 .NET 领域规则与边界 | [Watcher.Domain](../../architecture/Watcher.Domain/) 保存纯 .NET 规则（`Stations`、`Locomotion`、`Routes`、`Bridges`、`Equipment`、`Weather`、`Coast`、`Environment`）。在游戏边界转换 Godot 状态，播放状态、事件订阅和缓存按实例持有。 |
+| 纯 .NET 领域规则与边界 | [Watcher.Domain](../../architecture/Watcher.Domain/) 保存纯 .NET 规则（`Stations`、`Locomotion`、`Routes`、`Bridges`、`Equipment`、`Magnetic`、`Weather`、`Coast`、`Environment`）。在游戏边界转换 Godot 状态，播放状态、事件订阅和缓存按实例持有。 |
 | 行走、游泳、脚步与受力 | [玩家接触接口](../../game/PlayerContact.cs) 从实际滑动碰撞取得接触；由形状优先接收，否则交给物理体。表面声学与搁浅承托见 [GroundSurface](../../world/interaction/GroundSurface.cs)，可变形跨度与桥面承托见 [FlexibleSpan](../../world/interaction/FlexibleSpan.cs)、[桥体](../../world/island/rope_bridge/CoastalRopeBridge.cs)。[接触与承托](../tasks/refactor-character-contacts.md) |
 | 通行度量白盒（Gym） | [3C_Metrics_Gym.tscn](../../game/gym/3C_Metrics_Gym.tscn) 用于独立度量楼段、阶梯高度与扶手净空，不接入正式岛屿流程。 |
 | 画质设置和独立预览 | [画质配置](../../game/settings/RenderQuality.cs) 设置正式场景，[LighthousePreview](../../game/settings/LighthousePreview.cs) 按变动绘制共享世界的子视口。暂停会话锁存完整世界帧后挂起主 3D。画质预览按窗口上限 960×540 分配，重绘后保留画面。 |
@@ -102,7 +102,7 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 手柄用右摇杆按方向选钩，LT、RT 分别对应左右手，按住或单击的语义随所选方式变化。[操作设置](../../game/settings/ControlPreferences.cs) · [挂钩输入](../../game/PatrolPlayer.ChestHooks.Input.cs) · [提示卡](../../game/keeper/hooks/ChestHookPrompts.cs)
 
-开局四钩从左到右为钥匙环、望远镜、撬扳和一个空钩。对讲机的金属环、钥匙环、防风灯提梁和锈箱物资都能接入胸钩，`1`、`2` 仍操作各手的原装备挂具。新物品可用 `HookGrip` 标记承重时接触钩底的位置和朝向，`ItemLabel` 提供提示用的名称。每个钩始终持有同一个场景实例，交换保留灯态及原有使用行为。[实体挂钩](../../game/keeper/chest_hook.tscn) · [取挂与持物归属](../../game/keeper/KeeperHands.Hooks.cs) · [整场景回归](../../tests/KeeperChestHooksTest.cs)
+开局四钩从左到右为钥匙环、望远镜、撬扳和指南针。指南针挂在胸钩上时磁针仍实时指北，低头检视即可读数。对讲机的金属环、钥匙环、防风灯提梁、指南针挂环和锈箱物资都能接入胸钩，`1`、`2` 仍操作各手的原装备挂具。新物品可用 `HookGrip` 标记承重时接触钩底的位置和朝向，`ItemLabel` 提供提示用的名称。每个钩始终持有同一个场景实例，交换保留灯态及原有使用行为。[实体挂钩](../../game/keeper/chest_hook.tscn) · [取挂与持物归属](../../game/keeper/KeeperHands.Hooks.cs) · [整场景回归](../../tests/KeeperChestHooksTest.cs)
 
 挂件随身体加速度做摆锤摆动，钩门在交接时张开并回弹，织带随之轻晃。伸手从当前掌心出发，按取下、挂上、互换各走不同路径，沿衣身外侧让开挂钩，先预成握姿，接触时调整手指和腕部再贴到承重位置。交换后先在原挂点重新握住来件，再提起越过钩门；取下后手会短暂掂量物品重量。空手退回时先松指、撤肘。腰挂的快取和收纳同样在实际握点就位后交接。[挂钩物理](../../game/keeper/hooks/ChestHookHardware.cs) · [取挂过渡](../../game/PatrolPlayer.ChestHooks.Reach.cs)
 
@@ -117,6 +117,12 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 持有备用阀芯、保险丝盒、活动扳手或压缩饼干罐时，对应手的收纳键长按 0.5 秒再松开即可放下。它们会实际下落并浮在海面。站在地面或甲板上可直接取得近处物资，游在水面时可捞入空胸钩。箱体、装备与掉落物随航程保存。[物资与续档](voyage.md#航程存档)
 
 WATCH 补给栈桥和 Kittiwake 登陆区各有一只可击破木箱。握持撬扳时按对应手的使用键，瞄准无遮挡的箱面。每次按下至多命中一次，第三次命中将箱子打散为四块短时木板。补给掉落依据航程种子、来源 ID 和掉落表生成。初始掉落表有 50% 概率放出一张可拾取的存档卡。[击打](../../game/keeper/items/MarlinspikeStrike.cs) · [补给箱](../../world/interaction/supplies/BreakableSupplyCrate.cs) · [整场景回归](../../tests/WatchSupplyCratesTest.cs)
+
+#### 手持指南针与统一磁场
+
+开局右外侧胸钩（第四钩）默认挂有一枚开放式复古厚黄铜拱玻怀表指南针，属于不可丢弃的核心装备。无论挂在胸钩、自然托持还是举近读数，内部干式高灵敏双色磁针均实时驱动；无任何常驻数字角度 HUD，全凭实体盘面与刻度读向。常规持握时指南针在视野前下方可直接扫读；按住对应手的使用键将其平缓抬至下中视点细读，并叠加轻微 `-2.5°` 视野收窄与景深聚焦（镜头稳定模式下关闭）。举近读数时可用鼠标滚轮或手柄十字键上下连续平滑旋转黄铜方位外圈（带欠阻尼弹簧惯性，不持久化至存档）。复古羊皮纸盘面的关键方位点、北针尖与外圈基准点涂有微弱古镭夜光，夜暗或近处提灯下清晰可读。[手持指南针](../../game/keeper/items/CompassItem.cs) · [场景装配](../../game/keeper/items/compass.tscn) · [盘面烘焙](../../game/keeper/authoring/bake_compass_assets.py) · [整场景回归](../../tests/KeeperCompassTest.cs)
+
+[WatchStation.MagneticField](../../world/magnetic/MagneticFieldService.cs) 统一管理三维磁场向量、水平/垂直磁倾角、紊乱度与电磁干扰，同时驱动手持指南针、船载罗盘、无线电测向仪与对讲机沙声。地磁正常时磁针平滑收敛；一旦存在任意磁场异常（海下黑礁吸引、极光磁暴、异常静海、场景节点 [MagneticAnomalyNode](../../world/magnetic/MagneticAnomalyNode.cs)、随身携带物 [IMagneticEmitter](../../world/magnetic/IMagneticEmitter.cs) 或剧情覆盖 [MagneticStoryOverride](../../world/magnetic/MagneticStoryOverride.cs)），磁针必定叠加高频不规则微幅抖动，并在强烈垂直磁倾角抵触玻璃盖时发出轻微玻璃轻叩声。反引号调试控制台「环境 → 磁场」提供实时场强读数、定点吸引/紊乱/静海/极光测试源与故事覆盖验证。[磁场领域模型](../../architecture/Watcher.Domain/Magnetic/MagneticFieldAccumulator.cs) · [调试面板](../../game/debug/DebugMagneticPanel.cs)
 
 #### 程序化动作层
 
@@ -191,6 +197,7 @@ float height = station.SeaHeightAt(new Vector2(12, 30));
 | 移动、落脚、承托与水陆切换 | [PatrolLocomotionTest](../../tests/PatrolLocomotionTest.cs) · [PlayerContactTest](../../tests/PlayerContactTest.cs) · [SceneContacts](../../tests/SceneContacts.cs) · [CrossingGeometry](../../tests/CrossingGeometry.cs) · [CoastalTraversal](../../tests/CoastalTraversal.cs) |
 | 风压门、手持望远镜、设施响应与风暴反馈 | [PatrolStormTest](../../tests/PatrolStormTest.cs) · [KeeperTelescopeTest](../../tests/KeeperTelescopeTest.cs) · [StormFixtureTest](../../tests/StormFixtureTest.cs) · [实景与声场](storm-effects.md#回归) |
 | 挂钩、暂持、锈箱触达与物资续档 | [KeeperHookHardwareTest](../../tests/KeeperHookHardwareTest.cs) · [KeeperInventoryTest](../../tests/KeeperInventoryTest.cs) · [KeeperRustedBoxTest](../../tests/KeeperRustedBoxTest.cs) · [KeeperSalvageVoyageTest](../../tests/KeeperSalvageVoyageTest.cs) |
+| 手持指南针、船载罗盘与统一 3D 磁场 | [KeeperCompassTest](../../tests/KeeperCompassTest.cs) · [BoatCabinReadoutsTest](../../tests/BoatCabinReadoutsTest.cs) · [VoyageMagneticInstrumentsTest](../../tests/VoyageMagneticInstrumentsTest.cs) · 领域单测 [MagneticFieldTests](../../architecture/Watcher.Domain.Tests/MagneticFieldTests.cs) |
 
 `PlayerPatrol` 完整模式从正式启动场景进入，等待塔区及其碰撞就绪后检查门槛、跳步和螺旋楼梯，再验证风暴过桥、水陆切换及四类脚步声。`--daylight-only` 专测剧情时钟与镜头交接。
 

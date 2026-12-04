@@ -8,14 +8,59 @@ using System.Linq;
 public sealed partial record KeeperVoyageState
 {
     private static readonly KeeperItemId[] AllItems = Enum.GetValues<KeeperItemId>();
-    private static readonly KeeperItemId[] OriginalItems = AllItems.Where(id => !id.IsTreatment()).ToArray();
+    private static readonly KeeperItemId[] OriginalItems = AllItems.Where(id => !id.IsAddedAfterInitialKeeperSave()).ToArray();
 
     internal KeeperVoyageState WithStartingTreatments()
     {
         if (Items.Length == AllItems.Length) return this;
-        var treatments = AllItems.Where(id => id.IsTreatment() && Items.All(item => item.Id != id))
-            .Select(id => new KeeperSavedItem(id, KeeperItemLocation.Box));
-        return this with { Items = Items.Concat(treatments).ToArray() };
+        var list = Items.ToList();
+        foreach (var id in AllItems)
+        {
+            if (list.Any(item => item.Id == id)) continue;
+            if (id.IsTreatment()) list.Add(new KeeperSavedItem(id, KeeperItemLocation.Box));
+            else if (id == KeeperItemId.Compass) AddMigratedCompass(list);
+        }
+        return this with { Items = list.ToArray() };
+    }
+
+    private static void AddMigratedCompass(List<KeeperSavedItem> items)
+    {
+        var usedHooks = items.Where(i => i.Hook.HasValue).Select(i => i.Hook!.Value).ToHashSet();
+        if (!usedHooks.Contains(ChestHook.Right))
+        {
+            items.Add(new KeeperSavedItem(KeeperItemId.Compass, KeeperItemLocation.Hook, Hook: ChestHook.Right));
+            return;
+        }
+        foreach (var hook in ChestHooks.All)
+        {
+            if (usedHooks.Contains(hook)) continue;
+            items.Add(new KeeperSavedItem(KeeperItemId.Compass, KeeperItemLocation.Hook, Hook: hook));
+            return;
+        }
+        var usedChestHolsters = items
+            .Where(i => i.HolsterSide.HasValue && HolsterStyle(i.Id) == KeeperHolster.Chest)
+            .Select(i => i.HolsterSide!.Value).ToHashSet();
+        var freeHolster = KeeperHands.All.Cast<KeeperHand?>().FirstOrDefault(h => !usedChestHolsters.Contains(h!.Value));
+        var usedHands = items.Where(i => i.Hand.HasValue && i.Location != KeeperItemLocation.Parked)
+            .Select(i => i.Hand!.Value).ToHashSet();
+        var freeHand = KeeperHands.All.Cast<KeeperHand?>().FirstOrDefault(h => !usedHands.Contains(h!.Value));
+        if (freeHand is { } hand)
+        {
+            items.Add(new KeeperSavedItem(KeeperItemId.Compass, KeeperItemLocation.Held, Hand: hand, HolsterSide: freeHolster));
+            return;
+        }
+        if (freeHolster is { } holster)
+        {
+            int nextOrder = items.Count(i => i.Hand == holster && i.Location == KeeperItemLocation.Parked);
+            items.Add(new KeeperSavedItem(KeeperItemId.Compass, KeeperItemLocation.Parked, Hand: holster,
+                HolsterSide: holster, ParkedOrder: nextOrder));
+            return;
+        }
+        // Pigeonhole guarantee: if all 8 body slots are full without a compass, at least one hooked item is salvage.
+        int salvageIndex = items.FindIndex(i => i.Location == KeeperItemLocation.Hook && i.Id.IsSalvage());
+        var freedHook = items[salvageIndex].Hook!.Value;
+        items[salvageIndex] = new KeeperSavedItem(items[salvageIndex].Id, KeeperItemLocation.Box);
+        items.Add(new KeeperSavedItem(KeeperItemId.Compass, KeeperItemLocation.Hook, Hook: freedHook));
     }
 
     internal void Validate()

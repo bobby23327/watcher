@@ -53,6 +53,7 @@ public sealed partial class VoyageStorage
             new JsonStringEnumConverter<ChestHook>(allowIntegerValues: false),
             new JsonStringEnumConverter<TelescopeFilter>(allowIntegerValues: false),
             new JsonStringEnumConverter<SupplyDropStatus>(allowIntegerValues: false),
+            new JsonStringEnumConverter<MagneticStoryOverrideMode>(allowIntegerValues: false),
         },
     };
 

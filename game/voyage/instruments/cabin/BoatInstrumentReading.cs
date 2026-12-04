@@ -1,9 +1,10 @@
 using Godot;
 using System;
+using Watcher.Domain.Magnetic;
 
 public readonly record struct BoatInstrumentReading(float Heading, float CompassOffset, float WaterSpeedMps,
     float EngineRpm, float VoltageScale, float FuelFraction, float OilTemperatureC, Vector3 ApparentGravity,
-    Vector3 RelativeWind)
+    Vector3 RelativeWind, MagneticSample? Magnetic = null, Basis? BoatBasis = null)
 {
     internal void Validate()
     {
@@ -17,6 +18,7 @@ public readonly record struct BoatInstrumentReading(float Heading, float Compass
         AssertFinite(OilTemperatureC, nameof(OilTemperatureC));
         if (!ApparentGravity.IsFinite()) throw new ArgumentOutOfRangeException(nameof(ApparentGravity));
         if (!RelativeWind.IsFinite()) throw new ArgumentOutOfRangeException(nameof(RelativeWind));
+        if (Magnetic is { } sample) sample.Validate();
     }
 
     private static void AssertFinite(float value, string name)

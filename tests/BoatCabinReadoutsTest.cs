@@ -1,5 +1,7 @@
 using Godot;
 using System;
+using Watcher.Domain.Magnetic;
+using NumVec3 = System.Numerics.Vector3;
 
 public partial class BoatCabinReadoutsTest : SceneTree
 {
@@ -56,7 +58,7 @@ public partial class BoatCabinReadoutsTest : SceneTree
         Require(!template.Visible && needleBatch.Multimesh.InstanceCount == 5 && needleBatch.Multimesh.Mesh.GetSurfaceCount() == 1
             && fittings.MaterialOverride == needleBatch.MaterialOverride, "The five analog needles use one instanced mesh and the same atlas.");
         var data = fittings.Mesh.SurfaceGetArrays(0)[(int)Mesh.ArrayType.TexUV2].AsVector2Array();
-        for (int part = 0; part <= 4; part++)
+        for (int part = 0; part <= 6; part++)
             Require(Array.Exists(data, uv => Mathf.RoundToInt(uv.X) == part), $"The baked UV2 attribute contains part {part}.");
         _cabin.Present(MidScale, 0f);
         RequireNeedleAngles(0f);
@@ -83,19 +85,37 @@ public partial class BoatCabinReadoutsTest : SceneTree
     private static void VerifyCompass()
     {
         var compass = new CabinCompass();
-        float westOfNorth = Mathf.DegToRad(359f);
-        float eastOfNorth = Mathf.DegToRad(1f);
-        compass.Follow(westOfNorth, Mathf.DegToRad(2f), Level, 0);
-        Require(Mathf.IsEqualApprox(compass.Heading, eastOfNorth), "Signed correction is applied across north.");
-        compass.Follow(westOfNorth, 0, Level, 0);
-        for (int i = 0; i < 65; i++)
+        float westBow = Mathf.DegToRad(359f);
+        float eastBow = Mathf.DegToRad(1f);
+        // When bow faces 359 deg (1 deg west of north), true north sits 1 deg to starboard (+1 deg).
+        compass.Follow(MidScale with { Heading = westBow, CompassOffset = 0f }, 0f);
+        Require(Mathf.Abs(Mathf.AngleDifference(Mathf.DegToRad(1f), compass.NeedleYaw)) < 0.002f,
+            "North-seeking needle points 1 deg to starboard when bow is 1 deg west of north.");
+        for (int i = 0; i < 95; i++)
         {
-            compass.Follow(eastOfNorth, 0, Level, Tick);
-            Require(Mathf.Abs(Mathf.AngleDifference(0f, compass.Heading)) < Mathf.DegToRad(1.1f),
-                "Viscous compass rotation takes the short arc through zero.");
+            compass.Follow(MidScale with { Heading = eastBow, CompassOffset = 0f }, Tick);
+            Require(Mathf.Abs(Mathf.AngleDifference(0f, compass.NeedleYaw)) < Mathf.DegToRad(1.5f),
+                "Liquid-damped needle crosses north along the short arc.");
         }
-        Require(Mathf.Abs(Mathf.AngleDifference(eastOfNorth, compass.Heading)) < Mathf.DegToRad(0.1f),
-            "The compass settles to the corrected heading.");
+        Require(Mathf.Abs(Mathf.AngleDifference(Mathf.DegToRad(359f), compass.NeedleYaw)) < Mathf.DegToRad(0.2f),
+            "Needle settles to 1 deg to port when bow faces 1 deg east of north.");
+
+        // Subsea anomaly must dip the needle downward and produce visible high-frequency tremor.
+        var anomaly = new MagneticSample(new NumVec3(0.45f, -1.8f, -0.8f), 0.5f, 0.35f, 0.72f,
+            MagneticAnomalyKind.VerticalDip, 0f);
+        compass.Follow(anomaly, Basis.Identity, Level, 0f);
+        float minYaw = float.MaxValue, maxYaw = float.MinValue;
+        for (int i = 0; i < 90; i++)
+        {
+            compass.Follow(anomaly, Basis.Identity, Level, Tick);
+            if (i >= 30)
+            {
+                minYaw = Mathf.Min(minYaw, compass.NeedleYaw);
+                maxYaw = Mathf.Max(maxYaw, compass.NeedleYaw);
+            }
+        }
+        Require(compass.NeedleDip < -0.15f, "Subsea magnetic source pulls boat needle tip downward.");
+        Require(maxYaw - minYaw > 0.01f, "Boat compass exhibits high-frequency micro-jitter under magnetic anomalies.");
     }
 
     private static void VerifyPendulum()

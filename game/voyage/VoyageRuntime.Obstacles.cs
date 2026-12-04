@@ -25,6 +25,15 @@ internal sealed partial class VoyageRuntime
         AddChild(_obstacleEffects);
         _station.Ocean.Rain.TrackVoyageObstacles(_obstacleStreaming);
         _station.Exposure.SetOffshoreRainAccess(_obstacleEffects.RainAccess);
+        _station.MagneticField.BindVoyage(
+            world =>
+            {
+                var p = _frame.ChartPosition(world);
+                return new((float)p.X, p.Y, (float)p.Z);
+            },
+            chart => _frame.LocalPosition(chart),
+            _chart.ObstacleIndex.AccumulateMagnetic,
+            () => IsInstanceValid(_boat) ? _boat.GlobalTransform * new Vector3(-0.294f, 1.68f, -0.45f) : null);
     }
 
     private void PrepareObstacleBoat()
@@ -82,7 +91,8 @@ internal sealed partial class VoyageRuntime
     private void PresentObstacleEffects(float delta)
     {
         Vector3 eye = _player.Lens.GlobalPosition;
-        _station.Audio.SetRadioInterference(_chart.ObstacleIndex.InterferenceAt(_frame.ChartPoint(Xz(eye))));
+        var sample = _station.MagneticField.SampleAtWorld(eye);
+        _station.Audio.SetRadioInterference(sample.ElectromagneticInterference);
         _obstacleStreaming.PresentDetails(Sea.TideLevel, Sea.VoyageWaveSeconds, _player.Lens);
         _obstacleEffects.Present(_player.Lens, delta);
     }
@@ -90,6 +100,7 @@ internal sealed partial class VoyageRuntime
     private void ReleaseObstacles()
     {
         if (!IsInstanceValid(_station)) return;
+        _station.MagneticField.UnbindVoyage();
         if (IsInstanceValid(_station.Exposure)) _station.Exposure.SetOffshoreRainAccess(null);
         if (IsInstanceValid(_station.Ocean) && IsInstanceValid(_station.Ocean.Rain))
             _station.Ocean.Rain.TrackVoyageObstacles(null);

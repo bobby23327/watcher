@@ -81,7 +81,7 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 
 北海区固定布局有五型巨构各两座和四类礁群各三处。沿 Kittiwake 航线能看到钻井平台，沿 LEGACY 航线能看到混凝土堡垒。现有航标走廊可正常往返，驶离主航线后可穿过平台腿间、进入堡垒背浪侧、沿断桥辨向、穿静态坝口或绕过倾覆船身。主航道按 24 m 宽、低潮水深至少 1.2 m 校验。[布局资源](../../world/voyage/obstacles/layout/north_reach_obstacles.tres)
 
-玄武岩拱门留有可穿行净空。呼吸暗礁露出前会出现浅色水和白水，另留可往返的深槽。黑礁使磁罗盘偏移、测向仪失锁，手持电台试音带沙声。双闪险区标和雾钟提供方向。喷孔先低鸣再喷发，外侧水束有偏心冲量，极强喷发可以把艇抬离水面。重度触浅或极强喷发使艇失去推进 2 秒，随后用 1 秒恢复当前油门。故障期间仍能随惯性、浮力和水速舵效运动。[艇体故障与冲量](../../game/voyage/boat/SurveyBoat.Hazards.cs) · [礁石与测深](../../world/voyage/obstacles/reefs/VoyageReefKit.cs)
+玄武岩拱门留有可穿行净空。呼吸暗礁露出前会出现浅色水和白水，另留可往返的深槽。黑礁接入 [WatchStation.MagneticField](../../world/magnetic/MagneticFieldService.cs) 作为海下三维磁异常源，使船载与手持指南针同时产生方位偏移、向下磁倾与高频微抖，并令测向仪失锁、手持电台试音带沙声；强极光磁暴与异常静海亦通过同一磁场服务联动。双闪险区标和雾钟提供方向。喷孔先低鸣再喷发，外侧水束有偏心冲量，极强喷发可以把艇抬离水面。重度触浅或极强喷发使艇失去推进 2 秒，随后用 1 秒恢复当前油门。故障期间仍能随惯性、浮力和水速舵效运动。[艇体故障与冲量](../../game/voyage/boat/SurveyBoat.Hazards.cs) · [礁石与测深](../../world/voyage/obstacles/reefs/VoyageReefKit.cs)
 
 离线烘焙按 2,048 m 宏格先选巨构，再按 512 m 分区选礁群。固定检查 64 个种子，发行通过校验的一张。稳定位置和种子用于复现水线与碎件。验证输出位于 `.godot/north-reach-obstacles/`，含俯视图、两条航线的接近范围和候选原因。[离线烘焙入口](../../world/voyage/obstacles/layout/authoring/BakeNorthReachObstacles.cs)
 
@@ -111,7 +111,7 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 继续游玩时的手动保存由 WATCH 值班台打卡机完成。新航程与旧档迁移带两张卡，打卡将扣卡后的余额和航程快照一起写入，写入失败保留卡片与原有存档。退出保存免费，从当前位置续航。航程尚未落位或写入失败时，退出对话框可重试、取消或明确不保存并退出。补给箱耐久、已结算的掉落和领取状态归入同一快照，随海岸流送重新装配。指定箱在同一航程中只结算一次。[打卡入口](../../game/voyage/VoyageRuntime.PunchClock.cs) · [退出流程](../../game/Main.VoyageExit.cs) · [补给状态](../../game/voyage/persistence/VoyageSupplyState.cs)
 
-第 19 版保存角色生命值和正式天气过程，并在同一原子保存中区分续玩快照和倒地恢复点。成功打卡更新两者，免费退出只更新续玩。另一会话打卡后，旧会话的写入会保留已有存档与卡片余额，重新打开航程可继续。新航程先用开场快照。旧档缺少血量时按满血恢复。倒地按恢复点读取血量、装备与补给、调查、天气阶段和船艇状态，等站姿净空和落位检查通过再交回控制。[存档格式](../../game/voyage/persistence/VoyageStorage.KeeperCheckpoint.cs) · [航程恢复](../../game/voyage/VoyageRuntime.Persistence.cs)
+第 19 版保存角色生命值和正式天气过程，并在同一原子保存中区分续玩快照和倒地恢复点；环境段可选保存开启持久化的剧情磁场覆盖（`MagneticOverrides`）。旧版 v16–v19 档案若缺少手持指南针，读档迁移时自动补放至右外侧胸钩或首个可用挂位/槽位。成功打卡更新两者，免费退出只更新续玩。另一会话打卡后，旧会话的写入会保留已有存档与卡片余额，重新打开航程可继续。新航程先用开场快照。旧档缺少血量时按满血恢复。倒地按恢复点读取血量、装备与补给、调查、天气阶段和船艇状态，等站姿净空和落位检查通过再交回控制。[存档格式](../../game/voyage/persistence/VoyageStorage.KeeperCheckpoint.cs) · [航程恢复](../../game/voyage/VoyageRuntime.Persistence.cs)
 
 调查记录随当前航程保存来源、事实 ID 与剧情时间。返回 WATCH 保留已确认的记录，续档不重放发现批注。[航程快照读写](../../game/voyage/persistence/VoyageStorage.cs) · [值班簿](../../game/ui/story/WatchLogbook.cs)
 
@@ -156,7 +156,7 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 油门杆向船首推为前进，向座椅拉为倒车。短按可微调，持续按键逐步推到底。回到中位会经过机械卡位，换向需经过空挡。鼠标拖动实体油门与键盘、手柄共用同一个杆位。首次登船发动机已运行。按实体 **发动机** 键会切断推力并回空挡，船靠惯性滑行。再次启动后可重新推杆。离座、下锚或读档均回空挡。
 
-按住 **Tab** 或手柄 Back 调出指针。用鼠标左键操作实体按钮，或用右摇杆选择并按手柄 A。松开查看键返回驾驶。这与[胸前挂钩](runtime.md#胸前挂钩)共用一个绑定。面板接管鼠标时会松开油门握杆，关面板后可重新握杆。打开面板期间仍可用键盘和手柄调整油门和转舵。**测深**报出脚下的潮位修正水深，**测向**与 `B` 共用目标选择。平时驾驶，低头可见测向仪，它以船首为零度指示目标相对方位。罗盘、倾角仪与转速、对水航速、电压、燃油及油温表直接反映船的状态。[控制台](../../game/voyage/instruments/HelmPanel.cs) · [船舱仪表](../../game/voyage/instruments/cabin/BoatCabinReadouts.cs)
+按住 **Tab** 或手柄 Back 调出指针。用鼠标左键操作实体按钮，或用右摇杆选择并按手柄 A。松开查看键返回驾驶。这与[胸前挂钩](runtime.md#胸前挂钩)共用一个绑定。面板接管鼠标时会松开油门握杆，关面板后可重新握杆。打开面板期间仍可用键盘和手柄调整油门和转舵。**测深**报出脚下的潮位修正水深，**测向**与 `B` 共用目标选择。平时驾驶，低头可见测向仪，它以船首为零度指示目标相对方位。仪表台中央嵌有向驾驶员微倾的复古黄铜双轴万向节罗经，内含深海青固定刻度盘、重油阻尼红白立体磁针与随船电波动的遮光罩暖色仪表灯，剧烈风浪撞击万向限位时发出轻脆铜碰声，遇磁场异常叠加高频微抖与磁倾偏转；倾角仪与转速、对水航速、电压、燃油及油温表直接反映船的状态。[控制台](../../game/voyage/instruments/HelmPanel.cs) · [船舱仪表](../../game/voyage/instruments/cabin/BoatCabinReadouts.cs) · [船载罗盘](../../game/voyage/instruments/cabin/CabinCompass.cs)
 
 | 设备 | 操作与反馈 |
 | --- | --- |
@@ -261,6 +261,8 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj -c Rel
 & .\tools\godot.ps1 --headless --script res://tests/LaunchRainCoverTest.cs
 & .\tools\godot.ps1 --headless --max-fps 60 --script res://tests/BoatEquipmentTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/BoatCabinReadoutsTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageMagneticInstrumentsTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/KeeperCompassTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/LaunchDeckDevicesTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/GullDeckPerchTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/VoyageStorageRecoveryTest.cs

@@ -262,6 +262,22 @@ internal static class VoyageSnapshotValidation
              !double.IsFinite(wall.InitialPlaneMeters + wall.SpeedMetersPerSecond * wall.AgeSeconds)))
             throw new InvalidDataException("The saved cloud wall has invalid time, direction, position or speed.");
         environment.OceanHills?.Validate(environment.WaveSeconds);
+        if (environment.MagneticOverrides is { } overrides) ValidateMagneticOverrides(overrides);
+    }
+
+    private static void ValidateMagneticOverrides(MagneticStoryOverride[] overrides)
+    {
+        if (overrides.Length > 32)
+            throw new InvalidDataException("The saved magnetic story overrides exceed their limit.");
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in overrides)
+        {
+            if (entry == null) throw new InvalidDataException("A saved magnetic story override is null.");
+            try { entry.Validate(); }
+            catch (ArgumentException error) { throw new InvalidDataException(error.Message, error); }
+            if (!seen.Add(entry.Id))
+                throw new InvalidDataException($"Duplicate saved magnetic story override '{entry.Id}'.");
+        }
     }
 
     private static void ValidateTransform(VoyageSavePosition position, float yaw, VoyageSaveVelocity velocity)

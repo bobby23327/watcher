@@ -160,6 +160,8 @@ internal sealed partial class VoyageRuntime
         _ => throw new ArgumentOutOfRangeException(nameof(outcome)),
     });
 
+    internal VoyageSnapshot CreateSnapshotForTest() => CreateSnapshot();
+
     private VoyageSnapshot CreateSnapshot(VoyageSupplyState supplies = null)
     {
         var offshore = CaptureOffshore();
@@ -212,7 +214,8 @@ internal sealed partial class VoyageRuntime
             ? new VoyageStoryTimeState(time.Hour * IslandClock.MinutesPerHour, time.LunarPhase) : null;
         var weather = offshoreWeather ?? _station.Ocean.CaptureFormalResume();
         return new(clock.Hour * IslandClock.MinutesPerHour, (int)_station.Ocean.Preset,
-            clock.PlaybackSeconds, Sea.VoyageWaveTime, story, _station.Ocean.CaptureCloudWall(), Sea.CaptureVoyageHills(), weather);
+            clock.PlaybackSeconds, Sea.VoyageWaveTime, story, _station.Ocean.CaptureCloudWall(),
+            Sea.CaptureVoyageHills(), weather, _station.MagneticField.CapturePersistentStoryOverrides());
     }
 
     internal void RecoverToBerth()
@@ -471,6 +474,7 @@ internal sealed partial class VoyageRuntime
         _obstacleEffects.SeekWaveTime();
         Sea.RestoreVoyageHills(environment.OceanHills);
         _station.Ocean.RestoreCloudWall(environment.CloudWall);
+        _station.MagneticField.RestorePersistentStoryOverrides(environment.MagneticOverrides);
     }
 
     private Transform3D FindBoatLanding(VoyageBoatState state)

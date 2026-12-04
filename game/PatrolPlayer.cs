@@ -153,6 +153,7 @@ public partial class PatrolPlayer : SurveyWalker
         _interaction?.Cancel();
         _handInput.CancelEquipment(this);
         _viewingScope?.CancelViewing();
+        _viewingCompass?.CancelViewing();
     }
 
     internal void ReconcileInteractionInput()
@@ -525,6 +526,7 @@ public partial class PatrolPlayer : SurveyWalker
         if (PresentingBoatTransfer) return;
         float seconds = (float)delta;
         AdvanceTelescope(seconds);
+        AdvanceCompass(seconds);
         if (HasControlInput && !InspectingHooks) Turn(_controls.LookDelta(seconds), _controls.InvertPadY);
         PresentPatrolLens(seconds);
         AdvanceLensPresentation(seconds);

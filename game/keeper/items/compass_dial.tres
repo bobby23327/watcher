@@ -1,0 +1,13 @@
+[gd_resource type="StandardMaterial3D" load_steps=3 format=3]
+
+[ext_resource type="Texture2D" path="res://game/keeper/items/compass_dial.svg" id="albedo"]
+[ext_resource type="Texture2D" path="res://game/keeper/items/compass_dial_lume.svg" id="lume"]
+
+[resource]
+albedo_texture = ExtResource("albedo")
+roughness = 0.68
+emission_enabled = true
+emission = Color(0.84, 0.96, 0.76, 1)
+emission_energy_multiplier = 0.52
+emission_operator = 1
+emission_texture = ExtResource("lume")

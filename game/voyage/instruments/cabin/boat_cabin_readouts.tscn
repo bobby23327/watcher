@@ -6,6 +6,7 @@
 [ext_resource type="Shader" path="res://game/voyage/instruments/cabin/compass_glass.gdshader" id="glass"]
 [ext_resource type="Texture2D" path="res://game/voyage/instruments/cabin/cabin_atlas.svg" id="atlas"]
 [ext_resource type="AudioStream" path="res://game/voyage/instruments/cabin/pendulum_stop.wav" id="stop"]
+[ext_resource type="AudioStream" path="res://game/voyage/instruments/cabin/gimbal_stop.wav" id="gimbal_stop"]
 
 [sub_resource type="ShaderMaterial" id="CabinAtlas"]
 shader = ExtResource("fittings")
@@ -41,5 +42,12 @@ stream = ExtResource("stop")
 unit_size = 0.5
 max_distance = 4.5
 max_db = -19.0
+
+[node name="GimbalStop" type="AudioStreamPlayer3D" parent="."]
+position = Vector3(-0.285, 1.678, -0.478)
+stream = ExtResource("gimbal_stop")
+unit_size = 0.5
+max_distance = 4.5
+max_db = -20.0
 
 [editable path="Geometry"]

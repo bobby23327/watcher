@@ -64,6 +64,7 @@ public partial class KeeperInventoryTest : AsyncSceneTest
             new(KeeperItemId.Marlinspike, KeeperItemLocation.Held, Right, Right),
             new(KeeperItemId.Keys, KeeperItemLocation.Hook, Hook: ChestHook.Left),
             new(KeeperItemId.Telescope, KeeperItemLocation.Hook, Hook: ChestHook.MiddleLeft, Filter: TelescopeFilter.Polarized),
+            new(KeeperItemId.Compass, KeeperItemLocation.Hook, Hook: ChestHook.Right),
         ], _items);
         var salvage = GD.Load<PackedScene>("res://game/keeper/items/salvage/biscuit_tin.tscn").Instantiate<HandheldItem>();
         salvage.Name = "RenamedBiscuitTin";

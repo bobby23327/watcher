@@ -42,7 +42,10 @@ public partial class WatchStation : Node3D
     public TowerShelter Shelter { get; private set; }
     public SeaState Weather { get; private set; }
     public ExposureField Exposure { get; private set; }
+    public MagneticFieldService MagneticField { get; }
     internal ImmersionAudio Audio => Coast.Soundscape.Audio;
+
+    public WatchStation() => MagneticField = new(this);
     private ShipsClock _dial;
     private bool _initialized;
     private bool _listenerSheltered;
@@ -81,6 +84,8 @@ public partial class WatchStation : Node3D
         _details.Enqueue(model);
         return true;
     }
+
+    public override void _EnterTree() => MagneticField.AttachToTree(GetTree());
 
     public override void _Ready()
     {
@@ -151,6 +156,7 @@ public partial class WatchStation : Node3D
 
     public override void _ExitTree()
     {
+        MagneticField.DetachFromTree(GetTree());
         _details?.Pause(GetTree());
         _regions?.Pause(GetTree());
         if (_initialized)
@@ -270,6 +276,7 @@ public partial class WatchStation : Node3D
 
     public override void _Process(double delta)
     {
+        MagneticField.AdvanceFallbackClock(delta);
         var listener = GetViewport().GetCamera3D();
         if (listener == null)
             return;

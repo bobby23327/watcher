@@ -24,11 +24,11 @@
 
 正常巡走时，承重脚跟随地面，松开移动键后收步站稳。站定后按住对讲机使用键，角色举到嘴侧发话，松手后放低并聆听。不同手持组合沿用各自的握点和原有道具实例。[手持操作](../guides/runtime.md#手持物品)
 
-左右手可持不同物品并独立使用。开局左手海事对讲机，右手防风灯，胸前左钩有钥匙环。对讲机按住时有拇指压键和发射指示，防风灯点按切换。常备装备可换手或收回原配挂具，步行还可进入胸前挂钩查看模式，在空手、空钩或两侧有物品时分别取、挂或交换。实际交接在手到挂点后发生，灯的开关状态随原实例保留。入水时收纳常备装备，出水恢复此前持物偏好。[手槽](../../game/keeper/KeeperHands.cs) · [挂钩](../../game/keeper/KeeperHands.Hooks.cs) · [道具和握点](../../game/keeper/items/HeldItemRigProfile.cs) · [挂钩操作](../guides/runtime.md#胸前挂钩)
+左右手可持不同物品并独立使用。开局左手海事对讲机，右手防风灯，胸前四钩从左到右依次为钥匙环、望远镜、撬扳和复古黄铜怀表指南针。对讲机按住时有拇指压键和发射指示，防风灯点按切换；指南针挂在胸钩上即可实时指北，手持按住使用键抬近细读并可滚轮平滑旋动外圈方位环，遇磁场异常时产生高频不规则微抖与三维磁倾角偏转。常备装备可换手或收回原配挂具，步行还可进入胸前挂钩查看模式，在空手、空钩或两侧有物品时分别取、挂或交换。实际交接在手到挂点后发生，灯的开关状态随原实例保留。入水时收纳常备装备，出水恢复此前持物偏好。[手槽](../../game/keeper/KeeperHands.cs) · [挂钩](../../game/keeper/KeeperHands.Hooks.cs) · [指南针](../../game/keeper/items/CompassItem.cs) · [道具和握点](../../game/keeper/items/HeldItemRigProfile.cs) · [挂钩操作](../guides/runtime.md#胸前挂钩)
 
 步行摆臂和蹲伏由身体姿态驱动，攀爬按梯档交替伸手，游泳使用统一的蛙泳动作族。握柄、按键、支撑和取挂由可定位的道具接触点驱动。驾驶、工位、游泳、攀爬和风雨动作依据当前状态分配手部。新装备通过 `HandheldItem`、握姿配置和挂点接入，新动作通过 `IKeeperHandAction` 注册世界空间掌心目标。[手部动作接口](../../game/keeper/KeeperHandActions.cs) · [物品基类](../../game/keeper/items/HandheldItem.cs) · [持物制作说明](../guides/runtime.md#手持物品)
 
-**验收场景**。开灯后换手、收取与交接，提前松键取消挂钩动作，游泳后上岸，再坐回驾驶位。核对物品实例、灯态、掌心落点和按键可达性。[装备回归](../../tests/KeeperEquipmentTest.cs) · [挂钩回归](../../tests/KeeperChestHooksTest.cs) · [设备握持回归](../../tests/KeeperDeviceControlsTest.cs)
+**验收场景**。开灯后换手、收取与交接，提前松键取消挂钩动作，游泳后上岸，再坐回驾驶位；摘取指南针在正常与异常磁场下举近读向并旋动外圈。核对物品实例、灯态、磁针指向、掌心落点和按键可达性。[装备回归](../../tests/KeeperEquipmentTest.cs) · [挂钩回归](../../tests/KeeperChestHooksTest.cs) · [指南针回归](../../tests/KeeperCompassTest.cs) · [设备握持回归](../../tests/KeeperDeviceControlsTest.cs)
 
 ## 风暴交互与观察
 

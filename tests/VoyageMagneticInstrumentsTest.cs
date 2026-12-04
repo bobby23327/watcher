@@ -2,6 +2,8 @@ using Godot;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Watcher.Domain.Magnetic;
+using NumVec3 = System.Numerics.Vector3;
 
 public partial class VoyageMagneticInstrumentsTest : AsyncSceneTest
 {
@@ -18,21 +20,40 @@ public partial class VoyageMagneticInstrumentsTest : AsyncSceneTest
     {
         var compass = new CabinCompass();
         const float heading = 0.83f;
-        compass.Follow(heading, 0f, Vector3.Down, 0f);
-        Require(Mathf.IsEqualApprox(compass.Heading, heading), "The cabin compass lost true heading outside the field.");
-        StepCompass(ref compass, heading, 0.35f);
-        float weak = Mathf.AngleDifference(heading, compass.Heading);
-        StepCompass(ref compass, heading, 1f);
-        float strong = Mathf.AngleDifference(heading, compass.Heading);
-        Require(weak > 0.15f && strong > weak + 0.4f, "The card did not drift with the field strength.");
-        StepCompass(ref compass, heading, 0f);
-        Require(Mathf.Abs(Mathf.AngleDifference(heading, compass.Heading)) < 0.001f, "The card did not recover at zero interference.");
+        var boatBasis = new Basis(Vector3.Up, -heading);
+        float expectedNominal = Mathf.PosMod(-heading, Mathf.Tau);
+        compass.Follow(MagneticSample.Nominal, boatBasis, Vector3.Down * 9.8f, 0f);
+        Require(Mathf.Abs(Mathf.AngleDifference(expectedNominal, compass.NeedleYaw)) < 0.002f,
+            "The cabin compass needle lost true north outside the field.");
+
+        StepCompass(ref compass, boatBasis, fieldStrength: 0.55f);
+        float weak = Mathf.Abs(Mathf.AngleDifference(expectedNominal, compass.NeedleYaw));
+        StepCompass(ref compass, boatBasis, fieldStrength: 2.6f);
+        float strong = Mathf.Abs(Mathf.AngleDifference(expectedNominal, compass.NeedleYaw));
+        Require(weak > 0.15f && strong > weak + 0.35f, "The needle did not deflect progressively toward the magnetic attractor.");
+        Require(compass.NeedleDip < -0.10f, "A subsea magnetic source did not pull the needle tip downward.");
+
+        for (int frame = 0; frame < 240; frame++)
+            compass.Follow(MagneticSample.Nominal, boatBasis, Vector3.Down * 9.8f, 1f / 60f);
+        Require(Mathf.Abs(Mathf.AngleDifference(expectedNominal, compass.NeedleYaw)) < 0.005f
+            && Mathf.Abs(compass.NeedleDip) < 0.005f,
+            "The needle did not recover cleanly to true north and level dip at zero interference.");
     }
 
-    private static void StepCompass(ref CabinCompass compass, float heading, float field)
+    private static void StepCompass(ref CabinCompass compass, Basis boatBasis, float fieldStrength)
     {
-        float deviation = CabinCompass.ReefDeviation(field, 0.61f);
-        for (int frame = 0; frame < 180; frame++) compass.Follow(heading, deviation, Vector3.Down, 1f / 60f);
+        var acc = MagneticFieldAccumulator.CreateEarthBaseline();
+        acc.AddSource(NumVec3.Zero, new MagneticSourceSpec(
+            MagneticSourceKind.PointAttractor,
+            new NumVec3(18f, -7f, 6f),
+            fieldStrength,
+            CoreRadius: 35f,
+            OuterRadius: 100f,
+            Turbulence: 0.35f,
+            ElectromagneticStrength: 0.7f), 0.61);
+        var sample = acc.Resolve();
+        for (int frame = 0; frame < 180; frame++)
+            compass.Follow(sample, boatBasis, Vector3.Down * 9.8f, 1f / 60f);
     }
 
     private void CheckReceiver()

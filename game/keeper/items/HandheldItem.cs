@@ -18,6 +18,7 @@ public partial class HandheldItem : Node3D
         ItemScenes + "keeper_keys.tscn" => KeeperItemId.Keys,
         ItemScenes + "telescope.tscn" => KeeperItemId.Telescope,
         ItemScenes + "marlinspike.tscn" => KeeperItemId.Marlinspike,
+        ItemScenes + "compass.tscn" => KeeperItemId.Compass,
         ItemScenes + "salvage/spare_valve.tscn" => KeeperItemId.SpareValve,
         ItemScenes + "salvage/fuse_box.tscn" => KeeperItemId.FuseBox,
         ItemScenes + "salvage/spanner.tscn" => KeeperItemId.Spanner,

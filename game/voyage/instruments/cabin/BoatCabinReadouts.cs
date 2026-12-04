@@ -9,8 +9,12 @@ public partial class BoatCabinReadouts : Node3D
     private const float PendulumTravel = Mathf.Pi / 6f;
     private const float NeedleResponse = 10f;
     private const float StopCooldownSeconds = 0.40f;
+    private const float GimbalCooldownSeconds = 0.45f;
     private const float AudibleImpactRadiansPerSecond = 0.75f;
+    private const float AudibleGimbalImpactRadiansPerSecond = 0.90f;
     private static readonly StringName DialsParam = "cabin_dials";
+    private static readonly StringName DipParam = "compass_dip";
+    private static readonly StringName GimbalParam = "compass_gimbal";
     private static readonly StringName AccessoriesParam = "cabin_accessories";
     private static readonly StringName VoltageParam = "cabin_voltage";
     private static readonly (string Name, float Minimum, float Maximum)[] Gauges =
@@ -24,36 +28,49 @@ public partial class BoatCabinReadouts : Node3D
     private CabinPendulum _keyPitch = new(0.061f, 6.3f, 0.24f);
     private CabinChart _chart;
     private MeshInstance3D _fittings;
+    private MeshInstance3D _compassGlass;
     private MultiMeshInstance3D _needleBatch;
     private MultiMesh _needles;
     private AudioStreamPlayer3D _stop;
+    private AudioStreamPlayer3D _gimbalStop;
     private float _stopCooldown;
+    private float _gimbalCooldown;
     private float _voltage = 1f;
+
+    internal float CompassNeedleYaw => _compass.NeedleYaw;
+    internal float CompassNeedleDip => _compass.NeedleDip;
+    internal Vector2 CompassGimbalTilt => _compass.GimbalTilt;
 
     public override void _Ready()
     {
         _fittings = GetNode<MeshInstance3D>("Geometry/Fittings");
+        _compassGlass = GetNode<MeshInstance3D>("Geometry/CompassGlass");
         _stop = GetNode<AudioStreamPlayer3D>("PendulumStop");
+        _gimbalStop = GetNodeOrNull<AudioStreamPlayer3D>("GimbalStop");
         var compass = GetNode<Node3D>("Geometry/CompassPivot").Transform;
         _fittings.SetInstanceShaderParameter("compass_pivot", compass.Origin);
         _fittings.SetInstanceShaderParameter("compass_axis", compass.Basis.Z);
+        _compassGlass.SetInstanceShaderParameter("compass_pivot", compass.Origin);
+        _compassGlass.SetInstanceShaderParameter("compass_axis", compass.Basis.Z);
         _fittings.SetInstanceShaderParameter("pendulum_pivot", GetNode<Node3D>("Geometry/PendulumPivot").Position);
         _fittings.SetInstanceShaderParameter("key_pivot", GetNode<Node3D>("Geometry/KeyPivot").Position);
         BindNeedles();
         Present(new(0f, 0f, 0f, 0f, 0f, 0f, 40f, Vector3.Down * 9.8f, Vector3.Zero), 0f);
     }
 
-    // Heading and offset are clockwise radians from chart north (-Z). Both vectors are in boat coordinates.
     // Placement uses delta = 0 to align the display and clear every moving part's history.
     public void Present(in BoatInstrumentReading reading, float delta)
     {
         if (_needles == null) throw new InvalidOperationException("Mount the boat readouts on the deck before presenting them.");
         if (!float.IsFinite(delta) || delta < 0f) throw new ArgumentOutOfRangeException(nameof(delta));
         reading.Validate();
-        _compass.Follow(reading.Heading, reading.CompassOffset, reading.ApparentGravity, delta);
+        _compass.Follow(reading, delta);
         PresentPendulum(reading.ApparentGravity, delta);
-        var floatTilt = _compass.FloatTilt;
-        _fittings.SetInstanceShaderParameter(DialsParam, new Vector4(_compass.Heading, _inclination.Angle, floatTilt.X, floatTilt.Y));
+        PresentGimbalAudio(delta);
+        var gimbal = _compass.GimbalTilt;
+        _fittings.SetInstanceShaderParameter(DialsParam, new Vector4(_compass.NeedleYaw, _inclination.Angle, gimbal.X, gimbal.Y));
+        _fittings.SetInstanceShaderParameter(DipParam, _compass.NeedleDip);
+        _compassGlass.SetInstanceShaderParameter(GimbalParam, gimbal);
         PresentAccessories(reading.ApparentGravity, reading.RelativeWind, delta);
         PresentNeedles(reading, delta);
         PresentBacklight(reading.VoltageScale);
@@ -122,6 +139,24 @@ public partial class BoatCabinReadouts : Node3D
         _stopCooldown = StopCooldownSeconds;
         _stop.VolumeDb = Mathf.Lerp(-29f, -19f, Mathf.Clamp(impact / 5f, 0f, 1f));
         _stop.Play();
+    }
+
+    private void PresentGimbalAudio(float delta)
+    {
+        if (_gimbalStop == null) return;
+        if (delta == 0f)
+        {
+            _gimbalCooldown = 0f;
+            _gimbalStop.Stop();
+            return;
+        }
+
+        _gimbalCooldown = Mathf.Max(0f, _gimbalCooldown - delta);
+        float impact = _compass.GimbalStopImpact;
+        if (_gimbalCooldown > 0f || impact < AudibleGimbalImpactRadiansPerSecond) return;
+        _gimbalCooldown = GimbalCooldownSeconds;
+        _gimbalStop.VolumeDb = Mathf.Lerp(-30f, -20f, Mathf.Clamp(impact / 5f, 0f, 1f));
+        _gimbalStop.Play();
     }
 
     private void PresentAccessories(Vector3 gravity, Vector3 wind, float delta)

@@ -88,25 +88,41 @@ function dial(labels, label, subdivisions, alertAt = 1, safe = null) {
 }
 
 function compass() {
-  let drawing = plate('#17272b', '#2d5153', '#1d3a41') + arc(79,0,1,'#739087',.8);
+  let drawing = plate('#102024', '#1d3b40', '#132a2f')
+    + disc(128,128,95,'#152e33')
+    + arc(108,0,1,'#7d988c',1.15)
+    + arc(84,0,1,'#4d6b66',.85)
+    + arc(50,0,1,'#395452',.75);
   for(let i=0; i<72; i++) {
     const a = i * tau / 72;
+    const cardinal = i % 18 === 0;
     const major = i % 6 === 0;
-    drawing += line(polar(110,a),polar(major ? 98 : 104,a), i === 0 ? '#e58a69' : chalk, major ? 2.1 : 1.25);
+    const inner = cardinal ? 91 : (major ? 96 : 102);
+    const stroke = i === 0 ? '#eb7450' : (cardinal ? white : chalk);
+    drawing += line(polar(110,a), polar(inner,a), stroke, cardinal ? 3.2 : (major ? 2.1 : 1.15));
+  }
+  for (let i=0; i<8; i++) {
+    const a = tau/16 + i*tau/8;
+    drawing += poly([polar(40,a),polar(6,a-.45),[128,128],polar(6,a+.45)], '#2b4749');
+  }
+  for (let i=0; i<4; i++) {
+    const a = tau/8 + i*tau/4;
+    drawing += poly([polar(54,a),polar(10,a-.52),[128,128],polar(10,a+.52)], '#426461');
+    drawing += poly([polar(54,a),polar(10,a+.52),[128,128]], '#263f40');
   }
   for (const [i,label] of ['N','E','S','W'].entries()) {
     const a = i*tau/4;
-    const [x,y] = polar(74,a);
-    const ink = i === 0 ? '#e6825e' : white;
-    drawing += stamp(label,x,y,31,ink,1.0);
-    drawing += poly([polar(52,a),polar(16,a-.60),[128,128],polar(16,a+.60)], i % 2 === 0 ? ink : '#9cafab');
-    drawing += poly([polar(52,a),polar(16,a+.60),[128,128]], i === 0 ? '#a94838' : '#536e6c');
+    const [x,y] = polar(70,a);
+    const ink = i === 0 ? '#ef7952' : '#f8f0dc';
+    drawing += poly([polar(50,a),polar(12,a-.55),[128,128],polar(12,a+.55)], i === 0 ? '#8c4435' : '#4a6b68');
+    drawing += poly([polar(50,a),polar(12,a+.55),[128,128]], i === 0 ? '#5d2b24' : '#2d4748');
+    drawing += stamp(label,x,y,27,ink,1.15);
   }
-  for (let i=0;i<4;i++) {
-    const a = tau/8+i*tau/4;
-    drawing += poly([polar(37,a),polar(8,a-.55),[128,128],polar(8,a+.55)], '#66817a');
+  for (const [deg,text] of [[45,'NE'],[135,'SE'],[225,'SW'],[315,'NW']]) {
+    const [x,y] = polar(76, deg * Math.PI / 180);
+    drawing += stamp(text,x,y,10.5,'#a9bbb0',.82);
   }
-  return drawing + disc(128,128,8,'#3b5658') + disc(128,128,3,'#ccbf9f');
+  return drawing + disc(128,128,11,'#2d4547') + disc(128,128,6,'#b39155');
 }
 
 function tilt() {

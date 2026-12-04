@@ -277,7 +277,9 @@ public partial class KeeperRustedBoxTest : WatchStartupTest
     {
         await Until(() => Hands.GetHeld(Left) is MarineRadioItem, "The radio was not drawn back after the pry.");
         var radio = Hands.Unequip(Left);
-        Require(Hands.FirstEmptyHook() == ChestHook.Right, "Only the right hook should be free.");
+        var compass = Hands.Unhook(ChestHook.Right);
+        Require(compass is CompassItem && Hands.FirstEmptyHook() == ChestHook.Right,
+            "Only the freed right hook should be empty once the compass is unhooked.");
         var first = await TakeNext();
         Require(Hands.GetHeld(Left) == first, $"{first.DisplayLabel} did not go into the empty left hand.");
         var second = await TakeNext();
@@ -295,6 +297,7 @@ public partial class KeeperRustedBoxTest : WatchStartupTest
             await Frames(1);
         }
         radio.Free();
+        compass.Free();
     }
 
     private async Task<HandheldItem> TakeNext()

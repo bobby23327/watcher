@@ -1,50 +1,51 @@
 using Godot;
+using Watcher.Domain.Magnetic;
+using NumVec3 = System.Numerics.Vector3;
 
 internal struct CabinCompass
 {
-    private const float MaxReefDeflection = 0.98f;
-    private const float LiquidResponse = 5.2f;
-    private const float FloatTravel = 0.10f;
-    private const float FloatResponse = 4.4f;
-    private const float MinFloatAccelerationSquared = 0.04f;
-    private float _velocity;
-    internal float Heading { get; private set; }
-    internal Vector2 FloatTilt { get; private set; }
+    private const float BoatSeedOffset = 1.73f;
+    private CompassNeedleState _needle;
+    private CompassGimbalState _gimbal;
 
-    internal static float ReefDeviation(float strength, float waveSeconds)
+    internal float NeedleYaw { get; private set; }
+    internal float NeedleDip { get; private set; }
+    internal Vector2 GimbalTilt { get; private set; }
+    internal float GimbalStopImpact { get; private set; }
+    internal float GlassContactImpact { get; private set; }
+    internal float AnomalyIntensity { get; private set; }
+
+    internal void Follow(in BoatInstrumentReading reading, float delta)
     {
-        float sway = 0.67f + 0.23f * Mathf.Sin(waveSeconds * 1.5f) + 0.10f * Mathf.Sin(waveSeconds * 4.7f);
-        return MaxReefDeflection * strength * sway;
+        var sample = ResolveSample(reading);
+        var basis = reading.BoatBasis?.Orthonormalized() ?? new Basis(Vector3.Up, -reading.Heading);
+        Follow(sample, basis, reading.ApparentGravity, delta);
     }
 
-    internal void Follow(float heading, float offset, Vector3 apparentGravity, float delta)
+    internal void Follow(in MagneticSample sample, Basis boatBasis, Vector3 apparentGravity, float delta)
     {
-        float target = Wrap(Wrap(heading) + Wrap(offset));
-        var tilt = FloatTarget(apparentGravity, delta);
-        if (delta == 0f)
-        {
-            Heading = target;
-            FloatTilt = tilt;
-            _velocity = 0f;
-            return;
-        }
+        var right = boatBasis.X;
+        var forward = -boatBasis.Z;
+        var output = _needle.Step(sample, ToNum(right), ToNum(forward), CompassNeedleProfile.BoatLiquid, delta, BoatSeedOffset);
+        var gimbal = _gimbal.Step(ToNum(apparentGravity), delta);
 
-        float elapsed = Mathf.Min(delta, 1f);
-        float error = Mathf.AngleDifference(target, Heading);
-        float transient = (_velocity + LiquidResponse * error) * elapsed;
-        float retention = Mathf.Exp(-LiquidResponse * elapsed);
-        Heading = Wrap(target + (error + transient) * retention);
-        _velocity = (_velocity - LiquidResponse * transient) * retention;
-        FloatTilt = FloatTilt.Lerp(tilt, 1f - Mathf.Exp(-FloatResponse * delta));
+        NeedleYaw = output.YawRadians;
+        NeedleDip = output.DipRadians;
+        GlassContactImpact = output.GlassContactImpulse;
+        AnomalyIntensity = output.AnomalyIntensity;
+        GimbalTilt = new(gimbal.PitchRadians, gimbal.RollRadians);
+        GimbalStopImpact = gimbal.StopImpactSpeed;
     }
 
-    private readonly Vector2 FloatTarget(Vector3 gravity, float delta)
+    private static MagneticSample ResolveSample(in BoatInstrumentReading reading)
     {
-        if (gravity.LengthSquared() < MinFloatAccelerationSquared)
-            return delta == 0f ? Vector2.Zero : FloatTilt;
-        var tilt = new Vector2(Mathf.Atan2(-gravity.Z, -gravity.Y), Mathf.Atan2(gravity.X, -gravity.Y));
-        return tilt.Clamp(Vector2.One * -FloatTravel, Vector2.One * FloatTravel);
+        if (reading.Magnetic is { } sample) return sample;
+        float offset = reading.CompassOffset;
+        if (Mathf.IsZeroApprox(offset)) return MagneticSample.Nominal;
+        var dir = new NumVec3(Mathf.Sin(offset), 0f, -Mathf.Cos(offset));
+        float anomaly = Mathf.Clamp(Mathf.Abs(Mathf.Wrap(offset, -Mathf.Pi, Mathf.Pi)) / 0.65f, 0f, 1f);
+        return new(dir, 0f, 0f, anomaly, MagneticAnomalyKind.Attractor, 0f);
     }
 
-    private static float Wrap(float heading) => Mathf.PosMod(heading, Mathf.Tau);
+    private static NumVec3 ToNum(Vector3 v) => new(v.X, v.Y, v.Z);
 }

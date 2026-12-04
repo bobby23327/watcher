@@ -108,7 +108,8 @@ public sealed record VoyageEnvironmentState(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageStoryTimeState? StoryTime = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageCloudWallState? CloudWall = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageHillState? OceanHills = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OffshoreWeatherResume? WeatherResume = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OffshoreWeatherResume? WeatherResume = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MagneticStoryOverride[]? MagneticOverrides = null);
 
 public sealed record VoyageCloudWallState(
     [property: JsonRequired] float FromDegrees,

@@ -118,7 +118,7 @@ public partial class Main
 
     private void PresentKeeperRemark(PlayerRemark remark)
     {
-        if (_receiver?.IsListening == true || _session != Session.Patrol) return;
+        if (string.IsNullOrEmpty(remark.TranslationKey) || _receiver?.IsListening == true || _session != Session.Patrol) return;
         string cue = UiText.Subtitle(remark.TranslationKey);
         _environmentCaptions.ShowCue(cue, seconds: 3.5f, priority: AcousticCaptionPriority.Dialogue);
     }

@@ -51,13 +51,16 @@ public partial class KeeperChestHooksTest : WatchStartupTest
     {
         Require(ChestHooks.Count == 4, $"Expected four chest hooks, found {ChestHooks.Count}.");
         Require(_keys.DisplayLabel == "钥匙环" && Hands.OnHook(ChestHook.MiddleLeft) is TelescopeItem &&
-            Hands.OnHook(ChestHook.MiddleRight) is MarlinspikeItem && Hands.OnHook(R) == null,
-            "Starting hooks must carry keys, telescope, marlinspike and one empty hook.");
+            Hands.OnHook(ChestHook.MiddleRight) is MarlinspikeItem && Hands.OnHook(R) is CompassItem,
+            "Starting hooks must carry keys, telescope, marlinspike and compass.");
         var scope = (TelescopeItem)Hands.OnHook(ChestHook.MiddleLeft);
         Require(scope.Magnification == 1 && scope.DisplayLabel == "望远镜", "A hooked telescope must not magnify.");
-        foreach (var hook in new[] { ChestHook.MiddleLeft, ChestHook.MiddleRight })
+        var compass = (CompassItem)Hands.OnHook(R);
+        Require(compass.DisplayLabel == "指南针" && compass.Raise == 0f, "A hooked compass must not be raised.");
+        foreach (var hook in new[] { ChestHook.MiddleLeft, ChestHook.MiddleRight, R })
             Hands.Unhook(hook).Free();
-        Require(Hands.OnHook(ChestHook.MiddleLeft) == null && Hands.OnHook(ChestHook.MiddleRight) == null, "Unhook left an item behind.");
+        Require(Hands.OnHook(ChestHook.MiddleLeft) == null && Hands.OnHook(ChestHook.MiddleRight) == null && Hands.OnHook(R) == null,
+            "Unhook left an item behind.");
     }
 
     private async Task CheckInspection()

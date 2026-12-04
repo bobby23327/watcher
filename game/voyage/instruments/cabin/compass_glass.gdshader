@@ -2,9 +2,28 @@ shader_type spatial;
 render_mode cull_back, depth_draw_never;
 #include "res://world/materials/impasto.gdshaderinc"
 
+instance uniform vec3 compass_pivot;
+instance uniform vec3 compass_axis = vec3(0.0, 0.9135, 0.4067);
+instance uniform vec2 compass_gimbal = vec2(0.0);
+
+vec3 rotate_axis(vec3 v, vec3 axis, float angle) {
+	float c = cos(angle);
+	float s = sin(angle);
+	return v * c + cross(axis, v) * s + axis * dot(axis, v) * (1.0 - c);
+}
+
+void pivot_axis(inout vec3 p, inout vec3 n, vec3 pivot, vec3 axis, float angle) {
+	p = pivot + rotate_axis(p - pivot, axis, angle);
+	n = rotate_axis(n, axis, angle);
+}
+
 void vertex() {
 	paint_position = VERTEX.zyx / BRUSH_TILE_METRES;
 	paint_face = NORMAL.zyx;
+	vec3 x = vec3(1.0, 0.0, 0.0);
+	vec3 gimbal_fwd = normalize(cross(compass_axis, x));
+	pivot_axis(VERTEX, NORMAL, compass_pivot, gimbal_fwd, -compass_gimbal.y);
+	pivot_axis(VERTEX, NORMAL, compass_pivot, x, compass_gimbal.x);
 }
 
 void fragment() {
