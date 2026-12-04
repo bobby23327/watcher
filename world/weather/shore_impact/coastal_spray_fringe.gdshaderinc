@@ -1,4 +1,4 @@
-const vec2 FRINGE_TRAVEL_M = vec2(0.55, 3.8);
+const vec2 FRINGE_TRAVEL_M = vec2(0.45, 2.35);
 const vec2 FRINGE_HEIGHT_M = vec2(0.075, 2.35);
 
 vec2 fringe_tangent(vec2 outward) {

@@ -52,6 +52,13 @@ BOOT_TREAD = finish("273a3d", .75)
 BRASS = finish("b08b4e", .35, .72)
 GLOVE_LEATHER = finish("645047", .62)
 COLLAR_LINING = finish("45524b", .78)
+GLOVE_WRIST_BASE = -.028
+GLOVE_WRIST_EXTENSION = .044
+GLOVE_EXTENSION_AT_CUFF = -.009
+GLOVE_BURIED_RADIUS_SCALE = .72
+GLOVE_PALM_FIT_START = -.020
+GLOVE_PALM_FIT_END = .025
+GLOVE_FINGER_BLEND_START = .008
 
 # Section centres from the knuckle to the pad, ordered index through little finger, then thumb.
 DIGITS_MM = (
@@ -488,12 +495,21 @@ class Digit:
         return base, middle+tip*distal, tip*(1-distal)
 
 
+def extend_glove_wrist(point):
+    x, station, z = point
+    covered = smooth(GLOVE_EXTENSION_AT_CUFF, GLOVE_WRIST_BASE, station)
+    radius = 1 - (1 - GLOVE_BURIED_RADIUS_SCALE) * covered
+    return x * radius, station - GLOVE_WRIST_EXTENSION * covered, z * radius
+
+
 def glove_vertex(point, arm, digits):
-    joined = smooth(-.020, .025, point[1])
+    wrist = extend_glove_wrist(point)
+    # Keep the fitted palm shape, but bend the overlap with the sleeve so it cannot swing out of the cuff.
+    joined = smooth(GLOVE_PALM_FIT_START, GLOVE_PALM_FIT_END, point[1])
     palm = add(arm.hand, frame_point(arm.palm_frame, point))
-    shape = mix(arm.sleeve_point(point), palm, joined)
-    if point[1] < .008:
-        return shape, {"ForearmTwist"+arm.side: 1-joined, "Hand"+arm.side: joined}
+    shape = mix(arm.sleeve_point(wrist), palm, joined)
+    if point[1] < GLOVE_FINGER_BLEND_START:
+        return shape, arm.sleeve_skin(wrist[1], 1)
     digit, (distance, segment, t, projection) = min(
         ((digit, digit.closest(point)) for digit in digits), key=lambda match: match[1][0])
     root, weights = digit.skin(segment, t, projection)
@@ -502,8 +518,7 @@ def glove_vertex(point, arm, digits):
     fit = add(shape, scale(mix(digit.corrections[segment], digit.corrections[segment+1], t), alpha))
     weights = digit.contact_weights(segment+t, weights)
     skin = {name: w*pad for name, w in zip(digit.names, weights)}
-    remaining = 1-sum(skin.values())
-    skin.update({"Hand"+arm.side: remaining*joined, "ForearmTwist"+arm.side: remaining*(1-joined)})
+    skin["Hand"+arm.side] = 1-sum(skin.values())
     return fit, skin
 
 
@@ -516,7 +531,7 @@ def glove_fit(rig, arm, name, geometry):
     corrected = [warped_normal(shape, p, n, arm.left) for p, n in zip(points, normals)]
     if arm.left:
         indices = [indices[i+j] for i in range(0, len(indices), 3) for j in (0, 2, 1)]
-    grain = [(x, z, y) for x, y, z in points]
+    grain = [(x, z, y) for x, y, z in map(extend_glove_wrist, points)]
     rig.mesh(name, fitted, corrected, indices, skin, 1, grain, [GLOVE_LEATHER] * len(points))
 
 

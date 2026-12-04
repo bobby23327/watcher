@@ -322,18 +322,10 @@ public partial class SettingsPanel : CanvasLayer
     internal void HandleBack()
     {
         if (!Visible) return;
-        if (_windowTrial != null) RevertDisplayTrial();
-        else if (_backPrompt.Visible) ClosePrompt(_backPrompt);
-        else if (_resetPrompt.Visible) ClosePrompt(_resetPrompt);
+        if (HasSettingsPrompt) _prompt.CancelActive();
         else if (CancelPageInput()) return;
         else if (HasEdits()) ShowBackPrompt();
         else ClosePanel();
-    }
-
-    private void ClosePrompt(Window prompt)
-    {
-        prompt.Hide();
-        FocusActiveTab();
     }
 
     public void Cancel()
@@ -436,6 +428,7 @@ public partial class SettingsPanel : CanvasLayer
 
     private void ClosePanel()
     {
+        DismissSettingsPrompt();
         _preview.StopPreview();
         Hide();
         _sceneDrawSuspension.Resume();

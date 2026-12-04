@@ -10,13 +10,13 @@
 
 Windows x64 导出使用本工作树的同版本 .NET 模板，缺少时从当前用户的 Godot 模板目录准备。可以将 `WATCHER_GODOT_TEMPLATE_DIRECTORY` 指向包含 `windows_release_x86_64.exe` 或 `windows_debug_x86_64.exe` 的版本目录。[Windows Voyage 导出](guides/voyage.md#导出预设)
 
-### 同机串行运行游戏
+### 并行验证与导出包启动
 
-`tools/godot.ps1` 和仓库里的性能回放脚本共享同一个 Windows 运行名额，跨 PowerShell 进程、worktree 和引擎版本生效。沿用原命令即可。名额被占用时，启动器提示一次并等待，空出后由等待的调用竞争名额。Godot 的导入、构建和导出命令也经此入口串行执行。
+Godot 和 Windows 导出包直接启动。不同 worktree 的功能验证可以并行，各自使用独立的输出目录。同一 worktree 中按依赖顺序完成导入、构建和测试，并在启动测试前完成缓存预填。雨效 GPU 回放会临时使用工作树根目录的 `override.cfg`，与其他用例并行时使用各自的 worktree。
 
-游戏进程退出后，Windows 自动回收名额。若启动脚本被终止而游戏仍在运行，后续调用继续等待游戏退出。全流程审计从拿到名额后开始计算每个用例的超时。旧 worktree 可在自身根目录调用新版 `tools/godot.ps1` 的绝对路径。
+正式性能采样按既定顺序进行，采样时避开同机其他图形任务。全流程审计的每个用例超时从启动该用例时计时。旧 worktree 可在自身根目录调用新版 `tools/godot.ps1` 的绝对路径。
 
-单独启动 Windows 导出包也可加入同一个队列，回放参数通过 `-GameArguments` 传入。[导出包启动脚本](../tools/run_watcher_game.ps1)
+使用 `-GameArguments` 向 Windows 导出包传入回放参数。[导出包启动脚本](../tools/run_watcher_game.ps1)
 
 ```powershell
 & .\tools\run_watcher_game.ps1 -Executable .godot/voyage-export/watcher.exe
@@ -112,8 +112,8 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 
 | 脚本 | 用途 |
 | --- | --- |
-| [godot.ps1](../tools/godot.ps1) | 准备本地 Godot .NET 副本，排队后透传参数运行 |
-| [run_watcher_game.ps1](../tools/run_watcher_game.ps1) | 排队运行 Windows 导出包 |
+| [godot.ps1](../tools/godot.ps1) | 准备本地 Godot .NET 副本并透传参数运行 |
+| [run_watcher_game.ps1](../tools/run_watcher_game.ps1) | 启动 Windows 导出包并透传回放参数 |
 | [validate.ps1](../tools/validate.ps1) | 顺序执行指定检查，回传简明结果并保存完整日志 |
 | [worktree_status.ps1](../tools/worktree_status.ps1) | 汇总登记的 worktree，并按路径或分支筛选 |
 | [check_docs.ps1](../tools/check_docs.ps1) | 校验全库 Markdown 相对链接、标题锚点、任务/决策索引与专题结构 |

@@ -71,6 +71,12 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 
 `StormFlotsamManager` 更新艇周 3×3 个 512 米格，60 米升格、75 米退格，近景最多 10 个对象。`SeaPhenomenonDirector` 在航行时每 15 个环境秒检查前向扇区，最多同场一个大型奇观和一个生态／光学奇观。两者通过 `VoyageFrame` 共享海图坐标与原点迁移。
 
+## 海面随机漩涡
+
+正式航行默认在深水海域与宽阔岛间峡道随机生成小（直径 16–26 m、深 1.8–3.2 m）、中（38–60 m、深 4.8–7.8 m）、大（85–130 m、深 11–17 m）、超大（180–280 m、深 20–30 m）四档平缓深漏斗漩涡及偶发漩涡群，岸上步行与登灯塔俯瞰时亦可偶见。所有尺度的选址统一避开岛屿岸线、码头泊位、巨构与礁石模型，并校验各档最小海图水深与玩家安全退让距；异常静海下自动加速平息并暂停生成。[配置资源](../../world/weather/whirlpool/voyage_whirlpools.tres) · [选址校验](../../game/voyage/whirlpools/WhirlpoolPlacement.cs) · [航行调度](../../game/voyage/whirlpools/VoyageWhirlpoolDirector.cs)
+
+漩涡切向与向心流场直接叠加到共享海面漂移，小/中涡可操控脱出，大/超大涡需顺切向全速外切；跌入大/超大涡眼核心会触发船体剧烈倾侧打转、越浪进水、拍击扣船况与偶发短时熄火（持续困在深核后会触发有界切向甩出脉冲避免软锁）。游泳落水者被吸入深核后受向下抽吸转入潜泳并持续扣血。大/超大漩涡附带单批次旋转水雾气幕（远距可读且打湿前窗/镜头）、单批次涡缘旋转碎物与 3D 空间轰鸣/水听器深层脉动声场，画质档按渲染比例自适应缩放次级实例。反引号调试控制台「海况 → 海面漩涡」提供四档及漩涡群瞄准生成、清除、自动开关、参数倍率与力场辅助环；Release 1080p 配对复测入口为 `voyage-replay whirlpool-probe whirlpool-pair audit`。[视觉批次](../../game/voyage/whirlpools/VoyageWhirlpoolVisuals.cs) · [空间声场](../../game/voyage/whirlpools/VoyageWhirlpoolAudio.cs) · [调试面板](../../game/debug/DebugSeaPanel.Whirlpools.cs) · [Release 复测入口](../../tests/VoyageRouteReplay.Whirlpools.cs)
+
 ## 北海区巨构与礁险
 
 北海区固定布局有五型巨构各两座和四类礁群各三处。沿 Kittiwake 航线能看到钻井平台，沿 LEGACY 航线能看到混凝土堡垒。现有航标走廊可正常往返，驶离主航线后可穿过平台腿间、进入堡垒背浪侧、沿断桥辨向、穿静态坝口或绕过倾覆船身。主航道按 24 m 宽、低潮水深至少 1.2 m 校验。[布局资源](../../world/voyage/obstacles/layout/north_reach_obstacles.tres)
@@ -312,7 +318,7 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj -c Rel
 
 用 Windows Release 和 Forward+ D3D12 原生 1080p 测整段航程，关闭限帧和垂直同步，区分冷、热缓存；分别记录主岛出港、外海、Kittiwake 进港和折返的帧时分位数、流送耗时与驻留数量，并注明显卡、画质、天气、缓存与窗口设置。预计门槛为 **P95 ≤ 16.7 ms、P99 ≤ 22.2 ms，启用与首次绘制阻塞峰值 ≤ 33.3 ms**。
 
-用以下命令排队启动 Release 回放，把下表开关追加到 `-GameArguments`。[同机游戏队列](../validation.md#同机串行运行游戏)
+用以下命令启动 Release 回放，把下表开关追加到 `-GameArguments`。[并行验证与导出包启动](../validation.md#并行验证与导出包启动)
 
 ```powershell
 & .\tools\run_watcher_game.ps1 -Executable .godot/voyage-export/watcher.exe -GameArguments @(

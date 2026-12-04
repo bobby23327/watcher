@@ -26,6 +26,8 @@ public partial class PatrolPlayer : SurveyWalker
     internal event Action LeavingWorld;
     internal event Action<PatrolFocus> InteractionFocusChanged;
     internal PatrolFocus InteractionFocus { get; private set; }
+    internal event Action<PatrolInteractionStackView> InteractionStackChanged;
+    internal PatrolInteractionStackView InteractionStack { get; private set; }
     internal bool ShowButtonHints { get; set; } = true;
     private PatrolGroundMotor _ground;
     private PatrolControls _controls;
@@ -114,6 +116,7 @@ public partial class PatrolPlayer : SurveyWalker
     {
         PromptDevice = ControlPrompt.Observe(input, PromptDevice);
         bool pressAllowed = !_controls.BlocksPress(input);
+        if (acceptsInput && pressAllowed && _interaction?.ReceiveSelectionWheel(input) == true) return true;
         bool handsEnabled = acceptsInput && CanAcceptHandInput;
         if (InspectingHooks && (!handsEnabled || !CanInspectHooks)) CloseChestHooks();
         bool hooks = InspectingHooks;
@@ -191,6 +194,15 @@ public partial class PatrolPlayer : SurveyWalker
     }
 
     private void ClearInteractionFocus() => PresentInteractionFocus(default);
+
+    internal void PresentInteractionStack(PatrolInteractionStackView view)
+    {
+        if (InteractionStack == view) return;
+        InteractionStack = view;
+        InteractionStackChanged?.Invoke(view);
+    }
+
+    internal void RefreshInteractionStackLanguage() => _interaction?.RefreshStackLabels();
 
     public override void _ExitTree()
     {
@@ -371,20 +383,37 @@ public partial class PatrolPlayer : SurveyWalker
 
     private bool Climb(Vector2 axes, float delta)
     {
+        bool interactionClaimed = _interaction?.ConsumeInteractionClimbPress() == true;
         bool entering = !IsClimbing;
         if (entering && _ground.Crouched) return false;
-        bool grip = HasControlInput && !PresentingBoatTransfer && _controls.JustPressed("patrol_climb");
+        bool grip = HasControlInput && !PresentingBoatTransfer && !interactionClaimed && _controls.JustPressed(ControlCatalog.Climb);
         if (!_climb.Advance(-axes.Y, grip, delta)) return false;
         if (entering && IsClimbing)
-        {
-            ReleaseFloorForClimb();
-            _ground.Reset();
-            CancelInteractions();
-        }
+            BeginClimbTransition();
         var previous = CurrentMedium;
         ObserveClimbWater();
         ObserveWaterEntry(previous);
         return true;
+    }
+
+    private bool CanChooseLadder => HasControlInput && !Piloting && !PresentingBoatTransfer && !_ground.Crouched && !_climb.Active;
+
+    internal PatrolInteractionChoice StackClimbChoice()
+    {
+        if (!CanChooseLadder || !_climb.TryGetInteraction(out var ladder, out var aimPoint)) return default;
+        return PatrolInteractionChoice.Aim(PatrolInteractionKind.ClimbLadder, ladder, aimPoint, Lens, "ladder");
+    }
+
+    internal void BeginStackClimb(PatrolLadder ladder)
+    {
+        if (CanChooseLadder && _climb.TryBeginInteraction(ladder)) BeginClimbTransition();
+    }
+
+    private void BeginClimbTransition()
+    {
+        ReleaseFloorForClimb();
+        _ground.Reset();
+        CancelInteractions();
     }
 
     private LocomotionInput MoveInput(Vector2 axes, bool fast)

@@ -63,8 +63,10 @@ public partial class Main
     private void BindPresentationInputs()
     {
         _settings.UseSessionBackdrop();
+        _settings.BindLiquidPrompt(_presentation.Prompts);
         _settings.ApplySeaInkTheme(_presentation.InkTheme, SeaInkAssets.PreviewAperture, SeaInkAssets.Brass);
         Player.InteractionFocusChanged += _presentation.ChangeFocus;
+        Player.InteractionStackChanged += _presentation.ChangeInteractionStack;
         _settings.PresentationPreferencesChanged += ApplyInterfacePreferences;
         ApplyInterfacePreferences(_settings.PresentationPreferences);
         _settings.ControlPreferencesChanged += ApplyControlPreferences;
@@ -78,16 +80,12 @@ public partial class Main
     {
         var menu = _breakPanel.GetNode<Control>("Menu");
         _presentation.StyleMenu(menu);
-        _confirmRecovery.Theme = _presentation.InkTheme;
         RefreshPresentationLanguage();
     }
 
     private void RefreshPresentationLanguage()
     {
-        _confirmRecovery.Title = UiText.Label("UI_RECOVERY");
-        _confirmRecovery.DialogText = UiText.Label("UI_RECOVERY_EXPLAIN");
-        _confirmRecovery.OkButtonText = UiText.Label("UI_CONFIRM_RETURN");
-        _confirmRecovery.CancelButtonText = UiText.Label("UI_CANCEL");
+        Player.RefreshInteractionStackLanguage();
         GetNode<Label>("%PauseTitle").Text = UiText.Label("UI_PAUSED");
         RefreshKeeperHealth();
         foreach (var (button, key) in new[] { ("%Resume", "UI_RESUME"), ("%Settings", "UI_SETTINGS"),
@@ -246,6 +244,7 @@ public partial class Main
     {
         if (!IsInstanceValid(_presentation)) return;
         Player.InteractionFocusChanged -= _presentation.ChangeFocus;
+        Player.InteractionStackChanged -= _presentation.ChangeInteractionStack;
         UiText.LanguageChanged -= RefreshPresentationLanguage;
         _settings.PresentationPreferencesChanged -= ApplyInterfacePreferences;
         _settings.ControlPreferencesChanged -= ApplyControlPreferences;

@@ -8,7 +8,7 @@ internal static class CoastalSprayDrawCells
     private enum Sheet { Column, PileRing, Mist, FirstDrop, SecondDrop, ThirdDrop, SurgeLead, SurgeFlank, SurfaceReturn, SurgeVeil }
     internal const int SheetCount = (int)Sheet.SurgeVeil + 1;
     private const int CliffSpumePanel = 5;
-    internal const int MaximumSheetsPerCell = (SheetCount - 2 + CliffSpumePanel) * CoastalImpactGpu.SpraySlots;
+    internal const int MaximumSheetsPerCell = (SheetCount - 5 + CliffSpumePanel) * CoastalImpactGpu.SpraySlots;
     private const int VectorsPerInstance = 4;
     internal const int FloatsPerInstance = VectorsPerInstance * 4;
 
@@ -67,7 +67,7 @@ internal static class CoastalSprayDrawCells
         for (int panel = 0; panel < CliffSpumePanel; panel++) Append(data, cell, Sheet.Column, slot, panel);
         for (var sheet = Sheet.Mist; sheet <= Sheet.SurgeVeil; sheet++)
         {
-            if (sheet == Sheet.SurfaceReturn) continue;
+            if (sheet is Sheet.FirstDrop or Sheet.SecondDrop or Sheet.ThirdDrop or Sheet.SurfaceReturn) continue;
             if (!includeMist && sheet is Sheet.Mist or Sheet.SurgeVeil) continue;
             Append(data, cell, sheet, slot);
         }

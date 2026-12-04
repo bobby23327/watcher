@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using Kind = PatrolInteractionKind;
 
 internal sealed partial class VoyageRuntime
@@ -22,29 +23,43 @@ internal sealed partial class VoyageRuntime
         if (IsInstanceValid(_hint)) _hint.Text = _noticeTime > 0f ? _notice : "";
     }
 
-    internal (PatrolInteractionChoice Use, PatrolInteractionChoice Bearing) InteractionChoices()
+    internal (PatrolInteractionChoice Use, PatrolInteractionChoice Bearing) InteractionChoices() =>
+        ReadInteractionChoices(null);
+
+    internal void CollectInteractionChoices(List<PatrolInteractionChoice> choices)
     {
-        if (!HasPatrolInput) return default;
-        if (_pending != null || _approachBlock.IsBlocked) return (PlacementChoice(), default);
-        if (!_player.HasControlInput || !IsInstanceValid(_boat) || !_boat.IsInsideTree() || _boat.IsQueuedForDeletion()) return default;
-        if (_player.IsClimbing || _player.PresentingBoatTransfer) return default;
-        bool aboard = IsAboard();
-        var choice = BoatUseChoice(aboard);
-        if (!aboard && _player.CurrentMedium == SurveyWalker.Medium.Land)
-            choice = ShoreUseChoice(choice);
-        return (choice, BearingChoice());
+        ArgumentNullException.ThrowIfNull(choices);
+        ReadInteractionChoices(choices);
     }
 
-    private PatrolInteractionChoice ShoreUseChoice(PatrolInteractionChoice choice)
+    private (PatrolInteractionChoice Use, PatrolInteractionChoice Bearing) ReadInteractionChoices(
+        List<PatrolInteractionChoice> choices)
     {
-        var clock = PunchClockChoice();
-        if (clock.Outranks(choice)) choice = clock;
-        var rest = KeeperRestChoice();
-        if (rest.Outranks(choice)) choice = rest;
-        var flotsam = StrandedFlotsamChoice();
-        if (flotsam.Outranks(choice)) choice = flotsam;
-        var drop = SupplyDropChoice();
-        return drop.Outranks(choice) ? drop : choice;
+        if (!HasPatrolInput) return default;
+        if (_pending != null || _approachBlock.IsBlocked)
+            return (OfferUse(PlacementChoice(), choices), default);
+        if (!_player.HasControlInput || !IsInstanceValid(_boat) || !_boat.IsInsideTree() || _boat.IsQueuedForDeletion()) return default;
+        if (_player.IsClimbing || _player.PresentingBoatTransfer) return default;
+        if (_player.Piloting) return HelmChoices(choices);
+        if (IsAboard()) return (DeckUseChoice(choices), default);
+        return _player.CurrentMedium == SurveyWalker.Medium.Land ? (ShoreUseChoice(choices), default) : default;
+    }
+
+    private (PatrolInteractionChoice Use, PatrolInteractionChoice Bearing) HelmChoices(
+        List<PatrolInteractionChoice> choices)
+    {
+        var leave = OfferUse(new(Kind.LeaveHelm, _boat.Seat), choices);
+        PatrolInteractionChoice bearing = _chart.Berths.Count > 2 ? new(Kind.TuneBearing, _boat.BearingReceiver) : default;
+        if (choices != null) PatrolInteraction.OfferCandidate(choices, bearing);
+        return (leave, bearing);
+    }
+
+    private PatrolInteractionChoice ShoreUseChoice(List<PatrolInteractionChoice> choices)
+    {
+        var best = OfferUse(PunchClockChoice(), choices);
+        best = OfferUse(KeeperRestChoice(), choices, best);
+        best = OfferUse(StrandedFlotsamChoice(), choices, best);
+        return OfferUse(SupplyDropChoice(), choices, best);
     }
 
     private PatrolInteractionChoice PlacementChoice()
@@ -54,29 +69,25 @@ internal sealed partial class VoyageRuntime
         return CanRetryGeometry ? new(Kind.RetryGeometry, this) : default;
     }
 
-    private PatrolInteractionChoice BoatUseChoice(bool aboard)
+    private PatrolInteractionChoice DeckUseChoice(List<PatrolInteractionChoice> choices)
     {
-        if (_player.Piloting) return new(Kind.LeaveHelm, _boat.Seat);
-        return aboard ? DeckUseChoice() : default;
+        var helm = Near(_boat.Seat.GlobalPosition, HelmReach)
+            ? AimAt(Kind.TakeHelm, _boat.Seat, _boat.Seat.GlobalPosition, "helm") : default;
+        var best = OfferUse(helm, choices);
+        best = OfferUse(BoatHookChoice(), choices, best);
+        best = OfferUse(AnchorChoice(), choices, best);
+        return OfferUse(OffshoreDeckChoice(), choices, best);
     }
 
-    private PatrolInteractionChoice DeckUseChoice()
+    private static PatrolInteractionChoice OfferUse(PatrolInteractionChoice choice, List<PatrolInteractionChoice> choices,
+        PatrolInteractionChoice best = default)
     {
-        var choice = Near(_boat.Seat.GlobalPosition, HelmReach)
-            ? AimAt(Kind.TakeHelm, _boat.Seat, _boat.Seat.GlobalPosition, "helm") : default;
-        var rack = BoatHookChoice();
-        if (rack.Outranks(choice)) choice = rack;
-        var anchor = AnchorChoice();
-        if (anchor.Outranks(choice)) choice = anchor;
-        var offshore = OffshoreDeckChoice();
-        return offshore.Outranks(choice) ? offshore : choice;
+        if (choices != null) PatrolInteraction.OfferCandidate(choices, choice);
+        return choice.Outranks(best) ? choice : best;
     }
 
     private PatrolInteractionChoice AimAt(Kind kind, Node3D target, Vector3 point, string id) =>
         PatrolInteractionChoice.Aim(kind, target, point, _player.Lens, id);
-
-    private PatrolInteractionChoice BearingChoice() => _player.Piloting && _chart.Berths.Count > 2
-        ? new(Kind.TuneBearing, _boat.BearingReceiver) : default;
 
     private bool IsAboard()
     {

@@ -11,7 +11,6 @@ public partial class Main
     private Label _keeperHealthLabel;
     private DefeatPhase _defeatPhase;
     private float _defeatTime;
-    private AcceptDialog _keeperRestoreRetry;
 
     private void BindKeeperVitals()
     {
@@ -101,7 +100,7 @@ public partial class Main
             if (_voyage.KeeperCheckpointNeedsRetry) ShowKeeperRestoreRetry();
             return;
         }
-        _keeperRestoreRetry?.Hide();
+        if (_presentation.Prompts.Kind == LiquidPromptKind.KeeperRestore) _presentation.Prompts.Dismiss();
         Player.PresentRecoveredKeeper();
         _defeatPhase = DefeatPhase.OpeningEyes;
         _keeperHealthOverlay.Eyes.Open(EyeOpenSeconds);
@@ -109,20 +108,12 @@ public partial class Main
 
     private void ShowKeeperRestoreRetry()
     {
-        if (_keeperRestoreRetry == null)
-        {
-            _keeperRestoreRetry = new()
-            {
-                Name = "KeeperRestoreRetry", Theme = _presentation.InkTheme, ProcessMode = ProcessModeEnum.Always,
-            };
-            _keeperRestoreRetry.Confirmed += _voyage.RetrySavePlacement;
-            AddChild(_keeperRestoreRetry);
-            _keeperRestoreRetry.AddButton(UiText.Label("UI_EXIT_WITHOUT_SAVING")).Pressed += RequestVoyageExit;
-        }
-        if (_keeperRestoreRetry.Visible) return;
-        _keeperRestoreRetry.Title = UiText.Label("UI_VOYAGE_LOADING_LANDING");
-        _keeperRestoreRetry.DialogText = _voyage.KeeperCheckpointBlockReason();
-        _keeperRestoreRetry.PopupCentered();
+        var prompt = _presentation.Prompts;
+        if (prompt.Kind == LiquidPromptKind.KeeperRestore) return;
+        prompt.Dismiss();
+        prompt.Present(LiquidPromptKind.KeeperRestore, new(UiText.Label("UI_VOYAGE_LOADING_LANDING"),
+            _voyage.KeeperCheckpointBlockReason(), new(UiText.Label("UI_RETRY_LANDING"), _voyage.RetrySavePlacement),
+            Alternative: new(UiText.Label("UI_EXIT_WITHOUT_SAVING"), RequestVoyageExit)));
     }
 
     private void PresentKeeperRemark(PlayerRemark remark)

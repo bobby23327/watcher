@@ -5,7 +5,6 @@ param([Parameter(Mandatory)] [string] $ShaderCacheDirectory)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'opening_shader_cache_data.ps1')
-. (Join-Path $PSScriptRoot 'watcher_game_slot.ps1')
 
 function Get-DebugShaderDirectory([string] $Parent, [string] $Name) {
     $path = Join-Path $Parent $Name
@@ -35,12 +34,10 @@ function Copy-DebugShaderContainer([string] $Source, [string] $Destination, [Sys
 $project = Resolve-OpeningDirectory (Split-Path -Parent $PSScriptRoot)
 $source = Resolve-OpeningDirectory $ShaderCacheDirectory
 $capture = Get-OpeningRawCapture $source
-Invoke-WatcherGameSlot {
-    $localCache = Get-DebugShaderDirectory $project '.godot'
-    $destination = Get-DebugShaderDirectory $localCache 'shader_cache'
-    $copied = 0
-    foreach ($entry in $capture.Containers) {
-        if (Copy-DebugShaderContainer $source $destination $entry) { $copied++ }
-    }
-    "Installed $copied of $($capture.Containers.Count) D3D12 ShaderRD containers into $destination"
+$localCache = Get-DebugShaderDirectory $project '.godot'
+$destination = Get-DebugShaderDirectory $localCache 'shader_cache'
+$copied = 0
+foreach ($entry in $capture.Containers) {
+    if (Copy-DebugShaderContainer $source $destination $entry) { $copied++ }
 }
+"Installed $copied of $($capture.Containers.Count) D3D12 ShaderRD containers into $destination"

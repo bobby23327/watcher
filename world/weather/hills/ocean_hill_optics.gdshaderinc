@@ -19,7 +19,7 @@ vec3 hill_transmission_tint(vec3 eye_ray) {
 	float crest = sea_thin_crest(crest_height, crest_compression) * hill_face.w;
 	float toward_sun = smoothstep(0.18, 0.88, dot(eye_ray, normalize(sea_scatter_to_sun)));
 	float through = hill_optical_controls.z * crest * toward_sun * hill_direct_light();
-	return vec3(1.0) + vec3(0.14, 1.65, 0.72) * through;
+	return vec3(1.0) + vec3(0.10, 0.40, 0.72) * through;
 }
 
 vec3 hill_elevation_color(float height_m) {

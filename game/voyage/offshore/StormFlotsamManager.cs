@@ -23,7 +23,10 @@ internal sealed partial class StormFlotsamManager
     private readonly record struct Retirement(Site Site, Vector2 Position, double Epoch, bool ContainerSalvaged = false);
 
     private readonly OffshorePlacement _placement;
+    private readonly Ocean _ocean;
     private readonly FlotsamVisuals _visuals;
+    private readonly Dictionary<ulong, Vector2> _whirlpoolOffsets = new(MaximumGroups);
+    private readonly List<ulong> _staleWhirlpoolKeys = new(MaximumGroups);
     private readonly Dictionary<Vector2I, Site[]> _cells = new(9);
     private readonly HashSet<ulong> _collected = [];
     private readonly List<Retirement> _retiring = new(NearActorLimit);
@@ -46,6 +49,7 @@ internal sealed partial class StormFlotsamManager
     internal StormFlotsamManager(Node3D owner, Ocean ocean, OffshorePlacement placement)
     {
         _placement = placement;
+        _ocean = ocean;
         _visuals = new(owner, ocean);
         Drift = new(placement.Chart);
     }
@@ -78,6 +82,7 @@ internal sealed partial class StormFlotsamManager
         _cells.Clear();
         _items.Clear();
         _retiring.Clear();
+        _whirlpoolOffsets.Clear();
     }
 
     private void RestoreRetirement(OffshoreRetiringItem[] records)
@@ -139,7 +144,43 @@ internal sealed partial class StormFlotsamManager
             }
         }
         _items.CopyTo(_ordered);
+        ApplyWhirlpoolAdvection(_ordered.AsSpan(0, _items.Count), origin, delta);
         _visuals.Step(_ordered.AsSpan(0, _items.Count), origin, boatPosition, delta, protectedId);
+    }
+
+    private void ApplyWhirlpoolAdvection(Span<FlotsamVisualItem> items, Vector2 origin, float delta)
+    {
+        if (_ocean.ActiveWhirlpoolCount == 0 && _whirlpoolOffsets.Count == 0) return;
+        const float maxOffset = 45f;
+        float decay = delta > 0f ? Mathf.Exp(-delta * 0.35f) : 1f;
+        for (int i = 0; i < items.Length; i++)
+        {
+            var item = items[i];
+            _whirlpoolOffsets.TryGetValue(item.Id, out Vector2 offset);
+            Vector2 worldPos = item.ChartXZ + offset - origin;
+            var flow = _ocean.SampleWhirlpoolFlowAtWorld(worldPos);
+            if (flow.RimFactor > 0f && delta > 0f)
+            {
+                offset += new Vector2(flow.VelocityX, flow.VelocityZ) * (delta * 0.42f);
+                offset = offset.LimitLength(maxOffset);
+                _whirlpoolOffsets[item.Id] = offset;
+            }
+            else if (offset != Vector2.Zero)
+            {
+                offset *= decay;
+                if (offset.LengthSquared() < 0.01f) _whirlpoolOffsets.Remove(item.Id);
+                else _whirlpoolOffsets[item.Id] = offset;
+            }
+            if (offset != Vector2.Zero)
+                items[i] = item with { ChartXZ = item.ChartXZ + offset };
+        }
+        if (_whirlpoolOffsets.Count > MaximumGroups * 2)
+        {
+            _staleWhirlpoolKeys.Clear();
+            foreach (ulong id in _whirlpoolOffsets.Keys) _staleWhirlpoolKeys.Add(id);
+            for (int i = 0; i < _staleWhirlpoolKeys.Count - MaximumGroups; i++)
+                _whirlpoolOffsets.Remove(_staleWhirlpoolKeys[i]);
+        }
     }
 
     private void GatherGenerated(double now, ulong protectedId, ulong hiddenId)

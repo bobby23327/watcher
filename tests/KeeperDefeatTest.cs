@@ -8,6 +8,8 @@ public partial class KeeperDefeatTest : WatchStartupTest
     private const string ClockPath = "LighthouseSite/Quarters/WatchRoom/ObservationDesk/SavePunchClock";
     private const string BreezePath = "res://world/weather/processes/sea_breeze.tres";
     private const int TimeLimitSeconds = 12;
+    private const float BlockedLandingWidth = 1.2f;
+    private const float BlockedLandingHeight = 2.4f;
 
     protected override async Task RunTest()
     {
@@ -17,12 +19,45 @@ public partial class KeeperDefeatTest : WatchStartupTest
             await WaitFor(() => Player.HasControlInput, "The opening did not release the keeper.");
             var opening = Game.Voyage.GlobalPlayerPosition;
             await DefeatAndRestore(KeeperVitals.FullHealth, opening, checkCamera: true);
+            await RetryBlockedCheckpoint();
             await CheckWalkingAfterRecovery();
             await CheckPunchCheckpoint();
         }
         finally { await ClosePatrol(); }
         GD.Print("Keeper defeat passed on the opening and punch checkpoints, with first-person eyelids and free-exit separation.");
         Quit();
+    }
+
+    private async Task RetryBlockedCheckpoint()
+    {
+        var landing = Game.Voyage.LocalPosition(Game.Voyage.Chart.HomeBerth.LandingFeet);
+        var obstruction = BlockCheckpointLanding(landing);
+        var prompt = LiquidPromptTestInput.Find(Game);
+        try
+        {
+            await WaitFor(() => !Player.HasStandingRoom(landing), "The obstruction did not reach the berth.");
+            Player.Vitals.ApplyDamage(KeeperVitals.FullHealth);
+            await WaitFor(() => prompt.Kind == LiquidPromptKind.KeeperRestore, "Blocked recovery never offered a retry.");
+            await LiquidPromptTestInput.WaitForReveal(prompt, LiquidPromptKind.KeeperRestore);
+            Require(prompt.ButtonFor(LiquidPromptSlot.Confirm).HasFocus() && !Player.HasControlInput,
+                "Blocked recovery did not focus retry with patrol input suspended.");
+            LiquidPromptTestInput.Press(Root, Key.Escape);
+            Require(prompt.Kind == LiquidPromptKind.KeeperRestore, "Escape dismissed a required checkpoint retry.");
+            LiquidPromptTestInput.Choose(prompt, LiquidPromptSlot.Confirm);
+            Require(prompt.Kind == null && Game.Voyage.IsPlacing, "Retry did not return to placement.");
+        }
+        finally { obstruction.Free(); }
+        await WaitFor(() => Player.HasControlInput && prompt.Kind == null, "Retry did not release the recovered keeper.");
+    }
+
+    private StaticBody3D BlockCheckpointLanding(Vector3 feet)
+    {
+        var obstacle = new StaticBody3D { Position = feet + Vector3.Up * (BlockedLandingHeight * 0.5f),
+            CollisionLayer = Player.CollisionMask };
+        var shape = new BoxShape3D { Size = new(BlockedLandingWidth, BlockedLandingHeight, BlockedLandingWidth) };
+        obstacle.AddChild(new CollisionShape3D { Shape = shape });
+        Root.AddChild(obstacle);
+        return obstacle;
     }
 
     private async Task CheckPunchCheckpoint()

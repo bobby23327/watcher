@@ -9,6 +9,7 @@ uniform vec4 u_weather = vec4(0.0); // Integrated wind XY, impact pulse, guarded
 uniform vec4 sea_ink : source_color = vec4(0.043137, 0.074510, 0.094118, 1.0);
 uniform vec4 pooled_ink : source_color = vec4(0.015686, 0.031373, 0.047059, 1.0);
 uniform vec4 sea_mist : source_color = vec4(0.168627, 0.243137, 0.290196, 1.0);
+uniform float u_ink_opacity = 1.0;
 
 const int ATLAS_SIZE = 512;
 
@@ -95,5 +96,5 @@ void fragment() {
 	pigment = max(vec3(0.0), pigment + vec3((grain.z - 0.5) * 0.00078));
 	vec2 guard = min(UV, 1.0 - UV) / max(fwidth(UV), vec2(0.00001));
 	float edge_guard = smoothstep(2.0, u_weather.w, min(guard.x, guard.y));
-	COLOR = vec4(paper_light(pigment), alpha * edge_guard);
+	COLOR = vec4(paper_light(pigment), min(1.0, alpha * u_ink_opacity) * edge_guard);
 }

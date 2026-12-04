@@ -13,7 +13,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\tools\godot_runtime.ps1')
-. (Join-Path $PSScriptRoot '..\tools\watcher_game_slot.ps1')
+. (Join-Path $PSScriptRoot '..\tools\watcher_game_executable.ps1')
 $replay = 'offshore-swell-replay'
 $outputRoot = [IO.Path]::GetFullPath($OutputDirectory)
 if (-not (Test-Path -LiteralPath '.\project.godot' -PathType Leaf)) {
@@ -55,7 +55,7 @@ function Invoke-OffshoreReplay([string] $View, [string] $Conditions, [string] $L
         Get-LocalGodotLaunch (Get-Location).Path $replayArgs
     }
     Write-Host "$View $Conditions $Mode $Label"
-    Invoke-WatcherGameSlot { Invoke-OffshoreReplayProcess $launch $run }
+    Invoke-OffshoreReplayProcess $launch $run
     $report = Get-Content -LiteralPath (Join-Path $run "$Mode.json") -Encoding UTF8 -Raw | ConvertFrom-Json
     if ($report.metadata.swell_domain_m -ne $Domain) { throw "Unexpected swell domain in $run." }
     return $report

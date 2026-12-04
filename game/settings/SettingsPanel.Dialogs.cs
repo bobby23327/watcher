@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 public partial class SettingsPanel
 {
@@ -7,43 +8,66 @@ public partial class SettingsPanel
     private const double DisplayPollSeconds = 0.25;
     private const ulong DisplaySettleMilliseconds = 750;
     private const ulong MillisecondsPerSecond = 1000;
-    private ConfirmationDialog _displayCountdown, _backPrompt, _resetPrompt;
+    private static readonly PromptText SaveQuestion = new("保存设置？", "Save settings?");
+    private static readonly PromptText UnsavedDraft = new("你有尚未保存的设置。", "You have unsaved settings.");
+    private static readonly PromptText SaveChoice = new("保存", "Save");
+    private static readonly PromptText KeepEditing = new("继续编辑", "Keep editing");
+    private static readonly PromptText DiscardChoice = new("放弃", "Discard");
+    private static readonly PromptText ResetQuestion = new("重置所有设置？", "Reset all settings?");
+    private static readonly PromptText ResetExplanation = new("恢复各页的默认值，然后可以试用或保存。",
+        "Restore every page to its defaults, then preview or save them.");
+    private static readonly PromptText RestoreDefaults = new("恢复默认", "Restore defaults");
+    private static readonly PromptText DisplayQuestion = new("保留显示设置？", "Keep display settings?");
+    private static readonly PromptText DisplayCountdown = new("将在 {0} 秒后恢复原显示设置。",
+        "Previous display settings return in {0} seconds.");
+    private static readonly PromptText KeepDisplayChoice = new("保留", "Keep");
+    private static readonly PromptText RevertDisplayChoice = new("恢复", "Revert");
+    private static readonly PromptText[] DialogCopy = [SaveQuestion, UnsavedDraft, SaveChoice, KeepEditing,
+        DiscardChoice, ResetQuestion, ResetExplanation, RestoreDefaults, DisplayQuestion, DisplayCountdown,
+        KeepDisplayChoice, RevertDisplayChoice];
+    private LiquidPrompt _prompt;
     private Timer _displayTimer;
     private Label _status;
     private WindowTrial _windowTrial;
-    private Button _discardButton;
     private string _locale;
 
     private sealed record WindowTrial(Rect2I ScreenBounds, Vector2I Position, ulong Started);
 
+    private readonly record struct PromptText(string Chinese, string English)
+    {
+        internal string Current => ReleaseLabel(Chinese, English);
+        internal string For(UiLanguage language) => language == UiLanguage.Chinese ? Chinese : English;
+    }
+
+    internal static IEnumerable<string> PromptCopy(UiLanguage language)
+    {
+        foreach (var text in DialogCopy) yield return text.For(language);
+    }
+
     private void BindDialogs()
     {
         _status = GetNode<Label>("%Status");
-        _displayCountdown = MakeDialog("DisplayConfirmation", KeepDisplay, RevertDisplayTrial);
-        _backPrompt = MakeDialog("ReturnConfirmation", SaveAndClose, FocusActiveTab);
-        _resetPrompt = MakeDialog("ResetConfirmation", ResetAll, FocusActiveTab);
-        _discardButton = _backPrompt.AddButton("", false, "discard");
-        _backPrompt.CustomAction += action => { if (action == "discard") { _backPrompt.Hide(); Cancel(); } };
         _displayTimer = new Timer { ProcessMode = ProcessModeEnum.Always, IgnoreTimeScale = true, WaitTime = DisplayPollSeconds };
         _displayTimer.Timeout += UpdateDisplayTrial;
         AddChild(_displayTimer);
     }
 
-    private ConfirmationDialog MakeDialog(string name, Action confirm, Action cancel)
+    internal void BindLiquidPrompt(LiquidPrompt prompt)
     {
-        var dialog = new ConfirmationDialog { Name = name, ProcessMode = ProcessModeEnum.Always };
-        dialog.Confirmed += confirm;
-        dialog.Canceled += cancel;
-        dialog.WindowInput += input => CancelWithPad(dialog, input);
-        AddChild(dialog);
-        return dialog;
+        ArgumentNullException.ThrowIfNull(prompt);
+        if (_prompt != null) throw new InvalidOperationException("The settings prompt is already bound.");
+        _prompt = prompt;
     }
 
-    private static void CancelWithPad(ConfirmationDialog dialog, InputEvent input)
+    private LiquidPrompt Prompt => _prompt ?? throw new InvalidOperationException("Bind the settings prompt before use.");
+
+    private bool HasSettingsPrompt => _prompt?.Kind is LiquidPromptKind.DisplayTrial or
+        LiquidPromptKind.SettingsBack or LiquidPromptKind.SettingsReset;
+
+    internal void DismissSettingsPrompt()
     {
-        if (input is not InputEventJoypadButton || !input.IsActionPressed("ui_cancel")) return;
-        dialog.SetInputAsHandled();
-        dialog.GetCancelButton().EmitSignal(BaseButton.SignalName.Pressed);
+        if (_windowTrial != null) RevertDisplayTrial();
+        if (HasSettingsPrompt) _prompt.Dismiss();
     }
 
     internal bool HandleControlInput(InputEvent input) => Visible && _controls is ISettingsInput controls &&
@@ -62,29 +86,17 @@ public partial class SettingsPanel
 
     private void ShowBackPrompt()
     {
-        ConfigureDialog(_backPrompt, ReleaseLabel("保存设置？", "Save settings?"),
-            ReleaseLabel("你有尚未保存的设置。", "You have unsaved settings."),
-            ReleaseLabel("保存", "Save"), ReleaseLabel("继续编辑", "Keep editing"));
-        _discardButton.Text = ReleaseLabel("放弃", "Discard");
-        _backPrompt.PopupCentered();
-        _backPrompt.GetCancelButton().GrabFocus();
+        Prompt.Present(LiquidPromptKind.SettingsBack, new(SaveQuestion.Current, UnsavedDraft.Current,
+            new(SaveChoice.Current, SaveAndClose), new(KeepEditing.Current, FocusActiveTab),
+            new(DiscardChoice.Current, Cancel), LiquidPromptSlot.Cancel));
     }
 
     private void PromptResetAll()
     {
-        ConfigureDialog(_resetPrompt, ReleaseLabel("重置所有设置？", "Reset all settings?"),
-            ReleaseLabel("恢复各页的默认值，然后可以试用或保存。", "Restore every page to its defaults, then preview or save them."),
-            ReleaseLabel("恢复默认", "Restore defaults"), ReleaseLabel("取消", "Cancel"));
-        _resetPrompt.PopupCentered();
-        _resetPrompt.GetCancelButton().GrabFocus();
-    }
-
-    private static void ConfigureDialog(ConfirmationDialog dialog, string title, string message, string ok, string cancel)
-    {
-        dialog.Title = title;
-        dialog.DialogText = message;
-        dialog.OkButtonText = ok;
-        dialog.CancelButtonText = cancel;
+        Prompt.Present(LiquidPromptKind.SettingsReset, new(ResetQuestion.Current, ResetExplanation.Current,
+            new(RestoreDefaults.Current, ResetAll), new(UiText.Label("UI_CANCEL"), FocusActiveTab),
+            InitialFocus: LiquidPromptSlot.Cancel),
+            GetNode<Button>("%ResetAll"));
     }
 
     private void StartDisplayTrial()
@@ -92,10 +104,9 @@ public partial class SettingsPanel
         if (_windowTrial != null) return;
         _windowTrial = new(_display.ScreenBounds, _display.WindowPosition, Time.GetTicksMsec());
         _display.ApplyWindowOptions(_draft);
-        ConfigureDialog(_displayCountdown, ReleaseLabel("保留显示设置？", "Keep display settings?"),
-            TrialMessage((int)DisplayTrialSeconds), ReleaseLabel("保留", "Keep"), ReleaseLabel("恢复", "Revert"));
-        _displayCountdown.PopupCentered();
-        _displayCountdown.GetCancelButton().GrabFocus();
+        Prompt.Present(LiquidPromptKind.DisplayTrial, new(DisplayQuestion.Current, TrialMessage((int)DisplayTrialSeconds),
+            new(KeepDisplayChoice.Current, KeepDisplay), new(RevertDisplayChoice.Current, RevertDisplayTrial),
+            InitialFocus: LiquidPromptSlot.Cancel));
         _displayTimer.Start();
     }
 
@@ -110,11 +121,10 @@ public partial class SettingsPanel
             return;
         }
         var text = TrialMessage((int)Math.Ceiling(DisplayTrialSeconds - elapsed / (double)MillisecondsPerSecond));
-        if (_displayCountdown.DialogText != text) _displayCountdown.DialogText = text;
+        Prompt.SetMessage(text);
     }
 
-    private static string TrialMessage(int seconds) => ReleaseLabel(
-        $"将在 {seconds} 秒后恢复原显示设置。", $"Previous display settings return in {seconds} seconds.");
+    private static string TrialMessage(int seconds) => string.Format(DisplayCountdown.Current, seconds);
 
     private void KeepDisplay()
     {
@@ -167,7 +177,7 @@ public partial class SettingsPanel
     {
         _windowTrial = null;
         _displayTimer.Stop();
-        _displayCountdown.Hide();
+        if (_prompt.Kind == LiquidPromptKind.DisplayTrial) _prompt.Dismiss();
         FocusActiveTab();
     }
 

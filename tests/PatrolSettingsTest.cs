@@ -8,6 +8,7 @@ using ShadowFilter = Godot.RenderingServer.ShadowQuality;
 public partial class PatrolSettingsTest : AsyncSceneTest
 {
     private const string DisplayPageScene = "res://game/settings/display_settings_page.tscn";
+    private static readonly TimeSpan DisplayRollbackTimeout = TimeSpan.FromSeconds(20);
     private static readonly AudioPreferences NightAudio = new(0f, 0.65f, 0.4f, 0.8f, AudioDynamicRange.Night, true);
     private static readonly UiPreferences AccessibleUi = new(false, false, 1.35f, false);
     private Main _game;
@@ -35,23 +36,37 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         {
             await LoadGame(path, streamRegions: true);
             OpenPage(SettingsPanel.Page.Display);
-            var original = Root.Size;
-            ChangeWindowSize();
-            var dialog = _panel.GetNode<ConfirmationDialog>("DisplayConfirmation");
-            Require(dialog.Visible && !File.Exists(path), "Unconfirmed display trial was not isolated from disk.");
-            await ToSignal(CreateTimer(16, processAlways: true, ignoreTimeScale: true), SceneTreeTimer.SignalName.Timeout);
-            await WaitWindow(() => Root.Size == original, "roll back the unconfirmed resolution");
-            Require(!dialog.Visible && !File.Exists(path), "Display trial timeout created a settings file.");
-            ChangeWindowSize();
-            await WaitWindow(() => Root.Size != original, "apply the trial size");
-            dialog.GetOkButton().EmitSignal(BaseButton.SignalName.Pressed);
-            Require(File.Exists(path), "Confirmed display trial was not persisted.");
-            var confirmed = Root.Size;
-            _panel.Cancel();
-            Require(Root.Size == confirmed, "Cancel discarded independently confirmed display options.");
-            GD.Print("Display trials timed out safely and kept only explicitly accepted sizes.");
+            await CheckDisplayTrialOutcomes(path);
         }
-        finally { File.Delete(path); }
+        finally
+        {
+            if (IsInstanceValid(_game) && _game.IsInsideTree()) await UnloadGame();
+            File.Delete(path);
+            File.Delete(path + ".bak");
+        }
+    }
+
+    private async Task CheckDisplayTrialOutcomes(string path)
+    {
+        var original = Root.Size;
+        var prompt = LiquidPromptTestInput.Find(_game);
+        ChangeWindowSize();
+        Require(prompt.Kind == LiquidPromptKind.DisplayTrial && !File.Exists(path),
+            "Unconfirmed display trial was not isolated from disk.");
+        await WaitWindow(() => Root.Size != original, "apply the unconfirmed trial size");
+        await LiquidPromptTestInput.WaitFor(this, () => prompt.Kind == null, DisplayRollbackTimeout,
+            "The display trial did not time out.");
+        await WaitWindow(() => Root.Size == original, "roll back the unconfirmed resolution");
+        Require(!File.Exists(path), "Display trial timeout created a settings file.");
+        ChangeWindowSize();
+        await WaitWindow(() => Root.Size != original, "apply the trial size");
+        await LiquidPromptTestInput.WaitForReveal(prompt, LiquidPromptKind.DisplayTrial);
+        LiquidPromptTestInput.Choose(prompt, LiquidPromptSlot.Confirm);
+        Require(File.Exists(path), "Confirmed display trial was not persisted.");
+        var confirmed = Root.Size;
+        _panel.Cancel();
+        Require(Root.Size == confirmed, "Cancel discarded independently confirmed display options.");
+        GD.Print("Display trials timed out safely and kept only explicitly accepted sizes.");
     }
 
     private void ChangeWindowSize()
@@ -127,15 +142,16 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         CheckAudioCancel(configPath);
         CheckAccessibilityCancel(configPath);
         CheckControlsCancel(configPath);
+        await CheckResetConfirmation(configPath);
         CheckSunShadowSaveAndReload(configPath);
         SeedOtherCategory(configPath);
         CheckReload(configPath, original, original, Surf.SprayResolution.Full);
-        float saved = SaveAfterReturnPrompt(configPath);
+        float saved = await SaveAfterReturnPrompt(configPath);
         CheckReload(configPath, original, saved, Surf.SprayResolution.Half);
         float completed = SaveWithDone();
         CheckReload(configPath, saved, completed, Surf.SprayResolution.Full);
-        CheckAudioSaveAndReload(configPath);
-        CheckAccessibilitySaveAndReload(configPath);
+        await CheckAudioSaveAndReload(configPath);
+        await CheckAccessibilitySaveAndReload(configPath);
         CheckControlsSaveAndReload(configPath);
         CheckInvalidPreferences();
         CheckObservationReframe();
@@ -483,11 +499,11 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         Require(AudioPreferences.Current == original && !File.Exists(path), "Cancel did not restore the original audio preferences.");
     }
 
-    private void CheckAudioSaveAndReload(string path)
+    private async Task CheckAudioSaveAndReload(string path)
     {
         var page = OpenAudioPage();
         PressJoypad(JoyButton.Start);
-        ConfirmReturn();
+        await ConfirmReturn();
         CheckBackAtMenu();
         using var stored = new ConfigFile();
         Require(stored.Load(path) == Error.Ok && stored.GetValue("other_category", "kept", false).AsBool(),
@@ -526,11 +542,14 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         _panel.PresentationPreferencesChanged -= Notify;
     }
 
-    private void CheckAccessibilitySaveAndReload(string path)
+    private async Task CheckAccessibilitySaveAndReload(string path)
     {
         EditAccessibility();
         PressJoypad(JoyButton.B);
-        ConfirmReturn();
+        var prompt = LiquidPromptTestInput.Find(_game);
+        Require(prompt.Kind == LiquidPromptKind.SettingsBack && prompt.IsInteractive && prompt.Phase == LiquidRevealPhase.Open,
+            "The return prompt did not open immediately with interface motion disabled.");
+        await ConfirmReturn();
         CheckBackAtMenu();
         using var stored = new ConfigFile();
         Require(stored.Load(path) == Error.Ok && UiPreferences.Read(stored) == AccessibleUi,
@@ -621,9 +640,12 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         ChoosePointAndClick();
     }
 
+    private SettingsChoice HookMode =>
+        _panel.GetPage<ControlsSettingsPage>(SettingsPanel.Page.Controls).GetNode<SettingsChoice>("%HookMode");
+
     private void ChoosePointAndClick()
     {
-        var choice = _panel.GetPage<ControlsSettingsPage>(SettingsPanel.Page.Controls).GetNode<SettingsChoice>("%HookMode");
+        var choice = HookMode;
         Require(choice.IsVisibleInTree() && choice.OptionCount == 2, "The 操作 page must offer both hook modes.");
         choice.GetNode<Button>("Choice1").EmitSignal(BaseButton.SignalName.Pressed);
     }
@@ -675,25 +697,64 @@ public partial class PatrolSettingsTest : AsyncSceneTest
 
     private void TryQuality() => Quality.GetNode<Button>("%TryQuality").EmitSignal(BaseButton.SignalName.Pressed);
 
-    private float SaveAfterReturnPrompt(string path)
+    private async Task CheckResetConfirmation(string path)
+    {
+        OpenPage(SettingsPanel.Page.Controls);
+        await ToSignal(this, SignalName.ProcessFrame);
+        var done = _panel.GetNode<Button>("%Done");
+        var reset = _panel.GetNode<Button>("%ResetAll");
+        int original = HookMode.SelectedIndex;
+        ChoosePointAndClick();
+        int edited = HookMode.SelectedIndex;
+        Require(edited != original, "The reset fixture did not edit the hook mode.");
+        done.GrabFocus();
+        reset.EmitSignal(BaseButton.SignalName.Pressed);
+        var prompt = LiquidPromptTestInput.Find(_game);
+        Require(prompt.Kind == LiquidPromptKind.SettingsReset && !prompt.IsInteractive,
+            "The animated reset prompt must reveal its choices before accepting input.");
+        Press(Key.Enter);
+        LiquidPromptTestInput.Click(done);
+        Require(prompt.Kind == LiquidPromptKind.SettingsReset && _panel.Visible &&
+            HookMode.SelectedIndex == edited && !File.Exists(path), "Input leaked through the opening reset prompt.");
+        await LiquidPromptTestInput.WaitForReveal(prompt, LiquidPromptKind.SettingsReset);
+        Require(prompt.ButtonFor(LiquidPromptSlot.Cancel).HasFocus(), "Reset all must initially focus Cancel.");
+        Press(Key.Enter);
+        Require(prompt.Kind == null && _panel.Visible && HookMode.SelectedIndex == edited,
+            "Accepting the initial reset choice did not keep the current draft.");
+        await ConfirmReset(reset, prompt, original, path);
+        _panel.Cancel();
+        CheckBackAtMenu();
+    }
+
+    private async Task ConfirmReset(Button reset, LiquidPrompt prompt, int original, string path)
+    {
+        reset.EmitSignal(BaseButton.SignalName.Pressed);
+        await LiquidPromptTestInput.WaitForReveal(prompt, LiquidPromptKind.SettingsReset);
+        LiquidPromptTestInput.Choose(prompt, LiquidPromptSlot.Confirm);
+        Require(prompt.Kind == null && _panel.Visible && HookMode.SelectedIndex == original && !File.Exists(path),
+            "Explicitly confirming reset did not restore the default draft without saving.");
+    }
+
+    private async Task<float> SaveAfterReturnPrompt(string path)
     {
         OpenQualityPage();
         ChangeBeam(LighthouseBeacon.BeamQuality.Economy, 1);
         float saved = ChangeRenderScale();
         ChangeShoreSpray(Surf.SprayResolution.Half);
         Escape();
-        ConfirmReturn();
+        await ConfirmReturn();
         CheckBackAtMenu();
         Require(File.Exists(path) && Mathf.IsEqualApprox(Root.Scaling3DScale, saved),
             "Explicit confirmation did not save and retain the edited graphics settings.");
         return saved;
     }
 
-    private void ConfirmReturn()
+    private async Task ConfirmReturn()
     {
-        var confirm = _panel.GetNode<ConfirmationDialog>("ReturnConfirmation");
-        Require(confirm.Visible && _panel.Visible, "Returning must ask before saving edited settings.");
-        confirm.GetOkButton().EmitSignal(BaseButton.SignalName.Pressed);
+        Require(_panel.Visible, "Returning closed edited settings before confirmation.");
+        var prompt = LiquidPromptTestInput.Find(_game);
+        await LiquidPromptTestInput.WaitForReveal(prompt, LiquidPromptKind.SettingsBack);
+        LiquidPromptTestInput.Choose(prompt, LiquidPromptSlot.Confirm);
     }
 
     private float SaveWithDone()

@@ -142,6 +142,11 @@ public partial class VoyageRouteReplay : Node
             await RunOffshoreProbes();
             return;
         }
+        if (HasOption("whirlpool-probe"))
+        {
+            await RunWhirlpoolProbes();
+            return;
+        }
         if (HasOption("buoy-probe"))
         {
             Runtime.SetPlayerActive(true);

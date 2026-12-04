@@ -68,16 +68,25 @@ internal sealed partial class PatrolBoxSalvage : IDisposable
         }
     }
 
-    internal PatrolInteractionChoice Choice()
+    internal PatrolInteractionChoice Choice() => ReadChoices(null);
+
+    internal void CollectChoices(List<PatrolInteractionChoice> choices)
     {
-        if (_player.CurrentMedium == SurveyWalker.Medium.Diving) return default;
-        var best = _drops.Choice();
-        if (_player.CurrentMedium == SurveyWalker.Medium.Surface) return best;
+        ArgumentNullException.ThrowIfNull(choices);
+        ReadChoices(choices);
+    }
+
+    private PatrolInteractionChoice ReadChoices(List<PatrolInteractionChoice> choices)
+    {
+        var medium = _player.CurrentMedium;
+        if (medium == SurveyWalker.Medium.Diving) return default;
+        var best = _drops.Choice(choices);
+        if (medium == SurveyWalker.Medium.Surface) return best;
         var spike = SpikeHand();
         foreach (var box in _boxes)
         {
             if (box.IsQueuedForDeletion()) continue;
-            var choice = box.Choice(_player, spike);
+            var choice = box.Choice(_player, spike, choices);
             if (choice.Outranks(best)) best = choice;
         }
         return best;

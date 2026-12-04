@@ -2,10 +2,10 @@ uniform vec3 sea_scatter_to_sun = vec3(-0.855, 0.362, -0.371);
 uniform vec4 sea_scatter_irradiance = vec4(1.27, 0.704, 0.375, 0.70);
 uniform float sea_reference_optics : hint_range(0.0, 1.0) = 1.0;
 
-const vec3 SEA_EXTINCTION_PER_M = vec3(0.73, 0.27, 0.19);
-const vec3 SEA_CLEAR_SCATTER = vec3(0.047, 0.238, 0.194);
-const vec3 SEA_AERATED_SCATTER = vec3(0.19, 0.37, 0.33);
-const vec3 SEA_STORM_CREST_SCATTER = vec3(0.056, 0.44, 0.24);
+const vec3 SEA_EXTINCTION_PER_M = vec3(0.76, 0.31, 0.17);
+const vec3 SEA_CLEAR_SCATTER = vec3(0.032, 0.20, 0.26);
+const vec3 SEA_AERATED_SCATTER = vec3(0.16, 0.30, 0.34);
+const vec3 SEA_STORM_CREST_SCATTER = vec3(0.042, 0.26, 0.28);
 const vec2 SEA_CREST_HEIGHT_RANGE = vec2(-0.12, 1.08);
 const vec2 SEA_CREST_COMPRESSION_RANGE = vec2(0.015, 0.21);
 const vec2 SEA_TROUGH_CREST_PATH_M = vec2(9.0, 0.72);
@@ -15,13 +15,13 @@ const float SEA_SCATTER_WRAP = 0.72;
 const float SEA_NORMAL_INCIDENCE_REFLECTANCE = 0.0204;
 const float SEA_REFRACTIVE_INDEX = 1.333;
 
-const vec3 SEA_WATER_ABSORPTION_PER_M = vec3(0.42, 0.07, 0.03);
-const vec3 SEA_WATER_SCATTERING_PER_M = vec3(0.018, 0.041, 0.033);
-const vec3 SEA_STORM_ABSORPTION_PER_M = vec3(0.06, 0.04, 0.09);
-const vec3 SEA_STORM_SCATTERING_PER_M = vec3(0.025, 0.043, 0.041);
-const float SEA_AIR_BUBBLE_SCATTERING_PER_M = 0.32;
-const float SEA_SKY_SCATTER_GAIN = 0.28;
-const float SEA_SUN_SCATTER_GAIN = 0.20;
+const vec3 SEA_WATER_ABSORPTION_PER_M = vec3(0.44, 0.112, 0.048);
+const vec3 SEA_WATER_SCATTERING_PER_M = vec3(0.016, 0.029, 0.029);
+const vec3 SEA_STORM_ABSORPTION_PER_M = vec3(0.06, 0.036, 0.066);
+const vec3 SEA_STORM_SCATTERING_PER_M = vec3(0.014, 0.024, 0.018);
+const float SEA_AIR_BUBBLE_SCATTERING_PER_M = 0.26;
+const float SEA_SKY_SCATTER_GAIN = 0.21;
+const float SEA_SUN_SCATTER_GAIN = 0.19;
 const float SEA_DIFFUSE_ENTRY_COSINE = 0.72;
 const float SEA_MIN_SOLAR_ENTRY_COSINE = 0.20;
 

@@ -4,23 +4,23 @@ uniform bool use_advected_spray_filaments = true;
 const vec2 FILAMENT_TILES_PER_M = vec2(1.54, 0.44);
 const vec2 FOAM_BEAD_TILES_PER_M = vec2(4.1, 2.8);
 const vec2 FOAM_BEAD_FOOTPRINT_M = vec2(0.009, 0.039);
-const vec2 FILAMENT_NEAR_RANGE_M = vec2(11.0, 27.0);
-const vec2 FILAMENT_PIXEL_WIDTH_M = vec2(0.018, 0.064);
+const vec2 FILAMENT_NEAR_RANGE_M = vec2(12.0, 26.0);
+const vec2 FILAMENT_PIXEL_WIDTH_M = vec2(0.018, 0.072);
 const vec2 FILAMENT_ROOT_MARGIN_UV = vec2(0.045, 0.17);
 const vec2 FILAMENT_FRINGE_DENSITY = vec2(0.14, 0.72);
 const vec2 FILAMENT_FALL_PHASE = vec2(0.52, 0.94);
 const vec2 JET_TRAVEL_PER_FRAME_M = vec2(0.08, 0.38);
 const vec2 FILAMENT_THRESHOLD = vec2(0.27, 0.69);
 const vec2 FILAMENT_ANTIALIAS = vec2(0.035, 0.18);
-const vec2 FILAMENT_COVERAGE_RANGE = vec2(0.26, 1.26);
+const vec2 FILAMENT_COVERAGE_RANGE = vec2(0.24, 1.28);
 const float FILAMENT_CYCLE_FRAMES = 3.0;
-const float FILAMENT_SLOPE_GAIN = 0.63;
+const float FILAMENT_SLOPE_GAIN = 0.74;
 const vec4 FILAMENT_TEXTURE_CENTER = vec4(0.34, 0.17, 0.5, 0.5);
-const vec2 WET_CORE_DENSITY = vec2(0.40, 0.88);
-const vec3 WET_CORE_TINT = vec3(0.83, 0.94, 1.0);
-const vec3 WET_CORE_TRANSMISSION = vec3(0.055, 0.23, 0.33);
-const vec2 WET_GLINT_POWER = vec2(48.0, 118.0);
-const vec2 WET_GLINT_REFLECTANCE = vec2(0.08, 0.62);
+const vec2 WET_CORE_DENSITY = vec2(0.34, 0.86);
+const vec3 WET_CORE_TINT = vec3(0.85, 0.94, 0.95);
+const vec3 WET_CORE_TRANSMISSION = vec3(0.06, 0.30, 0.28);
+const vec2 WET_GLINT_POWER = vec2(44.0, 124.0);
+const vec2 WET_GLINT_REFLECTANCE = vec2(0.12, 0.78);
 
 struct SprayDetail {
     float coverage;
@@ -51,17 +51,27 @@ float resolved_foam_grain(vec2 uv, vec2 flow, vec2 size_m, mat2 footprint_m) {
     return gain * (0.63 * (bead.r - FILAMENT_TEXTURE_CENTER.r) + 0.37 * (bead.g - FILAMENT_TEXTURE_CENTER.g));
 }
 
-SprayDetail spray_detail(vec2 uv, vec2 flow, vec2 size_m, float density, float distance_m) {
+SprayDetail spray_detail(vec2 uv, vec2 uv_dx, vec2 uv_dy, vec2 flow, vec2 size_m, float density, float distance_m) {
     SprayDetail detail = SprayDetail(1.0, vec2(0.0), 0.0);
-    if (!use_advected_spray_filaments || distance_m >= FILAMENT_NEAR_RANGE_M.y) return detail;
-    vec2 dx_m = dFdx(uv) * size_m;
-    vec2 dy_m = dFdy(uv) * size_m;
+    if (!use_advected_spray_filaments || density <= MIN_SPRAY_ALPHA) return detail;
+    // Retain wet-water core specular and subsurface response smoothly beyond the filament resolution limit.
+    float mid_wet = smoothstep(WET_CORE_DENSITY.x, WET_CORE_DENSITY.y, density)
+        * (1.0 - smoothstep(32.0, 68.0, distance_m));
+    if (distance_m >= FILAMENT_NEAR_RANGE_M.y) {
+        detail.wet_core = 0.45 * mid_wet;
+        return detail;
+    }
+    vec2 dx_m = uv_dx * size_m;
+    vec2 dy_m = uv_dy * size_m;
     float footprint = max(length(dx_m), length(dy_m));
     float resolved = 1.0 - smoothstep(FILAMENT_PIXEL_WIDTH_M.x, FILAMENT_PIXEL_WIDTH_M.y, footprint);
     float near_weight = 1.0 - smoothstep(FILAMENT_NEAR_RANGE_M.x, FILAMENT_NEAR_RANGE_M.y, distance_m);
     float root_weight = smoothstep(FILAMENT_ROOT_MARGIN_UV.x, FILAMENT_ROOT_MARGIN_UV.y, ATLAS_WATERLINE_V - uv.y);
     float gain = resolved * near_weight * root_weight;
-    if (gain <= 0.0 || density <= MIN_SPRAY_ALPHA) return detail;
+    if (gain <= 0.0) {
+        detail.wet_core = 0.45 * mid_wet;
+        return detail;
+    }
     mat2 gradient = mat2(dx_m * FILAMENT_TILES_PER_M, dy_m * FILAMENT_TILES_PER_M);
     vec4 filament = advected_filaments(uv, flow, size_m * FILAMENT_TILES_PER_M, gradient);
     float fringe = 1.0 - smoothstep(FILAMENT_FRINGE_DENSITY.x, FILAMENT_FRINGE_DENSITY.y, density);
@@ -73,13 +83,13 @@ SprayDetail spray_detail(vec2 uv, vec2 flow, vec2 size_m, float density, float d
     }
     float height = mix(filament.r, max(0.42 * filament.r, filament.g), 0.65 * tear);
     float threshold = mix(FILAMENT_THRESHOLD.x, FILAMENT_THRESHOLD.y, (1.0 - density) * tear);
-    float aa = clamp(1.4 * fwidth(height), FILAMENT_ANTIALIAS.x, FILAMENT_ANTIALIAS.y);
+    float aa = clamp(1.4 * length(vec2(footprint * 2.5, 0.035)), FILAMENT_ANTIALIAS.x, FILAMENT_ANTIALIAS.y);
     float thread = smoothstep(threshold - aa, threshold + aa, height);
     detail.coverage = mix(1.0, mix(FILAMENT_COVERAGE_RANGE.x, FILAMENT_COVERAGE_RANGE.y, thread), gain * tear);
     float grain = resolved_foam_grain(uv, flow, size_m, mat2(dx_m, dy_m));
-    detail.coverage *= 1.0 + 0.78 * grain * gain;
-    detail.wet_core = gain * smoothstep(WET_CORE_DENSITY.x, WET_CORE_DENSITY.y, density);
-    detail.tilt = (filament.ba - 0.5) * (FILAMENT_SLOPE_GAIN * detail.wet_core);
+    detail.coverage *= 1.0 + 0.82 * grain * gain;
+    detail.wet_core = max(0.45 * mid_wet, gain * smoothstep(WET_CORE_DENSITY.x, WET_CORE_DENSITY.y, density));
+    detail.tilt = (filament.ba - 0.5) * (FILAMENT_SLOPE_GAIN * gain * smoothstep(0.18, 0.84, density));
     return detail;
 }
 

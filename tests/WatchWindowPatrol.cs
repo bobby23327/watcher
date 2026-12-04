@@ -162,7 +162,7 @@ public partial class WatchWindowPatrol : WatchStartupTest
         Require(readout.Visible, $"Patrol cannot reach the {stop.Fixture} controls from {Player.GlobalPosition}.");
         string initial = readout.Text;
         await TapBenchKey();
-        Require(readout.Visible && readout.Text != initial, $"B delivered no response at {stop.Fixture}.");
+        Require(readout.Visible && readout.Text != initial, $"F delivered no response at {stop.Fixture}.");
         await CaptureRoute(stop.Fixture);
         GD.Print($"Operated {stop.Fixture} from {Player.GlobalPosition}: {readout.Text}, fixture {fixture.GlobalPosition}.");
     }
@@ -171,7 +171,7 @@ public partial class WatchWindowPatrol : WatchStartupTest
     {
         foreach (bool pressed in new[] { true, false })
         {
-            using var input = new InputEventKey { PhysicalKeycode = Key.B, Keycode = Key.B, Pressed = pressed };
+            using var input = new InputEventKey { PhysicalKeycode = Key.F, Keycode = Key.F, Pressed = pressed };
             Input.ParseInputEvent(input);
             Input.FlushBufferedEvents();
             await ToSignal(this, SignalName.PhysicsFrame);

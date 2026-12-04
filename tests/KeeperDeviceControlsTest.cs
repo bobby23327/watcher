@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 
 public partial class KeeperDeviceControlsTest : WatchStartupTest
 {
-    private const string Use = "patrol_interact", Service = "voyage_beacon";
+    private const string Use = ControlCatalog.Interact, TuneBearing = "voyage_beacon";
     private const string LookRight = "patrol_look_right", LookUp = "patrol_look_up";
     private const float GripTolerance = .012f;
     private SurveyBoat Boat => Game.Voyage.Boat;
@@ -56,8 +56,11 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         const int GripSettleTicks = 35;
         VoyagePatrol.PlaceAtHelmApproach(Game);
         await Ticks(DeckContactTicks);
-        await Tap(Use);
-        Require(Player.Piloting && Player.PresentingBoatTransfer, "E must start the animated transfer from deck to helm.");
+        SendInteractionKey(true);
+        await Ticks(2);
+        SendInteractionKey(false);
+        await Ticks(2);
+        Require(Player.Piloting && Player.PresentingBoatTransfer, "F must start the animated transfer from deck to helm.");
         await FinishBoatTransfer();
         await Ticks(GripSettleTicks);
     }
@@ -65,7 +68,7 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
     private async Task CheckReceiverGrip(Node3D wheel, Node3D lever)
     {
         var receiver = Boat.BearingReceiver;
-        await Tap(Service);
+        await Tap(TuneBearing);
         await Ticks(8);
         CheckAnchor(KeeperHand.Right, receiver.GetNode<Node3D>("Tuner/Travel/Grip"));
         CheckRim(wheel);
@@ -203,9 +206,11 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         _ => throw new ArgumentOutOfRangeException(nameof(bench))
     };
 
-    private async Task Visit(FacilityBench bench)
+    private async Task Visit(FacilityBench bench, float lateralOffset = 0f, float standBack = 0f)
     {
         var feet = bench.GetNode<Marker3D>(StancePath(bench)).GlobalPosition;
+        var towardsBench = (bench.GlobalPosition - feet).Slide(Vector3.Up).Normalized();
+        feet += towardsBench.Cross(Vector3.Up) * lateralOffset - towardsBench * standBack;
         var direction = (bench.GlobalPosition - feet - Vector3.Up * SurveyWalker.EyeHeight).Normalized();
         Player.PlaceVoyager(feet, Mathf.Atan2(-direction.X, -direction.Z), Mathf.Asin(direction.Y), Vector3.Zero);
         await Ticks(12);
@@ -221,7 +226,7 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         foreach (var bench in benches)
         {
             await Visit(bench);
-            SendAction(Service, true);
+            SendAction(Use, true);
             await Ticks(35);
             var left = Player.TryGetDeviceHand(KeeperHand.Left, out _);
             var right = Player.TryGetDeviceHand(KeeperHand.Right, out _);
@@ -231,9 +236,10 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
             if (Player.TryGetDeviceHand(hand, out var contact) && contact.Grip == KeeperGrip.Pinch)
                 await KeeperHandCloseup.Capture(this, Player, hand, $"bench-{bench.Test}");
             Player.CancelInteractions();
-            SendAction(Service, false);
+            SendAction(Use, false);
             await Ticks(4);
         }
+        await CheckStationWrists(benches);
         var diesel = benches.Single(b => b.Test == FacilityBench.Equipment.Diesel);
         await Visit(diesel);
         await CheckDetent(diesel);
@@ -275,9 +281,9 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         var actor = gym.GetNode<PatrolPlayer>("Player");
         actor.SpawnAt(gym.GetNode<Marker3D>("Markers/LadderBottom"));
         await Ticks(12);
-        Input.ActionPress("patrol_climb");
+        SendInteractionKey(true);
         await Ticks(2);
-        Input.ActionRelease("patrol_climb");
+        SendInteractionKey(false);
         await Ticks(30);
         Require(actor.CurrentMovement == PatrolPlayer.Movement.Climbing, "Gym player did not engage the ladder.");
         using var inspection = new InputEventKey { Keycode = Key.Tab, PhysicalKeycode = Key.Tab, Pressed = true };
@@ -322,19 +328,19 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
     private async Task CheckDetent(FacilityBench bench)
     {
         var readout = bench.GetChildren().OfType<Label3D>().Single();
-        SendAction(Service, true);
+        SendAction(Use, true);
         await Ticks(4);
         bool usingLeft = Player.TryGetDeviceHand(KeeperHand.Left, out _);
         await Drag(3);
         Require(readout.Text == bench.Legend, "An attempt below the notch operated the mechanism.");
         Player.CancelInteractions();
-        SendAction(Service, false);
+        SendAction(Use, false);
         await Ticks(6);
         Require(readout.Text == bench.Legend, "Cancelling an incomplete drag fired a tap.");
         await CheckMagnifiedDetent(bench, readout, usingLeft ? KeeperHand.Right : KeeperHand.Left);
         await Ticks(90);
         Require(readout.Text == bench.Legend, "A held grip repeated the oil pressure test.");
-        SendAction(Service, false);
+        SendAction(Use, false);
         await Ticks(5);
         Require(readout.Text == bench.Legend, "Releasing after the detent fired a second test.");
         await Ticks(60);
@@ -351,7 +357,7 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         try
         {
             Require(scope.Magnification == 6f, "The scope must be raised before gripping the control.");
-            SendAction(Service, true);
+            SendAction(Use, true);
             await Ticks(4);
             await Drag(28);
             Require(scope.Magnification == 6f && readout.Text != bench.Legend, "Magnification reduced the drag through the oil-pressure detent.");
@@ -375,6 +381,13 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
     {
         using var ev = new InputEventAction { Action = action, Pressed = pressed };
         Input.ParseInputEvent(ev);
+        Input.FlushBufferedEvents();
+    }
+
+    private static void SendInteractionKey(bool pressed)
+    {
+        using var key = new InputEventKey { PhysicalKeycode = Key.F, Keycode = Key.F, Pressed = pressed };
+        Input.ParseInputEvent(key);
         Input.FlushBufferedEvents();
     }
 

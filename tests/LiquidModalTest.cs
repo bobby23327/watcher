@@ -28,8 +28,58 @@ public partial class LiquidModalTest : AsyncSceneTest
             else await RecordVisuals();
         }
         _showcase.Free();
+        await VerifyProductionPrompt();
         GD.Print("PASS LiquidModalTest: inversion, ten reversals, focus gate, wet tail, dormant and managed allocations");
         Quit();
+    }
+
+    private async Task VerifyProductionPrompt()
+    {
+        var prompt = new LiquidPrompt();
+        Root.AddChild(prompt);
+        try
+        {
+            await prompt.PrepareGlyphs();
+            bool graphics = RenderingServer.GetRenderingDevice() != null;
+            if (graphics) await WarmProductionDraw(prompt);
+            var start = Stopwatch.GetTimestamp();
+            prompt.Present(LiquidPromptKind.ReturnToBerth, new(UiText.Label("UI_RECOVERY"),
+                UiText.Label("UI_RECOVERY_EXPLAIN"), new(UiText.Label("UI_CONFIRM_RETURN"), prompt.Dismiss),
+                new(UiText.Label("UI_CANCEL"), prompt.Dismiss)));
+            double dispatch = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            var wavefront = prompt.GetNode<LiquidModalController>("Wavefront");
+            wavefront.SetProcess(false);
+            wavefront._Process(LiquidRevealState.InteractionSeconds);
+            Require(!prompt.IsInteractive, "Production choices accepted input before their text was fully revealed.");
+            wavefront._Process(LiquidRevealState.OpeningSeconds);
+            await ToSignal(this, SignalName.ProcessFrame);
+            VerifyProductionLayout(prompt, wavefront.Panel);
+            if (!graphics) return;
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            GD.Print($"Liquid prompt prepared text dispatch {dispatch:F3} ms.");
+            SaveFrame("11-production-open");
+        }
+        finally { prompt.Free(); }
+    }
+
+    private async Task WarmProductionDraw(LiquidPrompt prompt)
+    {
+        prompt.PreparePipelines();
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        prompt.FinishPipelinePreparation();
+    }
+
+    private static void VerifyProductionLayout(LiquidPrompt prompt, Control panel)
+    {
+        var confirm = prompt.ButtonFor(LiquidPromptSlot.Confirm);
+        var cancel = prompt.ButtonFor(LiquidPromptSlot.Cancel);
+        Require(prompt.IsInteractive && confirm.HasFocus() && !cancel.Disabled, "Settled production choices did not activate.");
+        var bounds = panel.GetGlobalRect();
+        const float actionBand = 0.68f;
+        float actionTop = bounds.Position.Y + bounds.Size.Y * actionBand;
+        Require(bounds.Encloses(confirm.GetGlobalRect()) && bounds.Encloses(cancel.GetGlobalRect()) &&
+            confirm.GetGlobalRect().GetCenter().Y >= actionTop && cancel.GetGlobalRect().GetCenter().Y >= actionTop,
+            "Production choices must appear in the action area beneath the message.");
     }
 
     private static void VerifyCurves()

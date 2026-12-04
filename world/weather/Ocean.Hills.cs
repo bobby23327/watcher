@@ -143,7 +143,7 @@ public partial class Ocean
             _hillRuntimeEnabled = false;
             _hillPublishedActive = false;
             _hillBound = Vector2.Zero;
-            SetHillCullingBounds(_hillBound);
+            RefreshCombinedCullingBounds();
             foreach (var material in _hillMaterials)
                 if (IsInstanceValid(material))
                 {

@@ -26,6 +26,7 @@ public partial class LiquidModalController : Control
     private static readonly StringName Rule = "u_rule_y";
     private static readonly StringName Integrity = "signal_integrity";
     private static readonly StringName SignalPhase = "u_signal_phase";
+    private static readonly StringName Opacity = "u_ink_opacity";
 
     [Export] public Control Panel { get; set; }
     [Export] public CanvasItem[] TextLayers { get; set; } = Array.Empty<CanvasItem>();
@@ -46,11 +47,22 @@ public partial class LiquidModalController : Control
     private LiquidRevealState _state;
     private ShaderMaterial _ink, _brass, _text;
     private ColorRect _inkQuad, _brassQuad;
+    private NodePath[,] _choicePaths;
     private Control _priorFocus;
     private Transform2D _panelTransform;
     private Vector2 _panelSize, _screenScale, _windPhase, _windBearing;
     private float _motion, _visualFlow, _signalPhase;
+    private float _opacity = 1f;
     private bool _interactive;
+    internal LiquidModalChoice PreferredChoice { get; set; }
+    internal LiquidModalInteraction Interaction { get; set; }
+    internal bool IsInteractive => _interactive;
+
+    internal void SetInkOpacity(float opacity)
+    {
+        _opacity = opacity;
+        _ink?.SetShaderParameter(Opacity, opacity);
+    }
 
     public override void _Ready()
     {
@@ -82,6 +94,7 @@ public partial class LiquidModalController : Control
         _brass = CreateMaterial("ui_etched_brass");
         _text = CreateMaterial("ui_ink_msdf_text");
         _ink.SetShaderParameter(Atlas, atlas);
+        _ink.SetShaderParameter(Opacity, _opacity);
         _text.SetShaderParameter(Atlas, atlas);
         _inkQuad = AddSurface(_ink, 0);
         _brassQuad = AddSurface(_brass, 1);
@@ -106,20 +119,14 @@ public partial class LiquidModalController : Control
 
     private void BindChoices()
     {
-        foreach (var choice in Choices)
+        _choicePaths = new NodePath[Choices.Length, Choices.Length];
+        for (int from = 0; from < Choices.Length; from++)
         {
-            choice.Material = _text;
-            choice.Disabled = true;
-            choice.FocusMode = FocusModeEnum.None;
+            Choices[from].Material = _text;
+            for (int to = 0; to < Choices.Length; to++)
+                _choicePaths[from, to] = Choices[from].GetPathTo(Choices[to]);
         }
-        for (int i = 0; i < Choices.Length; i++)
-        {
-            var choice = Choices[i];
-            var next = choice.GetPathTo(Choices[(i + 1) % Choices.Length]);
-            var previous = choice.GetPathTo(Choices[(i + Choices.Length - 1) % Choices.Length]);
-            choice.FocusNext = choice.FocusNeighborRight = next;
-            choice.FocusPrevious = choice.FocusNeighborLeft = previous;
-        }
+        RefreshChoices();
     }
 
     public void Open() => Open(OriginUv);
@@ -141,6 +148,7 @@ public partial class LiquidModalController : Control
             _motion = ReduceMotion ? 0f : 1f;
             _panelSize = Vector2.Zero;
         }
+        if (_state.Phase is LiquidRevealPhase.Dormant or LiquidRevealPhase.Closing) CaptureFocus();
         _state.Open();
         SyncGeometry();
         SyncFrame();
@@ -152,6 +160,30 @@ public partial class LiquidModalController : Control
     {
         _state.Close();
         if (_interactive) SetInteraction(false);
+        RestoreFocus();
+    }
+
+    internal void OpenStill(Vector2 originUv)
+    {
+        Open(originUv);
+        Tick(LiquidRevealState.OpeningSeconds);
+        foreach (var choice in Choices) choice.SetStillFeedback(true);
+        SetProcess(false);
+    }
+
+    internal void Reset()
+    {
+        _state = default;
+        if (_interactive) SetInteraction(false);
+        RestoreFocus();
+        Sleep();
+    }
+
+    internal void RefreshLayout()
+    {
+        if (!Visible) return;
+        SyncGeometry();
+        SyncFrame();
     }
 
     public void Toggle()
@@ -177,7 +209,9 @@ public partial class LiquidModalController : Control
             Sleep();
             return;
         }
-        if (_interactive != _state.IsInteractive) SetInteraction(_state.IsInteractive);
+        bool interactive = Interaction == LiquidModalInteraction.RevealedPanel
+            ? _state.Phase == LiquidRevealPhase.Open : _state.IsInteractive;
+        if (_interactive != interactive) SetInteraction(interactive);
         AdvanceEnvironment(seconds, priorFlow);
         SyncGeometry();
         SyncFrame();
@@ -265,26 +299,86 @@ public partial class LiquidModalController : Control
     private void SetInteraction(bool enabled)
     {
         _interactive = enabled;
-        if (enabled) _priorFocus = GetViewport().GuiGetFocusOwner();
+        RefreshChoices();
+        Panel.MouseFilter = enabled ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
+    }
+
+    internal void RefreshChoices()
+    {
+        if (_interactive) BindFocusLoop();
         foreach (var choice in Choices)
         {
+            bool enabled = _interactive && choice.CanSelect;
             if (!enabled && choice.HasFocus()) choice.ReleaseFocus();
             choice.Disabled = !enabled;
             choice.FocusMode = enabled ? FocusModeEnum.All : FocusModeEnum.None;
         }
-        Panel.MouseFilter = enabled ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
-        if (enabled && Choices.Length > 0) Choices[0].GrabFocus();
-        if (!enabled && IsInstanceValid(_priorFocus) && !IsAncestorOf(_priorFocus) && _priorFocus.IsVisibleInTree()) _priorFocus.GrabFocus();
-        if (!enabled) _priorFocus = null;
+        var focus = GetViewport().GuiGetFocusOwner();
+        if (_interactive && (focus == null || !IsAncestorOf(focus))) FocusFirstChoice();
+    }
+
+    private void FocusFirstChoice()
+    {
+        if (PreferredChoice?.CanSelect == true)
+        {
+            PreferredChoice.GrabFocus();
+            return;
+        }
+        foreach (var choice in Choices)
+        {
+            if (!choice.CanSelect) continue;
+            choice.GrabFocus();
+            return;
+        }
+    }
+
+    private void BindFocusLoop()
+    {
+        int first = -1, previous = -1;
+        for (int index = 0; index < Choices.Length; index++)
+        {
+            if (!Choices[index].CanSelect) continue;
+            if (first < 0) first = index;
+            if (previous >= 0) LinkFocus(previous, index);
+            previous = index;
+        }
+        if (previous >= 0) LinkFocus(previous, first);
+    }
+
+    private void LinkFocus(int from, int to)
+    {
+        var previous = Choices[from];
+        var next = Choices[to];
+        previous.FocusNext = previous.FocusNeighborRight = previous.FocusNeighborBottom = _choicePaths[from, to];
+        next.FocusPrevious = next.FocusNeighborLeft = next.FocusNeighborTop = _choicePaths[to, from];
+    }
+
+    private void CaptureFocus()
+    {
+        _priorFocus = GetViewport().GuiGetFocusOwner();
+        _priorFocus?.ReleaseFocus();
+    }
+
+    private void RestoreFocus()
+    {
+        var prior = _priorFocus;
+        _priorFocus = null;
+        if (IsInstanceValid(prior) && prior.IsVisibleInTree()) prior.GrabFocus();
     }
 
     private void Sleep()
     {
         Panel.MouseFilter = MouseFilterEnum.Ignore;
-        foreach (var choice in Choices) choice.ResetFeedback();
+        foreach (var choice in Choices)
+        {
+            choice.SetStillFeedback(false);
+            choice.ResetFeedback();
+        }
         _windPhase = Vector2.Zero;
         _visualFlow = _signalPhase = 0f;
         Hide();
         SetProcess(false);
     }
 }
+
+internal enum LiquidModalInteraction { Wavefront, RevealedPanel }

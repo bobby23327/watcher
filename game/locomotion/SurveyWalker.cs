@@ -41,6 +41,7 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
     private readonly WaterMovement _water = new();
     private readonly Gait _gait = new();
     private Func<Vector2, float> _surfaceHeight;
+    private Func<Vector3, Vector3> _waterCurrent;
     private float _jumpBuffer = 0.0f;
     private float _groundGrace = 0.0f;
     private bool _placed = false;
@@ -52,6 +53,8 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
         ArgumentNullException.ThrowIfNull(sampleHeight);
         _surfaceHeight = sampleHeight;
     }
+
+    internal void ConfigureWaterCurrent(Func<Vector3, Vector3> sampleCurrent) => _waterCurrent = sampleCurrent;
 
     public bool BearsWeight { get; private set; }
     private IFloorLoadReceiver _support;
@@ -95,6 +98,7 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
     {
         ChangeSupport(null);
         _surfaceHeight = null;
+        _waterCurrent = null;
     }
 
     public virtual void PlaceEye(Vector3 eye)
@@ -133,7 +137,11 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
         if (!float.IsFinite(delta) || delta <= 0) throw new ArgumentOutOfRangeException(nameof(delta));
         var horizontal = new Vector3(input.Horizontal.X, 0, input.Horizontal.Y);
         bool grounded = HasCurrentFloor;
-        _water.Observe(SampleDepth(), input, grounded);
+        float depth = SampleDepth();
+        Vector3 current = depth > 0f && _waterCurrent != null ? _waterCurrent(GlobalPosition) : Vector3.Zero;
+        LocomotionInput observedInput = current.Y < -0.35f && depth > WaterlineAtChest
+            ? new LocomotionInput(input.Horizontal, input.Fast, input.Jump, -1f) : input;
+        _water.Observe(depth, observedInput, grounded);
         if (CurrentMedium == Medium.Land)
         {
             Walk(horizontal, input.Fast, input.Jump, grounded, delta);
@@ -142,7 +150,7 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
         {
             _groundGrace = 0.0f;
             _jumpBuffer = 0.0f;
-            Swim(horizontal, input.Fast, input.Lift, WaterDepth, grounded, delta);
+            Swim(horizontal, input.Fast, input.Lift, WaterDepth, grounded, current, delta);
         }
         _placed = false;
         AdvanceGait(!horizontal.IsZeroApprox(), input.Fast, delta);
@@ -215,17 +223,17 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
 
     protected void ObserveClimbWater() => _water.Observe(SampleDepth(), LocomotionInput.Neutral, hasFloor: false);
 
-    private void Swim(Vector3 direction, bool fast, float verticalInput, float depth, bool grounded, float delta)
+    private void Swim(Vector3 direction, bool fast, float verticalInput, float depth, bool grounded, Vector3 current, float delta)
     {
         var speed = fast ? FastSwimSpeed : SwimSpeed;
-        var target = direction * speed;
+        var target = direction * speed + new Vector3(current.X, 0f, current.Z);
         if (CurrentMedium == Medium.Diving)
         {
-            target.Y = verticalInput * DiveSpeed * (speed / SwimSpeed);
+            target.Y = verticalInput * DiveSpeed * (speed / SwimSpeed) + current.Y;
         }
         else
         {
-            target.Y = Mathf.Clamp((depth - WaterlineAtChest) * FloatResponse, -MaxFloatSpeed, MaxFloatSpeed);
+            target.Y = Mathf.Clamp((depth - WaterlineAtChest) * FloatResponse, -MaxFloatSpeed, MaxFloatSpeed) + current.Y;
         }
         Velocity = Velocity.Lerp(target, 1.0f - Mathf.Exp(-WaterDragPerSecond * delta));
         MoveWithContacts(grounded, animateLanding: false);

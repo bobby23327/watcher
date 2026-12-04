@@ -84,6 +84,8 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
     private bool _ripplesBound;
     private Vector2 _whitecapHeading, _foamDriftHeading;
     public float WaveRmsMeters => _oceanFft.RmsMeters.Length();
+    internal float SquallWeight => _weatherBlend.X;
+    internal float AnomalyWeight => _weatherBlend.Y;
     internal CoastalBathymetry TerrainSurvey => _localWaves.Bed;
     internal Texture2D ImpactEvents => _surf.Events;
     internal CoastalImpactCell[] ImpactCells => _surf.Cells;
@@ -155,6 +157,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         _fftSurface?.Dispose();
         _fftSurface = null;
         ClearVoyageObstacleWater();
+        ClearWhirlpools();
         ReleaseHills();
         _offshoreFoam?.ResetHistory();
         _shoreQueryVersion++;
@@ -558,6 +561,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         _spindrift.SetInstanceShaderParameter(SurfaceUniform.SpraySky, skyFill);
         _water.SetShaderParameter(SurfaceUniform.DirectionToSun, sunDirection);
         _water.SetShaderParameter(SurfaceUniform.SunIrradiance, irradiance);
+        RecordWhirlpoolLight(skyFill, sunDirection, new(irradiance.X, irradiance.Y, irradiance.Z));
     }
 
     private static Vector3 MistLightDirection(DirectionalLight3D sun, Vector3 sunDirection, DirectionalLight3D moon)
@@ -667,7 +671,8 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         if (point.Isolated) return Vector2.Zero;
         var orbital = SimulationOrbitalVelocity(point.Source) * Mathf.Lerp(1, CalmClockRate, _weatherBlend.Y);
         var current = _current.VelocityAt(new CoastXZ(new(point.Local.X, point.Local.Y)), new(_foamDriftHeading.X, _foamDriftHeading.Y), WaveClock, _weatherBlend.X);
-        var velocity = orbital + new Vector2(current.X, current.Y) * (1 - _weatherBlend.Y);
+        var whirlpool = WhirlpoolCoastVelocity(point.Local);
+        var velocity = orbital + (new Vector2(current.X, current.Y) + whirlpool) * (1 - _weatherBlend.Y);
         return velocity * point.Attenuation;
     }
 

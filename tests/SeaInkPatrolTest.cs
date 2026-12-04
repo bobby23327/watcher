@@ -45,9 +45,23 @@ public partial class SeaInkPatrolTest : WatchStartupTest
         await WaitFor(() => Menu.Visible, "The storm pause frame did not latch.");
         Require(Root.Disable3D, "The root 3D draw was left active behind the storm pause.");
         await Capture("sea-ink-storm-night");
+        await CheckStormRecoveryPrompt();
         Press(Key.Escape);
         Require(!Paused && !Root.Disable3D, "Leaving the storm pause did not restore the patrol.");
         GD.Print("Sea Ink F5 night squall kept the rain optics through capture and resumed the patrol.");
+    }
+
+    private async Task CheckStormRecoveryPrompt()
+    {
+        var recover = Game.GetNode<Button>("%RecoverVoyage");
+        recover.EmitSignal(BaseButton.SignalName.Pressed);
+        var prompt = LiquidPromptTestInput.Find(Game);
+        await LiquidPromptTestInput.WaitForReveal(prompt, LiquidPromptKind.ReturnToBerth);
+        Require(Paused && Root.Disable3D && Menu.Visible, "The recovery prompt disturbed the captured storm backdrop.");
+        await Capture("liquid-prompt-storm-night");
+        Press(Key.Escape);
+        Require(prompt.Kind == null && Menu.Visible && recover.HasFocus(),
+            "Closing storm recovery did not return to the paused menu.");
     }
 
     private void CheckIdlePresentation()

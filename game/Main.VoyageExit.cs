@@ -4,29 +4,16 @@ using SaveOutcome = VoyageRuntime.SaveOutcome;
 public partial class Main
 {
     private const double ExitSettlementSeconds = 8d;
-    private static readonly Vector2I ExitDialogMinimumSize = new(560, 165);
-    private ConfirmationDialog _exitDialog;
     private Label _saveCardPack;
     private bool _previousAutoAcceptQuit;
     private double _exitSettlementRemaining;
-    private bool VoyageExitOpen => _exitDialog?.Visible == true;
+    private bool VoyageExitOpen => _presentation?.Prompts.Kind == LiquidPromptKind.VoyageExit;
     private bool WaitingForExitSettlement => _exitSettlementRemaining > 0d;
 
     private void BindVoyageExitMenu(Button save)
     {
         _saveCardPack = GetNode<Label>("%SaveCardPack");
-        _exitDialog = GetNode<ConfirmationDialog>("%VoyageExitBlocked");
-        _exitDialog.Theme = _presentation.InkTheme;
-        _exitDialog.Title = UiText.Label("UI_SAVE_AND_EXIT");
-        _exitDialog.OkButtonText = UiText.Label("UI_RETRY_VOYAGE_SAVE");
-        _exitDialog.CancelButtonText = UiText.Label("UI_CANCEL");
-        _exitDialog.Confirmed += RetryVoyageExit;
-        _exitDialog.Canceled += CancelVoyageExit;
-        _exitDialog.WindowInput += OnVoyageExitInput;
-        var discard = _exitDialog.AddButton(UiText.Label("UI_EXIT_WITHOUT_SAVING"));
-        discard.Name = "ExitWithoutSaving";
-        discard.Pressed += ExitWithoutSaving;
-        save.Pressed += RequestVoyageExit;
+        save.Pressed += () => RequestVoyageExit(save);
     }
 
     private void BindVoyageExitWindow()
@@ -50,17 +37,19 @@ public partial class Main
         _saveCardPack.Show();
     }
 
-    private void RequestVoyageExit()
+    private void RequestVoyageExit() => RequestVoyageExit(null);
+
+    private void RequestVoyageExit(Button opener)
     {
         if (Player.Vitals.IsDown || _session == Session.KeeperDefeat)
         {
             GetTree().Quit();
             return;
         }
-        if (!VoyageExitOpen) AttemptVoyageExit();
+        if (!VoyageExitOpen) AttemptVoyageExit(opener);
     }
 
-    private void AttemptVoyageExit()
+    private void AttemptVoyageExit(Button opener = null)
     {
         var outcome = _voyage.SaveForExit();
         if (outcome == SaveOutcome.Saved)
@@ -68,18 +57,27 @@ public partial class Main
             GetTree().Quit();
             return;
         }
-        ShowExitBlocked(outcome);
+        ShowExitBlocked(outcome, opener);
     }
 
-    private void ShowExitBlocked(SaveOutcome outcome)
+    private void ShowExitBlocked(SaveOutcome outcome, Button opener = null)
     {
         _exitSettlementRemaining = 0d;
-        _exitDialog.GetOkButton().Disabled = false;
-        _exitDialog.DialogText = VoyageRuntime.SaveNotice(outcome);
-        if (!VoyageExitOpen)
+        var prompt = _presentation.Prompts;
+        var message = VoyageRuntime.SaveNotice(outcome);
+        if (VoyageExitOpen)
         {
-            if (_confirmRecovery.Visible) _confirmRecovery.Hide();
-            _exitDialog.PopupCentered(ExitDialogMinimumSize);
+            prompt.SetMessage(message);
+            prompt.SetConfirmAvailable(true);
+        }
+        else
+        {
+            _settings.DismissSettingsPrompt();
+            prompt.Dismiss();
+            prompt.Present(LiquidPromptKind.VoyageExit, new(UiText.Label("UI_SAVE_AND_EXIT"), message,
+                new(UiText.Label("UI_RETRY_VOYAGE_SAVE"), RetryVoyageExit, KeepOpen: true),
+                new(UiText.Label("UI_CANCEL"), CancelVoyageExit),
+                new(UiText.Label("UI_EXIT_WITHOUT_SAVING"), ExitWithoutSaving)), opener);
         }
         RefreshVoyageExitState();
     }
@@ -94,8 +92,8 @@ public partial class Main
         }
         _voyage.RetrySavePlacement();
         _exitSettlementRemaining = ExitSettlementSeconds;
-        _exitDialog.GetOkButton().Disabled = true;
-        _exitDialog.DialogText = UiText.Label("UI_VOYAGE_SAVE_WAITING");
+        _presentation.Prompts.SetConfirmAvailable(false);
+        _presentation.Prompts.SetMessage(UiText.Label("UI_VOYAGE_SAVE_WAITING"));
         RefreshVoyageExitState();
     }
 
@@ -114,22 +112,12 @@ public partial class Main
 
     private void CancelVoyageExit()
     {
-        _exitDialog.Hide();
         _exitSettlementRemaining = 0d;
         RefreshVoyageExitState();
         if (_session == Session.PauseMenu) GetNode<Button>("%SaveAndExit").GrabFocus();
     }
 
     private void ExitWithoutSaving() => GetTree().Quit();
-
-    private void OnVoyageExitInput(InputEvent input)
-    {
-        Player.ReceiveInteractionInput(input, acceptsInput: false);
-        if (input is not InputEventJoypadButton { Pressed: true } button ||
-            !(button.ButtonIndex == JoyButton.Start || input.IsActionPressed("ui_cancel"))) return;
-        _exitDialog.SetInputAsHandled();
-        CancelVoyageExit();
-    }
 
     private void RefreshVoyageExitState()
     {

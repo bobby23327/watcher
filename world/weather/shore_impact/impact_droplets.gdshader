@@ -48,7 +48,7 @@ void fragment() {
     vec2 facet = vec2(sin(TAU * COLOR.r), cos(TAU * COLOR.r)) * 0.27;
     vec2 tilt = 0.67 * q.x * across - 0.29 * q.y * streak_axis + facet;
     NORMAL = normalize(vec3(tilt, 0.8));
-    ALBEDO = mix(vec3(0.55, 0.71, 0.72), vec3(0.84, 0.91, 0.92), COLOR.b);
-    ROUGHNESS = mix(0.10, 0.24, COLOR.b);
-    SPECULAR = 0.92;
+    ALBEDO = mix(vec3(0.42, 0.66, 0.68), vec3(0.88, 0.94, 0.96), COLOR.b);
+    ROUGHNESS = mix(0.07, 0.22, COLOR.b);
+    SPECULAR = 0.98;
 }

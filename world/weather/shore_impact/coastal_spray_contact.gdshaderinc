@@ -1,3 +1,6 @@
+#ifndef FFT_RESOLVED_SURFACE
+#define FFT_RESOLVED_SURFACE
+#endif
 #include "res://world/weather/mesh_fft_sampling.gdshaderinc"
 #include "res://world/weather/shore_backwash.gdshaderinc"
 #include "res://world/weather/shore_impact/rock_waterline.gdshaderinc"
@@ -12,6 +15,13 @@ const float ROCK_SECTION_BLEND = 0.85;
 
 float spray_water_height(vec2 p) {
     float incident_y = coastal_mesh_incident_height(p, impact_clock, orbital_steepness, u_TideLevel, offshore_rise_m);
+    return shore_backwash_height(p, incident_y);
+}
+
+// Single-iteration FFT + backwash height for soft per-fragment waterline feathering on thin spray sheets.
+float spray_water_height_fast(vec2 p) {
+    vec3 orbit = mesh_fft_displacement(p, orbital_steepness);
+    float incident_y = u_TideLevel + offshore_rise_m * coastal_bed_sample(p).b + orbit.y + particle_wave_surface(p, impact_clock).x;
     return shore_backwash_height(p, incident_y);
 }
 

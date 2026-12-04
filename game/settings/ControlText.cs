@@ -18,7 +18,7 @@ internal static class ControlText
         ControlCommand.Rise => Local("跳跃 / 上浮", "Jump / swim up"),
         ControlCommand.Dive => Local("下潜", "Dive"),
         ControlCommand.Interact => Local("交互", "Interact"),
-        ControlCommand.Equipment => Local("工位操作 / 切换测向", "Workstation / bearing"),
+        ControlCommand.Equipment => Local("切换测向 / 手柄工位操作", "Switch bearing / workbench on gamepad"),
         ControlCommand.Inspect => Local("查看随身装备 / 驾驶台", "Inspect gear / helm panel"),
         ControlCommand.SwapHands => Local("左右手互换", "Swap hands"),
         ControlCommand.StowLeft => Local("收取左手装备", "Stow / draw left"),

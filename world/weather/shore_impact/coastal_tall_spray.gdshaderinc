@@ -40,10 +40,12 @@ vec3 tall_jet_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age) {
     float tip = clamp(height / TALL_WATERLINE_V, 0.0, 1.0);
     float apex = mix(0.40, 0.49, seed) + 0.07 * tip * (uv.x - 0.5);
     float arc = tall_jet_arc(life, apex);
-    float spread = mix(0.48, 1.02, smoothstep(0.0, 0.78, life));
+    float spread = mix(0.52, 1.04, smoothstep(0.0, 0.78, life));
     float pivot = 0.31 * size.y * tall_jet_arc(life, mix(0.40, 0.49, seed));
-    vec3 sheet = frame[0] * (uv.x - 0.5) * size.x * spread + WORLD_UP * pivot;
+    vec3 right = conformal_sheet_right(frame, outward, uv, TALL_WATERLINE_V, 0.62);
+    float dome = 0.22 * min(size.x, size.y) * sheet_dome_arch(uv, TALL_WATERLINE_V);
+    vec3 sheet = right * ((uv.x - 0.5) * size.x * spread) + WORLD_UP * pivot + frame[2] * dome;
     sheet += frame[1] * ((height * size.y * arc - pivot) * projected_sheet_height(frame));
     float slip = tip * tip * smoothstep(0.08, 0.86, life);
-    return sheet + slip * (outward * (0.10 * size.y) + seaward_wind(wind, outward) * (0.050 * age * age));
+    return sheet + slip * (outward * (0.14 * size.y) + seaward_wind(wind, outward) * (0.050 * age * age));
 }

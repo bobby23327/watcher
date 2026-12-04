@@ -5,6 +5,7 @@ internal sealed class KeeperArmTrack
     private readonly KeeperHand _hand;
     private readonly float _side;
     private readonly KeeperHandSurroundings _surroundings;
+    private readonly KeeperArmModifier _modifier;
     private KeeperPalmSpring _spring;
     private Transform3D _presented;
     private float _lock, _obstruction, _shield;
@@ -15,11 +16,12 @@ internal sealed class KeeperArmTrack
     internal Vector3 PivotAcceleration { get; private set; }
     internal KeeperHandPoseSource Source { get; private set; }
 
-    internal KeeperArmTrack(KeeperBody body, PatrolPlayer player, KeeperHand hand, Transform3D rest)
+    internal KeeperArmTrack(KeeperBody body, PatrolPlayer player, KeeperHand hand, KeeperArmModifier modifier)
     {
         _hand = hand;
         _side = hand == KeeperHand.Left ? -1 : 1;
-        _reach = rest.Origin;
+        _modifier = modifier;
+        _reach = modifier.RestPalm(hand).Origin;
         _surroundings = new(body, player, hand);
     }
 
@@ -97,8 +99,9 @@ internal sealed class KeeperArmTrack
     private KeeperPalmPose Intent(KeeperHandMotion motion, HandheldItem held, KeeperArmPerformance performance,
         Transform3D toRig, KeeperHandContact? contact, bool support)
     {
-        if (contact is { } c) return new(toRig * c.WorldPalm, c.Grip, c.Radius, c.Press,
+        if (contact is { } c) return new(_modifier.PresentContact(_hand, toRig * c.WorldPalm, c.Grip, c.Pose), c.Grip, c.Radius, c.Press,
             support ? KeeperHandPoseSource.Support : KeeperHandPoseSource.Device);
+        _modifier.EndBenchGrip(_hand);
         var land = LandIntent(motion, held, performance, toRig);
         float water = Mathf.SmoothStep(0, 1, motion.Swim.Water);
         if (water <= 0) return land;

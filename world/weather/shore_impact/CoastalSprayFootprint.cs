@@ -21,7 +21,7 @@ internal readonly record struct CoastalSprayFootprint(float Radius, float Drop, 
         CoastalSprayPart.Ring => new(3, 0.1f, 0.4f, 0),
         CoastalSprayPart.Mist => new(8 + 1.7f * envelope.Wind, 7, 8, 60),
         CoastalSprayPart.Drops => new(6 + 0.82f * envelope.Wind, 13, 7, 30),
-        CoastalSprayPart.Curtain => new(43 + 1.6f * envelope.Wind, 170, 43 + 1.6f * envelope.Wind, 0, 0.86f),
+        CoastalSprayPart.Curtain => new(43 + 1.6f * envelope.Wind, 24, 43 + 1.6f * envelope.Wind, 0, 0.86f),
         CoastalSprayPart.Veil => new(65, 7, 9, 0, 0.36f),
         _ => throw new System.ArgumentOutOfRangeException(nameof(part))
     };

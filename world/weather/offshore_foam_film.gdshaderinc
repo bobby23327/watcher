@@ -3,7 +3,10 @@
 uniform sampler2D offshore_foam_density : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float offshore_foam_reference_mix : hint_range(0.0, 1.0) = 1.0;
 
-const float OFFSHORE_FILM_GAIN = 0.42;
+const float OFFSHORE_FILM_GAIN = 0.36;
+const vec2 OFFSHORE_FAIR_WAVE_GATE = vec2(0.36, 0.78);
+const vec2 OFFSHORE_SQUALL_WAVE_GATE = vec2(0.24, 0.62);
+const vec2 OFFSHORE_FILM_ACTIVE_RANGE = vec2(0.10, 0.32);
 const vec2 OFFSHORE_FILM_EDGE_UV = vec2(0.43, 0.50);
 const vec2 OFFSHORE_FILM_FILTER_M = vec2(0.08, 0.40);
 const float OFFSHORE_FILM_MEAN_WALL = 0.469;
@@ -69,7 +72,10 @@ vec2 offshore_film_state(vec2 p, vec2 parcel, float column_m) {
 	float edge = max(abs(centered.x), abs(centered.y));
 	if (edge >= OFFSHORE_FILM_EDGE_UV.y) return vec2(0.0);
 	vec3 state = offshore_history_layers(p, parcel, centered + 0.5);
-	float wave = state.x * smoothstep(OFFSHORE_WHITECAP_DEPTH_M.x, OFFSHORE_WHITECAP_DEPTH_M.y, column_m);
+	// Suppress faint decaying offshore wisps before they smear into blurry grey patches, keeping hull contact crisp.
+	vec2 wave_gate = mix(OFFSHORE_FAIR_WAVE_GATE, OFFSHORE_SQUALL_WAVE_GATE, squall);
+	float wave = smoothstep(wave_gate.x, wave_gate.y, state.x)
+			* smoothstep(OFFSHORE_WHITECAP_DEPTH_M.x, OFFSHORE_WHITECAP_DEPTH_M.y, column_m);
 	float contact = state.z * smoothstep(0.04, 0.30, column_m);
 	float film = max(OFFSHORE_FILM_GAIN * wave, 0.65 * contact);
 	float fresh = smoothstep(0.10, 0.75, max(state.y, contact));
@@ -84,5 +90,13 @@ float offshore_surface_film(vec2 p, vec2 parcel, mat2 parcel_grad, float pixel_m
 	if (density <= MIN_VISIBLE_FOAM_FILM) return 0.0;
 	float fresh = (film.x * film.y + crest) / (film.x + crest);
 	float wall = offshore_foam_pattern(parcel, parcel_grad, pixel_m, fresh);
-	return density * wall * whitecap_strength * (1.0 - anomaly);
+	float active = smoothstep(OFFSHORE_FILM_ACTIVE_RANGE.x, OFFSHORE_FILM_ACTIVE_RANGE.y, density);
+	float threshold = mix(0.84, 0.24, smoothstep(OFFSHORE_FILM_ACTIVE_RANGE.x, 0.65, density));
+	float far_mean = smoothstep(OFFSHORE_FILM_FILTER_M.x, OFFSHORE_FILM_FILTER_M.y, pixel_m);
+	float width = mix(0.085, 0.26, far_mean);
+	float lace = smoothstep(threshold - width, threshold + width, wall);
+	float resolved_cover = active * lace * mix(0.46, 0.94, smoothstep(0.16, 0.72, density));
+	float far_cover = active * active * density * wall;
+	float cover = mix(resolved_cover, far_cover, far_mean);
+	return cover * whitecap_strength * (1.0 - anomaly);
 }

@@ -46,32 +46,42 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
+        bool modalOnly = OS.GetCmdlineUserArgs() is ["--modal-priority-only"];
         try
         {
-            CheckInstalledManifestLifetime();
-            _deferredCaveView = ReadDeferredCaveLocation();
+            if (!modalOnly)
+            {
+                CheckInstalledManifestLifetime();
+                _deferredCaveView = ReadDeferredCaveLocation();
+            }
             _patrolScene = GD.Load<PackedScene>(PlayerPatrol.GameScene)
                 ?? throw new InvalidOperationException($"Cannot load {PlayerPatrol.GameScene}.");
             OpenPatrol();
             await CheckPerformanceOverlay();
             await CheckModalPriority();
-            await CheckWalkingInput();
-            CheckRenderShortcuts();
-            await CheckDiagnosticsLifecycle();
-            await CheckFlightAndFocus();
-            await CheckCameraShortcuts();
-            await CheckFlightStreaming();
-            await CheckProceduralTerrainTeleport();
-            await CheckIslandTeleport();
-            await CheckLocationMarker();
-            await CheckHelmInput();
-            await CheckCameraRebase();
-            await CheckManualSaveAndReload();
-            CheckExitSave();
-            GD.Print("Runtime debug console passed input, camera, environment, logs, and voyage persistence.");
+            GD.Print("Recovery and settings prompts kept priority over runtime debug controls.");
+            if (!modalOnly) await CheckPatrolTools();
             Quit();
         }
         finally { Cleanup(); }
+    }
+
+    private async Task CheckPatrolTools()
+    {
+        await CheckWalkingInput();
+        CheckRenderShortcuts();
+        await CheckDiagnosticsLifecycle();
+        await CheckFlightAndFocus();
+        await CheckCameraShortcuts();
+        await CheckFlightStreaming();
+        await CheckProceduralTerrainTeleport();
+        await CheckIslandTeleport();
+        await CheckLocationMarker();
+        await CheckHelmInput();
+        await CheckCameraRebase();
+        await CheckManualSaveAndReload();
+        CheckExitSave();
+        GD.Print("Runtime debug console passed input, camera, environment, logs, and voyage persistence.");
     }
 
     private static void CheckInstalledManifestLifetime()
@@ -152,16 +162,18 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
 
     private async Task CheckRecoveryModal()
     {
-        Click(_game.GetNode<Button>("%RecoverVoyage"));
-        var recovery = _game.GetNode<ConfirmationDialog>("%ConfirmRecovery");
-        Require(recovery.Visible, "The safe berth confirmation did not open.");
+        var button = _game.GetNode<Button>("%RecoverVoyage");
+        Click(button);
+        var recovery = LiquidPromptTestInput.Find(_game);
+        await LiquidPromptTestInput.WaitForReveal(recovery, LiquidPromptKind.ReturnToBerth);
         Press(Key.F2);
         Press(Key.Quoteleft);
         Press(Key.F6);
-        Require(recovery.Visible && _game.DebugConsole == null && !PerformanceOverlay.Visible,
+        Require(recovery.Kind == LiquidPromptKind.ReturnToBerth && _game.DebugConsole == null && !PerformanceOverlay.Visible,
             "Debug tools appeared over the recovery confirmation.");
-        recovery.Hide();
-        await ToSignal(this, SignalName.ProcessFrame);
+        Press(Key.Escape);
+        Require(recovery.Kind == null && MenuVisible() && button.HasFocus() && !_game.Voyage.IsPlacing,
+            "Escape did not cancel recovery and restore the pause menu's original control.");
     }
 
     private async Task CheckSettingsModal()
@@ -175,8 +187,9 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
             "Debug tools appeared over settings.");
         Press(Key.Escape);
         await ToSignal(this, SignalName.ProcessFrame);
+        var prompt = LiquidPromptTestInput.Find(_game);
         Require(MenuVisible() && !settings.Visible,
-            $"Escape did not close settings into the menu (save prompt: {settings.GetNode<Window>("ReturnConfirmation").Visible}).");
+            $"Escape did not close settings into the menu. Active prompt: {prompt.Kind}.");
     }
 
     private async Task CheckWeatherPopup()

@@ -7,9 +7,10 @@ const vec2 OFFSHORE_OPTICS_DEPTH_M = vec2(10.0, 24.0);
 const vec4 FFT_SLOPE_FREQUENCY_SCALE = vec4(1.5, 2.0, 1.0, 1.0);
 const float FFT_OPTICAL_HALF_GAIN_RADIANS = 2.0;
 const float FFT_OPTICAL_MIN_GAIN = 1.0 / 256.0;
-const vec2 CROSS_RIPPLE_TILE_M = vec2(1.85, 1.23);
+const vec2 CROSS_RIPPLE_TILE_M = vec2(3.4, 2.25);
 const vec2 CROSS_RIPPLE_TRAVEL_MPS = vec2(0.53, 0.39);
-const float CROSS_RIPPLE_SLOPE_GAIN = 4.4;
+const float CROSS_RIPPLE_SLOPE_GAIN = 1.40;
+const float MAX_CROSS_RIPPLE_GAIN = 0.22;
 
 float optical_wind_frequency() {
 #ifdef OCEAN_HILL_COUPLING
@@ -43,7 +44,7 @@ vec3 calm_short_ripple_face(vec2 parcel, mat2 gradient, vec2 short_slope, float 
 			|| !fft_has_detail_bands(textureSize(fft_sea_field, 0))) return vec3(0.0);
 	float steepness = sqrt(energy) * fft_band_contributions.w * TAU / fft_detail_scale_m.w;
 	float exposure = smoothstep(0.25, 2.5, column_m) * mix(0.76, 1.16, smoothstep(0.02, 0.22, length(short_slope)));
-	float gain = min(0.72, CROSS_RIPPLE_SLOPE_GAIN * steepness) * exposure;
+	float gain = min(MAX_CROSS_RIPPLE_GAIN, CROSS_RIPPLE_SLOPE_GAIN * steepness) * exposure;
 	vec2 travel = CROSS_RIPPLE_TRAVEL_MPS * clock;
 	vec3 first = crossing_ripple_grain(parcel, gradient, vec2(0.8, 0.6), vec2(0.14, 0.38), CROSS_RIPPLE_TILE_M.x, travel.x);
 	vec3 second = crossing_ripple_grain(parcel, gradient, vec2(-0.6, 0.8), vec2(0.67, 0.19), CROSS_RIPPLE_TILE_M.y, travel.y);

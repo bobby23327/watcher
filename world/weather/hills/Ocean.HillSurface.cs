@@ -20,15 +20,16 @@ public partial class Ocean
     {
         Vector2 shelter = VoyageObstacleMotionAt(source, out var chart);
         float transmission = 1f - shelter.X;
-        hill = HillAtFootprint(source, span) * transmission;
-        if (HillMacroOnly) return Vector3.Up * hill.X;
+        var whirlpool = SampleWhirlpoolSurface(source, span);
+        hill = HillAtFootprint(source, span) * (transmission * whirlpool.AmbientWaveGain);
+        if (HillMacroOnly) return Vector3.Up * (hill.X + attenuation * whirlpool.Height);
         float coast = HillControlAt(source);
         var surface = SampleSeaSurfaceWaves(source, span);
-        var wave = SurfaceSpectrum(source, span, coast, false, surface.ShortDamping) * (attenuation * transmission);
+        var wave = SurfaceSpectrum(source, span, coast, false, surface.ShortDamping) * (attenuation * transmission * whirlpool.AmbientWaveGain);
         wave.X *= _choppiness;
         wave.Z *= _choppiness;
         if (HillSurfaceActive) wave = CoupleWaveToHill(wave, hill, coast) + Vector3.Up * hill.X;
-        wave.Y += attenuation * (surface.RingHeight + VoyageReflectedHeight(chart, span, shelter.Y));
+        wave.Y += attenuation * (surface.RingHeight + VoyageReflectedHeight(chart, span, shelter.Y) + whirlpool.Height);
         return wave;
     }
 
@@ -44,10 +45,11 @@ public partial class Ocean
         float coast = HillControlAt(source);
         float transmission = VoyageWaveTransmissionAt(source);
         float pitch = SimulationWavePitchMeters;
-        var velocity = SurfaceSpectrum(source, pitch, coast, true, SampleSeaSurfaceWaves(source, pitch).ShortDamping) * transmission;
+        float wpGain = SampleWhirlpoolSurface(source, pitch).AmbientWaveGain;
+        var velocity = SurfaceSpectrum(source, pitch, coast, true, SampleSeaSurfaceWaves(source, pitch).ShortDamping) * (transmission * wpGain);
         velocity.X *= _choppiness;
         velocity.Z *= _choppiness;
-        return Xz(HillSurfaceActive ? CoupleWaveToHill(velocity, HillAtFootprint(source, pitch) * transmission, coast) : velocity);
+        return Xz(HillSurfaceActive ? CoupleWaveToHill(velocity, HillAtFootprint(source, pitch) * (transmission * wpGain), coast) : velocity);
     }
 
     private Vector4 HillAtFootprint(Vector2 source, float span)

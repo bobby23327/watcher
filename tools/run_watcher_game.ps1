@@ -4,8 +4,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'watcher_game_slot.ps1')
+. (Join-Path $PSScriptRoot 'watcher_game_executable.ps1')
 
 $game = Resolve-WatcherGameExecutable $Executable
-Invoke-WatcherGameSlot { & $game @GameArguments | Write-Output }
+& $game @GameArguments | Write-Output
 exit $LASTEXITCODE

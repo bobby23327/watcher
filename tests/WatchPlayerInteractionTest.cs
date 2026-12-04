@@ -137,7 +137,7 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         var start = Player.GlobalPosition;
         await Tap("patrol_interact");
         Require(Player.GlobalPosition.DistanceTo(start) < .15f, "E transferred the keeper from the quay.");
-        await Climb(quay, ascend: false);
+        await Climb(quay, ascend: false, useStack: true);
         Require(Player.CurrentMedium != SurveyWalker.Medium.Land, "The quay ladder did not lead into the water.");
         await AimAt(Player.Lens.GlobalPosition - quay.GlobalBasis.Z);
         await Climb(quay, ascend: true);
@@ -310,10 +310,15 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         finally { VoyagePatrol.SetMovement(Vector2.Zero); }
     }
 
-    private async Task Climb(PatrolLadder ladder, bool ascend)
+    private async Task Climb(PatrolLadder ladder, bool ascend, bool useStack = false)
     {
         string movement = ascend ? "survey_forward" : "survey_back";
-        await Tap("patrol_climb");
+        if (useStack)
+        {
+            TapKey(Key.F);
+            await Ticks(SettleTicks);
+        }
+        else await Tap(ControlCatalog.Climb);
         Require(Player.IsClimbing, $"Could not take hold of {ladder.Name} from {Player.GlobalPosition}. {LadderDiagnostic(ladder, ascend)}");
         if (_captureLadderView) await LookDownLadder();
         Input.ActionPress(movement);
@@ -457,9 +462,16 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         Require(readout.Visible && readout.Text == diesel.Legend, "The diesel control must be reachable from its operating stance.");
         await CheckMenuBench(readout);
         await CheckDebugBench(readout);
-        await CheckEmptyE();
+        var away = (Player.Lens.GlobalPosition - diesel.GlobalPosition).Slide(Vector3.Up).Normalized();
+        const float LookDistance = 10f;
+        await AimAt(Player.Lens.GlobalPosition + away * LookDistance);
+        await CheckEmptyInteraction();
+        await AimAt(diesel.GlobalPosition);
         await CheckUnseenRelease();
         TapKey(Key.B);
+        await Ticks(SettleTicks);
+        Require(readout.Text == diesel.Legend, "The bearing key operated an on-foot workbench.");
+        TapKey(Key.F);
         await Ticks(SettleTicks);
         Require(readout.Visible && readout.Text == PressureResult, "A fresh patrol press must operate the focused diesel bench.");
         await CheckBenchUnloads(diesel);
@@ -470,62 +482,62 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         TapKey(Key.Escape);
         try
         {
-            SendKey(Key.B, true);
+            SendKey(Key.F, true);
             await Ticks(HeldTicks);
-            Require(readout.Text != PressureResult, "B escaped the menu and operated the diesel bench.");
+            Require(readout.Text != PressureResult, "F escaped the menu and operated the diesel bench.");
             Require(!readout.Visible, "The diesel prompt remained active under the menu.");
             TapKey(Key.Escape);
             await Ticks(SettleTicks);
-            Require(readout.Text != PressureResult, "Resuming triggered a B press from the menu.");
+            Require(readout.Text != PressureResult, "Resuming triggered an interaction from the menu.");
         }
         finally
         {
-            SendKey(Key.B, false);
+            SendKey(Key.F, false);
             if (Game.GetNode<CanvasLayer>("PatrolBreak").Visible) TapKey(Key.Escape);
         }
     }
 
     private async Task CheckDebugBench(Label3D readout)
     {
-        SendKey(Key.B, true);
+        SendKey(Key.F, true);
         TapKey(Key.Quoteleft);
         try
         {
             await Ticks(SettleTicks);
             Require(Game.DebugConsole != null && !readout.Visible && readout.Text != PressureResult,
-                "Debug capture left a bench prompt or executed its pending B press.");
+                "Debug capture left a bench prompt or executed its pending F press.");
             TapKey(Key.Quoteleft);
             await Ticks(SettleTicks);
             Require(readout.Visible && readout.Text != PressureResult, "Closing debug executed the held bench press.");
         }
-        finally { SendKey(Key.B, false); }
+        finally { SendKey(Key.F, false); }
     }
 
-    private async Task CheckEmptyE()
+    private async Task CheckEmptyInteraction()
     {
         float fov = Player.Lens.Fov;
-        SendKey(Key.E, true);
+        SendKey(Key.F, true);
         try
         {
             await Ticks(HeldTicks);
             Require(Player.HeldMagnification == 1f && Mathf.IsEqualApprox(Player.Lens.Fov, fov),
-                "Holding E without a target changed the field of view.");
+                "Holding F without a target changed the field of view.");
             TapKey(Key.Escape);
             Require(Mathf.IsEqualApprox(Player.Lens.Fov, fov), "Pause changed the current field of view.");
             TapKey(Key.Escape);
             await Ticks(HeldTicks);
             Require(Player.HeldMagnification == 1f && Mathf.IsEqualApprox(Player.Lens.Fov, fov),
-                "Resuming reacted to an E press without a target.");
+                "Resuming reacted to an F press without a target.");
         }
-        finally { SendKey(Key.E, false); }
+        finally { SendKey(Key.F, false); }
     }
 
     private async Task CheckUnseenRelease()
     {
-        SendKey(Key.B, true);
+        SendKey(Key.F, true);
         Player.CancelInteractions();
         Root.GuiDisableInput = true;
-        try { SendKey(Key.B, false); }
+        try { SendKey(Key.F, false); }
         finally { Root.GuiDisableInput = false; }
         Player.ReconcileInteractionInput();
         await Ticks(SettleTicks);
@@ -541,25 +553,25 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         var changes = new List<PatrolFocus>();
         await Ticks(SettleTicks);
         Require(Readout(winner).Visible && !Readout(spare).Visible, "Equal targets must select one bench by stable ID.");
-        RequireFocus(PatrolInteractionKind.OperateBench, winner, "voyage_beacon");
+        RequireFocus(PatrolInteractionKind.OperateBench, winner, ControlCatalog.Interact);
         Player.InteractionFocusChanged += changes.Add;
         try
         {
             await Ticks(SettleTicks);
             Require(changes.Count == 0, "An unchanged target must not publish another focus event.");
-            SendKey(Key.B, true);
+            SendKey(Key.F, true);
             winner.Free();
             Require(changes.Count == 1 && changes[0].Kind == PatrolInteractionKind.None, "A departing target must immediately clear its focus.");
             await Ticks(SettleTicks);
             Require(Readout(spare).Visible && Readout(spare).Text == spare.Legend, "An unloaded target redirected its held press.");
-            RequireFocus(PatrolInteractionKind.OperateBench, spare, "voyage_beacon");
+            RequireFocus(PatrolInteractionKind.OperateBench, spare, ControlCatalog.Interact);
         }
         finally
         {
             Player.InteractionFocusChanged -= changes.Add;
-            SendKey(Key.B, false);
+            SendKey(Key.F, false);
         }
-        TapKey(Key.B);
+        TapKey(Key.F);
         await Ticks(SettleTicks);
         Require(Readout(spare).Text == PressureResult, "The replacement bench did not accept a new press.");
         group.QueueFree();

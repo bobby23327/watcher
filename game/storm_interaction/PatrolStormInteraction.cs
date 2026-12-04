@@ -14,6 +14,7 @@ public partial class PatrolStormInteraction : Node
     private CoastalSubmersion _submersion;
     private readonly Godot.Collections.Array<Rid> _playerExclusion = new();
     internal bool PushingDoor { get; private set; }
+    internal bool PushComplete => DoorInWorld && _door.Opening >= GripHintOpeningLimit;
     internal Vector3 DoorGripPosition => _door.GripPosition;
     internal event Action<float> DoorSlam;
     internal event Action<Node3D> DoorLeaving;

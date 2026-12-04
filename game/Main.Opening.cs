@@ -99,15 +99,23 @@ public partial class Main
 
     private async Task DrawOpeningAuxiliaryViews()
     {
+        var glyphs = _presentation.Prompts.PrepareGlyphs();
         if (_voyageSurfaceCatalog != null)
         {
             await DrawVoyageSurfaces();
             if (!IsInsideTree()) return;
         }
+        await glyphs;
+        if (!IsInsideTree()) return;
+        MarkOpeningPhase("liquid_prompt_glyphs_ready");
         var uiWarmup = RenderingServer.GetCurrentRenderingDriverName() == "d3d12" ? PrepareOpeningUiWarmup() : null;
         await DrawOpeningAuxiliaryFrame("opening_auxiliary_frame_drawn");
         if (!IsInsideTree()) return;
-        uiWarmup?.QueueFree();
+        if (uiWarmup != null)
+        {
+            _presentation.Prompts.FinishPipelinePreparation();
+            uiWarmup.QueueFree();
+        }
         Station.Ocean.DeferStartupSkyCapture = false;
         await DrawOpeningAuxiliaryFrame("opening_sky_frame_drawn");
         if (!IsInsideTree()) return;
@@ -140,6 +148,7 @@ public partial class Main
     private Node2D PrepareOpeningUiWarmup()
     {
         // Draw with the root viewport's Canvas state under the opaque Backdrop.
+        _presentation.Prompts.PreparePipelines();
         var warmup = new Node2D { Name = "OpeningUiWarmup", ZIndex = -1 };
         foreach (var material in new[] { SeaInkAssets.Ink, new ShaderMaterial { Shader = SeaInkAssets.Brass } })
         {
