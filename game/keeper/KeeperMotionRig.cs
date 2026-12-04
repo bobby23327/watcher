@@ -39,12 +39,6 @@ internal sealed class KeeperMotionRig
     internal void Apply(KeeperMotionFrame pose) =>
         Apply(pose, _left.Authored(pose.LeftFoot), _right.Authored(pose.RightFoot));
 
-    internal void ResetLegPoses()
-    {
-        _left.ResetPose();
-        _right.ResetPose();
-    }
-
     internal void Apply(KeeperMotionFrame pose, KeeperFootPose plantedLeft, KeeperFootPose plantedRight)
     {
         var hips = new Transform3D(Basis.FromEuler(pose.PelvisAngles),
@@ -113,13 +107,6 @@ internal sealed class KeeperMotionRig
 
         internal KeeperFootPose Authored(KeeperMotionFoot foot) =>
             new(new(Basis.Identity, StandPoint + foot.Offset), foot.Pitch);
-
-        internal void ResetPose()
-        {
-            _rig.ResetBonePose(_thigh);
-            _rig.ResetBonePose(_shin);
-            _rig.ResetBonePose(_boot);
-        }
 
         internal FootTarget Target(KeeperFootPose foot)
         {

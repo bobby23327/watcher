@@ -86,7 +86,8 @@ public partial class KeeperBody : Node3D
 
     internal void ResetRecoveryPose()
     {
-        _motionRig.ResetLegPoses();
+        // Both legs inherit the pelvis, so recovery starts from the full bind pose.
+        _rig.ResetBonePoses();
         _locomotion.ResetPresentation();
         _layerReset = true;
     }

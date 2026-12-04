@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Watcher.Domain.Keeper;
 
@@ -10,6 +11,7 @@ public partial class KeeperDefeatTest : WatchStartupTest
     private const int TimeLimitSeconds = 12;
     private const float BlockedLandingWidth = 1.2f;
     private const float BlockedLandingHeight = 2.4f;
+    private readonly bool _fallOnly = OS.GetCmdlineUserArgs().Contains("--fall-only");
 
     protected override async Task RunTest()
     {
@@ -18,13 +20,19 @@ public partial class KeeperDefeatTest : WatchStartupTest
             await OpenFromStartup();
             await WaitFor(() => Player.HasControlInput, "The opening did not release the keeper.");
             var opening = Game.Voyage.GlobalPlayerPosition;
+            var openingFeet = Player.GlobalPosition;
             await DefeatAndRestore(KeeperVitals.FullHealth, opening, checkCamera: true);
-            await RetryBlockedCheckpoint();
             await CheckWalkingAfterRecovery();
-            await CheckPunchCheckpoint();
+            await CheckFallRecovery(opening, openingFeet);
+            if (!_fallOnly)
+            {
+                await RetryBlockedCheckpoint();
+                await CheckPunchCheckpoint();
+            }
         }
         finally { await ClosePatrol(); }
-        GD.Print("Keeper defeat passed on the opening and punch checkpoints, with first-person eyelids and free-exit separation.");
+        GD.Print(_fallOnly ? "Keeper defeat passed repeated falls and recovery at the opening dock." :
+            "Keeper defeat passed on the opening and punch checkpoints, with first-person eyelids and free-exit separation.");
         Quit();
     }
 
@@ -108,8 +116,36 @@ public partial class KeeperDefeatTest : WatchStartupTest
 
     private async Task DefeatAndRestore(float health, VoyagePosition position, bool checkCamera = false)
     {
-        var eyes = Game.GetNode<KeeperHealthOverlay>("KeeperHealthOverlay").Eyes;
         Player.Vitals.ApplyDamage(KeeperVitals.FullHealth);
+        await CheckRecovery(health, position, checkCamera);
+    }
+
+    private async Task CheckFallRecovery(VoyagePosition position, Vector3 feet)
+    {
+        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        int pelvis = KeeperBody.RequireBone(rig, "Pelvis");
+        void SeedStalePelvis(float _)
+        {
+            Player.Landed -= SeedStalePelvis;
+            rig.SetBonePoseScale(pelvis, new Vector3(1.04f, 1.12f, 1.04f));
+        }
+        foreach (float height in new[] { 12f, 15f })
+        {
+            Player.Landed += SeedStalePelvis;
+            try
+            {
+                Player.PlaceEye(feet + Vector3.Up * (SurveyWalker.EyeHeight + height));
+                await CheckRecovery(KeeperVitals.FullHealth, position, checkCamera: false);
+            }
+            finally { Player.Landed -= SeedStalePelvis; }
+            await CheckWalkingAfterRecovery();
+            GD.Print($"Keeper returned to walking after a {height:F0} m fall onto the main dock.");
+        }
+    }
+
+    private async Task CheckRecovery(float health, VoyagePosition position, bool checkCamera)
+    {
+        var eyes = Game.GetNode<KeeperHealthOverlay>("KeeperHealthOverlay").Eyes;
         await WaitFor(() => Player.DefeatRagdoll.Active, "Zero health failed to start the ragdoll.");
         Require(!Player.HasControlInput && Player.Lens.Current, "Defeat did not preserve the first-person lens or stop input.");
         if (checkCamera) await CheckVisibleHeadFollow(eyes);
@@ -148,6 +184,9 @@ public partial class KeeperDefeatTest : WatchStartupTest
     {
         const float MaximumStandingBootLift = .045f;
         var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        int pelvis = KeeperBody.RequireBone(rig, "Pelvis");
+        Require(rig.GetBonePoseScale(pelvis).IsEqualApprox(rig.GetBoneRest(pelvis).Basis.Scale),
+            "The recovered legs still inherited the pre-defeat pelvis scale.");
         Require(!Player.HasControlInput && !Player.Piloting && Player.CurrentMedium == SurveyWalker.Medium.Land,
             "The recovery fixture did not land on foot with controls still locked.");
         foreach (string name in new[] { "BootL", "BootR" })
@@ -160,27 +199,28 @@ public partial class KeeperDefeatTest : WatchStartupTest
 
     private async Task CheckWalkingAfterRecovery()
     {
-        const int MinimumWalkingPoses = 12;
+        const float MinimumStride = .065f;
         var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
-        var bones = new int[6];
-        for (int side = 0; side < 2; side++)
-        {
-            string suffix = side == 0 ? "L" : "R";
-            bones[side * 3] = KeeperBody.RequireBone(rig, "Thigh" + suffix);
-            bones[side * 3 + 1] = KeeperBody.RequireBone(rig, "Shin" + suffix);
-            bones[side * 3 + 2] = KeeperBody.RequireBone(rig, "Boot" + suffix);
-        }
-        int poses = 0;
+        int left = KeeperBody.RequireBone(rig, "BootL"), right = KeeperBody.RequireBone(rig, "BootR");
+        int[] bones = [KeeperBody.RequireBone(rig, "ThighL"), KeeperBody.RequireBone(rig, "ShinL"), left,
+            KeeperBody.RequireBone(rig, "ThighR"), KeeperBody.RequireBone(rig, "ShinR"), right];
+        float leftLead = 0f, rightLead = 0f;
         bool shapePreserved = true;
         void Observe()
         {
             if (!Player.HasCurrentFloor || Player.GetRealVelocity().Slide(Vector3.Up).Length() < .2f) return;
-            poses++;
             shapePreserved &= LegShapeMatchesRest(rig, bones);
+            float separation = rig.GetBoneGlobalPose(right).Origin.Z - rig.GetBoneGlobalPose(left).Origin.Z;
+            leftLead = Mathf.Max(leftLead, separation);
+            rightLead = Mathf.Max(rightLead, -separation);
         }
         rig.SkeletonUpdated += Observe;
         Input.ActionPress("survey_forward");
-        try { await WaitFor(() => poses >= MinimumWalkingPoses, "The recovered keeper did not walk on the dock."); }
+        try
+        {
+            await WaitFor(() => !shapePreserved || (leftLead >= MinimumStride && rightLead >= MinimumStride),
+                "The recovered keeper did not take alternating steps on the dock.");
+        }
         finally { Input.ActionRelease("survey_forward"); rig.SkeletonUpdated -= Observe; }
         Require(shapePreserved, "The rendered legs retained altered bone lengths or scales while walking after recovery.");
     }

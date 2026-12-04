@@ -45,7 +45,7 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 [KeeperTension](../../architecture/Watcher.Domain/Keeper/KeeperTension.cs) 汇总伤势下限、落水余波和剧情输入，输出归一化强度与主因。伤势在 60% 生命以下逐渐增加紧张度，25% 及以下保持拉满。重复落水刷新短暂余波。剧情可以调用 `SetStoryLevel` 设置持续压力。自语按主因选词并沿用原有冷却，持物动作读取强度。[自语](../../game/narrative/PlayerRemarks.cs) · [手部表现](../../game/keeper/KeeperHandMotion.cs)
 
-[KeeperHealthOverlay](../../game/ui/injury/KeeperHealthOverlay.cs) 在健康安静时关闭绘制，受伤时使用一个无需读取屏幕的边缘遮罩。短时血量读数与暂停页采用相同百分比。独立的 [EyeTransition](../../game/ui/injury/EyeTransition.cs) 支持闭眼、保持和睁眼。归零后镜头跟随布娃娃头部移动，用已有的碰撞扫描避开场景几何，跟随转角限制在 12° 内。开启减晕时镜头沿同一路径移动，并保持倒地前的朝向。航程落位后先重新准备腿部骨骼和姿势，再睁眼并交回控制。落点持续受阻时可重试或不保存并退出。[布娃娃](../../game/keeper/KeeperRagdoll.cs) · [正式流程回归](../../tests/KeeperDefeatTest.cs)
+[KeeperHealthOverlay](../../game/ui/injury/KeeperHealthOverlay.cs) 在健康安静时关闭绘制，受伤时使用一个无需读取屏幕的边缘遮罩。短时血量读数与暂停页采用相同百分比。独立的 [EyeTransition](../../game/ui/injury/EyeTransition.cs) 支持闭眼、保持和睁眼。归零后镜头跟随布娃娃头部移动，用已有的碰撞扫描避开场景几何，跟随转角限制在 12° 内。开启减晕时镜头沿同一路径移动，并保持倒地前的朝向。航程落位后先将整套骨骼恢复到绑定姿势并重建步态，再睁眼并交回控制。落点持续受阻时可重试或不保存并退出。[复活姿势](../../game/keeper/KeeperBody.cs) · [正式流程回归](../../tests/KeeperDefeatTest.cs)
 
 ### 玩家交互
 
