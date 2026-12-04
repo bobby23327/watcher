@@ -6,6 +6,12 @@ D3D12 开场加载阶段预绘接触高度、外海泡沫输运、带状泡膜�
 
 自然礁石、岛岸和巨构中的刚性表面使用 ModelPaint 在运行时组合的代码。`voyage_shader_programs.scn` 保存这些组合及巨构倒影、飞沫的材质供导出器编译。改动列出的着色器、包含文件或组合器后，编译 Debug，再运行 `& .\tools\godot.ps1 --headless --script res://world/voyage/pipeline_preparation/authoring/BakeVoyageShaderPrograms.cs` 重建该资源。按实际模型接近路线核对发布包的缓存哈希。 [导出样本生成器](../../world/voyage/pipeline_preparation/authoring/BakeVoyageShaderPrograms.cs)
 
+`runtime_shader_programs.scn` 为 `game/` 和 `world/` 中的着色器保存导出材质。它还保存 ModelPaint 可生成的刚性变体，以及实际使用蒙皮 UV 的变体。飞沫、平台排水和外海事件等仅在运行时创建的材质也进入这份清单。新增、移动或修改着色器及其包含文件后，编译 Debug 并重建清单。图形导出时使用干净的导出缓存，因为 Godot 会按材质所在文件的时间戳和摘要跳过处理，外部着色器修改可能未进入这个判断。 [运行时着色器样本生成器](../../world/materials/authoring/BakeRuntimeShaderPrograms.cs)
+
+```powershell
+& .\tools\godot.ps1 --headless --script res://world/materials/authoring/BakeRuntimeShaderPrograms.cs
+```
+
 ## 判断是否需要检查
 
 全项目盘点、正式路线回放、PCK 索引对比和长帧归因见[着色器漏编排查手册](shader-coverage-audit.md)。
@@ -49,9 +55,11 @@ if ($record.containers.Count -gt 0) {
 
 单路线验证可以使用上面的原始缓存输入。多路线正式合包时，在同一份源包上为每个用例生成 `shader-cache-capture.json`，再按发行指南用 `-CaptureManifest` 和 `-BaselineReleaseDirectory` 合并。该入口校验包身份、缓存哈希和发行体积预算，并要求保留旧岛覆盖。游戏着色器或引擎更新后从更新后的包重新捕获。 [多路线合包](performance.md#release-正式开场) · [打包工具](../../tools/bundle_opening_shader_cache.ps1)
 
+发行前用 `capture_opening_shader_cache.ps1 -RuntimeCatalog` 加载这份清单，逐个创建真实的 D3D12 材质，并让高级空间变体参与缓存查询。探针与正式路线分别使用空应用目录。将探针生成的捕获清单和正式路线的清单一起合包，再用 `-RuntimeCatalog -RequireBaked` 复跑。保留正式路线验收以覆盖运行时生成的 StandardMaterial3D、派发条件和首次绘制。 [材质探针](../../tools/shader_bake_probe/runtime_shader_probe.gd)
+
 ## 回归
 
-用补齐包和新的应用目录复跑相同用例。保持系统驱动缓存并记录口径，锁定 D3D12、画质、存档、天气、镜头、分辨率和限帧状态。比较启动耗时时，按 A1、B1、B2、A2 运行，A 为原图形导出包，B 为只补齐 ShaderRD 缓存的包。 [采样规约](performance-rules.md#采样与可比性) · [开场配对](../../tools/measure_opening_pair.ps1)
+用补齐包和新的应用目录复跑相同用例。`capture_opening_shader_cache.ps1 -RequireBaked` 在出现新的 ShaderRD 容器时会保留明细并让验收失败。保持系统驱动缓存并记录口径，锁定 D3D12、画质、存档、天气、镜头、分辨率和限帧状态。比较启动耗时时，按 A1、B1、B2、A2 运行，A 为原图形导出包，B 为只补齐 ShaderRD 缓存的包。 [采样规约](performance-rules.md#采样与可比性) · [开场配对](../../tools/measure_opening_pair.ps1)
 
 ```powershell
 $verify = Join-Path $review 'harbour-verify'
