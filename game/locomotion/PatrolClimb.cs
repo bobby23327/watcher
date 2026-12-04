@@ -6,10 +6,29 @@ internal sealed class PatrolClimb
 {
     private enum Phase { Free, CrossingTowardRail, TowardRail, OnRail, CrossingTowardLanding, TowardLanding }
     private enum Travel { Moving, Reached, Blocked }
+    private enum StandingSupport { Unchecked, Present, Missing }
+    private readonly record struct Scope(Node Primary, Node Secondary = null)
+    {
+        internal bool Contains(PatrolLadder ladder) => ScopedSceneNodes.Contains(Primary, ladder) ||
+            (Secondary != null && ScopedSceneNodes.Contains(Secondary, ladder));
+    }
+
+    private readonly record struct Entrance(PatrolLadder Ladder, End End, float Height, Vector3 Landing, float DistanceSquared);
+    private readonly record struct FocusSample(Scope Scope, bool Swimming, ulong RefreshFrame, Entrance Entrance);
+
+    private struct EntranceSearch(Vector3 feet, bool swimming)
+    {
+        internal readonly Vector3 Feet = feet;
+        internal readonly bool Swimming = swimming;
+        internal StandingSupport Support;
+        internal Entrance Nearest;
+    }
+
     private const float PositionTolerance = 0.003f;
     private const float SupportProbeAbove = 0.12f;
     private const float SupportProbeBelow = 0.16f;
     private const float RungSpeedVariation = 0.16f;
+    private const ulong FocusProbeIntervalTicks = 4;
     private readonly PatrolPlayer _owner;
     private readonly Godot.Collections.Array<Rid> _exclude = new();
     private Phase _phase;
@@ -20,6 +39,7 @@ internal sealed class PatrolClimb
     private Transform3D _landing;
     private Transform3D? _leftLedge, _rightLedge;
     private bool _searchedLedge;
+    private FocusSample _focusSample;
 
     internal PatrolClimb(PatrolPlayer owner)
     {
@@ -59,8 +79,7 @@ internal sealed class PatrolClimb
     private bool TrySample(out PatrolLadder.VisualSample sample)
     {
         sample = default;
-        if (!GodotObject.IsInstanceValid(_ladder) || !_ladder.IsInsideTree() || _ladder.IsQueuedForDeletion())
-            return false;
+        if (!IsLive(_ladder)) return false;
         sample = _ladder.Sample(_owner.GetGlobalTransformInterpolated(), _phase != Phase.OnRail,
             _end, _terminalHeight, _landing);
         return true;
@@ -75,6 +94,35 @@ internal sealed class PatrolClimb
         _ladder = null;
         _leftLedge = _rightLedge = null;
         _searchedLedge = false;
+        _focusSample = default;
+    }
+
+    internal bool TryGetInteraction(out PatrolLadder ladder, out Vector3 aimPoint)
+    {
+        ladder = null;
+        aimPoint = default;
+        if (Active || !_owner.IsInsideTree()) return false;
+        var scope = ReadScope();
+        bool swimming = IsSwimming;
+        ulong frame = Engine.GetPhysicsFrames();
+        // A short-lived sample keeps stationary focus from repeating clearance probes on every physics step.
+        if (frame >= _focusSample.RefreshFrame || scope != _focusSample.Scope || swimming != _focusSample.Swimming)
+            _focusSample = new(scope, swimming, frame + FocusProbeIntervalTicks, FindEntrance(scope, swimming));
+        var entrance = _focusSample.Entrance;
+        if (!IsLive(entrance.Ladder) || !scope.Contains(entrance.Ladder) ||
+            !TryMeasureEntrance(entrance.Ladder, entrance.End, _owner.GlobalPosition, swimming, out var current)) return false;
+        ladder = current.Ladder;
+        aimPoint = ladder.EntranceAim(current.End, current.Height);
+        return true;
+    }
+
+    internal bool TryBeginInteraction(PatrolLadder ladder)
+    {
+        ArgumentNullException.ThrowIfNull(ladder);
+        if (Active || !_owner.IsInsideTree() || !IsLive(ladder) || !ReadScope().Contains(ladder)) return false;
+        var search = new EntranceSearch(_owner.GlobalPosition, IsSwimming);
+        ConsiderLadder(ladder, ref search);
+        return BeginEntry(search.Nearest);
     }
 
     internal bool Advance(float forward, bool confirm, float delta)
@@ -134,40 +182,32 @@ internal sealed class PatrolClimb
         _searchedLedge = true;
     }
 
-    private bool HasLiveLadder() =>
-        GodotObject.IsInstanceValid(_ladder) && _ladder.IsInsideTree() && !_ladder.IsQueuedForDeletion()
-        && InLadderScope(LadderScope(), _ladder);
+    private static bool IsLive(PatrolLadder ladder) => GodotObject.IsInstanceValid(ladder) &&
+        ladder.IsInsideTree() && !ladder.IsQueuedForDeletion();
 
-    private static bool InLadderScope(Node scope, PatrolLadder ladder) =>
-        scope is Main { Voyage: { } voyage, Station: { } station }
-            ? ScopedSceneNodes.Contains(station, ladder) || ScopedSceneNodes.Contains(voyage, ladder)
-            : ScopedSceneNodes.Contains(scope, ladder);
+    private bool HasLiveLadder() => IsLive(_ladder) && ReadScope().Contains(_ladder);
 
-    private Node LadderScope()
+    private bool IsSwimming => _owner.CurrentMedium != SurveyWalker.Medium.Land;
+
+    private Scope ReadScope()
     {
-        for (Node node = _owner.GetParent(); node != null; node = node.GetParent())
+        var parent = _owner.GetParent();
+        for (Node node = parent; node != null; node = node.GetParent())
         {
-            if (node is WatchStation) return node;
-            if (node is Main { Voyage: not null }) return node;
-            if (node is IslandVisit visit) return visit.Station;
+            if (node is WatchStation) return new(node);
+            if (node is Main { Voyage: { } voyage } main)
+                return main.Station is { } station ? new(station, voyage) : new(node);
+            if (node is IslandVisit visit) return new(visit.Station);
         }
-        return _owner.GetParent();
+        return new(parent);
     }
 
-    private bool TryEnter()
+    private bool TryEnter() => BeginEntry(FindEntrance(ReadScope(), IsSwimming));
+
+    private bool BeginEntry(Entrance entrance)
     {
-        bool swimming = _owner.CurrentMedium != SurveyWalker.Medium.Land;
-        if (!swimming && !HasSupport(_owner.GlobalPosition)) return false;
-        var scope = LadderScope();
-        float nearest = float.PositiveInfinity;
-        foreach (var node in _owner.GetTree().GetNodesInGroup(PatrolLadder.GroupName))
-        {
-            if (node is not PatrolLadder ladder || ladder.IsQueuedForDeletion()) continue;
-            if (!InLadderScope(scope, ladder)) continue;
-            ConsiderEnd(ladder, End.Bottom, swimming, ref nearest);
-            if (!swimming) ConsiderEnd(ladder, End.Top, swimming, ref nearest);
-        }
-        if (_ladder == null) return false;
+        if (entrance.Ladder == null) return false;
+        (_ladder, _end, _terminalHeight) = (entrance.Ladder, entrance.End, entrance.Height);
         _landing = AtLanding(_owner.GlobalPosition);
         _riderFeet = _ladder.LocalRiderFeet(_owner.GlobalPosition);
         _railYaw = RailYaw();
@@ -175,20 +215,46 @@ internal sealed class PatrolClimb
         return true;
     }
 
-    private void ConsiderEnd(PatrolLadder ladder, End end, bool swimming, ref float nearest)
+    private Entrance FindEntrance(Scope scope, bool swimming)
     {
-        if (swimming != ladder.OpensToWater(end)) return;
-        float height = swimming ? Mathf.Clamp(ladder.LocalRiderFeet(_owner.GlobalPosition).Y, 0f, ladder.Height)
+        var search = new EntranceSearch(_owner.GlobalPosition, swimming);
+        foreach (var ladder in PatrolLadder.InScope(scope.Primary)) ConsiderLadder(ladder, ref search);
+        foreach (var ladder in PatrolLadder.InScope(scope.Secondary)) ConsiderLadder(ladder, ref search);
+        return search.Nearest;
+    }
+
+    private void ConsiderLadder(PatrolLadder ladder, ref EntranceSearch search)
+    {
+        if (!IsLive(ladder) || search.Support == StandingSupport.Missing) return;
+        ConsiderEnd(ladder, End.Bottom, ref search);
+        if (!search.Swimming) ConsiderEnd(ladder, End.Top, ref search);
+    }
+
+    private void ConsiderEnd(PatrolLadder ladder, End end, ref EntranceSearch search)
+    {
+        if (search.Support == StandingSupport.Missing ||
+            !TryMeasureEntrance(ladder, end, search.Feet, search.Swimming, out var entrance)) return;
+        if (search.Nearest.Ladder != null && entrance.DistanceSquared >= search.Nearest.DistanceSquared) return;
+        if (!search.Swimming)
+        {
+            if (search.Support == StandingSupport.Unchecked)
+                search.Support = HasSupport(search.Feet) ? StandingSupport.Present : StandingSupport.Missing;
+            if (search.Support == StandingSupport.Missing || !HasSupport(entrance.Landing)) return;
+        }
+        if (PathClear(ladder, end, ladder.RailAt(entrance.Height))) search.Nearest = entrance;
+    }
+
+    private bool TryMeasureEntrance(PatrolLadder ladder, End end, Vector3 feet, bool swimming, out Entrance entrance)
+    {
+        entrance = default;
+        if (swimming != ladder.OpensToWater(end)) return false;
+        float height = swimming ? Mathf.Clamp(ladder.LocalRiderFeet(feet).Y, 0f, ladder.Height)
             : ladder.EndHeight(end);
         var landing = ladder.LandingFeet(end, height);
-        float distance = _owner.GlobalPosition.DistanceSquaredTo(landing);
-        if (distance > ladder.EntryReach * ladder.EntryReach || distance >= nearest || !ladder.FacesEntrance(_owner, end, height)) return;
-        if (!swimming && !HasSupport(landing)) return;
-        if (!PathClear(ladder, end, ladder.RailAt(height))) return;
-        nearest = distance;
-        _ladder = ladder;
-        _end = end;
-        _terminalHeight = height;
+        float distance = feet.DistanceSquaredTo(landing);
+        if (distance > ladder.EntryReach * ladder.EntryReach || !ladder.FacesEntrance(_owner, end, height)) return false;
+        entrance = new(ladder, end, height, landing, distance);
+        return true;
     }
 
     private bool PathClear(PatrolLadder ladder, End end, Vector3 target)

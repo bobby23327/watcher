@@ -3,7 +3,7 @@ using System;
 
 public enum KeeperGrip { Relaxed, SideGrip, Handle, Pinch, Palm, Cylinder, Swim, Point }
 
-internal sealed class KeeperArmSolver
+internal sealed partial class KeeperArmSolver
 {
     private const float SoftReachStart = .92f, SoftReachLimit = .98f;
     private const float ElbowClearance = .01f, PoleDeadZone = .12f;
@@ -39,6 +39,7 @@ internal sealed class KeeperArmSolver
         (_upperLength, _lowerLength) = (upper.Length(), lower.Length());
         var plane = upper.Cross(lower).Normalized();
         _forearmAxis = lower.Normalized();
+        _benchNeutral = new Quaternion(Vector3.Forward, _forearmAxis);
         _upperRestFrameInverse = SegmentFrame(upper.Normalized(), plane).Transposed();
         _forearmRestFrameInverse = SegmentFrame(_forearmAxis, plane).Transposed();
         _lastAxis = (_restWrist - _shoulder).Normalized();
@@ -93,12 +94,13 @@ internal sealed class KeeperArmSolver
         var offset = SocketOffset(_side, grip);
         GripOffset = GripOffset.IsEqualApprox(offset) ? offset : GripOffset.Lerp(offset, blend);
         var hand = rotation.GetRotationQuaternion();
-        var (elbow, wrist, pole) = PlaceWrist(target.Origin, hand);
+        var (elbow, wrist, pole, axis) = PlaceWrist(target.Origin, hand, GripOffset);
+        (_lastAxis, _lastPole) = (axis, pole);
         var limited = LimitBend(hand, elbow.DirectionTo(wrist), wristLimit);
         if (limited != hand)
         {
             // Keep the same elbow plane while moving the wrist around the grip.
-            (elbow, wrist, _) = PlaceWrist(target.Origin, limited, pole);
+            (elbow, wrist, _, _) = PlaceWrist(target.Origin, limited, GripOffset, pole);
             hand = LimitBend(limited, elbow.DirectionTo(wrist), wristLimit);
         }
         _forearmFollow = Mathf.Lerp(_forearmFollow, followForearm ? 1 : 0, blend);
@@ -111,14 +113,15 @@ internal sealed class KeeperArmSolver
         _fingers.Pose(grip, radius, thumbPress, blend, usePad, swimCup, shapeWeight);
     }
 
-    private (Vector3 Elbow, Vector3 Wrist, Vector3 Pole) PlaceWrist(Vector3 palm, Quaternion hand, Vector3? pinnedPole = null)
+    private (Vector3 Elbow, Vector3 Wrist, Vector3 Pole, Vector3 Axis) PlaceWrist(
+        Vector3 palm, Quaternion hand, Vector3 offset, Vector3? pinnedPole = null)
     {
-        var requested = palm - hand * GripOffset;
+        var requested = palm - hand * offset;
         var wrist = ConstrainReach(requested, out var axis, out float span);
         float along = (_upperLength * _upperLength - _lowerLength * _lowerLength + span * span) / (2 * span);
         float bend = Mathf.Sqrt(Mathf.Max(0, _upperLength * _upperLength - along * along));
         var pole = pinnedPole?.Slide(axis).Normalized() ?? BendDirection(axis, requested);
-        return (_shoulder + axis * along + pole * bend, wrist, pole);
+        return (_shoulder + axis * along + pole * bend, wrist, pole, axis);
     }
 
     private static Quaternion LimitBend(Quaternion hand, Vector3 along, float limit)
@@ -157,9 +160,7 @@ internal sealed class KeeperArmSolver
         var previous = (new Quaternion(_lastAxis, axis) * _lastPole).Slide(axis).Normalized();
         float weight = Mathf.SmoothStep(.003f, PoleDeadZone, projected.Length());
         float angle = weight > 0 ? previous.SignedAngleTo(projected.Normalized(), axis) : 0;
-        _lastAxis = axis;
-        _lastPole = previous.Rotated(axis, weight * angle);
-        return _lastPole;
+        return previous.Rotated(axis, weight * angle);
     }
 
     private void SetArmPose(Vector3 elbow, Vector3 wrist, Quaternion handRotation)
@@ -168,7 +169,7 @@ internal sealed class KeeperArmSolver
         var lower = (wrist - elbow).Normalized();
         var plane = upper.Cross(lower).Normalized();
         var arm = (SegmentFrame(upper, plane) * _upperRestFrameInverse).GetRotationQuaternion();
-        var forearm = (SegmentFrame(lower, plane) * _forearmRestFrameInverse).GetRotationQuaternion();
+        var forearm = ForearmRotation(lower, plane);
         var hand = forearm.Inverse() * handRotation;
         var twist = HalfRoll(hand, _forearmAxis);
         _rig.SetBonePoseRotation(_arm, arm);
@@ -176,6 +177,9 @@ internal sealed class KeeperArmSolver
         _rig.SetBonePoseRotation(_twist, twist);
         _rig.SetBonePoseRotation(_hand, twist.Inverse() * hand);
     }
+
+    private Quaternion ForearmRotation(Vector3 lower, Vector3 plane) =>
+        (SegmentFrame(lower, plane) * _forearmRestFrameInverse).GetRotationQuaternion();
 
     private static Quaternion HalfRoll(Quaternion rotation, Vector3 axis)
     {

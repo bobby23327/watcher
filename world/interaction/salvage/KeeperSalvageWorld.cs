@@ -150,14 +150,16 @@ internal sealed class KeeperSalvageWorld : IDisposable
         }
     }
 
-    internal PatrolInteractionChoice Choice()
+    internal PatrolInteractionChoice Choice(List<PatrolInteractionChoice> choices = null)
     {
         PatrolInteractionChoice best = default;
         foreach (var drop in _drops.Values)
         {
             if (drop.Frozen != null) continue;
             var choice = Aim(drop);
-            if (Reachable(choice, drop.Body) && choice.Outranks(best)) best = choice;
+            if (!Reachable(choice, drop.Body)) continue;
+            if (choices != null) PatrolInteraction.OfferCandidate(choices, choice);
+            if (choice.Outranks(best)) best = choice;
         }
         return best;
     }
@@ -180,9 +182,11 @@ internal sealed class KeeperSalvageWorld : IDisposable
         if (reachFrom.DistanceSquaredTo(at) > PickupReach * PickupReach || choice.Facing < PickupFacing) return false;
         if (afloat &&
             (body.FloatSupport <= 0f || _sea.MeanDepthAt(new(at.X, at.Z)) <= 0f)) return false;
-        using var query = PhysicsRayQueryParameters3D.Create(eye, at, _player.CollisionMask,
-            [_player.GetRid()]);
-        return _player.GetWorld3D().DirectSpaceState.IntersectRay(query).Count == 0;
+        Godot.Collections.Array<Rid> excluded = [_player.GetRid()];
+        using var exclusions = (Godot.Collections.Array)excluded;
+        using var query = PhysicsRayQueryParameters3D.Create(eye, at, _player.CollisionMask, excluded);
+        using var hit = _player.GetWorld3D().DirectSpaceState.IntersectRay(query);
+        return hit.Count == 0;
     }
 
     internal void FinishTake(HandheldItem item)

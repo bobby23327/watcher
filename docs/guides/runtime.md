@@ -49,7 +49,9 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 ### 玩家交互
 
-玩家每次按下交互键后，在物理步复核屏幕提示选中的目标。按住登船键只登船一次。推门与举镜持续到松键、入水或离开可操作状态。船上测向与岸上工位共用键盘 B，工位只接受当前巡视玩家从可操作一侧发出的输入。打开菜单、设置或调试面板会取消待执行和持续交互。持键返回巡视时须先松开，再发起下一次操作。[玩家交互](../../game/PatrolInteraction.cs) · [船上交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [工位](../../world/island/window_facilities/FacilityBench.cs)
+默认点按 `F` 执行交互栈首项。按住约 0.22 秒可用鼠标滚轮选择，松开时复核并执行所选目标。附近有可操作目标时，准星过渡成小手，下方显示候选数量，选择时显示当前位置和相邻选项。目标离开可操作范围或被卸载后取消当前确认。打开菜单、设置或调试面板也会取消选择，返回巡视后须松键再按。[交互栈](../../game/PatrolInteraction.Selection.cs) · [准星](../../game/ui/InteractionStackHud.cs)
+
+默认配置也接受 `E` 直接交互和持键操作。`F` 确认风门或锚机后推进动作，离开可操作范围会停止。船上可直接按 `B` 切换测向，也可通过 `F` 的交互栈选择测向。工位接触只占一只手，越过臂展或腕部允许的姿势时会松开。 [玩家交互](../../game/PatrolInteraction.cs) · [船上交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [工位](../../world/island/window_facilities/FacilityBench.cs)
 
 正式玩家使用已绑骨的 Tripo 守望员。制服、左右手套、头和雨帽各自装配。头和雨帽的可见网格随头骨旋转，使用第一人称镜头排除的第 18 层。头和雨帽共用一个随头骨旋转的低模投影代理，位于世界层，只绘制阴影。正式场景与灰模预览共用骨架和模型。[正式装配](../../game/keeper/keeper.tscn) · [投影烘焙](../../game/keeper/authoring/bake_keeper_shadows.gd) · [阴影回归](../../tests/KeeperHeadShadow.gd) · [分件与制作记录](../../prototypes/keeper_models/README.md)
 
@@ -69,7 +71,7 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 默认左手持海事对讲机，右手提防风灯。按键盘 `X` 换手，`1`、`2` 分别在左、右手与挂具之间取放。手柄对应十字键上、左、右。鼠标左、右键或手柄 LT、RT 使用对应手中的物品。提灯键切换灯态并带动手腕沿肘部弧线抬灯。工位、登艇、操舵或入水时，需要让出的手先停用物品，物品回原挂具或暂存在该手的保管位。让手时熄灯，恢复持握后由玩家重新点亮。[取放与换手](../../game/keeper/KeeperHands.cs) · [举灯姿态](../../game/keeper/KeeperLanternLift.cs) · [防风灯](../../game/keeper/items/hurricane_lantern.tscn)
 
-掌舵时，左手随轮缘上同一个点转过左右满舵并回正，右手握油门。按住对应手的使用键并水平或纵向拖动鼠标、拨右摇杆，可以直接操作舵或油门。工位支持原有的 B 点按检测，也可在够到操纵件时按住 B 拖动，跨过机械卡点。推门和单人工位只占操作手。空手遇到阵风或倾斜甲板时会沿近侧墙栏支撑，迎风暴雨时可抬袖遮面。[设备接触](../../game/PatrolPlayer.HandContacts.cs) · [舵轮握点](../../game/voyage/boat/BoatFeedback.cs) · [环境探测](../../game/keeper/KeeperHandSurroundings.cs)
+掌舵时，左手随轮缘上同一个点转过左右满舵并回正，右手握油门。按住对应手的使用键并水平或纵向拖动鼠标、拨右摇杆，可以直接操作舵或油门。工位支持 `F` 确认检测。够到操纵件时还可按住兼容键 `E` 拖动，跨过机械卡点。推门和单人工位只占操作手。空手遇到阵风或倾斜甲板时会沿近侧墙栏支撑，迎风暴雨时可抬袖遮面。[设备接触](../../game/PatrolPlayer.HandContacts.cs) · [舵轮握点](../../game/voyage/boat/BoatFeedback.cs) · [环境探测](../../game/keeper/KeeperHandSurroundings.cs)
 
 水中静止时踩水。游动时双臂收拢、前伸，双腿收踵翻掌后蹬水，在短暂滑行后再划开。潜泳时身体俯仰跟随升降，头和肩分担转向。水面和水下均可按住 Shift 快游。手柄在游动时按下左摇杆开启快游，摇杆回中恢复常速。水平常速为 2.15 米/秒，快游为 3.8 米/秒，两档共用同一套蛙泳动作和稳定巡游频率。[水中动作](../../game/keeper/KeeperSwimStroke.cs) · [移动速度](../../game/locomotion/SurveyWalker.cs)
 

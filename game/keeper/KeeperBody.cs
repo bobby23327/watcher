@@ -35,8 +35,8 @@ public partial class KeeperBody : Node3D
         _upper = new(_player, _hands, _locomotion);
         _modifier = new() { Name = "HandIK", Hands = _hands };
         _rig.AddChild(_modifier);
-        _left = new(this, _player, KeeperHand.Left, _modifier.RestPalm(KeeperHand.Left));
-        _right = new(this, _player, KeeperHand.Right, _modifier.RestPalm(KeeperHand.Right));
+        _left = new(this, _player, KeeperHand.Left, _modifier);
+        _right = new(this, _player, KeeperHand.Right, _modifier);
         GetNode<Camera3D>("../Lens").SetCullMaskValue(HeadLayer, false);
     }
 
@@ -72,6 +72,12 @@ public partial class KeeperBody : Node3D
     {
         var toRig = _rig.GetGlobalTransformInterpolated().Orthonormalized().AffineInverse();
         return _modifier.CanReachPalm(hand, toRig * contact.WorldPalm, contact.Grip, tolerance);
+    }
+
+    internal bool TryFitBenchGrip(KeeperHand hand, KeeperHandContact contact, out float cost)
+    {
+        var toRig = _rig.GetGlobalTransformInterpolated().Orthonormalized().AffineInverse();
+        return _modifier.TryFitBenchGrip(hand, toRig * contact.WorldPalm, contact.Grip, contact.Pose, out cost);
     }
 
     // Read by regression tests to bound each procedural layer's contribution.

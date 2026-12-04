@@ -27,6 +27,20 @@ internal partial class KeeperArmModifier : SkeletonModifier3D
     internal bool CanReachPalm(KeeperHand hand, Transform3D palm, KeeperGrip grip, float tolerance) =>
         (hand == KeeperHand.Left ? _left : _right).CanReachPalm(palm, grip, tolerance);
 
+    internal bool TryFitBenchGrip(KeeperHand hand, Transform3D palm, KeeperGrip grip, KeeperContactPose pose, out float cost) =>
+        (hand == KeeperHand.Left ? _left : _right).TryFitBenchGrip(palm, grip, pose, out cost);
+
+    internal Transform3D PresentContact(KeeperHand hand, Transform3D palm, KeeperGrip grip, KeeperContactPose pose)
+    {
+        var arm = hand == KeeperHand.Left ? _left : _right;
+        if (pose is KeeperContactPose.BenchGrip or KeeperContactPose.OppositeBenchGrip)
+            return arm.PresentBenchGrip(palm, grip, pose);
+        arm.EndBenchGrip();
+        return palm;
+    }
+
+    internal void EndBenchGrip(KeeperHand hand) => (hand == KeeperHand.Left ? _left : _right).EndBenchGrip();
+
     internal (KeeperPalmPose Left, KeeperPalmPose Right) Palms => (_leftTarget, _rightTarget);
 
     internal void Present(KeeperPalmPose left, KeeperPalmPose right, float dt)

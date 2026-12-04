@@ -7,11 +7,15 @@ using System.Linq;
 internal sealed class ControlBindings
 {
     private const string LegacyHooks = "keeper_inspect_hooks", LegacyHelmPanel = "voyage_panel";
+    private const string SchemaKey = "binding_schema";
+    private const int CurrentSchema = 1;
     private static readonly ControlBinding[] LegacyPadInspectionAlternatives =
         [ControlBinding.Button(JoyButton.RightShoulder), ControlBinding.Button(JoyButton.RightStick),
             ControlBinding.Button(JoyButton.DpadDown)];
     private readonly Dictionary<BindingSlot, ControlBinding> _bindings;
     private static readonly BindingSlot[] Slots = ControlCatalog.Slots().ToArray();
+    internal static readonly BindingSlot KeyboardInteraction = Slots.Single(slot =>
+        slot.Action.Command == ControlCommand.Interact && slot.Device == BindingDevice.KeyboardMouse);
 
     private ControlBindings(Dictionary<BindingSlot, ControlBinding> bindings) => _bindings = bindings;
 
@@ -25,6 +29,8 @@ internal sealed class ControlBindings
         foreach (var slot in Slots)
             if (slot.Action.Command == ControlCommand.Inspect && !state.HasSectionKey(ControlPreferences.Section, slot.ConfigKey))
                 bindings.MigrateInspection(state, slot);
+        int schema = ReadSchema(state);
+        if (schema == 0) bindings.MigrateInteractionDefault();
         foreach (var slot in Slots)
         {
             if (!slot.CanUse(bindings[slot]))
@@ -33,6 +39,21 @@ internal sealed class ControlBindings
                 throw new InvalidDataException($"Conflicting bindings '{slot.ConfigKey}' and '{conflict.ConfigKey}'.");
         }
         return bindings;
+    }
+
+    private static int ReadSchema(ConfigFile state)
+    {
+        var value = state.GetValue(ControlPreferences.Section, SchemaKey, 0);
+        if (value.VariantType != Variant.Type.Int || value.AsInt64() is < 0 or > CurrentSchema)
+            throw new InvalidDataException($"Unsupported input binding schema at {ControlPreferences.Section}/{SchemaKey}.");
+        return value.AsInt32();
+    }
+
+    private void MigrateInteractionDefault()
+    {
+        var slot = KeyboardInteraction;
+        if (this[slot] == ControlCatalog.LegacyInteraction && !Conflicts(slot, slot.Default).Any())
+            _bindings[slot] = slot.Default;
     }
 
     private void MigrateInspection(ConfigFile state, BindingSlot slot)
@@ -72,6 +93,7 @@ internal sealed class ControlBindings
     internal void Write(ConfigFile state)
     {
         ArgumentNullException.ThrowIfNull(state);
+        state.SetValue(ControlPreferences.Section, SchemaKey, CurrentSchema);
         foreach (var slot in Slots)
             state.SetValue(ControlPreferences.Section, slot.ConfigKey, this[slot].Encode());
     }

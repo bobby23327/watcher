@@ -51,6 +51,8 @@ internal static class ControlCatalog
     internal const string UseLeft = "keeper_use_left";
     internal const string UseRight = "keeper_use_right";
     internal const string Interact = "patrol_interact";
+    internal const string Climb = "patrol_climb";
+    internal static readonly ControlBinding LegacyInteraction = ControlBinding.Keyboard(Key.E);
     internal static readonly BindingDevice[] Devices = Enum.GetValues<BindingDevice>();
 
     private const ControlContext Traversal = ControlContext.OnFoot | ControlContext.Water | ControlContext.Telescope;
@@ -63,10 +65,10 @@ internal static class ControlCatalog
         Direction(ControlCommand.Right, "survey_right", "patrol_pad_digital_right", Key.D),
         Split(ControlCommand.Fast, "survey_fast", "patrol_pad_sprint", Traversal, Key.Shift, JoyButton.LeftStick),
         Shared(ControlCommand.Crouch, "patrol_crouch", ControlContext.OnFoot | ControlContext.Hooks | ControlContext.Telescope, Key.Ctrl, JoyButton.B),
-        Shared(ControlCommand.Climb, "patrol_climb", Traversal | ControlContext.Hooks, Key.F, JoyButton.Y, BindingBehavior.Tap),
+        Shared(ControlCommand.Climb, Climb, Traversal | ControlContext.Hooks, Key.F, JoyButton.Y, BindingBehavior.Tap),
         Split(ControlCommand.Rise, "survey_rise", "patrol_pad_rise", Traversal | ControlContext.Hooks, Key.Space, JoyButton.A),
         Split(ControlCommand.Dive, "survey_descend", "patrol_pad_dive", ControlContext.Water, Key.Q, JoyButton.B),
-        Shared(ControlCommand.Interact, Interact, Working, Key.E, JoyButton.X),
+        Shared(ControlCommand.Interact, Interact, Working, Key.F, JoyButton.X),
         Shared(ControlCommand.Equipment, "voyage_beacon", ControlContext.Gear, Key.B, JoyButton.LeftShoulder),
         Shared(ControlCommand.Inspect, Inspect, ControlContext.Gear | ControlContext.Hooks | ControlContext.HelmPanel, Key.Tab, JoyButton.Back),
         Shared(ControlCommand.SwapHands, "keeper_swap", Working, Key.X, JoyButton.DpadUp, BindingBehavior.Tap),
@@ -93,10 +95,11 @@ internal static class ControlCatalog
     internal static bool CanShare(BindingSlot a, BindingSlot b, ControlBinding binding)
     {
         if (a.Device != b.Device || (a.Action.Context & b.Action.Context) == 0) return true;
-        // D-pad up belongs to the active optical view while the telescope is raised.
+        // World interaction and optics each claim their shared input only when their target is active.
         if (binding != a.Default || binding != b.Default) return false;
         return (a.Action.Command, b.Action.Command) is
-            (ControlCommand.SwapHands, ControlCommand.FilterNext) or (ControlCommand.FilterNext, ControlCommand.SwapHands);
+            (ControlCommand.SwapHands, ControlCommand.FilterNext) or (ControlCommand.FilterNext, ControlCommand.SwapHands) or
+            (ControlCommand.Climb, ControlCommand.Interact) or (ControlCommand.Interact, ControlCommand.Climb);
     }
 
     internal static bool IsRuntimeAction(ControlAction definition, StringName action) =>

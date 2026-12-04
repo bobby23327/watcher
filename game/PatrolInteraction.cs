@@ -8,7 +8,7 @@ internal enum PatrolInteractionKind
     PushDoor, LowerAnchor, RaiseAnchor, TuneBearing, OperateBench,
     TakeBoatHook, ReturnBoatHook, ListenRadio, RecordRadio,
     OpenOffshoreCanister, RepairOffshoreHull, PryRustedBox, TakeBoxItem, TakeLooseItem, PunchSaveClock, TakeSupplyDrop,
-    RestAtCot, TakeStrandedFlotsam,
+    RestAtCot, TakeStrandedFlotsam, ClimbLadder,
 }
 
 internal readonly record struct PatrolFocus(PatrolInteractionKind Kind, ulong TargetId, StringName Action, bool Engaged);
@@ -66,7 +66,7 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
     }
 }
 
-internal sealed class PatrolInteraction : IDisposable
+internal sealed partial class PatrolInteraction : IDisposable
 {
     private sealed class Binding(string action)
     {
@@ -125,7 +125,7 @@ internal sealed class PatrolInteraction : IDisposable
         }
     }
 
-    private readonly Binding _use = new("patrol_interact");
+    private readonly Binding _use = new(ControlCatalog.Interact);
     private readonly Binding _equipment = new("voyage_beacon");
     private readonly Binding[] _bindings;
     private readonly Dictionary<Source, Binding> _down = new();
@@ -141,11 +141,13 @@ internal sealed class PatrolInteraction : IDisposable
     private FacilityBench _focusedBench;
     private FacilityBench _activeBench;
     private KeeperHand _workingHand, _doorHand;
+    private KeeperContactPose _benchPose;
     private bool _gripping, _wasPushing;
-    private bool _hasFocusSample;
+    private bool _hasFocusSample, _interactionClaimedClimbPress;
     private float _returnTime, _tuningTime, _pendingControlTravel;
     private const float ContactSeconds = .85f;
     private const float TravelPerRadian = 2.2f;
+    private const float PreferredBenchHandMargin = .22f;
 
     internal PatrolInteraction(PatrolPlayer player, WatchStation station, PatrolStormInteraction storm)
     {
@@ -207,6 +209,7 @@ internal sealed class PatrolInteraction : IDisposable
         if (input.IsEcho() || !Source.TryFrom(input, out var source)) return false;
         bool enabled = acceptsInput && (_voyage?.AllowsInteractionInput ?? _player.HasControlInput);
         bool down = ControlBinding.IsDigitalPress(input);
+        if (ReceiveSelector(input, source, enabled, down, out bool consumed)) return consumed;
         if (_down.TryGetValue(source, out var pressed))
         {
             if (!down) Release(source, pressed);
@@ -215,6 +218,8 @@ internal sealed class PatrolInteraction : IDisposable
         if (!down) return false;
         var binding = FindBinding(input, enabled);
         if (binding == null) return false;
+        if (enabled && binding == _use && binding.Focus.Offered && input.IsAction(ControlCatalog.Climb))
+            _interactionClaimedClimbPress = true;
         if (source.Kind == SourceKind.MouseWheel)
         {
             if (enabled) QueueChoice(binding);
@@ -227,10 +232,17 @@ internal sealed class PatrolInteraction : IDisposable
         return enabled;
     }
 
+    internal bool ConsumeInteractionClimbPress()
+    {
+        bool claimed = _interactionClaimedClimbPress;
+        _interactionClaimedClimbPress = false;
+        return claimed;
+    }
+
     private void QueueChoice(Binding binding)
     {
         var choice = binding.Focus;
-        // The streamer can register collision after presenting a retry prompt and before receiving E.
+        // The streamer can register collision between presenting the retry prompt and receiving input.
         bool refreshRetry = choice.Kind == PatrolInteractionKind.RetryGeometry && !_voyage.CanRetryGeometry;
         binding.Pending = refreshRetry ? default : choice;
         binding.SelectOnNextStep = refreshRetry || (!choice.Offered && (binding != _use || !_hasFocusSample));
@@ -238,6 +250,8 @@ internal sealed class PatrolInteraction : IDisposable
 
     private Binding FindBinding(InputEvent input, bool enabled)
     {
+        if (enabled && _use.Focus.Kind == PatrolInteractionKind.OperateBench &&
+            input is InputEventJoypadButton or InputEventJoypadMotion && input.IsAction(_equipment.Action)) return _use;
         Binding first = null;
         foreach (var binding in _bindings)
         {
@@ -258,6 +272,7 @@ internal sealed class PatrolInteraction : IDisposable
 
     internal void ReconcileInput()
     {
+        ReconcileSelector();
         // Godot can clear keyboard state when the window loses focus without delivering key-up events.
         foreach (var (source, binding) in _down)
             if (!source.StillPressed) Release(source, binding);
@@ -265,17 +280,20 @@ internal sealed class PatrolInteraction : IDisposable
 
     internal void Step()
     {
+        float delta = (float)_player.GetPhysicsProcessDeltaTime();
         _facilities.Flush();
-        _boxes.Step((float)_player.GetPhysicsProcessDeltaTime());
+        _boxes.Step(delta);
         ReadFocus();
-        foreach (var binding in _bindings) Advance(binding, (float)_player.GetPhysicsProcessDeltaTime());
+        foreach (var binding in _bindings) Advance(binding, delta);
+        AdvanceSelector(delta);
         var doorFocus = _use.PressedSources == 0 ? _use.Focus : _use.Held;
         _storm.PresentInteraction(_use.Held.Kind, doorFocus.Kind == PatrolInteractionKind.PushDoor);
-        UpdateHandContacts((float)_player.GetPhysicsProcessDeltaTime());
-        FocusBench(_equipment.Focus.Target as FacilityBench);
-        _boxes.Present(_use.Focus);
-        var (choice, focusBinding, engaged) = VisibleFocus();
+        UpdateHandContacts(delta);
+        var (choice, focusBinding, engaged) = VisibleSelectorFocus();
+        FocusBench(choice.Target as FacilityBench);
+        _boxes.Present(choice);
         _player.PresentInteractionFocus(choice, focusBinding?.Action, engaged);
+        PublishInteractionStack();
     }
 
     private void Advance(Binding binding, float delta)
@@ -304,6 +322,7 @@ internal sealed class PatrolInteraction : IDisposable
             if (!_voyage.ContinuesAnchorHold(binding.Held) || _voyage.AdvanceAnchorHold(binding.Held.Kind, delta))
                 ClearHeld(binding);
         }
+        else if (binding == _use && _confirmedHold && _storm.PushComplete) ClearHeld(binding);
         else if (!_player.HasControlInput || !_storm.CanContinue(binding.Held.Kind))
             ClearHeld(binding);
     }
@@ -313,11 +332,14 @@ internal sealed class PatrolInteraction : IDisposable
         if (binding.Held.OperatesAnchor) _voyage.CancelAnchorHold();
         if (binding.Held.Kind == PatrolInteractionKind.PushDoor) _storm.CancelInteraction();
         binding.Held = default;
+        if (binding == _use) _confirmedHold = false;
     }
 
     private void Execute(PatrolInteractionChoice choice, bool held)
     {
-        if (choice.IsRadio) _executeRadio(choice.Kind);
+        if (choice.Kind == PatrolInteractionKind.ClimbLadder && choice.Target is PatrolLadder ladder)
+            _player.BeginStackClimb(ladder);
+        else if (choice.IsRadio) _executeRadio(choice.Kind);
         else if (choice.Target is FacilityBench bench) StartBench(bench, held);
         else if (PatrolBoxSalvage.Handles(choice)) _boxes.Execute(choice);
         else
@@ -330,12 +352,37 @@ internal sealed class PatrolInteraction : IDisposable
     private void StartBench(FacilityBench bench, bool held)
     {
         ClearBench();
-        _activeBench = bench;
-        _workingHand = FreeHand(bench.GlobalPosition);
-        _returnTime = ContactSeconds;
-        _gripping = held && _player.CanTouch(_workingHand, bench.Contact(_workingHand));
+        if (TryChooseBenchHand(bench, out _workingHand, out _benchPose))
+        {
+            _activeBench = bench;
+            _returnTime = ContactSeconds;
+            _gripping = held;
+        }
         if (_gripping) bench.BeginGrip();
         else bench.Operate();
+    }
+
+    private bool TryChooseBenchHand(FacilityBench bench, out KeeperHand hand, out KeeperContactPose pose)
+    {
+        var preferred = FreeHand(bench.GlobalPosition);
+        var other = preferred == KeeperHand.Left ? KeeperHand.Right : KeeperHand.Left;
+        bool fits = TryBenchApproach(bench, preferred, out var preferredPose, out float preferredCost);
+        bool otherFits = TryBenchApproach(bench, other, out var otherPose, out float otherCost);
+        bool comparable = _player.Hands.GetHeld(preferred) != null || _player.Hands.GetHeld(other) == null;
+        bool better = comparable && otherCost + PreferredBenchHandMargin < preferredCost;
+        (hand, pose) = otherFits && (!fits || better) ? (other, otherPose) : (preferred, preferredPose);
+        return fits || otherFits;
+    }
+
+    private bool TryBenchApproach(FacilityBench bench, KeeperHand hand, out KeeperContactPose pose, out float cost)
+    {
+        var contact = bench.Contact(hand);
+        bool fits = _player.TryFitBenchGrip(hand, contact, out cost);
+        var opposite = contact with { Pose = KeeperContactPose.OppositeBenchGrip };
+        bool oppositeFits = _player.TryFitBenchGrip(hand, opposite, out float oppositeCost);
+        pose = contact.Pose;
+        if (oppositeFits && (!fits || oppositeCost < cost)) (pose, cost) = (opposite.Pose, oppositeCost);
+        return fits || oppositeFits;
     }
 
     private KeeperHand FreeHand(Vector3 position)
@@ -352,8 +399,8 @@ internal sealed class PatrolInteraction : IDisposable
         if (_storm.PushingDoor && !_wasPushing) _doorHand = FreeHand(_storm.DoorGripPosition);
         _wasPushing = _storm.PushingDoor;
         if (_activeBench == null) return;
-        if (_equipment.Focus.Target != _activeBench || _use.Held.Offered ||
-            (_gripping && !_player.CanTouch(_workingHand, _activeBench.Contact(_workingHand))))
+        if (!BenchRemainsAvailable() || _use.Held.Offered ||
+            !_player.TryFitBenchGrip(_workingHand, _activeBench.Contact(_workingHand, _benchPose), out _))
         {
             ClearBench();
             return;
@@ -363,7 +410,7 @@ internal sealed class PatrolInteraction : IDisposable
             _activeBench.Drag(_pendingControlTravel);
             _pendingControlTravel = 0;
         }
-        if (_gripping && _equipment.PressedSources == 0)
+        if (_gripping && _use.PressedSources == 0)
         {
             _activeBench.EndGrip(false);
             _gripping = false;
@@ -372,10 +419,18 @@ internal sealed class PatrolInteraction : IDisposable
         if (_returnTime <= 0) ClearBench();
     }
 
+    private bool BenchRemainsAvailable()
+    {
+        if (_gripping) return ReferenceEquals(_use.Focus.Target, _activeBench);
+        foreach (var choice in _stackChoices)
+            if (choice.Kind == PatrolInteractionKind.OperateBench && ReferenceEquals(choice.Target, _activeBench)) return true;
+        return false;
+    }
+
     internal bool DragControl(Vector2 radians)
     {
         if (_player.Piloting) return _player.DragHelm(radians);
-        if (!_gripping || _equipment.PressedSources == 0 || _activeBench == null) return false;
+        if (!_gripping || _use.PressedSources == 0 || _activeBench == null) return false;
         _pendingControlTravel += (radians.X - radians.Y) * TravelPerRadian;
         return true;
     }
@@ -389,7 +444,7 @@ internal sealed class PatrolInteraction : IDisposable
         if (_tuningTime > 0 && _player.Piloting && hand == KeeperHand.Right && _voyage != null)
             contact = _voyage.Boat.BearingReceiver.TunerContact(hand);
         else if (_activeBench != null && GodotObject.IsInstanceValid(_activeBench) && !_activeBench.IsQueuedForDeletion() && hand == _workingHand)
-            contact = _activeBench.Contact(hand);
+            contact = _activeBench.Contact(hand, _benchPose);
         else return false;
         return true;
     }
@@ -407,42 +462,39 @@ internal sealed class PatrolInteraction : IDisposable
     private void ReadFocus()
     {
         _hasFocusSample = true;
-        (_use.Focus, _equipment.Focus) = _voyage?.InteractionChoices() ?? default;
-        if (!_player.HasControlInput || _player.PresentingBoatTransfer || _player.IsClimbing ||
-            CarryingBoatHook || (_voyage?.IsPlacing ?? false)) return;
-        if (_boxes.IsPrying)
-        {
-            _use.Focus = default;
-            return;
-        }
-        if (_player.CurrentMedium == SurveyWalker.Medium.Surface)
-        {
-            OfferSalvage();
-            return;
-        }
-        if (!_storm.CanUseOnFoot) return;
-        ReadFootFocus();
+        _stackChoices.Clear();
+        _voyage?.CollectInteractionChoices(_stackChoices);
+        bool free = _player.HasControlInput && !_player.PresentingBoatTransfer && !_player.IsClimbing &&
+            !CarryingBoatHook && !(_voyage?.IsPlacing ?? false);
+        if (free && _boxes.IsPrying) _stackChoices.Clear();
+        else if (free) CollectWorldChoices();
+        ReadLegacyFocus();
+        _stackChoices.RemoveAll(static choice => !CanBrowseChoice(choice));
     }
 
-    private void ReadFootFocus()
+    private void CollectWorldChoices()
     {
-        var door = _storm.DoorChoice();
-        if (door.Outranks(_use.Focus)) _use.Focus = door;
-        var radio = RadioChoice();
-        if (radio.Outranks(_use.Focus)) _use.Focus = radio;
-        OfferSalvage();
+        OfferCandidate(_stackChoices, _player.StackClimbChoice());
+        if (_player.CurrentMedium == SurveyWalker.Medium.Surface || _storm.CanUseOnFoot)
+            _boxes.CollectChoices(_stackChoices);
+        if (!_storm.CanUseOnFoot) return;
+        OfferCandidate(_stackChoices, _storm.DoorChoice());
+        OfferCandidate(_stackChoices, RadioChoice());
         foreach (var (bench, stableId) in _benches)
         {
             if (bench.IsQueuedForDeletion()) continue;
-            var choice = bench.Choice(_player.Lens, stableId);
-            if (choice.Outranks(_equipment.Focus)) _equipment.Focus = choice;
+            OfferCandidate(_stackChoices, bench.Choice(_player.Lens, stableId));
         }
     }
 
-    private void OfferSalvage()
+    private void ReadLegacyFocus()
     {
-        var choice = _boxes.Choice();
-        if (choice.Outranks(_use.Focus)) _use.Focus = choice;
+        _use.Focus = _equipment.Focus = default;
+        foreach (var choice in _stackChoices)
+        {
+            if (choice.Kind == PatrolInteractionKind.TuneBearing) _equipment.Focus = choice;
+            else if (choice.Kind != PatrolInteractionKind.ClimbLadder && !_use.Focus.Offered) _use.Focus = choice;
+        }
     }
 
     private PatrolInteractionChoice RadioChoice()
@@ -455,7 +507,12 @@ internal sealed class PatrolInteraction : IDisposable
 
     internal void Cancel()
     {
+        CancelSelector();
+        _stackChoices.Clear();
+        _preview = default;
+        _player.PresentInteractionStack(default);
         _hasFocusSample = false;
+        _interactionClaimedClimbPress = false;
         ClearBench();
         _boxes.Cancel();
         _voyage?.CancelBoatHookAttempt();
@@ -477,14 +534,13 @@ internal sealed class PatrolInteraction : IDisposable
         if (_player.InspectingHooks || _player.UsingHelmPanel || _player.TelescopeRaise > 0f) return default;
         if (_use.Held.Sustained && _use.Held.HasLiveTarget)
             return (_use.Held, _use, true);
-        var bench = _equipment.Focus;
-        bool benchFocused = bench.CanPresentFocus;
-        if (benchFocused && _gripping && ReferenceEquals(bench.Target, _activeBench))
-            return (bench, _equipment, true);
         var use = _use.Focus;
-        if (use.CanPresentFocus && (!benchFocused || use.Outranks(bench)))
+        if (_gripping && use.Kind == PatrolInteractionKind.OperateBench && ReferenceEquals(use.Target, _activeBench))
+            return (use, _use, true);
+        bool equipmentFocused = _equipment.Focus.CanPresentFocus;
+        if (use.CanPresentFocus && (!equipmentFocused || use.Outranks(_equipment.Focus)))
             return (use, _use, false);
-        return benchFocused ? (bench, _equipment, false) : default;
+        return equipmentFocused ? (_equipment.Focus, _equipment, false) : default;
     }
 
     private void RegisterBench(Node node)
@@ -504,6 +560,8 @@ internal sealed class PatrolInteraction : IDisposable
 
     private void ForgetTarget(Node3D target)
     {
+        _stackChoices.RemoveAll(choice => ReferenceEquals(choice.Target, target));
+        if (ReferenceEquals(_selected.Target, target) || ReferenceEquals(_pendingSelection.Target, target)) CancelSelector();
         if (ReferenceEquals(_activeBench, target)) ClearBench();
         foreach (var binding in _bindings)
         {

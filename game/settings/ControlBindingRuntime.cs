@@ -1,6 +1,8 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using static ControlBindings;
 
 internal static class ControlBindingRuntime
 {
@@ -18,6 +20,10 @@ internal static class ControlBindingRuntime
                 throw new InvalidOperationException($"Missing core input action '{action}'.");
             AddAction(slot.Action, action);
         }
+        var interact = KeyboardInteraction.Action.KeyboardAction;
+        if (Read(interact, KeyboardInteraction.Device) == ControlCatalog.LegacyInteraction)
+            Replace(KeyboardInteraction, KeyboardInteraction.Default);
+        SyncLegacyInteraction(ControlBindings.Defaults);
         _initialized = true;
     }
 
@@ -59,7 +65,23 @@ internal static class ControlBindingRuntime
             Replace(slot, desired[slot]);
             Prompts.Remove((action, slot.Device));
         }
+        SyncLegacyInteraction(desired);
         return changed.Count != 0;
+    }
+
+    private static void SyncLegacyInteraction(ControlBindings bindings)
+    {
+        var action = KeyboardInteraction.Action.KeyboardAction;
+        var legacy = ControlCatalog.LegacyInteraction;
+        bool compatible = bindings[KeyboardInteraction] == KeyboardInteraction.Default &&
+            !ControlCatalog.Slots().Any(slot => slot != KeyboardInteraction && bindings[slot] == legacy);
+        foreach (var input in InputMap.ActionGetEvents(action))
+        {
+            if (!ControlBinding.TryReadEvent(input, out var binding) || binding != legacy) continue;
+            if (!compatible && bindings[KeyboardInteraction] != legacy) InputMap.ActionEraseEvent(action, input);
+            return;
+        }
+        if (compatible) AddEvent(action, legacy);
     }
 
     private static void Replace(BindingSlot slot, ControlBinding replacement)

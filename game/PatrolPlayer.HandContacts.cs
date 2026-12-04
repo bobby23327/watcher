@@ -1,6 +1,11 @@
 using Godot;
 
-public readonly record struct KeeperHandContact(Transform3D WorldPalm, KeeperGrip Grip, float Radius, float Press);
+internal enum KeeperContactPose { Authored, BenchGrip, OppositeBenchGrip }
+
+public readonly record struct KeeperHandContact(Transform3D WorldPalm, KeeperGrip Grip, float Radius, float Press)
+{
+    internal KeeperContactPose Pose { get; init; }
+}
 
 public partial class PatrolPlayer
 {
@@ -56,7 +61,8 @@ public partial class PatrolPlayer
             contact = PanelHandContact();
             return CanTouch(hand, contact);
         }
-        if (_interaction != null && _interaction.TryContact(hand, out contact)) return CanTouch(hand, contact);
+        if (_interaction != null && _interaction.TryContact(hand, out contact))
+            return contact.Pose != KeeperContactPose.Authored || CanTouch(hand, contact);
         if (Piloting && _helmBoat != null)
         {
             contact = _helmBoat.HelmContact(hand);
@@ -75,4 +81,7 @@ public partial class PatrolPlayer
 
     internal bool CanGripContact(KeeperHand hand, KeeperHandContact contact, float tolerance) =>
         CanTouch(hand, contact) && _keeper.CanReachPalm(hand, contact, tolerance);
+
+    internal bool TryFitBenchGrip(KeeperHand hand, KeeperHandContact contact, out float cost) =>
+        _keeper.TryFitBenchGrip(hand, contact, out cost);
 }

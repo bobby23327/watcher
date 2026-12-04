@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 public partial class RustedBox
 {
@@ -8,38 +9,46 @@ public partial class RustedBox
 
     internal Vector3 LipPoint => ToGlobal(_wedgeRest.Origin);
 
-    internal PatrolInteractionChoice Choice(PatrolPlayer player, KeeperHand? spikeHand)
+    internal PatrolInteractionChoice Choice(PatrolPlayer player, KeeperHand? spikeHand,
+        List<PatrolInteractionChoice> choices = null)
     {
         ArgumentNullException.ThrowIfNull(player);
-        if (State == RustedBoxState.Open) return ItemChoice(player);
+        if (State == RustedBoxState.Open) return ItemChoice(player, choices);
         if (spikeHand is not { } hand || State != RustedBoxState.Closed) return default;
         var aim = PryAim(player, _focusId);
-        return TryPryTool(player, hand, aim, out _) ? aim : default;
+        if (!TryPryTool(player, hand, aim, out _)) return default;
+        if (choices != null) PatrolInteraction.OfferCandidate(choices, aim);
+        return aim;
     }
 
     internal bool CanTake(PatrolPlayer player, HandheldItem item)
     {
         ArgumentNullException.ThrowIfNull(player);
         ArgumentNullException.ThrowIfNull(item);
-        return State == RustedBoxState.Open && Holds(item) &&
-            CanSeeItem(player, ItemAim(player, item, ""), item.GlobalPosition);
+        if (State != RustedBoxState.Open || !Holds(item)) return false;
+        var point = item.GlobalPosition;
+        return CanSeeItem(player, ItemAim(player, item, point, ""), point);
     }
 
-    private PatrolInteractionChoice ItemChoice(PatrolPlayer player)
+    private PatrolInteractionChoice ItemChoice(PatrolPlayer player, List<PatrolInteractionChoice> choices)
     {
         float range = ItemReach + _itemRadiusFromLip;
         if (player.Lens.GlobalPosition.DistanceSquaredTo(LipPoint) > range * range) return default;
         PatrolInteractionChoice best = default;
         foreach (var item in _contents)
         {
-            var aim = ItemAim(player, item, _itemFocusIds[item]);
-            if (aim.Outranks(best) && CanSeeItem(player, aim, item.GlobalPosition)) best = aim;
+            var point = item.GlobalPosition;
+            var aim = ItemAim(player, item, point, _itemFocusIds[item]);
+            bool outranks = aim.Outranks(best);
+            if ((!outranks && choices == null) || !CanSeeItem(player, aim, point)) continue;
+            if (choices != null) PatrolInteraction.OfferCandidate(choices, aim);
+            if (outranks) best = aim;
         }
         return best;
     }
 
-    private static PatrolInteractionChoice ItemAim(PatrolPlayer player, HandheldItem item, string stableId) =>
-        PatrolInteractionChoice.Aim(PatrolInteractionKind.TakeBoxItem, item, item.GlobalPosition, player.Lens, stableId);
+    private static PatrolInteractionChoice ItemAim(PatrolPlayer player, HandheldItem item, Vector3 point, string stableId) =>
+        PatrolInteractionChoice.Aim(PatrolInteractionKind.TakeBoxItem, item, point, player.Lens, stableId);
 
     private PatrolInteractionChoice PryAim(PatrolPlayer player, string stableId = "") =>
         PatrolInteractionChoice.Aim(PatrolInteractionKind.PryRustedBox, this, LipPoint, player.Lens, stableId);
@@ -70,7 +79,7 @@ public partial class RustedBox
         SightClear(player, LipPoint);
 
     private bool CanSeeItem(PatrolPlayer player, PatrolInteractionChoice aim, Vector3 point) =>
-        aim.HasLiveTarget && Within(aim, ItemReach, ItemFacing) && SightClear(player, point);
+        Within(aim, ItemReach, ItemFacing) && aim.HasLiveTarget && SightClear(player, point);
 
     private static bool Within(PatrolInteractionChoice aim, float range, float facing) =>
         aim.DistanceSquared <= range * range && aim.Facing >= facing;

@@ -66,6 +66,7 @@ public partial class Main
         _settings.BindLiquidPrompt(_presentation.Prompts);
         _settings.ApplySeaInkTheme(_presentation.InkTheme, SeaInkAssets.PreviewAperture, SeaInkAssets.Brass);
         Player.InteractionFocusChanged += _presentation.ChangeFocus;
+        Player.InteractionStackChanged += _presentation.ChangeInteractionStack;
         _settings.PresentationPreferencesChanged += ApplyInterfacePreferences;
         ApplyInterfacePreferences(_settings.PresentationPreferences);
         _settings.ControlPreferencesChanged += ApplyControlPreferences;
@@ -84,6 +85,7 @@ public partial class Main
 
     private void RefreshPresentationLanguage()
     {
+        Player.RefreshInteractionStackLanguage();
         GetNode<Label>("%PauseTitle").Text = UiText.Label("UI_PAUSED");
         RefreshKeeperHealth();
         foreach (var (button, key) in new[] { ("%Resume", "UI_RESUME"), ("%Settings", "UI_SETTINGS"),
@@ -242,6 +244,7 @@ public partial class Main
     {
         if (!IsInstanceValid(_presentation)) return;
         Player.InteractionFocusChanged -= _presentation.ChangeFocus;
+        Player.InteractionStackChanged -= _presentation.ChangeInteractionStack;
         UiText.LanguageChanged -= RefreshPresentationLanguage;
         _settings.PresentationPreferencesChanged -= ApplyInterfacePreferences;
         _settings.ControlPreferencesChanged -= ApplyControlPreferences;

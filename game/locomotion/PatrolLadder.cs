@@ -1,5 +1,7 @@
 using Godot;
 using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 [GlobalClass]
 public partial class PatrolLadder : Node3D
@@ -10,6 +12,7 @@ public partial class PatrolLadder : Node3D
         float FeetHeight, float LandingProgress, float DistanceToTop);
 
     internal const string GroupName = "patrol_climbable_ladders";
+    private static readonly Dictionary<Node, List<PatrolLadder>> LaddersByScope = new();
 
     [Export] public float Height { get; set; } = 3f;
     [Export] public LandingSurface LowerLanding { get; set; }
@@ -32,7 +35,33 @@ public partial class PatrolLadder : Node3D
 
     private int LastRung => Mathf.CeilToInt((Height - RungStart) / RungSpacing) - 1;
 
-    public override void _Ready()
+    public override void _EnterTree()
+    {
+        ValidateGeometry();
+        for (Node scope = this; scope != null; scope = scope.GetParent())
+        {
+            if (!LaddersByScope.TryGetValue(scope, out var ladders)) LaddersByScope.Add(scope, ladders = new());
+            ladders.Add(this);
+            if (scope is WatchStation) break;
+        }
+    }
+
+    public override void _Ready() => AddToGroup(GroupName);
+
+    public override void _ExitTree()
+    {
+        for (Node scope = this; scope != null; scope = scope.GetParent())
+        {
+            if (LaddersByScope.TryGetValue(scope, out var ladders) && ladders.Remove(this) && ladders.Count == 0)
+                LaddersByScope.Remove(scope);
+            if (scope is WatchStation) break;
+        }
+    }
+
+    internal static ReadOnlySpan<PatrolLadder> InScope(Node scope) =>
+        scope != null && LaddersByScope.TryGetValue(scope, out var ladders) ? CollectionsMarshal.AsSpan(ladders) : [];
+
+    private void ValidateGeometry()
     {
         RequirePositive(Height, nameof(Height));
         RequirePositive(RungSpacing, nameof(RungSpacing));
@@ -47,7 +76,6 @@ public partial class PatrolLadder : Node3D
         if (!float.IsFinite(RungStart) || RungStart < 0f || RungStart >= Height)
             throw new ArgumentOutOfRangeException(nameof(RungStart));
         if (!UpperLandingCrossing.IsZeroApprox()) RequireLanding(UpperLandingCrossing, nameof(UpperLandingCrossing));
-        AddToGroup(GroupName);
     }
 
     private static void RequirePositive(float value, string name)
@@ -207,7 +235,8 @@ public partial class PatrolLadder : Node3D
 
     internal float EndHeight(End end) => end == End.Top ? Height : 0f;
 
-    internal Vector3 RailEnd(End end) => RailAt(EndHeight(end));
+    internal Vector3 EntranceAim(End end, float height) =>
+        RailAt(end == End.Top ? height : Mathf.Min(Height, height + PalmElevation));
 
     internal bool OpensToWater(End end) => end == End.Bottom && LowerLanding == LandingSurface.Water;
 

@@ -400,7 +400,7 @@ public partial class KeeperEquipmentTest : WatchStartupTest
         Player.PlaceVoyager(stance.GlobalPosition, stance.GlobalRotation.Y, 0, Vector3.Zero);
         await AimAt(bench.GlobalPosition);
         await Settle();
-        SendAction("voyage_beacon", true);
+        SendAction(ControlCatalog.Interact, true);
         try
         {
             await Until(() => TouchingDevice(Left) || TouchingDevice(Right), "The working palm never reached the diesel control.");
@@ -412,7 +412,7 @@ public partial class KeeperEquipmentTest : WatchStartupTest
             Require(Hands.GetHeld(other) == Hands.GetEquipped(other), "The diesel control took both hands.");
             await CaptureState("workbench");
         }
-        finally { SendAction("voyage_beacon", false); }
+        finally { SendAction(ControlCatalog.Interact, false); }
         await WaitHeld(_radio, _lamp);
     }
 

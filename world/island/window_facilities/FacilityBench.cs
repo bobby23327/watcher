@@ -59,7 +59,8 @@ public partial class FacilityBench : Marker3D
         AddChild(stand);
     }
 
-    internal KeeperHandContact Contact(KeeperHand hand) => _control.Contact(hand, .25f + .75f * _effort);
+    internal KeeperHandContact Contact(KeeperHand hand, KeeperContactPose pose = KeeperContactPose.BenchGrip) =>
+        _control.Contact(hand, .25f + .75f * _effort) with { Pose = pose };
 
     internal void BeginGrip()
     {

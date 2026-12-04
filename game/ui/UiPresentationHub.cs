@@ -3,19 +3,17 @@ using Godot;
 internal partial class UiPresentationHub : CanvasLayer
 {
     private const int WorldPresentationLayer = 5;
-    private const float CenterPointRadius = 2f;
-    private const float CenterPointOutline = 1f;
-    private static readonly Color CenterPointInk = new("#111b20");
-    private static readonly Color CenterPointPaper = new("#d9d3c7");
     private static readonly StringName EnvironmentState = "u_ui_env_state";
     private static readonly StringName PaperWhite = "u_ui_paper_white";
     private static readonly StringName MenuFocusVariant = "SeaInkOption";
+    private static readonly StringName StackAction = ControlCatalog.Interact;
     private FocusAffordance _focusView;
-    private Control _centerPoint;
+    private InteractionStackHud _stackHud;
     private PauseBackdrop _backdrop;
     private NarrativeOverlay _story;
     private UiPreferences _preferences = UiPreferences.Defaults;
     private PatrolFocus _focus;
+    private PatrolInteractionStackView _interactionStack;
     private Vector2 _wind;
     private float _gale, _sag;
     private bool _presenting, _hasPublishedEnvironment, _hasBackdrop;
@@ -31,7 +29,8 @@ internal partial class UiPresentationHub : CanvasLayer
         ProcessMode = ProcessModeEnum.Always;
         Layer = WorldPresentationLayer;
         InkTheme = (Theme)SeaInkAssets.Theme.Duplicate();
-        AddCenterPoint();
+        _stackHud = new() { Name = "CenterPoint", Theme = InkTheme };
+        AddChild(_stackHud);
         _focusView = new() { Name = "InteractionFocus", Theme = InkTheme };
         AddChild(_focusView);
         _backdrop = new() { Name = "FrozenWorld" };
@@ -45,18 +44,6 @@ internal partial class UiPresentationHub : CanvasLayer
         SetProcess(false);
     }
 
-    private void AddCenterPoint()
-    {
-        _centerPoint = new Control { Name = "CenterPoint", MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
-        AddChild(_centerPoint);
-        _centerPoint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center);
-        _centerPoint.Draw += () =>
-        {
-            _centerPoint.DrawCircle(Vector2.Zero, CenterPointRadius + CenterPointOutline, CenterPointInk, antialiased: true);
-            _centerPoint.DrawCircle(Vector2.Zero, CenterPointRadius, CenterPointPaper, antialiased: true);
-        };
-    }
-
     internal void StyleMenu(Control menu)
     {
         menu.Theme = InkTheme;
@@ -68,12 +55,12 @@ internal partial class UiPresentationHub : CanvasLayer
     {
         if (preferences.TextScale != _preferences.TextScale) ApplyTextSize(preferences);
         _preferences = preferences;
+        _stackHud.Apply(preferences);
         _focusView.SetMotion(preferences.AnimateInterface);
         _backdrop.ApplyAppearance(preferences.AnimateInterface, preferences.InkOpacity);
         _story.ApplyAppearance(preferences);
         Prompts.Apply(preferences);
-        RefreshCenterPoint();
-        RefreshFocus();
+        RefreshInteraction();
         SetProcess(_backdrop.Visible && preferences.AnimateInterface);
     }
 
@@ -87,26 +74,37 @@ internal partial class UiPresentationHub : CanvasLayer
         _focusView.ApplyTextSize(preferences);
     }
 
-    private void RefreshCenterPoint() => _centerPoint.Visible = _presenting && _preferences.CenterPoint;
-
     internal void SetPresenting(bool presenting)
     {
         _presenting = presenting;
-        if (!presenting) _focus = default;
+        if (!presenting)
+        {
+            _focus = default;
+            _interactionStack = default;
+        }
         _story.SetPresenting(presenting);
-        RefreshCenterPoint();
-        RefreshFocus();
+        RefreshInteraction();
     }
 
     internal void ChangeFocus(PatrolFocus focus)
     {
         _focus = focus;
-        RefreshFocus();
+        RefreshInteraction();
     }
 
-    private void RefreshFocus()
+    internal void ChangeInteractionStack(PatrolInteractionStackView view)
     {
-        if (!_presenting || _focus.Kind == PatrolInteractionKind.None)
+        view.Validate();
+        if (_interactionStack == view) return;
+        _interactionStack = view;
+        RefreshInteraction();
+    }
+
+    private void RefreshInteraction()
+    {
+        bool legacyFocus = _presenting && _interactionStack.Count == 0 && _focus.Kind != PatrolInteractionKind.None;
+        _stackHud.Present(_presenting && !legacyFocus, _interactionStack, StackHint());
+        if (!legacyFocus)
         {
             if (_focusView.Visible) _focusView.Clear();
             return;
@@ -121,7 +119,16 @@ internal partial class UiPresentationHub : CanvasLayer
         var device = ControlPrompt.Observe(input, _hintDevice);
         if (_hintDevice == device) return;
         _hintDevice = device;
-        RefreshFocus();
+        RefreshInteraction();
+    }
+
+    private string StackHint()
+    {
+        var view = _interactionStack;
+        if (!_presenting || !_preferences.ShowButtonHints || (view.Selecting && view.Count > 1) ||
+            string.IsNullOrEmpty(view.SelectedLabel)) return null;
+        string binding = ControlPrompt.For(StackAction, _hintDevice);
+        return binding == null ? view.SelectedLabel : $"{binding}  {view.SelectedLabel}";
     }
 
     private string HintFor(PatrolFocus focus)
