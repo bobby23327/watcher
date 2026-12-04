@@ -48,7 +48,7 @@ const vec2 SPRAY_RELEASE_PHASE = vec2(0.43, 0.79);
 const float AEROSOL_FRAME_LOD = 3.0;
 const float CURTAIN_ROOT_CLEARANCE_M = 0.22;
 const vec3 SOFT_SPRAY_POSITIVE_LIGHT = vec3(0.65, 0.88, 0.72);
-const vec3 SOFT_SPRAY_NEGATIVE_LIGHT = vec3(0.65, 0.44, 0.57);
+const vec3 SOFT_SPRAY_NEGATIVE_LIGHT = vec3(0.54, 0.34, 0.46);
 const vec2 SMALL_COLUMN_SIZE_M = vec2(0.89, 0.65);
 const vec2 LARGE_COLUMN_SIZE_M = vec2(3.65, 3.85);
 // The surge bake reserves space for its highest droplets and broad landing wings.
@@ -180,8 +180,11 @@ vec3 column_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age) {
     // A low sheet opens at its crown as it runs sideways; its source stays pinned to the wet rock.
     float opening = tip * smoothstep(0.04, 0.64, life) * (1.0 - strength);
     roll += cross(WORLD_UP, outward) * (shore_alignment.x * 0.22 * opening * size.x);
-    return WORLD_UP * pivot + frame[0] * (plane.x * size.x * (1.0 + 0.24 * opening))
-        + frame[1] * ((plane.y * size.y - pivot) * projected_sheet_height(frame)) + roll;
+    vec3 right = conformal_sheet_right(frame, outward, uv, ATLAS_WATERLINE_V, 0.62);
+    float dome = 0.24 * min(size.x, size.y) * sheet_dome_arch(uv, ATLAS_WATERLINE_V);
+    return WORLD_UP * pivot + right * (plane.x * size.x * (1.0 + 0.24 * opening))
+        + frame[1] * ((plane.y * size.y - pivot) * projected_sheet_height(frame))
+        + frame[2] * dome + roll;
 }
 
 vec3 droplet_offset(vec2 uv, vec3 outward, mat3 frame, vec3 wind, float age) {
@@ -215,15 +218,6 @@ vec3 spray_offset(vec2 uv, vec3 origin, vec3 outward, mat3 frame, vec3 wind, flo
     return droplet_offset(uv, outward, frame, wind, age);
 }
 
-SprayStrike read_spray_strike(vec4 custom, ivec2 pixel, int slot) {
-    if (!use_spray_history) return SprayStrike(vec4(custom.x, 0.0, custom.y, 0.0), vec4(0.0));
-    vec4 contact = texelFetch(coastal_spray_history, spray_record_pixel(pixel, slot, 0), 0);
-    vec4 shore = vec4(0.0);
-    if (lane == SPRAY_COLUMN || (lane >= SURGE_LEAD && surge_coverage(contact) > 0.0))
-        shore = texelFetch(coastal_spray_history, spray_record_pixel(pixel, slot, 1), 0);
-    return SprayStrike(contact, shore);
-}
-
 mat3 spray_frame(vec3 front, vec3 outward) {
     vec3 horizon = cross(WORLD_UP, front);
     float horizontal = length(horizon);
@@ -251,6 +245,7 @@ struct SheetPose {
     vec3 world;
     vec3 coast;
     float clearance;
+    float root_stretch;
 };
 
 SheetPose position_sheet(vec3 origin, vec3 outward, inout mat3 frame, vec3 wind, float age, vec2 uv, mat4 inv_view, mat4 projection) {
@@ -270,19 +265,34 @@ SheetPose position_sheet(vec3 origin, vec3 outward, inout mat3 frame, vec3 wind,
         coast = corrected;
     }
     float clearance = offset.y;
-    // Only the still-connected foot stretches into a trough. Airborne water keeps its launch height.
-    float foot = lane == SPRAY_COLUMN ? smoothstep(0.64, 0.95, uv.y) : 0.0;
-    if (use_spray_history && (clearance < FULL_CONTACT_HEIGHT_M || foot > 0.0)) {
-        float water = spray_water_height(coast.xz);
-        if (foot > 0.0) {
+    float root_stretch = 0.0;
+    float waterline_v = is_tall_spray() ? TALL_WATERLINE_V : (is_cliff_spume() ? SPUME_ROOT_V : ATLAS_WATERLINE_V);
+    float base_weight = (lane == SPRAY_COLUMN || surge_sheet()) ? smoothstep(waterline_v - 0.44, waterline_v, uv.y) : 0.0;
+    if (use_spray_history && (clearance < FULL_CONTACT_HEIGHT_M || base_weight > 0.0)) {
+        float water = spray_water_height_fast(coast.xz);
+        if (base_weight > 0.0) {
             float root_y = (coast_from_world * vec4(origin, 1.0)).y;
-            float drain = foot * clamp(water - root_y, -3.0, 0.0);
-            point += inverse(mat3(coast_from_world)) * vec3(0.0, drain, 0.0);
-            coast.y += drain;
+            float wave_delta = water - root_y;
+            float shift = 0.0;
+            if (wave_delta > 0.0) {
+                // Lift the connected base onto rising or sloping live crests while late airborne spray keeps its arc.
+                float attach = 1.0 - smoothstep(0.42, 0.85, life);
+                shift = base_weight * attach * min(wave_delta, 1.65);
+            } else if (lane == SPRAY_COLUMN) {
+                // Bound downward trough drape so receding waves thin smoothly instead of stretching UV stripes.
+                float foot = smoothstep(waterline_v - 0.34, waterline_v, uv.y);
+                float max_drape = (is_tall_spray() || is_cliff_spume()) ? 0.55 : 0.78;
+                shift = -foot * min(-wave_delta, max_drape);
+                root_stretch = foot * max(0.0, -wave_delta);
+            }
+            if (shift != 0.0) {
+                point += inverse(mat3(coast_from_world)) * vec3(0.0, shift, 0.0);
+                coast.y += shift;
+            }
         }
         clearance = coast.y - water;
     }
-    return SheetPose(uv, point, coast, clearance);
+    return SheetPose(uv, point, coast, clearance, root_stretch);
 }
 
 struct SprayInstance {
@@ -305,7 +315,15 @@ vec2 read_spray_alignment(ivec2 pixel, int slot, vec4 contact) {
 
 SprayInstance spray_instance(vec4 custom, int slot, int card, int panel) {
     ivec2 pixel = ivec2(floor(custom.xy + float(SPRAY_FIELD_SIDE) * 0.5));
-    SprayStrike strike = read_spray_strike(custom, pixel, slot);
+    vec4 contact = use_spray_history
+        ? texelFetch(coastal_spray_history, spray_record_pixel(pixel, slot, 0), 0)
+        : vec4(custom.x, 0.0, custom.y, 0.0);
+    if (use_spray_history && (contact.z <= 0.0 || (lane != SURGE_VEIL && impact_clock < contact.x)))
+        return SprayInstance(SprayStrike(contact, vec4(0.0)), 0.0, 0, 1.0, -1.0, 1.0, vec2(0.0), vec4(0.0));
+    vec4 shore = vec4(0.0);
+    if (use_spray_history && (lane == SPRAY_COLUMN || (lane >= SURGE_LEAD && surge_coverage(contact) > 0.0)))
+        shore = texelFetch(coastal_spray_history, spray_record_pixel(pixel, slot, 1), 0);
+    SprayStrike strike = SprayStrike(contact, shore);
     float variation = use_spray_history ? spray_seed(pixel, strike.contact.x) : fract(custom.w + spray_seed(ivec2(0), strike.contact.x));
     if (panel == CLIFF_SPUME_PANEL) {
         float elapsed = impact_clock - strike.contact.x - cliff_spume_delay(variation);
@@ -447,6 +465,7 @@ SprayDrawPose project_spray(vec3 origin, vec3 outward, SprayInstance strike, ino
     else if (lane == SPRAY_RING) frame = mat3(1.0);
     else if (!surge_sheet()) frame = spray_frame(inv_view[2].xyz, outward);
     SheetPose pose = position_sheet(origin, outward, frame, wind, strike.age, mesh_uv, inv_view, projection);
+    root_stretch_m = pose.root_stretch;
     vec3 point = (view * vec4(pose.world, 1.0)).xyz;
     return SprayDrawPose(projection * vec4(point, 1.0), point, mat3(view) * frame, vec3(pose.uv, 0.0), vec4(pose.coast, pose.clearance));
 }
@@ -493,51 +512,53 @@ float crest_lace_layer(vec2 cell, float birth, int panel) {
 void vertex() {
     CrestInput source = crest_input(INSTANCE_CUSTOM, MODEL_MATRIX);
     POSITION = CULLED_SPRAY_POSITION;
-    if (source.weight > 0.0) {
+    if (source.weight > 0.0 && spray_activity > 0.0) {
         int packed = int(source.custom.z + 0.5);
         bool crest = packed >= CREST_INSTANCE_BASE;
         int card = (VERTEX_ID - BODY_VERTICES) / 4 - MAX_RIM_DROPS;
         lane = crest ? (VERTEX_ID < BODY_VERTICES ? SURGE_WATER_BODY : (card < 0 ? SURGE_RIM_DROP : SURGE_FOAM_CARD)) : packed % SPRAY_LANES;
         int panel = use_spray_history && lane == SPRAY_COLUMN ? int(source.custom.w + 0.5) : 0;
         SprayInstance strike = spray_instance(source.custom, crest ? packed - CREST_INSTANCE_BASE : packed / SPRAY_LANES, card, panel);
-        seed = strike.seed;
-        form = strike.form;
-        life = strike.life;
-        strength = strike.record.contact.z;
-        throw_scale = strike.scale;
-        shore_alignment = sheet_alignment(strike, panel);
-        vec3 origin = spray_origin(source.base, MODEL_MATRIX[1].xyz, strike);
-        float distance_m = distance(INV_VIEW_MATRIX[3].xyz, origin);
-        part_weight = source.weight * spray_part_weight(distance_m, strike.record.contact);
-        if (panel == CLIFF_SPUME_PANEL) part_weight = source.weight * cliff_spume_opacity * cliff_spume_weight(strike.record.contact, seed);
-        else if (panel == TALL_SPRAY_PANEL) part_weight *= tall_spray_opacity * tall_spray_weight(strike.record.contact);
-        else if (panel > 0) part_weight *= fringe_visibility(panel, distance_m, strike.record.contact);
-        if (part_weight > 0.0 && panel >= TALL_SPRAY_PANEL && strike.age >= 0.0 && life < 1.0) {
-            ivec2 cell = ivec2(floor(source.custom.xy + 0.5 * float(SPRAY_FIELD_SIDE)));
-            ivec2 aligned = spray_alignment_pixel(cell, packed / SPRAY_LANES);
-            if (aligned.y < textureSize(coastal_spray_history, 0).y) {
-                vec2 overlap = texelFetch(coastal_spray_history, aligned, 0).zw;
-                part_weight /= 1.0 + (panel == CLIFF_SPUME_PANEL ? overlap.x : overlap.y);
+        if (strike.record.contact.z > 0.0 && strike.age >= 0.0 && strike.life < 1.0) {
+            seed = strike.seed;
+            form = strike.form;
+            life = strike.life;
+            strength = strike.record.contact.z;
+            throw_scale = strike.scale;
+            shore_alignment = sheet_alignment(strike, panel);
+            vec3 origin = spray_origin(source.base, MODEL_MATRIX[1].xyz, strike);
+            float distance_m = distance(INV_VIEW_MATRIX[3].xyz, origin);
+            part_weight = source.weight * spray_part_weight(distance_m, strike.record.contact);
+            if (panel == CLIFF_SPUME_PANEL) part_weight = source.weight * cliff_spume_opacity * cliff_spume_weight(strike.record.contact, seed);
+            else if (panel == TALL_SPRAY_PANEL) part_weight *= tall_spray_opacity * tall_spray_weight(strike.record.contact);
+            else if (panel > 0) part_weight *= fringe_visibility(panel, distance_m, strike.record.contact);
+            if (part_weight > 0.0 && panel >= TALL_SPRAY_PANEL) {
+                ivec2 cell = ivec2(floor(source.custom.xy + 0.5 * float(SPRAY_FIELD_SIDE)));
+                ivec2 aligned = spray_alignment_pixel(cell, packed / SPRAY_LANES);
+                if (aligned.y < textureSize(coastal_spray_history, 0).y) {
+                    vec2 overlap = texelFetch(coastal_spray_history, aligned, 0).zw;
+                    part_weight /= 1.0 + (panel == CLIFF_SPUME_PANEL ? overlap.x : overlap.y);
+                }
             }
-        }
-        if (strength > 0.0 && part_weight > 0.0 && strike.age >= 0.0 && life < 1.0 && spray_activity > 0.0) {
-            vec3 outward = emission_normal(strike.aligned_outward, source.outward);
-            vec4 nozzle = spray_nozzle(origin, outward, strike, panel);
-            origin = nozzle.xyz;
-            part_weight *= nozzle.w;
-            vec2 uv = surge_sheet() ? surge_cutout_uv(VERTEX_ID % SHEET_VERTEX_COUNT) : (lane == SPRAY_COLUMN ? UV : UV2);
-            bool square_card = panel == TALL_SPRAY_PANEL || panel == CLIFF_SPUME_PANEL;
-            if (square_card) uv = square_spray_uv(VERTEX_ID);
-            SprayDrawPose pose = project_spray(origin, outward, strike, uv, VERTEX_ID, source.custom.xy, VIEW_MATRIX,
-                    INV_VIEW_MATRIX, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, UV2.y);
-            UV = uv;
-            if (!square_card && (water_sheet() || lane == SURGE_WATER_BODY))
-                UV2.x = crest_lace_layer(source.custom.xy, strike.record.contact.x, lane == SURGE_FOAM_CARD ? card : panel + int(lane == SURGE_FLANK));
-            sheet_frame = pose.frame;
-            spray_uv_or_mist_radii = sheet_or_volume_coordinates(pose.uv_or_radii, origin, distance_m, strike.record.contact, source.custom);
-            spray_contact_or_mist_center = pose.contact_or_center;
-            VERTEX = pose.view;
-            POSITION = part_weight > 0.0 ? pose.clip : CULLED_SPRAY_POSITION;
+            if (part_weight > 0.0) {
+                vec3 outward = emission_normal(strike.aligned_outward, source.outward);
+                vec4 nozzle = spray_nozzle(origin, outward, strike, panel);
+                origin = nozzle.xyz;
+                part_weight *= nozzle.w;
+                vec2 uv = surge_sheet() ? surge_cutout_uv(VERTEX_ID % SHEET_VERTEX_COUNT) : (lane == SPRAY_COLUMN ? UV : UV2);
+                bool square_card = panel == TALL_SPRAY_PANEL || panel == CLIFF_SPUME_PANEL;
+                if (square_card) uv = square_spray_uv(VERTEX_ID);
+                SprayDrawPose pose = project_spray(origin, outward, strike, uv, VERTEX_ID, source.custom.xy, VIEW_MATRIX,
+                        INV_VIEW_MATRIX, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, UV2.y);
+                UV = uv;
+                if (!square_card && (water_sheet() || lane == SURGE_WATER_BODY))
+                    UV2.x = crest_lace_layer(source.custom.xy, strike.record.contact.x, lane == SURGE_FOAM_CARD ? card : panel + int(lane == SURGE_FLANK));
+                sheet_frame = pose.frame;
+                spray_uv_or_mist_radii = sheet_or_volume_coordinates(pose.uv_or_radii, origin, distance_m, strike.record.contact, source.custom);
+                spray_contact_or_mist_center = pose.contact_or_center;
+                VERTEX = pose.view;
+                POSITION = part_weight > 0.0 ? pose.clip : CULLED_SPRAY_POSITION;
+            }
         }
     }
 }
@@ -570,7 +591,7 @@ vec2 atlas_root_feather(vec2 frame_v) {
     vec2 coverage = smoothstep(vec2(0.0), vec2(width), height);
     if (surge_sheet()) {
         vec2 dry_root = 1.0 - smoothstep(vec2(DRAINING_ROOT_HEIGHT_M.x), vec2(DRAINING_ROOT_HEIGHT_M.y), height * sheet_size().y);
-        coverage *= 1.0 - 0.23 * exposed * dry_root;
+        coverage *= 1.0 - 0.28 * exposed * dry_root;
     }
     return coverage;
 }
@@ -637,6 +658,8 @@ vec2 core_densities(AdvectedSprayFrames frames, vec3 first, vec3 next, vec2 tile
 
 SheetSample column_sample(vec2 uv, float variant, vec2 atlas_tiles, float distance_m, vec3 local_view, sampler2D density_map,
         sampler2D flow_map, sampler2D normals, sampler2D light_positive, sampler2D light_negative) {
+    vec2 uv_dx = dFdx(uv);
+    vec2 uv_dy = dFdy(uv);
     float lod = 1.0 - smoothstep(DISTANT_SHEET_RANGE_M.x, DISTANT_SHEET_RANGE_M.y, distance_m);
     AdvectedSprayFrames frames = advected_spray_frames(uv, variant, atlas_tiles, flow_map, lod);
     float parallax = surge_sheet() ? 1.0 - smoothstep(CORE_PARALLAX_RANGE_M.x, CORE_PARALLAX_RANGE_M.y, distance_m) : 0.0;
@@ -645,20 +668,23 @@ SheetSample column_sample(vec2 uv, float variant, vec2 atlas_tiles, float distan
     densities *= atlas_root_feather(frames.root_v);
     vec2 weighted = densities * vec2(1.0 - frames.blend, frames.blend);
     float density = weighted.x + weighted.y;
+    vec2 metres = sheet_size();
+    float released = column_release(uv, metres.y);
+    if (density <= MIN_SPRAY_ALPHA && released <= 0.0)
+        return SheetSample(0.0, SOFT_SPRAY_POSITIVE_LIGHT, SOFT_SPRAY_NEGATIVE_LIGHT, vec3(0.0, 0.0, 1.0), 0.0, 0.0);
     vec2 weights = weighted / max(density, 0.001);
     vec3 positive = SOFT_SPRAY_POSITIVE_LIGHT, negative = SOFT_SPRAY_NEGATIVE_LIGHT;
     if (lod > 0.0) {
         positive = mix(positive, texture(light_positive, frames.earlier).rgb * weights.x + texture(light_positive, frames.later).rgb * weights.y, lod);
         negative = mix(negative, texture(light_negative, frames.earlier).rgb * weights.x + texture(light_negative, frames.later).rgb * weights.y, lod);
     }
-    float footprint = max(length(dFdx(uv)), length(dFdy(uv))) * NORMAL_TILE_PIXELS;
+    float footprint = max(length(uv_dx), length(uv_dy)) * NORMAL_TILE_PIXELS;
     float resolved = 1.0 - smoothstep(NORMAL_FILTER_TEXELS.x, NORMAL_FILTER_TEXELS.y, footprint);
     vec3 normal = column_normal(normals, frames.earlier, frames.later, atlas_tiles, weights,
         lod * resolved * smoothstep(0.012, 0.12, density));
-    vec2 metres = sheet_size();
-    float released = column_release(uv, metres.y);
-    SprayDetail detail = spray_detail(uv, frames.velocity, metres, density, distance_m);
-    normal = normalize(normal + vec3(detail.tilt * (1.0 - released), 0.0));
+    SprayDetail detail = spray_detail(uv, uv_dx, uv_dy, frames.velocity, metres, density, distance_m);
+    vec2 shell = lane == SPRAY_COLUMN ? sheet_shell_tilt(uv, ATLAS_WATERLINE_V, 0.52) : vec2(0.0);
+    normal = normalize(normal + vec3(detail.tilt * (1.0 - released) + shell, 0.0));
     // The atlas stores the 10–90% mass interval as a fraction of the bake depth.
     float volume_m = BAKED_DEPTH_M * metres.x / (surge_sheet() ? SURGE_BAKE_WIDTH_M : FLIP_BAKE_WIDTH_M);
     float depth_m = volume_m * dot(vec2(first.g, next.g), weights);
@@ -684,25 +710,36 @@ vec2 tall_spray_uv(vec2 uv, vec2 flow) {
     return uv - (0.8 + 1.2 * tip) * flow;
 }
 
-SheetSample tall_spray_sample(vec2 uv, float distance_m) {
+SheetSample tall_spray_sample(vec2 uv, float distance_m, vec3 local_view) {
+    vec2 uv_dx = dFdx(uv);
+    vec2 uv_dy = dFdy(uv);
     int shape = form - TALL_SPRAY_FORM_BASE;
     bool mirror = abs(shore_alignment.x) > 0.18 ? ((shore_alignment.x < 0.0) != (shape == 1)) : fract(seed * 11.3) < 0.5;
-    if (mirror) uv.x = 1.0 - uv.x;
+    if (mirror) {
+        uv.x = 1.0 - uv.x;
+        uv_dx.x = -uv_dx.x;
+        uv_dy.x = -uv_dy.x;
+        local_view.x = -local_view.x;
+    }
     // The live FLIP flow breaks up the photographed apex while its large-scale motion remains ballistic.
     vec2 flow_uv = mix(vec2(0.24, 0.38), vec2(0.76, 0.94), uv);
     AdvectedSprayFrames frames = advected_spray_frames(flow_uv, float(shape % 4), SPRAY_ATLAS_TILES, spray_flow, 1.0);
     vec2 film = tall_spray_uv(uv, frames.velocity);
     vec4 water = texture(tall_spray_shapes, vec3(film, float(shape)));
+    float released = returning_spray_fraction(film.y);
+    if (water.a <= MIN_SPRAY_ALPHA && released <= 0.0)
+        return SheetSample(0.0, SOFT_SPRAY_POSITIVE_LIGHT, SOFT_SPRAY_NEGATIVE_LIGHT, vec3(0.0, 0.0, 1.0), 0.0, 0.0);
     float lightness = sqrt(clamp(dot(water.rgb, vec3(0.21, 0.72, 0.07)), 0.0, 1.0));
     vec2 metres = tall_sheet_size();
-    vec3 parcel = vec3(film * metres * vec2(0.53, 0.32), seed * 8.0) + life * vec3(0.11, 0.54, 0.70);
+    vec2 parallax = clamp(vec2(-local_view.x, local_view.y) / max(abs(local_view.z), 0.42), vec2(-0.7), vec2(0.7)) * (0.04 * water.a);
+    vec3 parcel = vec3((film + parallax) * metres * vec2(0.53, 0.32), seed * 8.0) + life * vec3(0.11, 0.54, 0.70);
     vec2 billow = texture(spray_billows, parcel).rg;
     float tail = smoothstep(0.47, 0.95, life);
     float density = water.a * (0.45 + 0.55 * lightness);
     density *= smoothstep(0.03, 0.14 + 0.54 * tail, lightness * 0.48 + billow.r * 0.52);
     float root = 1.0 - smoothstep(0.89, TALL_WATERLINE_V + 0.012, film.y);
-    density *= root * mix(0.78, 1.0, lightness);
-    float released = returning_spray_fraction(film.y);
+    float edge_break = (1.0 - smoothstep(0.18, 0.72, water.a)) * smoothstep(0.08, 0.45, TALL_WATERLINE_V - film.y);
+    density *= root * mix(0.78, 1.0, lightness) * mix(1.0, 0.45 + 0.72 * billow.g, edge_break);
     if (released > 0.0) {
         vec2 eddy = returning_mist_billows(film);
         vec2 dispersed_uv = film + (eddy - 0.5) * vec2(0.072, 0.085) * released;
@@ -711,18 +748,23 @@ SheetSample tall_spray_sample(vec2 uv, float distance_m) {
         float pockets = returning_mist_cover(uv, eddy);
         density = mix(density, mix(haze, density, 0.24) * pockets, released);
     }
-    SprayDetail detail = spray_detail(film, frames.velocity, metres, density, distance_m);
-    vec3 relief = normalize(vec3(detail.tilt * (1.0 - released), 1.0));
+    SprayDetail detail = spray_detail(film, uv_dx, uv_dy, frames.velocity, metres, density, distance_m);
+    vec2 shell_tilt = sheet_shell_tilt(uv, TALL_WATERLINE_V, 0.72) + (billow - 0.5) * 0.42;
+    vec3 relief = normalize(vec3(detail.tilt * (1.0 - released) + shell_tilt, 1.0));
     vec3 plus = mix(texture(spray_light_positive, frames.earlier).rgb, texture(spray_light_positive, frames.later).rgb, frames.blend);
     vec3 minus = mix(texture(spray_light_negative, frames.earlier).rgb, texture(spray_light_negative, frames.later).rgb, frames.blend);
     float depth_m = TALL_PLUME_DEPTH_RATIO * min(metres.x, metres.y) * sqrt(density);
-    SheetSample jet = SheetSample(density * mix(detail.coverage, 1.0, released), mix(SOFT_SPRAY_POSITIVE_LIGHT, plus, 0.24),
-        mix(SOFT_SPRAY_NEGATIVE_LIGHT, minus, 0.24), relief, (1.0 - lightness) * density * (1.0 - released), depth_m);
+    float wet = max(detail.wet_core, (1.0 - lightness) * density) * (1.0 - released);
+    SheetSample jet = SheetSample(density * mix(detail.coverage, 1.0, released), mix(SOFT_SPRAY_POSITIVE_LIGHT, plus, 0.34),
+        mix(SOFT_SPRAY_NEGATIVE_LIGHT, minus, 0.34), relief, wet, depth_m);
     return mirror ? mirror_sheet(jet) : jet;
 }
 
 SheetSample impact_column(vec2 uv, float distance_m, vec3 view, float layer) {
-    if (is_tall_spray()) return tall_spray_sample(uv, distance_m);
+    vec3 local_view = transpose(sheet_frame) * view;
+    if (is_tall_spray()) return tall_spray_sample(uv, distance_m, local_view);
+    vec2 uv_dx = dFdx(uv);
+    vec2 uv_dy = dFdy(uv);
     // One grid cell contains several rock facets. A broad strike can catch the adjacent face.
     float along = shore_alignment.x;
     float oblique = clamp(abs(along) + mix(0.20, -0.10, seed), 0.0, 1.0);
@@ -731,15 +773,19 @@ SheetSample impact_column(vec2 uv, float distance_m, vec3 view, float layer) {
     if (!use_spray_history) variant = int(floor(seed * 4.0));
     bool strikes_left = abs(along) > 0.10 ? along < 0.0 : fract(seed * 11.73) < 0.5;
     bool mirror = use_spray_history && ((variant == 2) != strikes_left);
-    if (mirror) uv.x = 1.0 - uv.x;
-    SheetSample sheet = column_sample(uv, float(variant), SPRAY_ATLAS_TILES, distance_m, transpose(sheet_frame) * view,
+    if (mirror) {
+        uv.x = 1.0 - uv.x;
+        uv_dx.x = -uv_dx.x;
+        uv_dy.x = -uv_dy.x;
+    }
+    SheetSample sheet = column_sample(uv, float(variant), SPRAY_ATLAS_TILES, distance_m, local_view,
         spray_density, spray_flow, spray_normal, spray_light_positive, spray_light_negative);
-    if (distance_m < FILAMENT_NEAR_RANGE_M.y) {
+    if (sheet.density > MIN_SPRAY_ALPHA && distance_m < FILAMENT_NEAR_RANGE_M.y) {
         vec2 drift = vec2(0.048 * sin(seed * TAU + 4.0 * uv.y + 2.0 * life), 0.08 * sin(PI * life));
-        vec4 lace = texture(crest_lace_variants, vec3(uv + drift, layer));
+        vec4 lace = textureGrad(crest_lace_variants, vec3(uv + drift, layer), uv_dx, uv_dy);
         float froth = lace.a * (0.40 + 0.60 * lace.g);
-        float fringe = smoothstep(0.04, 0.48, ATLAS_WATERLINE_V - uv.y) * (1.0 - smoothstep(0.50, 0.93, sheet.density));
-        sheet.density *= mix(1.0, 0.68 + 0.50 * froth, fringe * (1.0 - smoothstep(11.0, FILAMENT_NEAR_RANGE_M.y, distance_m)));
+        float fringe = smoothstep(0.04, 0.48, ATLAS_WATERLINE_V - uv.y) * (1.0 - smoothstep(0.26, 0.84, sheet.density));
+        sheet.density *= mix(1.0, 0.36 + 0.80 * froth, fringe * (1.0 - smoothstep(10.0, FILAMENT_NEAR_RANGE_M.y, distance_m)));
     }
     return mirror ? mirror_sheet(sheet) : sheet;
 }
@@ -799,6 +845,9 @@ float whitewater_density(float baked, vec2 uv, vec3 coast, float distance_m, flo
     float detail_weight = 1.0 - smoothstep(WHITEWATER_DETAIL_RANGE_M.x, WHITEWATER_DETAIL_RANGE_M.y, distance_m);
     if (detail_weight <= 0.0) return baked;
     float pixel_m = max(length(dFdx(coast)), length(dFdy(coast)));
+    vec2 uv_dx = dFdx(uv) * vec2(1.25, 1.10);
+    vec2 uv_dy = dFdy(uv) * vec2(1.25, 1.10);
+    if (baked <= MIN_SPRAY_ALPHA) return 0.0;
     float resolved = 1.0 - smoothstep(WHITEWATER_FILTER_M.x, WHITEWATER_FILTER_M.y, pixel_m);
     if (resolved <= 0.0) return baked;
     // Turning a frozen sheet toward a new observer must not advect its foam through world-space noise.
@@ -810,7 +859,7 @@ float whitewater_density(float baked, vec2 uv, vec3 coast, float distance_m, flo
     float froth = mix(0.62, 1.09, folds) * mix(0.86, 1.06, billow.g) * whitewater_fringe(uv, billow);
     float fringe = smoothstep(0.12, 0.60, surge_crown(uv.y)) * (1.0 - smoothstep(0.12, 0.80, baked));
     vec2 lace_uv = (uv - vec2(0.5, ATLAS_WATERLINE_V)) * vec2(1.25, 1.10) + vec2(0.5, 0.94);
-    float lace = texture(crest_lace_variants, vec3(lace_uv + (billow - 0.5) * 0.045, layer)).a;
+    float lace = textureGrad(crest_lace_variants, vec3(lace_uv + (billow - 0.5) * 0.045, layer), uv_dx, uv_dy).a;
     froth *= mix(1.0, mix(0.62, 1.19, lace), fringe);
     return mix(baked, min(1.0, baked * froth), detail_weight * resolved);
 }
@@ -870,47 +919,64 @@ vec3 relit_spray_normal(vec3 relief) {
     return normalize(mat3(right, cross(front, right), front) * relief);
 }
 
-float spray_water_contact_alpha() {
+float spray_water_contact_alpha(float view_z, out float live_clearance) {
     float clearance = spray_contact_or_mist_center.w;
+    live_clearance = clearance;
+    bool refined_lane = water_sheet() || lane == SURGE_WATER_BODY;
 #ifndef COASTAL_HALF_PASS
-    if (use_spray_history && (surge_sheet() || lane == SURGE_WATER_BODY) && clearance < CURTAIN_CONTACT_REFINE_M.y) {
+    bool close_sheet = surge_sheet() || lane == SURGE_WATER_BODY || abs(view_z) < 40.0;
+    float refine_limit = (surge_sheet() || lane == SURGE_WATER_BODY) ? CURTAIN_CONTACT_REFINE_M.y
+        : ((is_tall_spray() || is_cliff_spume()) ? 0.85 : 0.45);
+    if (use_spray_history && refined_lane && close_sheet && clearance < refine_limit) {
         // Close to the waves, interpolated vertex heights can leave opaque coverage right at the hardware depth cut.
         vec3 coast = spray_contact_or_mist_center.xyz;
-        float sampled_clearance = coast.y - spray_water_height(coast.xz);
-        float vertex_weight = smoothstep(CURTAIN_CONTACT_REFINE_M.x, CURTAIN_CONTACT_REFINE_M.y, clearance);
+        float surface_y = lane == SURGE_WATER_BODY ? spray_water_height(coast.xz) : spray_water_height_fast(coast.xz);
+        float sampled_clearance = coast.y - surface_y;
+        float refine_start = min(CURTAIN_CONTACT_REFINE_M.x, 0.45 * refine_limit);
+        float vertex_weight = smoothstep(refine_start, refine_limit, clearance);
         float refined = mix(min(clearance, sampled_clearance), clearance, vertex_weight);
-        vec2 fade_m = lane == SURGE_WATER_BODY ? BODY_WATER_FADE_M : CURTAIN_WATER_FADE_M;
-        return smoothstep(fade_m.x, fade_m.y, refined);
+        live_clearance = refined;
+        float foam_edge = (lane == SURGE_WATER_BODY || is_cliff_spume()) ? 0.0
+            : (surge_sheet() ? 0.12 : 0.08) * sin(coast.x * 2.7 + coast.z * 2.3 + seed * TAU - life * 4.0);
+        vec2 fade_m = lane == SURGE_WATER_BODY ? BODY_WATER_FADE_M
+            : (is_cliff_spume() ? vec2(-0.08, 0.52) : (surge_sheet() ? CURTAIN_WATER_FADE_M : vec2(-0.04, 0.24)));
+        return smoothstep(fade_m.x, fade_m.y, refined + foam_edge);
     }
 #endif
-    return smoothstep(-0.09, surge_sheet() ? 0.36 : 0.12, clearance);
+    return smoothstep(-0.09, surge_sheet() ? 0.36 : (is_cliff_spume() ? 0.42 : 0.14), clearance);
 }
 
-float spray_contact_alpha() {
-    float water = spray_water_contact_alpha();
-    if (!use_spray_history) return water;
+float spray_contact_alpha(float view_z, out float live_clearance) {
+    float water = spray_water_contact_alpha(view_z, live_clearance);
+    if (!use_spray_history || water <= MIN_SPRAY_ALPHA) return water;
     float gap = spray_land_gap(spray_contact_or_mist_center.xyz);
     return water * smoothstep(SHORE_SOFT_CONTACT_M.x, SHORE_SOFT_CONTACT_M.y, gap);
 }
 
-float cliff_spume_coverage(float thickness, vec2 screen, float view_z, mat4 inv_projection) {
+float cliff_spume_coverage(float thickness, vec2 screen, float view_z, mat4 inv_projection,
+        float root_stretch_m, out float live_clearance) {
     float alpha = (1.0 - exp(-SPUME_EXTINCTION * thickness * part_weight * spray_activity)) * cliff_spume_contour(spray_uv());
+    if (root_stretch_m > 0.0) alpha *= 0.55 / (0.55 + root_stretch_m);
+    if (alpha < MIN_SPRAY_ALPHA) discard;
+    alpha *= spray_water_contact_alpha(view_z, live_clearance);
     if (alpha < MIN_SPRAY_ALPHA) discard;
     vec4 contact = spray_contact_or_mist_center;
-    alpha *= smoothstep(-0.08, 0.48, contact.w) * smoothstep(-0.04, 0.95, spray_land_gap(contact.xyz));
+    alpha *= smoothstep(-0.04, 0.95, spray_land_gap(contact.xyz));
 #ifndef COASTAL_HALF_PASS
     alpha *= smoothstep(0.0, 1.10, view_z - spray_opaque_hit(screen, inv_projection).z);
 #endif
     return alpha;
 }
 
-float sheet_coverage(vec2 screen, vec3 view_point, vec3 view, mat4 inv_projection, float lace_layer, out SheetSample sheet) {
+float sheet_coverage(vec2 screen, vec3 view_point, vec3 view, mat4 inv_projection, float lace_layer,
+        float root_stretch_m, out SheetSample sheet, out float live_clearance) {
     vec2 uv = spray_uv();
     if (surge_sheet() && (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1))))) discard;
     sheet = sample_sheet(view_point, view, lace_layer);
     float coverage = sheet.density * spray_envelope() * spray_activity;
+    if (lane == SPRAY_COLUMN && root_stretch_m > 0.0) coverage *= 0.55 / (0.55 + root_stretch_m);
     if (coverage < MIN_SPRAY_ALPHA) discard;
-    coverage *= spray_contact_alpha();
+    coverage *= spray_contact_alpha(view_point.z, live_clearance);
 #ifndef COASTAL_HALF_PASS
     coverage *= sheet_depth_fade(screen, view_point.z, inv_projection, use_spray_history ? sheet.depth_m * view.z : 0.0);
 #endif
@@ -935,14 +1001,27 @@ float mist_coverage(vec2 screen, ivec2 pixel, mat4 inv_projection, mat4 inv_view
     trace = integrate_mist(ray, opaque_range, mat3(view), pixel);
     float coverage = trace.opacity * spray_envelope() * spray_activity;
     if (coverage < MIN_SPRAY_ALPHA) discard;
+#ifdef COASTAL_HALF_PASS
     depth = spray_fragment_depth(ray.origin + ray.direction * trace.front_m, view, projection);
+#endif
     return coverage;
 }
 
-vec3 spray_albedo(SheetSample sheet) {
-    // Aerated saltwater takes most of its colour from the sky; the dense liquid supplies the blue-green tint.
-    vec3 foam = mix(vec3(0.74, 0.76, 0.76), vec3(0.92, 0.93, 0.92), sheet.density);
-    return foam * mix(vec3(1.0), WET_CORE_TINT, sheet.wet_core);
+vec3 foam_sky_fill(float aeration) {
+    float skylight = dot(coastal_sky_fill, vec3(0.2126, 0.7152, 0.0722));
+    // Multiple scattering across air-water bubbles desaturates deep sky fill toward crisp silvery-white foam.
+    return mix(coastal_sky_fill, vec3(skylight * 1.16), clamp(aeration, 0.0, 0.76));
+}
+
+vec3 spray_albedo(SheetSample sheet, float live_clearance_m) {
+    // Aerated saltwater takes most of its colour from the sky; dense liquid and wave-entry collars carry North Sea teal.
+    vec3 foam = mix(vec3(0.82, 0.86, 0.88), vec3(0.96, 0.98, 0.99), sheet.density);
+    vec3 color = foam * mix(vec3(1.0), WET_CORE_TINT, sheet.wet_core);
+    if (use_spray_history && water_sheet()) {
+        float collar = (1.0 - smoothstep(0.05, 0.85, live_clearance_m)) * smoothstep(0.16, 0.78, sheet.density);
+        color = mix(color, vec3(0.56, 0.77, 0.77), 0.28 * collar);
+    }
+    return color;
 }
 
 vec3 rim_drop_normal() {
@@ -951,9 +1030,11 @@ vec3 rim_drop_normal() {
 }
 
 float airborne_surface(vec2 screen, vec3 pixel, vec3 point, vec3 view, mat4 inv_projection, mat4 inv_view,
-        mat4 view_matrix, mat4 projection, float lace_layer, out SheetSample sheet, out MistLighting mist, inout float depth) {
+        mat4 view_matrix, mat4 projection, float lace_layer, float root_stretch_m,
+        out SheetSample sheet, out MistLighting mist, out float live_clearance, inout float depth) {
     mist = MistLighting(0.0, 0.0, 1.0);
-    if (!mist_lane()) return sheet_coverage(screen, point, view, inv_projection, lace_layer, sheet);
+    live_clearance = spray_contact_or_mist_center.w;
+    if (!mist_lane()) return sheet_coverage(screen, point, view, inv_projection, lace_layer, root_stretch_m, sheet, live_clearance);
     MistTrace trace;
     float alpha = mist_coverage(screen, ivec2(pixel.xy), inv_projection, inv_view, view_matrix, projection, trace, depth);
     sheet = soft_spray_sample(trace.opacity);
@@ -962,18 +1043,28 @@ float airborne_surface(vec2 screen, vec3 pixel, vec3 point, vec3 view, mat4 inv_
 }
 
 float airborne_sky(SheetSample sheet, float ambient, vec3 normal, vec3 sky_up) {
-    float fill = mix(0.45, 0.95, sheet.positive.y) * ambient;
-    if (surge_sheet()) fill *= mix(0.94, 1.39, sheet.density);
-    if (water_sheet()) fill *= 1.0 + COLUMN_SKY_RELIEF * dot(normal - sheet_frame[2], sky_up);
+    float fill = mix(0.42, 0.96, sheet.positive.y) * ambient;
+    if (surge_sheet()) fill *= mix(0.92, 1.34, sheet.density);
+    if (water_sheet()) {
+        fill *= 1.0 + COLUMN_SKY_RELIEF * dot(normal - sheet_frame[2], sky_up);
+        if (use_spray_history) {
+            float waterline_v = is_tall_spray() ? TALL_WATERLINE_V : ATLAS_WATERLINE_V;
+            float tip = clamp((waterline_v - spray_uv().y) / waterline_v, 0.0, 1.0);
+            fill *= mix(0.84, 1.04, smoothstep(0.0, 0.55, tip));
+        }
+    }
     return fill;
 }
 
 float body_coverage(float opacity, vec2 screen, float view_z, mat4 inv_projection) {
-    float contact = spray_contact_alpha();
+    float base = opacity * part_weight * spray_activity * smoothstep(0.0, 0.065, life) * (1.0 - smoothstep(0.88, 1.0, life));
+    if (base < MIN_SPRAY_ALPHA) discard;
+    float unused_clearance;
+    float contact = spray_contact_alpha(view_z, unused_clearance);
 #ifndef COASTAL_HALF_PASS
     contact *= sheet_depth_fade(screen, view_z, inv_projection, 0.0);
 #endif
-    return opacity * contact * part_weight * spray_activity * smoothstep(0.0, 0.065, life) * (1.0 - smoothstep(0.88, 1.0, life));
+    return base * contact;
 }
 
 vec4 foam_card_lace(vec2 uv, float layer) {
@@ -1000,45 +1091,55 @@ void fragment() {
     SheetSample sheet;
     MistLighting mist;
     float depth = FRAGCOORD.z;
+    float live_clearance = spray_contact_or_mist_center.w;
     vec3 sky_up = mat3(VIEW_MATRIX) * WORLD_UP;
     if (lane == SURGE_WATER_BODY) {
         if (!FRONT_FACING) discard;
-        BodySurface body = breaker_surface(VIEW, UV, UV2.x, UV2.y);
+        BodySurface body = breaker_surface(VIEW, UV, UV2.x, UV2.y, spray_contact_or_mist_center.xyz);
         ALPHA = body_coverage(body.opacity, SCREEN_UV, VERTEX.z, INV_PROJECTION_MATRIX);
         NORMAL = body.normal;
         ALBEDO = body.color;
-        EMISSION = ALBEDO * coastal_sky_fill * mix(0.37, 1.05, 0.5 + 0.5 * dot(NORMAL, sky_up)) * mix(0.65, 1.0, body.positive.y);
+        float hemi = mix(0.34, 1.06, 0.5 + 0.5 * dot(NORMAL, sky_up));
+        vec3 sky_sheen = coastal_sky_fill * (0.48 * body.fresnel * (1.0 - 0.72 * body.foam));
+        EMISSION = ALBEDO * foam_sky_fill(0.58 * body.foam) * hemi * mix(0.62, 1.0, body.positive.y) + sky_sheen;
         positive_light = vec4(body.positive, body.foam);
         negative_light = vec4(body.negative, 0.0);
     } else if (is_cliff_spume()) {
-        vec4 volume = cliff_spume_sample(spray_uv());
-        ALPHA = cliff_spume_coverage(volume.r, SCREEN_UV, VERTEX.z, INV_PROJECTION_MATRIX);
+        vec4 volume = cliff_spume_sample(spray_uv(), transpose(sheet_frame) * VIEW, length(VERTEX));
+        ALPHA = cliff_spume_coverage(volume.r, SCREEN_UV, VERTEX.z, INV_PROJECTION_MATRIX, UV2.y, live_clearance);
         vec2 slope = 2.0 * volume.gb - 1.0;
         NORMAL = normalize(sheet_frame * vec3(slope, sqrt(max(0.015, 1.0 - dot(slope, slope)))));
         float open = volume.a;
-        float core = smoothstep(0.12, 0.84, volume.r) * (1.0 - open);
-        ALBEDO = mix(vec3(0.96, 0.98, 0.99), vec3(0.68, 0.80, 0.83), core);
-        float skylight = dot(coastal_sky_fill, vec3(0.2126, 0.7152, 0.0722));
-        vec3 fill = mix(coastal_sky_fill, vec3(skylight), 0.16 + 0.16 * open);
-        EMISSION = ALBEDO * fill * mix(0.43, 1.17, open);
+        float core = smoothstep(0.14, 0.84, volume.r) * (1.0 - open);
+        float collar = use_spray_history ? (1.0 - smoothstep(0.10, 1.35, live_clearance)) * smoothstep(0.15, 0.72, volume.r) : 0.0;
+        ALBEDO = mix(vec3(0.96, 0.98, 0.99), vec3(0.62, 0.75, 0.78), core);
+        ALBEDO = mix(ALBEDO, vec3(0.42, 0.65, 0.66), 0.30 * collar);
+        vec3 fill = foam_sky_fill(0.34 + 0.30 * open);
+        float hemi = mix(0.68, 1.12, 0.5 + 0.5 * dot(NORMAL, sky_up));
+        float root_ao = use_spray_history ? mix(0.76, 1.0, smoothstep(0.0, 2.0, live_clearance)) : 1.0;
+        EMISSION = ALBEDO * fill * mix(0.34, 1.08, open) * hemi * root_ao;
         positive_light = vec4(open, volume.r, 0.0, 0.0);
         negative_light = vec4(0.0);
     } else {
-        ALPHA = airborne_surface(SCREEN_UV, FRAGCOORD.xyz, VERTEX, VIEW, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX, VIEW_MATRIX, PROJECTION_MATRIX, UV2.x, sheet, mist, depth);
+        ALPHA = airborne_surface(SCREEN_UV, FRAGCOORD.xyz, VERTEX, VIEW, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX,
+            VIEW_MATRIX, PROJECTION_MATRIX, UV2.x, UV2.y, sheet, mist, live_clearance, depth);
         if (water_sheet()) NORMAL = relit_spray_normal(sheet.normal);
         else if (lane == SURGE_RIM_DROP) NORMAL = rim_drop_normal();
         positive_light = vec4(sheet.positive, mist_lane() ? mist.direct : (lane == SURGE_RIM_DROP ? 1.0 : sheet.wet_core));
         negative_light = vec4(sheet.negative, mist.weight);
-        ALBEDO = spray_albedo(sheet);
+        ALBEDO = spray_albedo(sheet, live_clearance);
         if (lane == SURGE_FOAM_CARD) {
             vec4 lace = foam_card_lace(UV, UV2.x);
             ALPHA *= lace.a;
             ALBEDO *= mix(vec3(0.68), vec3(1.0), lace.rgb);
         }
-        EMISSION = ALBEDO * coastal_sky_fill * airborne_sky(sheet, mist.sky, NORMAL, sky_up);
+        float aeration = water_sheet() ? mix(0.40, 0.68, sheet.density) * (1.0 - 0.45 * sheet.wet_core) : 0.48;
+        EMISSION = ALBEDO * foam_sky_fill(aeration) * airborne_sky(sheet, mist.sky, NORMAL, sky_up);
     }
     if (ALPHA < MIN_SPRAY_ALPHA) discard;
+#ifdef COASTAL_HALF_PASS
     DEPTH = depth;
+#endif
 }
 
 vec3 scattered_spray_light(vec3 normal, vec3 view_dir, vec3 light_dir, float alpha, bool directional, mat3 view_axes) {
@@ -1050,8 +1151,11 @@ vec3 scattered_spray_light(vec3 normal, vec3 view_dir, vec3 light_dir, float alp
         float planar_light = max(0.0, direction.z + COLUMN_DIFFUSE_WRAP);
         scatter *= 1.0 + COLUMN_RELIEF_WEIGHT * (surface_light - planar_light) / (1.0 + COLUMN_DIFFUSE_WRAP);
     }
-    float transmission = pow(max(0.0, -dot(view_dir, light_dir)), 4.0) * (1.0 - 0.55 * alpha);
-    float soft_scatter = scatter + 0.32 * transmission;
+    float back = max(0.0, -dot(view_dir, light_dir));
+    float back2 = back * back;
+    float thin = 1.0 - 0.62 * alpha;
+    float transmission = (0.24 * back2 + 0.58 * back2 * back2 * back) * thin;
+    float soft_scatter = min(1.55, scatter + 0.64 * transmission);
     if (mist_lane() && negative_light.w > 0.0 && directional
             && dot(normalize(light_dir), view_axes * spray_mist_light_direction) > MIST_KEY_DIRECTION_MATCH) {
         soft_scatter = mix(soft_scatter, positive_light.w, negative_light.w);

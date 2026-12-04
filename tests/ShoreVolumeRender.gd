@@ -29,7 +29,7 @@ const CREST_FOCUS_M := Vector3(0.0, 7.0, 4.0)
 const CORE_DEPTH_M := 1.25
 const BODY_STATIONS := 23
 const BODY_SECTORS := 24
-const BODY_TRIANGLE_INDICES := BODY_STATIONS * BODY_SECTORS * 6
+const RIM_DROP_COUNT := 180
 const FOAM_CARD_COUNT := 2
 const QUAD_INDICES := 6
 const BODY_VERTICES := BODY_STATIONS * BODY_SECTORS + 2
@@ -428,7 +428,6 @@ func set_surge_environment(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("fft_sea_gains", Vector2.ZERO)
 	material.set_shader_parameter("particle_wave_gain", 0.0)
 	material.set_shader_parameter("cross_sea_primary", Vector4.ZERO)
-	material.set_shader_parameter("special_sea_state", Vector3.ZERO)
 	material.set_shader_parameter("spray_wind_mps", Vector2.ZERO)
 	material.set_shader_parameter("spray_activity", 1.0)
 
@@ -482,7 +481,10 @@ func check_rim_geometry(bare: Image) -> bool:
 
 
 func water_body_mesh() -> Mesh:
-	return crest_index_slice(0, BODY_TRIANGLE_INDICES)
+	var indices: PackedInt32Array = crest_mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+	# D3D12 uses a compact 14x14 breaker hull while Vulkan keeps 23x24; rim drops and foam cards trail the hull.
+	var body_end := indices.size() - (RIM_DROP_COUNT + FOAM_CARD_COUNT) * QUAD_INDICES
+	return crest_index_slice(0, body_end)
 
 
 func crest_index_slice(first: int, end: int) -> Mesh:

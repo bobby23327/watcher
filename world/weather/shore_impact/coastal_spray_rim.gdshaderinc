@@ -52,7 +52,14 @@ vec3 launch_lip(float across, float progress, float parent_s, vec3 outward, vec3
     return surge_offset(lip, outward, wind, progress * parent_s, progress);
 }
 
-vec3 rim_position(RimDrop drop, vec3 origin, vec3 outward, vec3 wind, mat3 frame, vec2 uv) {
+SprayDrawPose project_rim_drop(vec3 origin, vec3 outward, float age, int id, float burst_seed, vec2 uv,
+        mat3 frame, mat4 view, mat4 projection) {
+    RimDrop drop = rim_drop(id, burst_seed, age);
+    float count = mix(float(SMALL_RIM_DROPS), float(MIN_RIM_DROPS), strength)
+        + float(MAX_RIM_DROPS - MIN_RIM_DROPS) * strength * throw_scale;
+    if (float(id) >= count || drop.age <= 0.0 || drop.age >= drop.duration)
+        return SprayDrawPose(CULLED_SPRAY_POSITION, vec3(0.0), mat3(1.0), vec3(0.0), vec4(0.0));
+    vec3 wind = local_wind(origin);
     float parent_s = spray_duration(SURGE_LEAD, strength, throw_scale, seed);
     vec3 launch = launch_lip(drop.spread.x, drop.release, parent_s, outward, wind);
     float before = drop.release - LIP_VELOCITY_INTERVAL_S / parent_s;
@@ -62,20 +69,12 @@ vec3 rim_position(RimDrop drop, vec3 origin, vec3 outward, vec3 wind, mat3 frame
     float drag = DROP_DRAG_RADIUS_MPS / drop.radius;
     vec3 terminal = seaward_wind(wind, outward) + curl_gust(launch * 0.7 + seed * TAU) - WORLD_UP * (GRAVITY_MPS2 / drag);
     vec3 current = mix(terminal, velocity, exp(-drag * drop.age));
-    return origin + launch + flight(velocity, terminal, drag, drop.age) + drop_billboard(uv, frame, current, drop.radius);
-}
-
-SprayDrawPose project_rim_drop(vec3 origin, vec3 outward, float age, int id, float burst_seed, vec2 uv,
-        mat3 frame, mat4 view, mat4 projection) {
-    RimDrop drop = rim_drop(id, burst_seed, age);
-    float count = mix(float(SMALL_RIM_DROPS), float(MIN_RIM_DROPS), strength)
-        + float(MAX_RIM_DROPS - MIN_RIM_DROPS) * strength * throw_scale;
-    if (float(id) >= count || drop.age <= 0.0 || drop.age >= drop.duration)
-        return SprayDrawPose(CULLED_SPRAY_POSITION, vec3(0.0), mat3(1.0), vec3(0.0), vec4(0.0));
-    vec3 world = rim_position(drop, origin, outward, local_wind(origin), frame, uv);
+    vec3 center_world = origin + launch + flight(velocity, terminal, drag, drop.age);
+    vec3 center_coast = (coast_from_world * vec4(center_world, 1.0)).xyz;
+    float clearance = center_coast.y - u_TideLevel;
+    if (clearance < FULL_CONTACT_HEIGHT_M) clearance = center_coast.y - spray_water_height(center_coast.xz);
+    vec3 world = center_world + drop_billboard(uv, frame, current, drop.radius);
     vec3 coast = (coast_from_world * vec4(world, 1.0)).xyz;
-    float clearance = coast.y - u_TideLevel;
-    if (clearance < FULL_CONTACT_HEIGHT_M) clearance = coast.y - spray_water_height(coast.xz);
     vec3 point = (view * vec4(world, 1.0)).xyz;
     float progress = drop.age / drop.duration;
     float alpha = smoothstep(0.0, 0.09, progress) * (1.0 - smoothstep(0.68, 1.0, progress));
