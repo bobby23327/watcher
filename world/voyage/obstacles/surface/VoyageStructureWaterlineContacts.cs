@@ -11,12 +11,12 @@ internal sealed class VoyageStructureWaterlineContacts(byte[] pixels, Vector2I s
     private readonly record struct Edge(int Cell, bool AlongX);
 
     private readonly List<Edge> _edges = [];
-    private readonly List<VoyageStructureContactPoint> _points = [];
+    private readonly List<WaterlineContact> _points = [];
     private readonly Dictionary<Vector2I, Vector2> _spacedPoints = [];
     private int? _edgeLayer;
     private float? _pointLayer;
 
-    internal void Collect(float layer, List<VoyageStructureContactPoint> points)
+    internal void Collect(float layer, List<WaterlineContact> points)
     {
         int lower = Math.Min(Mathf.FloorToInt(layer), LayerCount - 2);
         if (_edgeLayer != lower) FindEdges(lower);
@@ -62,8 +62,7 @@ internal sealed class VoyageStructureWaterlineContacts(byte[] pixels, Vector2I s
         int cell = edge.Cell;
         float start = Level(cell, lower, blend);
         float end = Level(cell + along, lower, blend);
-        if ((start < 0f) == (end < 0f)) return;
-        float fraction = start / (start - end);
+        if (!WaterlineContact.TryCrossing(start, end, out float fraction)) return;
         var axis = edge.AlongX ? Vector2.Right : Vector2.Down;
         var texel = new Vector2(cell % size.X + 0.5f, cell / size.X + 0.5f) + axis * fraction;
         Vector2 contact = corner + texel * CellMeters;

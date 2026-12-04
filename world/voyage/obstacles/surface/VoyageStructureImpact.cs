@@ -26,10 +26,13 @@ internal sealed partial class VoyageStructureImpact : Node3D
     private const float FullRiseMps = 3.6f;
     private const float FullApproachSlope = 0.35f;
     private const float MinimumBurstPower = 0.16f;
+    private const float MinimumBankSlope = 0.08f;
     private readonly VoyageStructureImpactWetness _wetness = new();
     private readonly VoyageStructureImpactSpray _spray = new();
     private readonly List<Candidate> _candidates = new(ProbeBudget * 8);
     private Probe[] _current = new Probe[ProbeBudget], _previous = new Probe[ProbeBudget];
+    private IWaterlineSection _section;
+    private Func<Vector2, float, float> _sectionDistance;
     private Node3D _visual;
     private float _lastClock = float.NegativeInfinity, _surveyClock = float.NegativeInfinity;
     private float _surveyTide;
@@ -37,7 +40,7 @@ internal sealed partial class VoyageStructureImpact : Node3D
     private float _wetStrength;
     private int _previousCount;
 
-    internal readonly record struct Contact(Vector2 Position, Vector2 Outward);
+    internal readonly record struct Contact(Vector2 Position, Vector2 Outward, float Steepness = 1f);
     private readonly record struct Candidate(Contact Probe, float EyeDistanceSquared);
     private struct Probe
     {
@@ -51,54 +54,57 @@ internal sealed partial class VoyageStructureImpact : Node3D
 
     internal static void PublishTide(Node3D visual, float seaLevel) => VoyageStructureImpactWetness.PublishTide(visual, seaLevel);
 
-    internal void Present(Ocean sea, Camera3D camera, Node3D visual, Rect2 footprintBounds,
-        ReadOnlySpan<(Vector2 Position, Vector2 Outward)> contour, Func<Vector2, float, float> sectionDistance,
-        AirConditions air, float waveStep)
+    internal void Present(Ocean sea, Camera3D camera, IWaterlineSection section, Transform3D pose,
+        ReadOnlySpan<WaterlineContact> contour, AirConditions air, float waveStep, Node3D wetnessReceiver = null)
     {
-        Validate(sea, camera, visual, footprintBounds, sectionDistance, waveStep);
+        Validate(sea, camera, section, pose, waveStep, wetnessReceiver);
         if (contour.IsEmpty) { Clear(); return; }
         float clock = sea.VoyageWaveSeconds;
-        if (_visual != visual || clock < _lastClock || waveStep > HistoryLimitSeconds) Bind(visual);
+        if (_section != section || _visual != wetnessReceiver || clock < _lastClock || waveStep > HistoryLimitSeconds)
+            Bind(section, wetnessReceiver);
         _lastClock = clock;
-        var pose = visual.GlobalTransform;
         Vector2 eye = Xz(pose.AffineInverse() * camera.GlobalPosition);
+        Rect2 footprintBounds = section.Bounds;
         Vector2 centre = eye.Clamp(footprintBounds.Position, footprintBounds.End);
         float tide = sea.GlobalPosition.Y + sea.TideLevel;
         float elapsed = clock - _surveyClock;
         if (elapsed >= SurveyPeriod || Mathf.Abs(tide - _surveyTide) >= TideResampleMeters ||
             centre.DistanceSquaredTo(_surveyCentre) >= ReselectMeters * ReselectMeters)
         {
-            SurveyContacts(sea, new(pose, sectionDistance, clock, elapsed, tide, air), eye, centre, contour);
+            SurveyContacts(sea, new(pose, _sectionDistance, clock, elapsed, tide, air), eye, centre, contour);
             _surveyClock = clock;
             _surveyCentre = centre;
             _surveyTide = tide;
         }
-        _wetness.Present(clock - _surveyClock, _wetStrength);
+        if (_visual != null) _wetness.Present(clock - _surveyClock, _wetStrength);
         _spray.Present(this, sea, pose, camera.GlobalPosition, air.Velocity, clock);
     }
 
-    private static void Validate(Ocean sea, Camera3D camera, Node3D visual, Rect2 bounds,
-        Func<Vector2, float, float> sectionDistance, float waveStep)
+    private static void Validate(Ocean sea, Camera3D camera, IWaterlineSection section, Transform3D pose,
+        float waveStep, Node3D wetnessReceiver)
     {
         ArgumentNullException.ThrowIfNull(sea);
         ArgumentNullException.ThrowIfNull(camera);
-        ArgumentNullException.ThrowIfNull(visual);
-        ArgumentNullException.ThrowIfNull(sectionDistance);
+        ArgumentNullException.ThrowIfNull(section);
         if (!float.IsFinite(waveStep) || waveStep < 0f) throw new ArgumentOutOfRangeException(nameof(waveStep));
-        if (!bounds.Position.IsFinite() || !bounds.Size.IsFinite() || !bounds.HasArea())
-            throw new ArgumentOutOfRangeException(nameof(bounds));
-        if (!visual.IsInsideTree()) throw new InvalidOperationException("Wetness needs a live megastructure.");
+        if (!pose.IsFinite() || pose.Basis.Determinant() == 0f) throw new ArgumentOutOfRangeException(nameof(pose));
+        if (!section.Bounds.Position.IsFinite() || !section.Bounds.Size.IsFinite() || !section.Bounds.HasArea())
+            throw new ArgumentException("A waterline section needs finite bounds.", nameof(section));
+        if (wetnessReceiver != null && !wetnessReceiver.IsInsideTree())
+            throw new InvalidOperationException("Wetness needs an installed receiver.");
     }
 
-    private void Bind(Node3D visual)
+    private void Bind(IWaterlineSection section, Node3D wetnessReceiver)
     {
         Clear();
-        _visual = visual;
-        _wetness.Bind(visual);
+        _section = section;
+        _sectionDistance = section.SignedAt;
+        _visual = wetnessReceiver;
+        if (wetnessReceiver != null) _wetness.Bind(wetnessReceiver);
     }
 
     private void SurveyContacts(Ocean sea, Survey survey, Vector2 eye, Vector2 centre,
-        ReadOnlySpan<(Vector2 Position, Vector2 Outward)> contour)
+        ReadOnlySpan<WaterlineContact> contour)
     {
         Rect2 window = VoyageStructureImpactWetness.WindowAt(centre);
         int count = SelectProbes(eye, window, contour);
@@ -111,26 +117,27 @@ internal sealed partial class VoyageStructureImpact : Node3D
             points[i * 2 + 1] = survey.Pose * At(site.Position + site.Outward * ApproachMeters);
         }
         sea.SampleRenderedDepths(points, levels);
-        _wetness.BeginSurvey(window);
+        if (_visual != null) _wetness.BeginSurvey(window);
         for (int i = 0; i < count; i++)
             Observe(ref _current[i], survey, points[i * 2].Y + levels[i * 2], points[i * 2 + 1].Y + levels[i * 2 + 1]);
         EmitStrikes(sea, survey, count);
-        _wetness.EndSurvey();
+        if (_visual != null) _wetness.EndSurvey();
         _wetStrength = count > 0 ? _current[0].ViewWeight : 0f;
         (_current, _previous) = (_previous, _current);
         _previousCount = count;
     }
 
-    private int SelectProbes(Vector2 eye, Rect2 window, ReadOnlySpan<(Vector2 Position, Vector2 Outward)> contour)
+    private int SelectProbes(Vector2 eye, Rect2 window, ReadOnlySpan<WaterlineContact> contour)
     {
         _candidates.Clear();
-        foreach (var (position, outward) in contour)
+        foreach (var (position, outward, steepness) in contour)
         {
-            if (!position.IsFinite() || !outward.IsFinite() || outward.IsZeroApprox())
-                throw new ArgumentException("Structure contour samples require a finite position and normal.", nameof(contour));
+            if (!position.IsFinite() || !outward.IsFinite() || outward.IsZeroApprox() ||
+                !float.IsFinite(steepness) || steepness < 0f)
+                throw new ArgumentException("Waterline contacts require a finite position, normal and slope.", nameof(contour));
             float distanceSquared = eye.DistanceSquaredTo(position);
-            if (window.HasPoint(position) && distanceSquared < WetnessFadeEnd * WetnessFadeEnd)
-                _candidates.Add(new(new(position, outward.Normalized()), distanceSquared));
+            if ((_visual == null || window.HasPoint(position)) && distanceSquared < WetnessFadeEnd * WetnessFadeEnd)
+                _candidates.Add(new(new(position, outward.Normalized(), steepness), distanceSquared));
         }
         _candidates.Sort(static (a, b) => a.EyeDistanceSquared.CompareTo(b.EyeDistanceSquared));
         int count = 0;
@@ -171,7 +178,7 @@ internal sealed partial class VoyageStructureImpact : Node3D
         probe.Advancing = probe.Touching && crest >= MinCrestMeters && rise >= MinRiseMps && slope >= MinApproachSlope;
         if (probe.Advancing && !previous.Advancing && survey.Clock - probe.LastStrike >= LocalRearmSeconds)
             probe.Power = StrikePower(crest, rise, slope);
-        RecordWetness(ref probe, survey, previous, continuity, rise);
+        if (_visual != null) RecordWetness(ref probe, survey, previous, continuity, rise);
     }
 
     private Probe FindPrevious(Contact probe, ref float bestDistance)
@@ -226,9 +233,11 @@ internal sealed partial class VoyageStructureImpact : Node3D
 
     internal void Clear()
     {
-        if (_visual == null) return;
+        if (_section == null) return;
         _wetness.Clear();
         _spray.Clear();
+        _section = null;
+        _sectionDistance = null;
         _visual = null;
         _lastClock = _surveyClock = float.NegativeInfinity;
         _previousCount = 0;
@@ -254,7 +263,7 @@ internal sealed partial class VoyageStructureImpact : Node3D
             else outward = midpoint;
         }
         Vector2 point = (inward + outward) * 0.5f;
-        edge = new(point, RefinedNormal(site.Outward, point, height, distance));
+        edge = new(point, RefinedNormal(site.Outward, point, height, distance), site.Steepness);
         return true;
     }
 
@@ -264,7 +273,7 @@ internal sealed partial class VoyageStructureImpact : Node3D
         const int Expansions = 4;
         const float FirstStepMeters = 0.28f;
         const float StepGrowth = 2.15f;
-        float offset = FirstStepMeters;
+        float offset = FirstStepMeters / Mathf.Sqrt(Mathf.Clamp(site.Steepness, MinimumBankSlope, 1f));
         for (int i = 0; i < Expansions; i++, offset *= StepGrowth)
         {
             Vector2 point = site.Position + site.Outward * (inside ? offset : -offset);
@@ -291,7 +300,7 @@ internal sealed partial class VoyageStructureImpact : Node3D
     {
         float signed = distance(point, height);
         if (float.IsNaN(signed) || float.IsNegativeInfinity(signed))
-            throw new InvalidOperationException("Structure contact needs a valid signed distance.");
+            throw new InvalidOperationException("A waterline contact needs a valid signed sample.");
         return signed;
     }
 

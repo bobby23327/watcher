@@ -62,7 +62,7 @@ public partial class VoyageObstacleWaterTest
 
     private static Vector2[] ContactProbes(VoyageStructureWaterline section)
     {
-        var points = new List<VoyageStructureContactPoint>();
+        var points = new List<WaterlineContact>();
         section.CollectContacts(ProbeTide, points);
         var contact = points[points.Count / 2];
         return [contact.Position, contact.Position + contact.Outward * SectionNearestFoamMeters,

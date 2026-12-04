@@ -10,22 +10,22 @@ internal sealed partial class VoyageObstacleEffects
     private const float MaterialTideStepMeters = 0.025f;
     private readonly List<VoyageObstacleStreaming.StructureVisual> _visibleStructures = [];
     private readonly List<Node3D> _reflectionModels = [];
-    private readonly List<VoyageStructureContactPoint> _sectionContacts = [];
-    private readonly List<(Vector2 Position, Vector2 Outward)> _impactContacts = [];
+    private readonly List<WaterlineContact> _sectionContacts = [];
     private readonly Dictionary<string, TideBinding> _tideBindings = new(StringComparer.Ordinal);
     private VoyageStructureImpact _structureImpact;
     private VoyageStructureReflection _structureReflection;
-    private VoyageStructureWaterline _impactSection;
-    private Func<Vector2, float, float> _sampleSection;
+    private IWaterlineSection _impactSection;
     private float _impactSectionTide = float.NaN;
     private VoyageObstacleStreaming _structureStream;
+    private VoyageIslandContacts _islandContacts;
     private ShaderMaterial _structureWaterMaterial;
 
     private readonly record struct TideBinding(ulong Model, float Elevation);
 
-    private void ConfigureStructureWater(VoyageObstacleStreaming stream)
+    private void ConfigureStructureWater(VoyageObstacleStreaming stream, VoyageIslandContacts islandContacts)
     {
         _structureStream = stream ?? throw new ArgumentNullException(nameof(stream));
+        _islandContacts = islandContacts ?? throw new ArgumentNullException(nameof(islandContacts));
         if (RenderingServer.GetRenderingDevice() == null) return;
         _structureWaterMaterial = _sea.MaterialOverride as ShaderMaterial
             ?? throw new InvalidOperationException("A voyage structure requires the ocean shader material.");
@@ -45,8 +45,22 @@ internal sealed partial class VoyageObstacleEffects
             _structureReflection.Present(camera, _structureWaterMaterial, mean, _reflectionModels, delta);
         }
         else _structureReflection?.Clear(_structureWaterMaterial);
-        if (contact is { Near: true } nearby) PresentStructureImpact(nearby, camera, mean, air, waveStep);
-        else ClearStructureImpact();
+        PresentWaterlineImpact(contact, camera, chart, mean, air, waveStep);
+    }
+
+    private void PresentWaterlineImpact(VoyageObstacleStreaming.StructureVisual? structure,
+        Camera3D camera, Vector2 chart, float mean, AirConditions air, float waveStep)
+    {
+        float reach = structure is { Near: true } near ? near.Obstacle.DistanceTo(chart) : ImpactRangeMeters;
+        var shore = _islandContacts.ForObserver(chart, mean, reach);
+        if (shore != null)
+        {
+            var origin = _frame.LocalPosition(new Vector3(shore.Waterline.Center.X, 0f, shore.Waterline.Center.Y));
+            var pose = new Transform3D(Basis.Identity, origin);
+            ImpactPresenter().Present(_sea, camera, shore.Waterline.Section, pose, shore.Contacts, air, waveStep);
+        }
+        else if (structure is { Near: true } nearby) PresentStructureImpact(nearby, camera, mean, air, waveStep);
+        else _structureImpact?.Clear();
     }
 
     private VoyageObstacleStreaming.StructureVisual? FindContactStructure(Vector2 chart, float mean)
@@ -78,35 +92,37 @@ internal sealed partial class VoyageObstacleEffects
 
     private void PresentStructureImpact(VoyageObstacleStreaming.StructureVisual visual, Camera3D camera, float mean, AirConditions air, float waveStep)
     {
-        var section = _sea.VoyageStructureSection(visual.Obstacle);
+        var section = _sea.VoyageStructureWaterlineAt(visual.Obstacle).Section;
         float level = Mathf.Snapped(mean - visual.Model.GlobalPosition.Y, ContactTideStepMeters);
         if (_impactSection != section || _impactSectionTide != level) UseImpactSection(section, level);
-        _structureImpact ??= new VoyageStructureImpact { Name = "StructureImpact" };
-        if (!_structureImpact.IsInsideTree()) AddChild(_structureImpact);
-        _structureImpact.Present(_sea, camera, visual.Model, section.Bounds, CollectionsMarshal.AsSpan(_impactContacts), _sampleSection, air, waveStep);
+        ImpactPresenter().Present(_sea, camera, section, visual.Model.GlobalTransform,
+            CollectionsMarshal.AsSpan(_sectionContacts), air, waveStep, visual.Model);
     }
 
-    private void UseImpactSection(VoyageStructureWaterline section, float level)
+    private VoyageStructureImpact ImpactPresenter()
     {
-        if (_impactSection != section) _sampleSection = section.DistanceAt;
+        _structureImpact ??= new VoyageStructureImpact { Name = "StructureImpact" };
+        if (!_structureImpact.IsInsideTree()) AddChild(_structureImpact);
+        return _structureImpact;
+    }
+
+    private void UseImpactSection(IWaterlineSection section, float level)
+    {
         _impactSection = section;
         _impactSectionTide = level;
         section.CollectContacts(level, _sectionContacts);
-        _impactContacts.Clear();
-        foreach (var point in _sectionContacts) _impactContacts.Add((point.Position, point.Outward));
     }
 
-    private void ClearStructureImpact()
+    private void ClearWaterlineImpact()
     {
-        if (_impactSection == null) return;
         _structureImpact?.Clear();
         _impactSection = null;
-        _sampleSection = null;
         _impactSectionTide = float.NaN;
     }
 
     public override void _ExitTree()
     {
+        _islandContacts?.Release();
         if (IsInstanceValid(_sea) && _sea.IsInsideTree()) _sea.SetVoyageStructureContact(null);
         if (IsInstanceValid(_structureReflection) && IsInstanceValid(_structureWaterMaterial))
             _structureReflection.Clear(_structureWaterMaterial);

@@ -16,15 +16,15 @@ internal sealed class SwellBarrierMask
     public SwellBarrierMask(CoastalBathymetry bed)
     {
         ArgumentNullException.ThrowIfNull(bed);
+        var section = new CoastalSurveyWaterline(bed);
         for (int z = 0; z < GridSide; z++)
         for (int x = 0; x < GridSide; x++)
         {
             var point = (new Vector2(x, z) + Vector2.One * 0.5f) * CellMeters - Vector2.One * HalfExtentMeters;
-            if (!bed.Bounds.HasPoint(point)) continue;
-            float depth = bed.Sample(point).X;
+            if (!section.Bounds.HasPoint(point)) continue;
+            float depth = section.SignedAt(point, 0);
             if (depth > 0) continue;
-            float weight = bed.OffshoreRiseAt(point, 1);
-            _land.Add((z * GridSide + x, weight > 0 ? -depth / weight : float.PositiveInfinity));
+            _land.Add((z * GridSide + x, section.LastDryElevation(point, depth)));
         }
     }
 

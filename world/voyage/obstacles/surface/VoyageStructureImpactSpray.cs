@@ -44,8 +44,10 @@ internal sealed class VoyageStructureImpactSpray
             distance(actual.Position - actual.Outward * RootClearanceMeters, height) > RootToleranceMeters) return;
         var away = At(actual.Outward);
         var axes = new Basis(Vector3.Up.Cross(away), Vector3.Up, away);
-        float duration = Mathf.Lerp(FairBurstSeconds, GaleBurstSeconds, power);
-        _bursts[_count++] = new(At(position, height), axes, clock, duration, power, Phase(position, clock));
+        float upright = Mathf.SmoothStep(0.08f, 0.85f, actual.Steepness);
+        float spray = power * Mathf.Lerp(0.34f, 1f, upright);
+        float duration = Mathf.Lerp(FairBurstSeconds, GaleBurstSeconds, spray);
+        _bursts[_count++] = new(At(position, height), axes, clock, duration, spray, Phase(position, clock));
     }
 
     private static float Phase(Vector2 position, float clock)

@@ -21,14 +21,15 @@ internal sealed partial class VoyageObstacleEffects : Node3D
     private MeshInstance3D _drip;
     private Shader _waterShader;
 
-    internal void Configure(VoyageChart chart, VoyageFrame frame, WatchStation station, VoyageObstacleStreaming stream)
+    internal void Configure(VoyageChart chart, VoyageFrame frame, WatchStation station, VoyageObstacleStreaming stream,
+        VoyageIslandContacts islandContacts)
     {
         _index = chart.ObstacleIndex;
         _frame = frame;
         _sea = station.Ocean.Sea;
         _station = station;
         _audio = new(this, station.Audio);
-        ConfigureStructureWater(stream);
+        ConfigureStructureWater(stream, islandContacts);
         _vents = Array.ConvertAll(Array.FindAll(chart.Obstacles, static o => o.Kind == VoyageObstacleKind.Blowhole),
             static o => new VoyageBlowhole(o));
     }
@@ -38,7 +39,7 @@ internal sealed partial class VoyageObstacleEffects : Node3D
         float seconds = _sea.VoyageWaveSeconds;
         _lastWaveSeconds = seconds;
         _presentedWaveSeconds = seconds;
-        ClearStructureImpact();
+        ClearWaterlineImpact();
         foreach (var vent in _vents) vent.Seek(seconds);
     }
 

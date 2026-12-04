@@ -22,6 +22,7 @@ public partial class VoyageObstacleWaterTest : AsyncSceneTest
     protected override async Task RunTest()
     {
         CheckActualStructureResponses();
+        CheckIslandWaterlines();
         await CheckStreamedField();
         CheckWaterField();
         InitializeOcean();

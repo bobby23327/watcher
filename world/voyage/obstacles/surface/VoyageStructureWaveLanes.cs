@@ -22,7 +22,7 @@ internal sealed class VoyageStructureWaveLanes
     private readonly Vector2I _size;
     private readonly Vector2[] _response;
 
-    internal VoyageStructureWaveLanes(VoyageStructureWaterline section, Vector2 heading, float elevation)
+    internal VoyageStructureWaveLanes(IWaterlineSection section, Vector2 heading, float elevation)
     {
         ArgumentNullException.ThrowIfNull(section);
         if (!heading.IsFinite() || !heading.IsNormalized())
@@ -40,7 +40,7 @@ internal sealed class VoyageStructureWaveLanes
 
     private static int Samples(float length) => Mathf.CeilToInt(length / SurveySpacing) + 1;
 
-    private Vector2[] BuildResponse(VoyageStructureWaterline section, Vector2 along)
+    private Vector2[] BuildResponse(IWaterlineSection section, Vector2 along)
     {
         // Tide or heading changes rebuild the response. The rolling chart atlas may sample it many times in between.
         var direct = new Vector2[_size.X * _size.Y];
@@ -76,19 +76,19 @@ internal sealed class VoyageStructureWaveLanes
         return new(center - extent, center + extent);
     }
 
-    private void Survey(VoyageStructureWaterline section, Vector2 range, float across, List<Run> runs)
+    private void Survey(IWaterlineSection section, Vector2 range, float across, List<Run> runs)
     {
         runs.Clear();
         Vector2 offset = _across * across;
-        float previous = section.DistanceAt(offset + Heading * range.X, Elevation);
+        float previous = section.SignedAt(offset + Heading * range.X, Elevation);
         float entry = range.X;
         for (float along = range.X + SurveySpacing; along <= range.Y + SurveySpacing; along += SurveySpacing)
         {
-            float distance = section.DistanceAt(offset + Heading * along, Elevation);
-            if ((distance < 0f) != (previous < 0f))
+            float distance = section.SignedAt(offset + Heading * along, Elevation);
+            if (WaterlineContact.TryCrossing(previous, distance, out float fraction))
             {
-                float edge = along - SurveySpacing * distance / (distance - previous);
-                if (distance < 0f) entry = edge;
+                float edge = along - SurveySpacing * (1f - fraction);
+                if (distance <= 0f) entry = edge;
                 else AddRun(runs, entry, edge);
             }
             previous = distance;

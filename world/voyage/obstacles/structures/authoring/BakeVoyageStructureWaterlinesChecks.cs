@@ -29,7 +29,7 @@ internal static class BakeVoyageStructureWaterlinesChecks
             }
         }
         if (obstacle.Kind == VoyageObstacleKind.Wreck) Screw(obstacle.Variant, profile, label);
-        var rest = new List<VoyageStructureContactPoint>();
+        var rest = new List<WaterlineContact>();
         profile.CollectContacts(0f, rest);
         CheckContacts(profile, label);
         return rest.Count;
@@ -99,16 +99,16 @@ internal static class BakeVoyageStructureWaterlinesChecks
 
     private static void CheckContacts(VoyageStructureWaterline profile, string label)
     {
-        var points = new List<VoyageStructureContactPoint>();
+        var points = new List<WaterlineContact>();
         profile.CollectContacts(FractionalElevation, points);
         if (points.Count == 0) throw new InvalidDataException($"{label} lacks waterline contacts.");
-        foreach (VoyageStructureContactPoint point in points)
+        foreach (var point in points)
         {
             float distance = profile.DistanceAt(point.Position, FractionalElevation);
             if (MathF.Abs(distance) > ContactTolerance || !Mathf.IsEqualApprox(point.Outward.LengthSquared(), 1f))
                 throw new InvalidDataException($"{label} has an invalid contact {point} with signed distance {distance:F4} m.");
         }
-        var repeat = new List<VoyageStructureContactPoint>();
+        var repeat = new List<WaterlineContact>();
         profile.CollectContacts(FractionalElevation, repeat);
         if (!points.SequenceEqual(repeat)) throw new InvalidDataException($"{label} contact sampling is unstable.");
     }

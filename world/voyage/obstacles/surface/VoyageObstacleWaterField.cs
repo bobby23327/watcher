@@ -36,15 +36,18 @@ internal sealed class VoyageObstacleWaterField : IDisposable
     private sealed record PaintJob(Frame Frame, Task<byte[]> Pixels);
 
     internal VoyageObstacleWaterField(VoyageObstacle[] obstacles, Func<VoyageObstacle, Vector2, float> reefBedElevation,
-        VoyageObstacleWaterUpdates updates = VoyageObstacleWaterUpdates.Immediate)
+        VoyageObstacleWaterUpdates updates = VoyageObstacleWaterUpdates.Immediate, VoyageWaterline[] shores = null)
     {
         ArgumentNullException.ThrowIfNull(obstacles);
         if (Array.Exists(obstacles, static obstacle => !obstacle.IsMegastructure))
             ArgumentNullException.ThrowIfNull(reefBedElevation);
         if (!Enum.IsDefined(updates)) throw new ArgumentOutOfRangeException(nameof(updates));
-        _geometry = Array.ConvertAll(obstacles, static obstacle => new VoyageObstacleWaterGeometry(obstacle));
+        shores ??= [];
+        _geometry = new VoyageObstacleWaterGeometry[obstacles.Length + shores.Length];
+        for (int i = 0; i < obstacles.Length; i++) _geometry[i] = new(obstacles[i]);
+        for (int i = 0; i < shores.Length; i++) _geometry[obstacles.Length + i] = new(shores[i]);
         _reefBedElevation = reefBedElevation;
-        _stamps = new Rect2I[obstacles.Length];
+        _stamps = new Rect2I[_geometry.Length];
         _updates = updates;
     }
 
@@ -57,6 +60,7 @@ internal sealed class VoyageObstacleWaterField : IDisposable
         bool published = PublishCompleted(window);
         if (_pending != null || (_window == window && _forcing == forcing)) return published;
         var frame = Survey(window, forcing);
+        if (!frame.Coverage.HasArea()) ReleaseLanes();
         if (!frame.Coverage.HasArea() || (_forcing == forcing && _stamps.AsSpan().SequenceEqual(frame.Stamps)))
             return Publish(frame, null) || published;
         return StartPaint(frame) || published;
@@ -71,6 +75,7 @@ internal sealed class VoyageObstacleWaterField : IDisposable
         {
             var geometry = _geometry[index];
             Rect2 bounds = geometry.Bounds(forcing);
+            if (!bounds.HasArea()) continue;
             var start = (Vector2I)(bounds.Position / CellMeters).Floor();
             var end = (Vector2I)(bounds.End / CellMeters).Ceil();
             Rect2I stamp = new Rect2I(start, end - start).Intersection(window);
@@ -93,7 +98,11 @@ internal sealed class VoyageObstacleWaterField : IDisposable
         Array.Clear(buffer);
         PaintReefs(frame, buffer);
         if (_updates == VoyageObstacleWaterUpdates.Immediate) return Publish(frame, PaintStructures(frame, buffer));
-        if (!PrepareSections(frame)) return Publish(frame, buffer);
+        if (!PrepareSections(frame))
+        {
+            ReleaseLanes();
+            return Publish(frame, buffer);
+        }
         // The worker owns the scratch buffer and lane caches. Godot resources stay on the scene thread.
         _pending = new(frame, Task.Run(() => PaintStructures(frame, buffer)));
         return false;
@@ -105,7 +114,7 @@ internal sealed class VoyageObstacleWaterField : IDisposable
         for (int i = 0; i < _geometry.Length; i++)
         {
             if (!frame.Stamps[i].HasArea() || !_geometry[i].BlocksWaves) continue;
-            _ = _geometry[i].Section();
+            _ = _geometry[i].Waterline.Section;
             present = true;
         }
         return present;
@@ -149,8 +158,19 @@ internal sealed class VoyageObstacleWaterField : IDisposable
     {
         var pixels = MemoryMarshal.Cast<byte, Half>(buffer.AsSpan());
         for (int index = 0; index < _geometry.Length; index++)
-            if (_geometry[index].BlocksWaves) PaintStamp(pixels, _geometry[index], frame.Stamps[index], frame.Forcing);
+        {
+            var geometry = _geometry[index];
+            if (geometry.Waterline == null) continue;
+            Rect2I stamp = frame.Stamps[index];
+            if (stamp.HasArea()) PaintStamp(pixels, geometry, stamp, frame.Forcing);
+            else geometry.Waterline.ReleaseLanes();
+        }
         return buffer;
+    }
+
+    private void ReleaseLanes()
+    {
+        foreach (var geometry in _geometry) geometry.Waterline?.ReleaseLanes();
     }
 
     private void Upload(byte[] pixels)
@@ -168,7 +188,7 @@ internal sealed class VoyageObstacleWaterField : IDisposable
     private void PaintStamp(Span<Half> pixels, VoyageObstacleWaterGeometry geometry, Rect2I stamp, in VoyageObstacleWaterForcing forcing)
     {
         if (!stamp.HasArea()) return;
-        geometry.Prepare(forcing);
+        geometry.Waterline?.Prepare(forcing);
         for (int z = stamp.Position.Y; z < stamp.End.Y; z++)
         for (int x = stamp.Position.X; x < stamp.End.X; x++)
         {
@@ -182,10 +202,10 @@ internal sealed class VoyageObstacleWaterField : IDisposable
         }
     }
 
-    internal VoyageStructureWaterline StructureSection(VoyageObstacle obstacle)
+    internal VoyageWaterline StructureWaterline(VoyageObstacle obstacle)
     {
         foreach (var geometry in _geometry)
-            if (geometry.Obstacle == obstacle && geometry.BlocksWaves) return geometry.Section();
+            if (geometry.Represents(obstacle)) return geometry.Waterline;
         throw new ArgumentException($"The sea has no structure section for '{obstacle.Id}'.", nameof(obstacle));
     }
 

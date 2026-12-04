@@ -1,5 +1,7 @@
 using Godot;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using static VoyageStructureImpact;
 
@@ -19,6 +21,18 @@ public partial class VoyageStructureImpactTest : AsyncSceneTest
     private Camera3D _camera;
     private Node3D _visual;
     private VoyageStructureImpact _impact;
+    private readonly IWaterlineSection _section = new PillarSection();
+
+    private sealed class PillarSection : IWaterlineSection
+    {
+        public Rect2 Bounds => Footprint;
+        public float SignedAt(Vector2 point, float elevation) => Pillars(point, elevation);
+        public void CollectContacts(float elevation, List<WaterlineContact> contacts)
+        {
+            contacts.Clear();
+            contacts.AddRange(BuildContour());
+        }
+    }
 
     protected override async Task RunTest()
     {
@@ -41,12 +55,28 @@ public partial class VoyageStructureImpactTest : AsyncSceneTest
         _impact.Clear();
         Require(burst.Multimesh.VisibleInstanceCount == 0, "A seek retained old storm spray.");
         Require(_visual.GetChild<MeshInstance3D>(0).MaterialOverride == null, "A seek retained the live wetness material.");
-        _impact.Free();
-        _visual.Free();
-        _sea.Free();
-        _camera.Free();
-        GD.Print("Structure contact refinement, 20 baked materials, calm/storm spray, rebase and reset passed.");
+        CheckIslandSpray(burst);
+        await DrawFrame();
+        await CloseFixture();
+        GD.Print("Structure and island contacts, 20 baked materials, calm/storm spray, rebase and reset passed.");
         Quit();
+    }
+
+    private async Task CloseFixture()
+    {
+        _impact.QueueFree();
+        _visual.QueueFree();
+        _sea.QueueFree();
+        _camera.QueueFree();
+        await ToSignal(this, SignalName.ProcessFrame);
+        await DrawFrame();
+    }
+
+    private async Task DrawFrame()
+    {
+        if (RenderingServer.GetRenderingDevice() == null) return;
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        await ToSignal(this, SignalName.ProcessFrame);
     }
 
     private static void CheckContour()
@@ -98,15 +128,15 @@ public partial class VoyageStructureImpactTest : AsyncSceneTest
         PublishTide(_visual, ProbeTide);
     }
 
-    private static (Vector2 Position, Vector2 Outward)[] BuildContour()
+    private static WaterlineContact[] BuildContour()
     {
-        var result = new (Vector2, Vector2)[SamplesPerPillar * 2];
+        var result = new WaterlineContact[SamplesPerPillar * 2];
         ReadOnlySpan<Vector2> centres = VoyageStructureKit.FortressColumnCenters(0);
         for (int pillar = 0; pillar < centres.Length; pillar++)
         for (int sample = 0; sample < SamplesPerPillar; sample++)
         {
             Vector2 outward = Vector2.Right.Rotated(sample * Mathf.Tau / SamplesPerPillar);
-            result[pillar * SamplesPerPillar + sample] = (centres[pillar] + outward * PillarRadius, outward);
+            result[pillar * SamplesPerPillar + sample] = new(centres[pillar] + outward * PillarRadius, outward);
         }
         return result;
     }
@@ -114,14 +144,14 @@ public partial class VoyageStructureImpactTest : AsyncSceneTest
     private static float Pillars(Vector2 point, float height) =>
         Mathf.Min(point.DistanceTo(new Vector2(-23f, 0f)), point.DistanceTo(new Vector2(23f, 0f))) - PillarRadius;
 
-    private void Step((Vector2, Vector2)[] contour, AirConditions air)
+    private void Step(WaterlineContact[] contour, AirConditions air)
     {
         float last = _sea.VoyageWaveSeconds;
         _sea._Process(WaveStep);
-        _impact.Present(_sea, _camera, _visual, Footprint, contour, Pillars, air, _sea.VoyageWaveSeconds - last);
+        _impact.Present(_sea, _camera, _section, _visual.GlobalTransform, contour, air, _sea.VoyageWaveSeconds - last, _visual);
     }
 
-    private MultiMeshInstance3D MeasureStorm((Vector2, Vector2)[] contour)
+    private MultiMeshInstance3D MeasureStorm(WaterlineContact[] contour)
     {
         _impact.Clear();
         _sea.SetSeaState(Vector2.Right);
@@ -138,7 +168,7 @@ public partial class VoyageStructureImpactTest : AsyncSceneTest
         throw new InvalidOperationException("Rising storm crests never emitted a structure impact.");
     }
 
-    private void CheckRebase(MultiMeshInstance3D spray, (Vector2, Vector2)[] contour)
+    private void CheckRebase(MultiMeshInstance3D spray, WaterlineContact[] contour)
     {
         var wash = _visual.GetChild<MeshInstance3D>(0).MaterialOverride as ShaderMaterial;
         Require(wash != null, "The storm surface did not bind a per-structure material.");
@@ -150,10 +180,39 @@ public partial class VoyageStructureImpactTest : AsyncSceneTest
         _sea.Position -= shift;
         _sea.SetVoyageOrigin(Fortress.Center);
         _sea.UpdateSurfaceObserver(_camera);
-        _impact.Present(_sea, _camera, _visual, Footprint, contour, Pillars, StormAir, 0f);
+        _impact.Present(_sea, _camera, _section, _visual.GlobalTransform, contour, StormAir, 0f, _visual);
         Require(spray.GlobalPosition.DistanceTo(start - shift) < 0.001f && spray.Multimesh.VisibleInstanceCount == count,
             "Wave-clock freeze or origin rebase displaced a live impact.");
         Require(_visual.GetChild<MeshInstance3D>(0).MaterialOverride == wash, "Rebase replaced the model-local wetness.");
+    }
+
+    private void CheckIslandSpray(MultiMeshInstance3D spray)
+    {
+        var chart = VoyageChart.Load();
+        var island = new VoyageWaterline(chart.Coasts.Single(static coast => coast.Id == "kittiwake"));
+        var section = island.Section;
+        var contacts = new List<WaterlineContact>();
+        section.CollectContacts(ProbeTide, contacts);
+        var face = contacts.Where(static contact => contact.Outward.Dot(Vector2.Up) > 0.8f)
+            .MaxBy(static contact => contact.Steepness);
+        _sea.Position = -At(island.Center);
+        _sea.SetVoyageOrigin(island.Center);
+        _sea.ConfigureVoyageSoundings(chart.DepthAt);
+        _sea.SetVoyageShelf(chart.CreateDestinationDepthTexture(), chart.DestinationBedBounds);
+        _camera.Position = At(face.Position + face.Outward * 16f, 4f);
+        _camera.LookAt(At(face.Position, ProbeTide), Vector3.Up);
+        _sea.UpdateSurfaceObserver(_camera);
+        _sea.ConfigureVoyageObstacleWater([], null, shores: [island]);
+        _sea.RestoreVoyageWaveTime(ProbeTime);
+        var contour = contacts.ToArray();
+        for (int i = 0; i < StormSteps; i++)
+        {
+            float last = _sea.VoyageWaveSeconds;
+            _sea._Process(WaveStep);
+            _impact.Present(_sea, _camera, section, Transform3D.Identity, contour, StormAir, _sea.VoyageWaveSeconds - last);
+            if (spray.Multimesh.VisibleInstanceCount is > 0 and <= 7) return;
+        }
+        throw new InvalidOperationException("Storm crests never emitted spray on Kittiwake's surveyed shore.");
     }
 
     private static void Require(bool condition, string message)

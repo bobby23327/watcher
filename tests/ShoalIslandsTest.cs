@@ -13,6 +13,7 @@ public partial class ShoalIslandsTest : AsyncSceneTest
 
     private VoyageChart _chart;
     private VoyageStreaming _streamer;
+    private VoyageIslandContacts _waterlines;
 
     protected override async Task RunTest()
     {
@@ -22,10 +23,12 @@ public partial class ShoalIslandsTest : AsyncSceneTest
         _streamer = new VoyageStreaming { Name = "ShoalTestStreaming" };
         Root.AddChild(_streamer);
         _streamer.Configure(_chart);
+        _waterlines = new VoyageIslandContacts(_chart, _streamer);
 
         for (int i = 0; i < ShoalIds.Length; i++)
             await ValidateIslandStreaming(ShoalIds[i], ExpectedCallsigns[i], ExpectedPines[i], MinVegMultiMeshes[i]);
 
+        _waterlines.Release();
         _streamer.QueueFree();
         await ToSignal(this, SignalName.ProcessFrame);
         GD.Print("ShoalIslandsTest PASSED for all 3 crescent shoal islands.");
@@ -85,6 +88,7 @@ public partial class ShoalIslandsTest : AsyncSceneTest
             ?? throw new InvalidOperationException($"Streamed scene for {id} not found or not ShoalIslandCoast.");
 
         Require(scene.Visible, $"{id} near scene must be visible once ready.");
+        await ValidateShorePublication(coast, focus);
 
         // Verify terrain skylight data is bound.
         var skylight = scene.GetNode<TerrainSkylight>("TerrainSkylight");
@@ -150,8 +154,23 @@ public partial class ShoalIslandsTest : AsyncSceneTest
         bool stillLoaded = _streamer.GetChildren().OfType<ShoalIslandCoast>()
             .Any(node => node.SceneFilePath == coast.CollisionAndTerrain);
         Require(!stillLoaded, $"{id} failed to unload after sailing > 640 m away.");
+        Require(_waterlines.ForObserver(farAway, 0.75f, 160f) == null, $"{id} retained a distant impact contour.");
 
         GD.Print($"  [Stream OK] {id} ({callsign}): sections={terrainMeshes.Count}, wreckDraws={wreckMeshes.Count}, micro={microMeshes.Count}, veg={vegMeshes.Count}, pines={pineCount}, perches={gullPerches.Count}, hitY={hitY:F2}m, ticks={ticks}");
+    }
+
+    private async Task ValidateShorePublication(VoyageCoastDefinition coast, Vector2 chartPoint)
+    {
+        ulong started = Time.GetTicksMsec();
+        VoyageIslandContacts.Survey survey;
+        while ((survey = _waterlines.ForObserver(chartPoint, 0.75f, 160f)) == null)
+        {
+            await ToSignal(this, SignalName.ProcessFrame);
+            if (Time.GetTicksMsec() - started > 5_000)
+                throw new TimeoutException($"{coast.Id} never published its near-shore contacts.");
+        }
+        Require(survey.Waterline.Center == coast.Center && survey.Contacts.Length > 20,
+            $"{coast.Id} published an empty or unrelated contact survey after rebase.");
     }
 
     private static void Require(bool condition, string message)

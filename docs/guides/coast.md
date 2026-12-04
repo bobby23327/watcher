@@ -130,7 +130,11 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 WATCH 大陆架由同一份 1 米格距测绘生成完整网格和 16 个渲染区块。完整网格提供可行走碰撞和潮池裁面。渲染区块按高度、法线和沙地遮罩的插值偏差细分，潮线附近采用更细的容差。相邻区块共享边界采样，并按主视锥和阴影视锥分块剔除。更新测绘后运行烘焙器，再检查区块拼接、海图和浅滩物理高度。[大陆架烘焙](../../world/weather/window_coast/BakeWindowShelf.cs) · [测绘回归](../../world/weather/window_coast/verify_survey.gd)
 
-北海区外海障碍的场在海图坐标中滚动。五类巨构各两版的入水轮廓从实际近景网格烘焙。截面以 0.5 米格距记录 −6 至 +6 米的 13 层符号距离，在潮位和浪高之间插值。超出范围时取最接近的剖面。挡浪沿入射方向扫描截面内的实体间隔，两向涌浪按能量合成背浪衰减和迎浪返波。暗区沿实际浸水边界向外衰减并作用于透射与散射。礁顶高程驱动测深、局部浅水提示及海床着色。[截面资源](../../world/voyage/obstacles/surface/profiles/) · [挡浪采样](../../world/voyage/obstacles/surface/VoyageStructureWaveLanes.cs)
+水线接口提供指定水位的湿侧、实地和接触点，接触点包含朝水法线与岸脚坡度。WATCH 主岛从站点测绘读取水线，延用已有的碎浪、岸击、浅水反射和背浪传播。巨构使用实际近景网格烘焙的 0.5 米截面，−6 至 +6 米共 13 层，浪顶接触点按实时高度重新求交。Kittiwake 和三处浅滩岛从近景碰撞三角面烘焙 1 米高程格，到达附近才读取高度数据。旧双岛使用测深资源的地面高程通道。岛屿资源可指定专用高程路径与网格，或复用已有测深。[水线接口](../../world/weather/IWaterlineSection.cs) · [主岛测绘](../../world/weather/shore_impact/CoastalSurveyWaterline.cs) · [岛岸测绘](../../world/voyage/VoyageIslandWaterline.cs) · [巨构截面](../../world/voyage/obstacles/surface/profiles/)
+
+离岛和巨构共享海图坐标下的 512² 滚动图集。挡浪沿两向涌浪分别扫描出露截面内的实体段，按涌浪能量合成透过量和迎浪返波。离岛背浪侧衰减较强，潮水盖过浅滩后该段恢复透浪。巨构开口仍按水线截面透浪，湿侧暗区继续作用于透射和散射。礁顶高程照常用于测深、局部浅水提示和海床着色。方向场保留在图集窗口内，场景线程只发布后台完成的图集。[挡浪采样](../../world/voyage/obstacles/surface/VoyageStructureWaveLanes.cs) · [图集发布](../../world/voyage/obstacles/surface/VoyageObstacleWaterField.cs)
+
+附近已显示的岸区与巨构共用一套拍岸飞沫，每轮最多采样 36 个触点。候选接触地段按距观察者的位置选择，坡度调节飞沫力度，波面再次求交确定浪花根部。10 Hz 的浪钟采样每次最多起两道水花，最多显示七道。巨构继续使用已绑定的动态湿面。新岸区和换潮时，离岛接触点沿高程格的湿陆交界由单个后台任务提取。[离岛接触提取](../../world/voyage/VoyageIslandContacts.cs) · [近景浪击](../../world/voyage/obstacles/surface/VoyageStructureImpact.cs) · [岛岸烘焙](../../world/voyage/authoring/bake_island_waterlines.gd)
 
 海面按位移后的高度读取同一组截面，生成贴边泡沫。近处模型按迎浪侧实际水位与上升量生成飞沫，并保留逐渐排干的湿痕。轮廓代理与近景共用潮基准。巨构场在工作线程算完后成片发布，船体查询和海面材质共用发布后的场，原点迁移保留海图位置。更新巨构网格后重新烘焙水线，`--check` 核对源场景和剖面字节。[场发布](../../world/voyage/obstacles/surface/VoyageObstacleWaterField.cs) · [入水轮廓烘焙](../../world/voyage/obstacles/structures/authoring/BakeVoyageStructureWaterlines.cs) · [贴边泡沫](../../world/voyage/obstacles/surface/voyage_structure_contact.gdshaderinc) · [浪击和湿面](../../world/voyage/obstacles/surface/VoyageStructureImpact.cs)
 

@@ -17,10 +17,12 @@ internal sealed partial class VoyageRuntime
         _obstacleStreaming = new() { Name = "OffshoreObstacles" };
         _obstacleStreaming.Configure(_chart.Obstacles);
         AddChild(_obstacleStreaming);
+        var islandContacts = new VoyageIslandContacts(_chart, _stream);
+        Sea.ConfigureVoyageObstacleWater(_chart.Obstacles, VoyageReefKit.BedElevation,
+            VoyageObstacleWaterUpdates.Streamed, islandContacts.Shores);
         _obstacleEffects = new() { Name = "OffshoreEffects" };
-        _obstacleEffects.Configure(_chart, _frame, _station, _obstacleStreaming);
+        _obstacleEffects.Configure(_chart, _frame, _station, _obstacleStreaming, islandContacts);
         AddChild(_obstacleEffects);
-        Sea.ConfigureVoyageObstacleWater(_chart.Obstacles, VoyageReefKit.BedElevation, VoyageObstacleWaterUpdates.Streamed);
         _station.Ocean.Rain.TrackVoyageObstacles(_obstacleStreaming);
         _station.Exposure.SetOffshoreRainAccess(_obstacleEffects.RainAccess);
     }

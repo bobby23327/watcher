@@ -25,15 +25,15 @@ public partial class Ocean
     private Vector4 _obstacleReturnPrimary, _obstacleReturnSecondary;
 
     internal void ConfigureVoyageObstacleWater(VoyageObstacle[] obstacles, Func<VoyageObstacle, Vector2, float> reefBedElevation,
-        VoyageObstacleWaterUpdates updates = VoyageObstacleWaterUpdates.Immediate)
+        VoyageObstacleWaterUpdates updates = VoyageObstacleWaterUpdates.Immediate, VoyageWaterline[] shores = null)
     {
         RequireVoyage();
         ArgumentNullException.ThrowIfNull(obstacles);
         if (obstacles.Length > 0) ArgumentNullException.ThrowIfNull(reefBedElevation);
         ClearVoyageObstacleWater();
-        if (obstacles.Length == 0) return;
+        if (obstacles.Length == 0 && (shores == null || shores.Length == 0)) return;
         RefreshFrame();
-        _voyageObstacleWater = new VoyageObstacleWaterField(obstacles, reefBedElevation, updates);
+        _voyageObstacleWater = new VoyageObstacleWaterField(obstacles, reefBedElevation, updates, shores);
         RefreshVoyageObstacleFrame();
         UpdateVoyageObstacleWater();
     }
@@ -49,7 +49,10 @@ public partial class Ocean
     }
 
     internal VoyageStructureWaterline VoyageStructureSection(VoyageObstacle obstacle) =>
-        (_voyageObstacleWater ?? throw new InvalidOperationException("Voyage obstacle water must be configured.")).StructureSection(obstacle);
+        (VoyageStructureWaterline)VoyageStructureWaterlineAt(obstacle).Section;
+
+    internal VoyageWaterline VoyageStructureWaterlineAt(VoyageObstacle obstacle) =>
+        (_voyageObstacleWater ?? throw new InvalidOperationException("Voyage obstacle water must be configured.")).StructureWaterline(obstacle);
 
     internal void SetVoyageStructureContact(VoyageObstacle? obstacle)
     {

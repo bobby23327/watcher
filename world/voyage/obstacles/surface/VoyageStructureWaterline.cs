@@ -3,9 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-internal readonly record struct VoyageStructureContactPoint(Vector2 Position, Vector2 Outward);
-
-internal sealed class VoyageStructureWaterline
+internal sealed class VoyageStructureWaterline : IWaterlineSection
 {
     internal const float CellMeters = 0.5f;
     internal const float MinimumElevation = -6f;
@@ -21,7 +19,7 @@ internal sealed class VoyageStructureWaterline
     private VoyageStructureWaterlineContacts _contacts;
     private Texture2D _texture;
 
-    internal Rect2 Bounds { get; }
+    public Rect2 Bounds { get; }
     internal Vector2I Resolution { get; }
     internal Texture2D Texture => _texture ??= Upload();
 
@@ -75,7 +73,9 @@ internal sealed class VoyageStructureWaterline
         return (value / ZeroByte - 1f) * DistanceRange;
     }
 
-    internal void CollectContacts(float elevation, List<VoyageStructureContactPoint> points)
+    float IWaterlineSection.SignedAt(Vector2 point, float elevation) => DistanceAt(point, elevation);
+
+    public void CollectContacts(float elevation, List<WaterlineContact> points)
     {
         ArgumentNullException.ThrowIfNull(points);
         float layer = LayerAt(elevation);
