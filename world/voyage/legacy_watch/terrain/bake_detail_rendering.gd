@@ -3,12 +3,14 @@ extends SceneTree
 const TERRAIN := "res://world/voyage/legacy_watch/terrain/"
 const ECOLOGY := "res://world/voyage/legacy_watch/ecology/"
 const MESH_LODS := preload("legacy_mesh_lods.gd")
+const HABITAT_ANCHORS := preload("legacy_habitat_anchors.gd")
 const GRASS_CELL_METRES := 14.0
 const GRASS_FINE_METRES := 12.0
 const GRASS_VISIBLE_METRES := 45.0
 const PINE_FINE_METRES := 9.0
 const PINE_SHADOW_METRES := 52.0
 const COAST_SPECIMEN_MARGIN_METRES := 4.0
+const ROCK_SPECIES := ["Barnacle", "Mussel", "Kelp"]
 const COAST_SPECIMEN_DISTANCE := {
 	"Barnacle": 22.0, "Mussel": 22.0, "Kelp": 31.0,
 	"Pebble": 20.0, "Sand": 22.0, "Shell": 18.0, "Starfish": 18.0, "Urchin": 18.0,
@@ -141,11 +143,44 @@ func grass_batch(source: MultiMeshInstance3D, woodland: Node3D, label: String, m
 
 
 func bake_specimens(habitat: Node3D) -> void:
+	var anchors := HABITAT_ANCHORS.new()
+	var removed := 0
 	for specimen: MultiMeshInstance3D in habitat.get_children():
 		var species := String(specimen.name).get_slice("_", 0)
+		if species in ROCK_SPECIES:
+			removed += keep_specimens(specimen, anchors.has_rock_contact)
+			if not is_instance_valid(specimen):
+				continue
 		if COAST_SPECIMEN_DISTANCE.has(species):
 			specimen.visibility_range_end = COAST_SPECIMEN_DISTANCE[species]
 			specimen.visibility_range_end_margin = COAST_SPECIMEN_MARGIN_METRES
+	print("LEGACY habitat: discarded ", removed, " specimens without rock contact.")
+
+
+func keep_specimens(specimen: MultiMeshInstance3D, keep: Callable) -> int:
+	var source := specimen.multimesh
+	var kept := PackedInt32Array()
+	for i in source.instance_count:
+		var pose := specimen.transform * source.get_instance_transform(i)
+		if keep.call(pose):
+			kept.append(i)
+	var removed := source.instance_count - kept.size()
+	if removed == 0:
+		return 0
+	if kept.is_empty():
+		specimen.free()
+		return removed
+	var batch := source.duplicate() as MultiMesh
+	batch.instance_count = kept.size()
+	batch.custom_aabb = AABB()
+	for i in kept.size():
+		batch.set_instance_transform(i, source.get_instance_transform(kept[i]))
+		if source.use_custom_data:
+			batch.set_instance_custom_data(i, source.get_instance_custom_data(kept[i]))
+		if source.use_colors:
+			batch.set_instance_color(i, source.get_instance_color(kept[i]))
+	specimen.multimesh = batch
+	return removed
 
 
 func save_scene(source: Node3D, path: String) -> void:
