@@ -121,6 +121,16 @@ public partial class Main
         if (!IsInsideTree()) return;
         _submersion.DeferDryStartupCapture = false;
         await DrawOpeningAuxiliaryFrame("opening_waterline_frame_drawn");
+        if (DisplayServer.GetName() != "headless") await AwaitOpeningSkyReflection();
+    }
+
+    private async Task AwaitOpeningSkyReflection()
+    {
+        const int drawLimit = 4;
+        for (int draw = 0; draw < drawLimit && IsInsideTree() && !Station.Ocean.HasSkyReflection; draw++)
+            await DrawOpeningAuxiliaryFrame("opening_sky_prefilter_frame_drawn");
+        if (IsInsideTree() && !Station.Ocean.HasSkyReflection)
+            throw new InvalidOperationException("The opening weather did not publish its first complete sea sky reflection.");
     }
 
     private async Task DrawVoyageSurfaces()

@@ -19,7 +19,7 @@ public partial class Weather
         _reduceFlashes = reduced;
         PresentDischarges();
         _air.InvalidateCloudHistory();
-        _skyReflection.Invalidate();
+        _skyReflection.InvalidateFlashLighting();
     }
 
     private StormDischarges CreateDischarges() =>

@@ -72,6 +72,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     private SeaCloudShadows _cloudShadows;
     private SeaSkyReflection _skyReflection;
     internal bool DeferStartupSkyCapture { get; set; }
+    internal bool HasSkyReflection => _skyReflection.HasPublished;
     private SkyDiffuseIrradiance _directionalSky;
     private ulong _daylightRevision;
     public LayeredRain Rain { get; private set; }

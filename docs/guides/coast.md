@@ -107,7 +107,7 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 | 反射或折射来源 | 触发、约束与可见范围 |
 | --- | --- |
-| 海面天空缓存 | 正式天气用三组 96² HDR 方向图与四档 GGX 预滤波图，两组供当前插值，一组供分帧更新。云钟推进时刷新，太阳转向、观察点移动超过 60 m、闪电和预设跳转可触发原图即时切换，预滤波完成后再平滑接入。详细和简化深水共用粗糙度采样，上半球稳定方向直接读图，近地平线按波面位置补算云墙和大气。[天空缓存](../../world/weather/SeaSkyReflection.cs) · [天空反射采样](../../world/weather/sea_sky_reflection.gdshaderinc) |
+| 海面天空缓存 | 正式天气用三组 96² HDR 方向图与四档 GGX 预滤波图。天气或观察点变化时继续采样已发布的完整图集，等新方向图及其预滤波都绘制完毕才一并发布。通常在两组完整图集间混合，急刷完成后直接切换。详细和简化深水共用粗糙度采样，上半球稳定方向直接读图，近地平线按波面位置补算云墙和大气。[天空缓存](../../world/weather/SeaSkyReflection.cs) · [天空反射采样](../../world/weather/sea_sky_reflection.gdshaderinc) |
 | 静态海面反射遮挡 | 海面与浪尖沿反射方向检查静态高度图。先跳过射线未触及的图集或区域组，命中部分按原区域和纹素取样。仅将整棵子树均为固定实体的岩体、墙体或屋顶加入 `sea_reflection_occluder` 组；风动植被、布料、雨衣、玻璃与架空桥面**不得加入**，避免每帧触发全图重建。[遮挡采集](../../world/weather/SeaReflectionOccluders.cs) · [栅格化](../../world/weather/SeaReflectionRaster.cs) · [反射遮挡着色](../../world/weather/sea_sky_occlusion.gdshaderinc) |
 | 外海巨构倒影 | 专用低分辨率视口捕获当前可见的近景或轮廓代理。按潮面裁切模型，保留桥面和平台下的透空。清水按波面法线、粗糙度和 Fresnel 混合巨构颜色与天空倒光，泡沫覆盖反射。远离巨构或镜头浸没时停用捕获。[捕获](../../world/voyage/obstacles/surface/VoyageStructureReflection.cs) · [反射采样](../../world/voyage/obstacles/surface/voyage_structure_reflection.gdshaderinc) |
 | 异常静海反光 | 静海材质使用动态天空缓存和静态遮挡，静海权重收拢风纹、白沫和浪形。海面在主视口的透明阶段合成。[静海海况](../../world/weather/Ocean.cs) · [天空倒影](../../world/weather/sea_sky_reflection.gdshaderinc) |
