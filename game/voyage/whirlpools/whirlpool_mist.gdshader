@@ -58,13 +58,13 @@ void fragment() {
 	if (radial >= 0.94) discard;
 
 	vec3 view_dir = normalize(v_world_pos - CAMERA_POSITION_WORLD);
-	// Vertical spray curtains read dramatically from helm/horizon views and dissolve softly from high overhead views.
-	float horizon_view = 1.0 - smoothstep(0.32, 0.72, abs(view_dir.y));
-	if (horizon_view <= 0.005) discard;
+	// Strong spray curtain from helm/horizon views while keeping overhead views crisp and unobstructed.
+	float horizon_view = 1.0 - smoothstep(0.30, 0.72, abs(view_dir.y));
+	float view_weight = mix(0.14, 1.0, horizon_view);
 
 	float seed = v_custom.y;
-	float drift = mist_time * 0.32 + seed * 6.283185;
-	float wisp = soft_fbm(UV * 3.1 + vec2(drift * 0.42, -drift * 0.28));
+	float drift = mist_time * 0.58 + seed * 6.283185;
+	float wisp = soft_fbm(UV * 3.1 + vec2(drift * 0.52, -drift * 0.34));
 	// Strict inscribed-circle guard guarantees zero rectangular billboard edges against bright clouds.
 	float edge_guard = smoothstep(0.95, 0.48, radial);
 	float wisp_edge = smoothstep(0.86, 0.20, radial + (0.5 - wisp) * 0.30) * edge_guard;
@@ -77,14 +77,14 @@ void fragment() {
 		vec4 ndc = vec4(SCREEN_UV * 2.0 - 1.0, raw_depth, 1.0);
 		vec4 view_scene = INV_PROJECTION_MATRIX * ndc;
 		float scene_z = -view_scene.z / max(abs(view_scene.w), 1e-5);
-		depth_fade = smoothstep(0.0, 4.0, scene_z - v_view_z);
+		depth_fade = smoothstep(0.0, 5.5, scene_z - v_view_z);
 	}
 
 	float dist = length(v_world_pos - CAMERA_POSITION_WORLD);
 	float near_fade = smoothstep(3.0, 12.0, dist);
 	float far_fade = 1.0 - smoothstep(620.0, 900.0, dist);
 
-	float alpha = v_custom.x * horizon_view * soft_disc * vertical_shape * smoothstep(0.30, 0.84, wisp) * depth_fade * near_fade * far_fade;
+	float alpha = v_custom.x * view_weight * soft_disc * vertical_shape * smoothstep(0.30, 0.84, wisp) * depth_fade * near_fade * far_fade;
 	if (alpha <= 0.004) discard;
 
 	float forward_scatter = pow(max(0.0, dot(view_dir, -mist_sun_dir)), 3.0) * 0.40;

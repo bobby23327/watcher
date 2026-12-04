@@ -212,7 +212,9 @@ public partial class VoyageWhirlpoolTest : AsyncSceneTest
         _game.Player.PlaceEye(new Vector3(coreLocal.X + 2f, coreY + 0.2f, coreLocal.Y));
         await Ticks(120);
         Check(_game.Player.Vitals.Health < 98f, $"Expected swimmer inside Large whirlpool core to take drowning/undertow damage, health={_game.Player.Vitals.Health:F1}.");
+        _game.Player.VitalityEnabled = false;
         _game.Player.Vitals.Restore(100f);
+        _game.Player.PlaceEye(new Vector3(openLocal.X + 260f, sea.GlobalPosition.Y + sea.TideLevel + 40f, openLocal.Y));
 
         if (capture && RenderingServer.GetRenderingDevice() != null)
         {
@@ -333,6 +335,12 @@ public partial class VoyageWhirlpoolTest : AsyncSceneTest
             cam.LookAt(new Vector3(medCenter.X, sea.GlobalPosition.Y + sea.TideLevel - med.Depth * 0.35f, medCenter.Y), Vector3.Up);
             await Ticks(8);
             await SaveFrame(Path.Combine(outputDir, "06_oblique_day_medium.png"));
+
+            // 5b. Steep close-up looking directly down into the pointed rounded-tip funnel throat & swirling ripples.
+            cam.GlobalPosition = new Vector3(medCenter.X + med.OuterRadius * 0.42f, sea.GlobalPosition.Y + sea.TideLevel + med.OuterRadius * 0.78f, medCenter.Y + med.OuterRadius * 0.36f);
+            cam.LookAt(new Vector3(medCenter.X, sea.GlobalPosition.Y + sea.TideLevel - med.Depth * 0.68f, medCenter.Y), Vector3.Up);
+            await Ticks(6);
+            await SaveFrame(Path.Combine(outputDir, "07_closeup_pointed_throat.png"));
 
             // 6. ExtraLarge + Cluster worst-case visual & timing benchmark.
             voyage.Whirlpools.ClearAll();

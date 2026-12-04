@@ -140,4 +140,20 @@ public sealed class WhirlpoolFieldTests
         Assert.IsTrue(WhirlpoolField.OverlapsAny(existing, existing[0].ChartX + existing[0].OuterRadius + 10f, existing[0].ChartZ, 15f, 16f));
         Assert.IsFalse(WhirlpoolField.OverlapsAny(existing, existing[0].ChartX + existing[0].OuterRadius + 40f, existing[0].ChartZ, 15f, 16f));
     }
+
+    [TestMethod]
+    public void PointedFunnelHasSteepInnerConeAndSmoothRoundedApex()
+    {
+        var slot = SampleSlot(WhirlpoolTier.Large, spinSign: 1f, invAspect: 1f) with { RimHeight = 0f };
+        var apex = WhirlpoolField.SampleSlotSurface(in slot, slot.ChartX, slot.ChartZ, 0.22f);
+        var innerWall = WhirlpoolField.SampleSlotSurface(in slot, slot.ChartX + slot.OuterRadius * 0.10f, slot.ChartZ, 0.22f);
+        var midWall = WhirlpoolField.SampleSlotSurface(in slot, slot.ChartX + slot.OuterRadius * 0.25f, slot.ChartZ, 0.22f);
+        var outerWall = WhirlpoolField.SampleSlotSurface(in slot, slot.ChartX + slot.OuterRadius * 0.50f, slot.ChartZ, 0.22f);
+
+        Assert.AreEqual(0f, MathF.Sqrt(apex.GradientX * apex.GradientX + apex.GradientZ * apex.GradientZ), 1e-4f, "Apex must be smoothly rounded.");
+        float innerSlope = MathF.Sqrt(innerWall.GradientX * innerWall.GradientX + innerWall.GradientZ * innerWall.GradientZ);
+        float outerSlope = MathF.Sqrt(outerWall.GradientX * outerWall.GradientX + outerWall.GradientZ * outerWall.GradientZ);
+        Assert.IsTrue(innerSlope > outerSlope * 1.8f, $"Inner pointed cone wall ({innerSlope:F3}) must be much steeper than outer shoulder ({outerSlope:F3}).");
+        Assert.IsTrue(midWall.Height > -slot.Depth * 0.62f, $"Quarter-radius depth ({midWall.Height:F2} m) should narrow toward a pointed cone rather than a flat-bottomed bowl.");
+    }
 }

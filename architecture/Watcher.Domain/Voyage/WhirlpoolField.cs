@@ -82,14 +82,15 @@ public readonly record struct WhirlpoolFlowSample(
 
 public static class WhirlpoolField
 {
-    public const float FunnelWindowStart = 0.00f;
-    public const float FunnelWindowSpan = 1.00f;
-    public const float BowlExponent = 0.72f;
-    public const float RimStart = 0.42f;
-    public const float RimSpan = 0.58f;
-    public const float SpiralTwistGain = 4.2f;
-    public const float SpiralLogOffset = 0.16f;
-    public const float RimWaveModulation = 0.34f;
+    public const float TipRadiusRatio = 0.17f;
+    public const float MinTipRadius = 0.036f;
+    public const float MaxEffectiveTipRadius = 0.34f;
+    public const float FunnelPower = 3.05f;
+    public const float RimStart = 0.26f;
+    public const float RimSpan = 0.74f;
+    public const float SpiralTwistGain = 5.4f;
+    public const float SpiralLogOffset = 0.14f;
+    public const float RimWaveModulation = 0.42f;
     public const float FlowWindowStart = 0.62f;
     public const float WaveDampInner = 0.16f;
     public const float WaveDampOuter = 0.90f;
@@ -108,7 +109,7 @@ public static class WhirlpoolField
     public static float AngularSpeedRadPerSecond(in WhirlpoolSlot slot)
     {
         float core = MathF.Max(slot.CoreRadius, 1.5f);
-        return Math.Clamp(slot.SwirlSpeed / (core * 2.4f), 0.14f, 1.35f);
+        return Math.Clamp(slot.SwirlSpeed / (core * 1.15f), 0.36f, 2.25f);
     }
 
     public static WhirlpoolSurfaceSample SampleSurface(ReadOnlySpan<WhirlpoolSlot> slots, float chartX, float chartZ, float gridSpan)
@@ -147,8 +148,9 @@ public static class WhirlpoolField
         float bowlFilter = 1f - SmoothStep(0.45f * slot.CoreRadius, 1.35f * slot.CoreRadius, gridSpan);
         float rimFilter = 1f - SmoothStep(0.14f * radius, 0.42f * radius, gridSpan);
         float ridgeFilter = 1f - SmoothStep(0.06f * radius, 0.22f * radius, gridSpan);
+        float tip = EffectiveTipRadius(core, radius, gridSpan);
 
-        var (bowlH, bowlDr) = EvaluateBowl(rho, core, slot.Depth * slot.Strength * bowlFilter);
+        var (bowlH, bowlDr) = EvaluateBowl(rho, tip, slot.Depth * slot.Strength * bowlFilter);
         float height = bowlH;
         float dXe = 0f, dYe = 0f;
         if (rho > 1e-5f)
@@ -199,17 +201,22 @@ public static class WhirlpoolField
         return false;
     }
 
-    private static (float Height, float DerivativeRho) EvaluateBowl(float rho, float core, float amplitude)
+    public static float EffectiveTipRadius(float coreRatio, float outerRadius, float gridSpan)
+    {
+        float baseTip = MathF.Max(MinTipRadius, coreRatio * TipRadiusRatio);
+        float spanTip = outerRadius > 1e-4f ? 0.40f * gridSpan / outerRadius : baseTip;
+        return Math.Clamp(MathF.Max(baseTip, spanTip), MinTipRadius, MaxEffectiveTipRadius);
+    }
+
+    private static (float Height, float DerivativeRho) EvaluateBowl(float rho, float tip, float amplitude)
     {
         if (amplitude <= 0f) return (0f, 0f);
-        float t = Math.Clamp((rho - FunnelWindowStart) / FunnelWindowSpan, 0f, 1f);
-        float w = 1f - t * t * (3f - 2f * t);
-        float dw = t > 0f && t < 1f ? -6f * t * (1f - t) / FunnelWindowSpan : 0f;
-        float invCoreSq = 1f / (core * core);
-        float u = 1f + rho * rho * invCoreSq;
-        float uPow = MathF.Pow(u, BowlExponent);
-        float bowl = (w * w) / uPow;
-        float dBowl = (2f * w * dw * u - (2f * BowlExponent) * rho * invCoreSq * (w * w)) / (uPow * u);
+        float hypot = MathF.Sqrt(rho * rho + tip * tip);
+        float sMax = MathF.Sqrt(1f + tip * tip) - tip;
+        float u = Math.Clamp(1f - (hypot - tip) / sMax, 0f, 1f);
+        float uPm1 = MathF.Pow(u, FunnelPower - 1f);
+        float bowl = uPm1 * u;
+        float dBowl = -FunnelPower * uPm1 * (rho / (sMax * hypot));
         return (-amplitude * bowl, -amplitude * dBowl);
     }
 

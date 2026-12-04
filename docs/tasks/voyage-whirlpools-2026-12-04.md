@@ -5,7 +5,7 @@
 - **改动路径**：
   - 领域与可配置资源：[WhirlpoolProfile.cs](../../architecture/Watcher.Domain/Voyage/WhirlpoolProfile.cs)、[WhirlpoolField.cs](../../architecture/Watcher.Domain/Voyage/WhirlpoolField.cs)、[WhirlpoolConfig.cs](../../world/weather/whirlpool/WhirlpoolConfig.cs)、[WhirlpoolTierConfig.cs](../../world/weather/whirlpool/WhirlpoolTierConfig.cs)、[voyage_whirlpools.tres](../../world/weather/whirlpool/voyage_whirlpools.tres)
   - 共享海面与着色器：[Ocean.Whirlpools.cs](../../world/weather/whirlpool/Ocean.Whirlpools.cs)、[IWhirlpoolController.cs](../../world/weather/whirlpool/IWhirlpoolController.cs)、[whirlpool_surface.gdshaderinc](../../world/weather/whirlpool/whirlpool_surface.gdshaderinc)、[whirlpool_optics.gdshaderinc](../../world/weather/whirlpool/whirlpool_optics.gdshaderinc)、[ocean.gdshader](../../world/weather/ocean.gdshader)、[ocean_surface.gdshaderinc](../../world/weather/ocean_surface.gdshaderinc)、[ocean_grid_visibility.gdshaderinc](../../world/weather/ocean_grid_visibility.gdshaderinc)、[Ocean.cs](../../world/weather/Ocean.cs)、[Ocean.Hills.cs](../../world/weather/Ocean.Hills.cs)、[Ocean.HillMaterials.cs](../../world/weather/Ocean.HillMaterials.cs)、[Ocean.HillSurface.cs](../../world/weather/hills/Ocean.HillSurface.cs)
-  - 调度、选址、玩法、视效与声场：[WhirlpoolPlacement.cs](../../game/voyage/whirlpools/WhirlpoolPlacement.cs)、[VoyageWhirlpoolDirector.cs](../../game/voyage/whirlpools/VoyageWhirlpoolDirector.cs)、[VoyageRuntime.Whirlpools.cs](../../game/voyage/whirlpools/VoyageRuntime.Whirlpools.cs)、[VoyageWhirlpoolVisuals.cs](../../game/voyage/whirlpools/VoyageWhirlpoolVisuals.cs)、[VoyageWhirlpoolAudio.cs](../../game/voyage/whirlpools/VoyageWhirlpoolAudio.cs)、[whirlpool_mist.gdshader](../../game/voyage/whirlpools/whirlpool_mist.gdshader)、[whirlpool_debris.gdshader](../../game/voyage/whirlpools/whirlpool_debris.gdshader)、[whirlpool_debug_ring.gdshader](../../game/voyage/whirlpools/whirlpool_debug_ring.gdshader)、[SurveyBoat.Hazards.cs](../../game/voyage/boat/SurveyBoat.Hazards.cs)、[SurveyWalker.cs](../../game/locomotion/SurveyWalker.cs)、[CoastalSubmersion.cs](../../world/weather/submersion/CoastalSubmersion.cs)、[StormFlotsamManager.cs](../../game/voyage/offshore/StormFlotsamManager.cs)
+  - 调度、选址、玩法、视效与声场：[WhirlpoolPlacement.cs](../../game/voyage/whirlpools/WhirlpoolPlacement.cs)、[VoyageWhirlpoolDirector.cs](../../game/voyage/whirlpools/VoyageWhirlpoolDirector.cs)、[VoyageRuntime.Whirlpools.cs](../../game/voyage/whirlpools/VoyageRuntime.Whirlpools.cs)、[VoyageWhirlpoolVisuals.cs](../../game/voyage/whirlpools/VoyageWhirlpoolVisuals.cs)、[VoyageWhirlpoolAudio.cs](../../game/voyage/whirlpools/VoyageWhirlpoolAudio.cs)、[whirlpool_mist.gdshader](../../game/voyage/whirlpools/whirlpool_mist.gdshader)、[whirlpool_splash.gdshader](../../game/voyage/whirlpools/whirlpool_splash.gdshader)、[whirlpool_debris.gdshader](../../game/voyage/whirlpools/whirlpool_debris.gdshader)、[whirlpool_debug_ring.gdshader](../../game/voyage/whirlpools/whirlpool_debug_ring.gdshader)、[SurveyBoat.Hazards.cs](../../game/voyage/boat/SurveyBoat.Hazards.cs)、[SurveyWalker.cs](../../game/locomotion/SurveyWalker.cs)、[CoastalSubmersion.cs](../../world/weather/submersion/CoastalSubmersion.cs)、[StormFlotsamManager.cs](../../game/voyage/offshore/StormFlotsamManager.cs)
   - 调试面板、烘焙与测试：[DebugSeaPanel.Whirlpools.cs](../../game/debug/DebugSeaPanel.Whirlpools.cs)、[DebugSeaPanel.cs](../../game/debug/DebugSeaPanel.cs)、[BakeVoyageShaderPrograms.cs](../../world/voyage/pipeline_preparation/authoring/BakeVoyageShaderPrograms.cs)、[voyage_shader_programs.scn](../../world/voyage/pipeline_preparation/voyage_shader_programs.scn)、[WhirlpoolFieldTests.cs](../../architecture/Watcher.Domain.Tests/Voyage/WhirlpoolFieldTests.cs)、[VoyageWhirlpoolTest.cs](../../tests/VoyageWhirlpoolTest.cs)、[VoyageRouteReplay.Whirlpools.cs](../../tests/VoyageRouteReplay.Whirlpools.cs)
 - **正式入口与所有者**：[VoyageRuntime](../../game/voyage/VoyageRuntime.cs) 在正式航行中默认创建并持有 `VoyageWhirlpoolDirector`、`VoyageWhirlpoolVisuals` 与 `VoyageWhirlpoolAudio`，经 `Ocean.PublishWhirlpools` 发布至共享海面（最多 8 槽、自然默认上限 6 槽且同场至多 1 个大/超大主涡；空闲时零循环、次级 MultiMesh 隐藏、音源全停）。瞬态现象，不写入第 19 版航程存档，读档/恢复点重置清空。
 - **影响路线与工况**：港湾开场（`release-boot-harbour-1080p`）、远海自由航行与原点迁移、小艇浮力/拍击/熄火、落水潜泳与扣血、漂流物卷带、反引号调试海况面板与画质分档。未单跑 1440p 专项或全岛长途往返，依据：漩涡为局部海面解析场与 2 个极低面数 MultiMesh（满载 5 涡 ≤ 384 三角形 / +2.8 draw calls），已在原生 1080p 满载同机位 A1/B1/B2/A2 实测并验证零显存增量与零着色器缺项。
@@ -69,3 +69,26 @@
 ## 判定
 
 - **通过**（功能、视觉质量、D3D12 ShaderRD 空缓存归零与原生 1080p Release A/B 相对门禁全部通过；既有开阔海面原生 1080p 绝对帧时欠账与 `RuntimeDebugConsoleTest` 既有锚泊断言已单独注明）。
+
+## 二次演进验收（圆润尖峰漏斗、海面水纹流线卷入与全视角动态水花）
+
+- **改动概要**：
+  - 将宽底碗状曲线改为 C∞ 连续圆润尖峰漏斗（`TipRadiusRatio = 0.17`、`FunnelPower = 3.05`，CPU `WhirlpoolField` 与 GPU `whirlpool_surface.gdshaderinc` 同源精确导数并随网格步距自适应防欠采样）。
+  - 在 `whirlpool_optics.gdshaderinc` 与 `ocean.gdshader` 中复用海面原生 `wind_sea_detail` 纹理（双相位曲线流线旋转与内吸回溯 + 精确 Mip LOD 过滤），直接驱动近/远距 `sea_face_normal`、`wind_ripple_tone`、外缘 FFT 涌浪与海沫偏转，并在漏斗内衰减直风 `wavelet_ink` / `calm_short_ripple_face`；总采样数保持 `6`（中远）/ `8`（近距），零新增贴图与零显存开销。
+  - 新增全视角零纹理动态水花飞沫合批 [whirlpool_splash.gdshader](../../game/voyage/whirlpools/whirlpool_splash.gdshader)（单次绘制调用、最多 96 簇、沿螺旋波脊法线抬升与抛物飞溅、8 粒动态水滴、严格内接圆防边缘与深度软混），缓存全部 `StringName` 消除每帧托管分配，并重建 [voyage_shader_programs.scn](../../world/voyage/pipeline_preparation/voyage_shader_programs.scn)（12 项程序）。
+- **验证与证据（隔离 worktree `.godot/worktrees/voyage-whirlpools-v2`，基线 `bd44ce45`）**：
+  - `Watcher.Domain.Tests`：**100/100 通过**（新增 `PointedFunnelHasSteepInnerConeAndSmoothRoundedApex`）。
+  - `VoyageWhirlpoolTest.cs`（D3D12 `1280x720` `--capture`，7 视角含近距俯拍圆润尖峰 `07_closeup_pointed_throat.png`）、`OceanSurfaceGridTest.cs`（`0.000000 m`）、`SurveyBoatTest.cs`、`VoyageSeaContinuity.cs`、`OceanGridWindingTest.cs`（12,359,040 GPU 三角零翻转、最小面积比 `0.56955`）、`OceanWaterline.cs`（最大误差 `0.00374 m`、外海 `0.00878 m`）全部通过。
+  - D3D12 着色器烘焙自检：图形导出 `Windows Voyage`（PCK `548.09 MiB`）-> 空缓存捕获港湾 48 份 + 漩涡 29 份 -> 合并去重 **51 份** ShaderRD 容器补入同一发行包（PCK `601.17 MiB`，`+53.08 MiB`）-> 全新空应用缓存复跑港湾开场（`exit=0`，总墙钟 `36.09 s`，启动至可操作 `16.02 s`）与漩涡路线，两条路线剩余 `*.d3d12.cache` 均为 **0**。
+- **原生 1080p Release A1/B1/B2/A2 实测（补齐包空应用缓存，GPU 空闲，RTX 4060 Laptop）**：
+
+| 工况（240 帧/轮，首现 45 帧） | Wall P50 (ms) | Wall P95 (ms) | Wall P99 (ms) | Max (ms) | GPU P95 (ms) | >16.67ms | >33.33ms | `voyage_ms` | `draw_calls` | Δ 管线编译 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 首现（XL+群+环，45 帧） | 11.03 | 12.89 | 18.99 | 18.99 | 11.92 | 1/45 | 0/45 | 0.198 | 207.7 | 0 / 0 |
+| A1 空载（无漩涡） | 11.74 | 13.23 | 15.02 | 29.31 | 12.34 | 1/240 | 0/240 | 0.166 | 207.2 | 0 / 0 |
+| B1 满载（超大+3群） | 11.94 | 13.33 | 15.10 | 17.17 | 12.42 | 1/240 | 0/240 | 0.197 | 212.5 | 0 / 0 |
+| B2 满载（超大+4群） | 11.91 | 13.30 | 13.89 | 14.99 | 12.48 | 0/240 | 0/240 | 0.172 | 212.5 | 0 / 0 |
+| A2 空载（清空复原） | 11.58 | 13.29 | 15.26 | 37.10 | 12.02 | 1/240 | 1/240 | 0.134 | 210.3 | 0 / 0 |
+| **汇总 Δ（B 均值 − A 均值）** | **+0.26** | **+0.06** | **-0.65** | — | **+0.27** | **0** | **0** | **+0.035** | **+3.7** | **0 / 0** |
+
+- **二次演进判定**：**通过**（60 Hz 绝对门禁 P95 `13.32 ms ≤ 16.7 ms` / P99 `14.50 ms ≤ 22.2 ms` / 首现峰值 `18.99 ms ≤ 33.3 ms`、相对 A/B 门禁、D3D12 空缓存 0 缺项与 0 管线编译全部通过）。

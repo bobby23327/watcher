@@ -1,13 +1,14 @@
 // Shared analytical whirlpool surface funnel (CPU mirror: Watcher.Domain.Voyage.WhirlpoolField).
 const int WHIRLPOOL_MAX_SLOTS = 8;
-const float WHIRLPOOL_FUNNEL_WINDOW_START = 0.00;
-const float WHIRLPOOL_FUNNEL_WINDOW_SPAN = 1.00;
-const float WHIRLPOOL_BOWL_EXPONENT = 0.72;
-const float WHIRLPOOL_RIM_START = 0.42;
-const float WHIRLPOOL_RIM_SPAN = 0.58;
-const float WHIRLPOOL_SPIRAL_TWIST_GAIN = 4.2;
-const float WHIRLPOOL_SPIRAL_LOG_OFFSET = 0.16;
-const float WHIRLPOOL_RIM_WAVE_MODULATION = 0.34;
+const float WHIRLPOOL_TIP_RADIUS_RATIO = 0.17;
+const float WHIRLPOOL_MIN_TIP_RADIUS = 0.036;
+const float WHIRLPOOL_MAX_EFFECTIVE_TIP = 0.34;
+const float WHIRLPOOL_FUNNEL_POWER = 3.05;
+const float WHIRLPOOL_RIM_START = 0.26;
+const float WHIRLPOOL_RIM_SPAN = 0.74;
+const float WHIRLPOOL_SPIRAL_TWIST_GAIN = 5.4;
+const float WHIRLPOOL_SPIRAL_LOG_OFFSET = 0.14;
+const float WHIRLPOOL_RIM_WAVE_MODULATION = 0.42;
 const float WHIRLPOOL_WAVE_DAMP_INNER = 0.16;
 const float WHIRLPOOL_WAVE_DAMP_OUTER = 0.90;
 
@@ -29,16 +30,20 @@ bool whirlpool_in_bounds(vec2 chart) {
 			&& chart.y >= whirlpool_bounds.y && chart.y <= whirlpool_bounds.w;
 }
 
-vec2 whirlpool_bowl_eval(float rho, float core, float amplitude) {
+float whirlpool_effective_tip(float core, float radius, float span) {
+	float base_tip = max(WHIRLPOOL_MIN_TIP_RADIUS, core * WHIRLPOOL_TIP_RADIUS_RATIO);
+	float span_tip = radius > 1e-4 ? (0.40 * span / radius) : base_tip;
+	return clamp(max(base_tip, span_tip), WHIRLPOOL_MIN_TIP_RADIUS, WHIRLPOOL_MAX_EFFECTIVE_TIP);
+}
+
+vec2 whirlpool_bowl_eval(float rho, float tip, float amplitude) {
 	if (amplitude <= 0.0) return vec2(0.0);
-	float t = clamp((rho - WHIRLPOOL_FUNNEL_WINDOW_START) / WHIRLPOOL_FUNNEL_WINDOW_SPAN, 0.0, 1.0);
-	float w = 1.0 - t * t * (3.0 - 2.0 * t);
-	float dw = (t > 0.0 && t < 1.0) ? (-6.0 * t * (1.0 - t) / WHIRLPOOL_FUNNEL_WINDOW_SPAN) : 0.0;
-	float inv_core_sq = 1.0 / (core * core);
-	float u = 1.0 + rho * rho * inv_core_sq;
-	float u_pow = pow(u, WHIRLPOOL_BOWL_EXPONENT);
-	float bowl = (w * w) / u_pow;
-	float d_bowl = (2.0 * w * dw * u - (2.0 * WHIRLPOOL_BOWL_EXPONENT) * rho * inv_core_sq * (w * w)) / (u_pow * u);
+	float hypot = sqrt(rho * rho + tip * tip);
+	float s_max = sqrt(1.0 + tip * tip) - tip;
+	float u = clamp(1.0 - (hypot - tip) / s_max, 0.0, 1.0);
+	float u_pm1 = pow(u, WHIRLPOOL_FUNNEL_POWER - 1.0);
+	float bowl = u_pm1 * u;
+	float d_bowl = -WHIRLPOOL_FUNNEL_POWER * u_pm1 * (rho / (s_max * hypot));
 	return vec2(-amplitude * bowl, -amplitude * d_bowl);
 }
 
@@ -77,8 +82,9 @@ WhirlpoolSurface sample_whirlpool_surface(vec2 coast_xz, float span) {
 		float bowl_filter = 1.0 - smoothstep(0.45 * core_m, 1.35 * core_m, span);
 		float rim_filter = 1.0 - smoothstep(0.14 * radius, 0.42 * radius, span);
 		float ridge_filter = 1.0 - smoothstep(0.06 * radius, 0.22 * radius, span);
+		float tip = whirlpool_effective_tip(core, radius, span);
 
-		vec2 bowl = whirlpool_bowl_eval(rho, core, s1.x * strength * bowl_filter);
+		vec2 bowl = whirlpool_bowl_eval(rho, tip, s1.x * strength * bowl_filter);
 		float h = bowl.x;
 		vec2 d_ell = rho > 1e-5 ? (bowl.y / rho) * ell : vec2(0.0);
 
