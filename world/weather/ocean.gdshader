@@ -731,7 +731,8 @@ vec3 sea_deep_body_tint(float column_m, float crest_norm, vec2 macro_slope) {
 	float lift = smoothstep(-0.75, 0.65, crest_norm);
 	vec3 depth_weight = mix(vec3(0.56, 0.66, 0.84), vec3(1.04, 1.05, 1.08), lift);
 	float sun_face = clamp(-dot(macro_slope, coastal_horizontal_direction(sea_scatter_to_sun)), -0.45, 0.45);
-	float relief = 1.0 + sun_face * (0.24 * sun_through_wave() * (1.0 - 0.55 * squall));
+	float incident_sun = sea_incident_solar_transmission(sun_through_wave());
+	float relief = 1.0 + sun_face * (0.24 * incident_sun * (1.0 - 0.55 * squall));
 	return mix(vec3(1.0), depth_weight * relief, pelagic);
 }
 

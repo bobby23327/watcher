@@ -116,7 +116,7 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 流送中的隐藏网格只更新成员清单。可见几何加入、移动、修改或退出时重新发布完整反射图集。重进空场会清空材质上的旧图集。`SeaSkyReflectionTest` 的 `atlas-lifecycle-only` 用例可在无图形模式检查这些变化。[遮挡生命周期](../../world/weather/SeaReflectionOccluders.cs) · [回归](../../tests/SeaSkyReflectionTest.cs)
 
-俯看海水时，近岸与外海的水体散射共用一套天光调色。太阳高度驱动昼夜和晨昏过渡，暴雨权重与局部云影把晴天的蓝绿色逐渐推向灰蓝。阴天调色保留水体对红光的吸收，破浪卷入气泡时也能维持冷色。低太阳角逐渐减弱投影的调色权重，使日落关闭云影图时的水色保持连续。浅滩仍按实际水深显露沙床，低角度仍能看见天空倒影。[主海面着色器](../../world/weather/ocean.gdshader) · [海面云影传输](../../world/weather/sea_cloud_light.gdshaderinc)
+俯看海水时，近岸与外海的水体散射共用一套天光调色。太阳高度驱动昼夜和晨昏过渡，暴雨权重与局部云影把晴天的蓝绿色逐渐推向灰蓝。阴天调色保留水体对红光的吸收，破浪卷入气泡时也能维持冷色。深水浪面的坡向明暗使用经过云影和前浪遮挡后的局部太阳透射率。低太阳角逐渐减弱投影的调色权重，使日落关闭云影图时的水色保持连续。浅滩仍按实际水深显露沙床，低角度仍能看见天空倒影。[主海面着色器](../../world/weather/ocean.gdshader) · [海面云影传输](../../world/weather/sea_cloud_light.gdshaderinc)
 
 航行主海面在低太阳角沿来光方向用两个高度探针检查前浪。取样沿用同一浪时的长涌、风浪和水丘，结果随海网格分级插值并在距镜头 48–96 m 渐退。遮挡衰减太阳直射与入水光，水柱天光另按凹曲率和水丘坡度调节。清水直接高光沿用宽 GGX 和窄 Beckmann 两个波瓣，两者同时吸收像素内无法分辨的坡度方差。[浪间受光](../../world/weather/sea_wave_lighting.gdshaderinc) · [风纹方差](../../world/weather/wind_sea_face.gdshaderinc) · [微表面高光](../../world/weather/sea_facet_optics.gdshaderinc)
 
