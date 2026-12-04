@@ -13,7 +13,7 @@ public partial class CloudRenderEffect : CompositorEffect
     }
 
     [Flags]
-    private enum TransientLight { None = 0, Discharge = 1, WallBeacon = 2 }
+    private enum TransientLight { None = 0, Discharge = 1, WallBeacon = 2, Aurora = 4, AuroraReset = 8 }
 
     // Matches TRACE_* in cloud_camera.gdshaderinc.
     internal enum TraceMode
@@ -40,6 +40,7 @@ public partial class CloudRenderEffect : CompositorEffect
     private static readonly StringName Clock = "cloud_clock";
     private static readonly StringName Lightning = "lightning";
     private static readonly StringName FlashCount = "storm_flash_count";
+    private static readonly StringName AuroraParams = "aurora_params";
     private readonly CloudShaderSource _source = new();
     private readonly CloudShaderPrograms _programs;
     private readonly Dictionary<Rid, ViewHistory> _history = new();
@@ -66,11 +67,12 @@ public partial class CloudRenderEffect : CompositorEffect
         internal float Background;
         internal Motion Weather;
         internal OffshoreBeam Beam;
+        internal bool AuroraActive;
         internal long Publication;
     }
     private readonly record struct ViewHistory(uint GlobalFrame, uint Sequence, Motion Weather, Transform3D Eye,
         Projection Clip, Projection WorldToClip, Projection ClipToWorld, Vector2I Size, bool Reflection,
-        CloudRenderGpu.ViewPass[] Passes, CloudBlueNoise.PhaseSlices Noise);
+        bool AuroraActive, uint AuroraSlice, CloudRenderGpu.ViewPass[] Passes, CloudBlueNoise.PhaseSlices Noise);
     private readonly record struct Motion(Vector2 Drift, Vector2 Cell, Vector4 Wall, Vector3 Sun, float Clock, bool Discharge,
         int Revision, JitterMode Jitter, bool RainFieldEnabled);
 
@@ -104,6 +106,7 @@ public partial class CloudRenderEffect : CompositorEffect
             sky.GetShaderParameter(Sun).AsVector3(), sky.GetShaderParameter(Clock).AsSingle(),
             Discharging(sky), _revision, JitterSampling, rain.AsBool());
         frame.Beam = beam;
+        frame.AuroraActive = AuroraVisible(sky);
         frame.Publication = ++_publication;
         lock (_frameLock) _frame = frame;
     }
@@ -179,13 +182,20 @@ public partial class CloudRenderEffect : CompositorEffect
         var passes = previous.Passes ?? new CloudRenderGpu.ViewPass[HistoryBufferCount];
         // A reset restarts the noise sequence, so returning to an earlier view and clock repeats its samples.
         var noise = reuse ? previous.Noise.Advance(phase, frame.Weather.Clock) : new CloudBlueNoise.PhaseSlices(frame.Weather.Clock);
+        bool auroraSnap = !reuse || eye.Basis.Z.Dot(previous.Eye.Basis.Z) < 0.96f;
+        bool auroraReset = auroraSnap || !previous.AuroraActive || mode == TraceMode.Full;
+        // Keep all four 2×2 checkerboard phases on the same STBN slice per cycle for spatial blue-noise cancellation.
+        uint auroraSlice = frame.AuroraActive
+            ? (auroraReset ? 0u : (phase == 0 ? (previous.AuroraSlice + 1u) & 31u : previous.AuroraSlice))
+            : 0u;
         var current = new ViewHistory(globalFrame, sequence, frame.Weather, eye, clip, worldToClip, worldToClip.Inverse(),
-            size, reflection, passes, noise);
+            size, reflection, frame.AuroraActive, auroraSlice, passes, noise);
         Span<float> camera = stackalloc float[CameraFloats];
-        CameraConstants(camera, current, reuse ? previous : current, frame, mode, phase, accumulate: reuse && Accumulates(previous, current));
+        CameraConstants(camera, current, reuse ? previous : current, frame, mode, phase,
+            accumulate: reuse && Accumulates(previous, current), auroraReset);
         int output = (int)(sequence % HistoryBufferCount);
         if (CountTraceModes) CountTrace(mode);
-        gpu.Draw(buffers, view, half, camera, frame.Textures, reflection, output, reset, CaptureGpuTimings, ref passes[output]);
+        gpu.Draw(buffers, view, size, half, camera, frame.Textures, reflection, frame.AuroraActive, output, reset, CaptureGpuTimings, ref passes[output]);
         _history[key] = current;
     }
 
@@ -213,6 +223,12 @@ public partial class CloudRenderEffect : CompositorEffect
 
     private static bool Discharging(ShaderMaterial sky) =>
         sky.GetShaderParameter(Lightning).AsSingle() > 0f || sky.GetShaderParameter(FlashCount).AsInt32() > 0;
+
+    private static bool AuroraVisible(ShaderMaterial sky)
+    {
+        using var aurora = sky.GetShaderParameter(AuroraParams);
+        return aurora.VariantType == Variant.Type.Vector4 && aurora.AsVector4().X > AuroraState.VisibilityThreshold;
+    }
 
     private static HistoryReset ResetReason(in ViewHistory previous, in Motion frame, Transform3D eye,
         Projection clip, Vector2I size, uint globalFrame, bool reflection)
@@ -244,7 +260,7 @@ public partial class CloudRenderEffect : CompositorEffect
     }
 
     private static void CameraConstants(Span<float> values, in ViewHistory current, in ViewHistory previous, Frame frame,
-        TraceMode mode, int phase, bool accumulate)
+        TraceMode mode, int phase, bool accumulate, bool auroraReset)
     {
         Matrix(values, current.ClipToWorld);
         Matrix(values[16..], previous.ClipToWorld);
@@ -252,7 +268,7 @@ public partial class CloudRenderEffect : CompositorEffect
         var a = current.Eye.Origin;
         var b = previous.Eye.Origin;
         CloudShaderSource.Copy(values[48..], new(a.X, a.Y, a.Z, 0));
-        CloudShaderSource.Copy(values[52..], new(b.X, b.Y, b.Z, 0));
+        CloudShaderSource.Copy(values[52..], new(b.X, b.Y, b.Z, current.AuroraSlice));
         var drift = current.Weather.Drift - previous.Weather.Drift;
         var cell = current.Weather.Cell - previous.Weather.Cell;
         CloudShaderSource.Copy(values[56..], new(drift.X, drift.Y, cell.X, cell.Y));
@@ -266,6 +282,11 @@ public partial class CloudRenderEffect : CompositorEffect
         float wallTravel = current.Weather.Wall.Z - previous.Weather.Wall.Z;
         var light = frame.Weather.Discharge ? TransientLight.Discharge : TransientLight.None;
         if (frame.Beam.Active && frame.Weather.Wall.W > 0f) light |= TransientLight.WallBeacon;
+        if (frame.AuroraActive)
+        {
+            light |= TransientLight.Aurora;
+            if (auroraReset) light |= TransientLight.AuroraReset;
+        }
         CloudShaderSource.Copy(values[80..], new(wallTravel * current.Weather.Wall.X, wallTravel * current.Weather.Wall.Y,
             accumulate ? 1f : 0f, (float)light));
     }

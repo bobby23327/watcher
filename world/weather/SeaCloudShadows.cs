@@ -4,12 +4,15 @@ using System;
 [Tool]
 public partial class SeaCloudShadows : Node, ISerializationListener
 {
-    public const float DomainMeters = 8192.0f;
+    public const float DomainMeters = 16384.0f;
     public const float NearDomainMeters = 1024f;
     public const int MapSide = 96;
+    public const int FarMapSide = 256;
+    public const float FarTexelMeters = DomainMeters / FarMapSide;
     public const float SampleInterval = 0.30f;
     private const float CascadeInterval = 2f * SampleInterval;
     private const float MinimumFrameInterval = 0.05f;
+    private const float FarTeleportTexels = 4f;
     private const float MaxSunTurnCosine = 0.9994f;
     private const float NearReferenceHeightMeters = 50f;
     private const float NearReferenceFullLiftDegrees = 5f;
@@ -30,11 +33,15 @@ public partial class SeaCloudShadows : Node, ISerializationListener
         internal static readonly StringName NeighborCount = "storm_neighbor_count";
         internal static readonly StringName Active = "sea_cloud_active";
         internal static readonly StringName NearActive = "sea_cloud_near_active";
+        internal static readonly StringName RainMapActive = "sea_rain_map_active";
         internal static readonly StringName Center = "sea_cloud_center_xz";
+        internal static readonly StringName FarCenters = "sea_cloud_far_centers";
+        internal static readonly StringName HasFarCenters = "sea_cloud_has_far_centers";
         internal static readonly StringName IslandSolarGain = "island_solar_gain";
         internal static readonly StringName ProjectionLight = "sun_direction";
         internal static readonly StringName ProjectionHeight = "shadow_plane_y_m";
         internal static readonly StringName ProjectionCenter = "shadow_center_xz";
+        internal static readonly StringName BackgroundRain = "background_rain_intensity";
         internal static readonly StringName Squall = "squall";
         internal static readonly StringName Calm = "anomaly";
         internal static readonly StringName Clock = "cloud_clock";
@@ -42,17 +49,21 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     public enum SolarCarrierMode { IslandSample, Unoccluded }
 
     internal readonly record struct CascadeSnapshot(Texture2D Earlier, Texture2D Later, float DomainMeters, float Blend,
-        Vector4 EarlierProjection, Vector4 LaterProjection);
-    internal readonly record struct Snapshot(CascadeSnapshot Near, CascadeSnapshot Far, Vector2 CenterXZ, bool Active);
-    private readonly record struct ProjectionFrame(Vector3 Light, Vector2 Weather, float Clock, Vector2 Center);
+        Vector4 EarlierProjection, Vector4 LaterProjection, Vector2 EarlierCenter, Vector2 LaterCenter);
+    internal readonly record struct Snapshot(CascadeSnapshot Near, CascadeSnapshot Far, Vector2 CenterXZ, bool Active,
+        bool RainMapActive);
+    private readonly record struct ProjectionFrame(Vector3 Light, Vector2 Weather, float Clock, Vector2 NearCenter,
+        Vector2 FarCenter, float BackgroundRain);
     private readonly record struct LightReadback(Rid Texture, bool Reset, bool Moon, bool Crop);
 
-    private sealed class Cascade(float domain, string prefix)
+    private sealed class Cascade(float domain, int side, string prefix)
     {
         internal readonly SubViewport[] Targets = new SubViewport[2];
         internal readonly ShaderMaterial[] Projection = new ShaderMaterial[2];
         internal readonly Vector4[] Rays = new Vector4[2];
+        internal readonly Vector2[] Centers = new Vector2[2];
         internal readonly float Domain = domain;
+        internal readonly int Side = side;
         internal readonly StringName EarlierParameter = prefix + "_earlier";
         internal readonly StringName LaterParameter = prefix + "_later";
         internal readonly StringName EarlierProjection = prefix + "_earlier_projection";
@@ -64,12 +75,13 @@ public partial class SeaCloudShadows : Node, ISerializationListener
         internal float Age;
         internal float Blend => Mathf.Min(1f, Age / CascadeInterval);
         internal ViewportTexture Texture => Targets[Latest].GetTexture();
-        internal CascadeSnapshot Capture() => new(Targets[Earlier].GetTexture(), Texture, Domain, Blend, Rays[Earlier], Rays[Latest]);
+        internal CascadeSnapshot Capture() => new(Targets[Earlier].GetTexture(), Texture, Domain, Blend,
+            Rays[Earlier], Rays[Latest], Centers[Earlier], Centers[Latest]);
     }
 
     private readonly record struct ProjectionTarget(SubViewport View, ShaderMaterial Pass);
-    private readonly Cascade _near = new(NearDomainMeters, "sea_cloud_near");
-    private readonly Cascade _far = new(DomainMeters, "sea_cloud");
+    private readonly Cascade _near = new(NearDomainMeters, MapSide, "sea_cloud_near");
+    private readonly Cascade _far = new(DomainMeters, FarMapSide, "sea_cloud");
     private ProjectionTarget _islandProjection;
     private ShaderMaterial _sky;
     private readonly IslandSunlight _island = new();
@@ -78,7 +90,8 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private VoyageStreaming _voyageCoasts;
     private static readonly StringName[] TransportParameters =
         { "cloud_drift", "cell_axis", "storm_cell", "storm_evolution", "anvil_slip", "compact_cell", "mammatus_cover", "rain_slope", "pouch_field",
-          "mammatus_chart_origin_km", "mammatus_patch_count", "mammatus_patches", "mammatus_feather_km", "hp_forward", "hp_rear", "hp_hook" };
+          "mammatus_chart_origin_km", "mammatus_patch_count", "mammatus_patches", "mammatus_feather_km", "hp_forward", "hp_rear", "hp_hook",
+          "cloud_wall_front", "cloud_wall_motion" };
     private static readonly StringName[] NeighborParameters =
         ["storm_neighbor_cells", "storm_neighbor_frames", "storm_neighbor_evolution", "storm_neighbor_forward", "storm_neighbor_rear", "storm_neighbor_hook"];
     private const float WallShadowStepKm = 0.0015f;
@@ -90,10 +103,10 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private Vector3 _wallCarriers = Vector3.One, _lastWallMoon;
     private Color _lastWallFill;
     private Vector3 _lastSun;
-    private Vector2 _center;
+    private Vector2 _center, _farCenter;
     private float _sampleAge, _realAge;
     private bool _valid, _daylight, _nearNext = true;
-    private bool _sampleIsland, _moon;
+    private bool _sampleIsland, _moon, _rainMapActive, _hasFarCenter;
     private LightReadback? _pendingLight;
     private bool _canReadLight;
     private SolarCarrierMode _solarCarrier;
@@ -307,7 +320,25 @@ public partial class SeaCloudShadows : Node, ISerializationListener
 
     internal bool CanCapture => _far.Targets[^1] != null;
 
-    internal Snapshot Capture() => new(_near.Capture(), _far.Capture(), _center, _daylight);
+    internal Snapshot Capture() => new(_near.Capture(), _far.Capture(), _center, _daylight, _rainMapActive);
+
+    internal static Vector2 SnapFarCenter(Vector2 worldXZ) =>
+        new(Mathf.Floor(worldXZ.X / FarTexelMeters) * FarTexelMeters,
+            Mathf.Floor(worldXZ.Y / FarTexelMeters) * FarTexelMeters);
+
+    internal void Rebase(Vector2 shiftMeters)
+    {
+        if (shiftMeters == Vector2.Zero) return;
+        _center += shiftMeters;
+        _farCenter += shiftMeters;
+        for (int i = 0; i < 2; i++)
+        {
+            _near.Centers[i] += shiftMeters;
+            _far.Centers[i] += shiftMeters;
+        }
+        _receivers.Set(Uniform.Center, _center);
+        PublishFarCenters();
+    }
 
     private void ReadIslandLight()
     {
@@ -340,7 +371,7 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     {
         for (int i = 0; i < cascade.Targets.Length; i++)
         {
-            var target = CreateProjection($"{name}{i}", MapSide, cascade.Domain, shader, banks, billows);
+            var target = CreateProjection($"{name}{i}", cascade.Side, cascade.Domain, shader, banks, billows);
             cascade.Targets[i] = target.View;
             cascade.Projection[i] = target.Pass;
         }
@@ -360,18 +391,24 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     }
 
     public void Update(ShaderMaterial water, Vector3 sun, Vector2 weather, float cloudClock, float delta, bool sampleIsland = false) =>
-        Update(water, sun, weather, cloudClock, delta, delta, Vector2.Zero, sampleIsland, -sun, delta > SampleInterval);
+        Update(water, sun, weather, cloudClock, delta, delta, Vector2.Zero, Vector2.Zero, sampleIsland, -sun, 0f, false, delta > SampleInterval, snapFar: false);
 
     internal void Update(ShaderMaterial water, Vector3 sun, Vector2 weather, float cloudClock, float delta, float realDelta,
         Vector2 center, bool sampleIsland = false) =>
-        Update(water, sun, weather, cloudClock, delta, realDelta, center, sampleIsland, -sun, false);
+        Update(water, sun, weather, cloudClock, delta, realDelta, center, center, sampleIsland, -sun, 0f, false, false, snapFar: false);
 
     internal void Update(ShaderMaterial water, Vector3 sun, Vector2 weather, float cloudClock, float delta, float realDelta,
         Vector2 center, bool sampleIsland, Vector3 moonDirection) =>
-        Update(water, sun, weather, cloudClock, delta, realDelta, center, sampleIsland, moonDirection, false);
+        Update(water, sun, weather, cloudClock, delta, realDelta, center, center, sampleIsland, moonDirection, 0f, false, false, snapFar: false);
+
+    internal void Update(ShaderMaterial water, Vector3 sun, Vector2 weather, float cloudClock, float delta, float realDelta,
+        Vector2 stationCenter, Vector2 observerCenter, bool sampleIsland, Vector3 moonDirection, float backgroundRainIntensity, bool hasRainSources) =>
+        Update(water, sun, weather, cloudClock, delta, realDelta, stationCenter, observerCenter, sampleIsland, moonDirection,
+            backgroundRainIntensity, hasRainSources, false, snapFar: true);
 
     private void Update(ShaderMaterial water, Vector3 sun, Vector2 weather, float cloudClock, float delta, float realDelta,
-        Vector2 center, bool sampleIsland, Vector3 moonDirection, bool seek)
+        Vector2 center, Vector2 farTarget, bool sampleIsland, Vector3 moonDirection, float backgroundRainIntensity,
+        bool hasRainSources, bool seek, bool snapFar)
     {
         if (_sky == null) throw new InvalidOperationException("Bind the sea cloud cache before updating it.");
         ArgumentNullException.ThrowIfNull(water);
@@ -383,36 +420,56 @@ public partial class SeaCloudShadows : Node, ISerializationListener
             throw new ArgumentException("Expected a unit lunar direction.", nameof(moonDirection));
         if (!weather.IsFinite() || weather != weather.Clamp(Vector2.Zero, Vector2.One))
             throw new ArgumentOutOfRangeException(nameof(weather));
-        if (!center.IsFinite()) throw new ArgumentOutOfRangeException(nameof(center));
+        if (!center.IsFinite() || !farTarget.IsFinite()) throw new ArgumentOutOfRangeException(nameof(center));
+        if (!float.IsFinite(backgroundRainIntensity) || backgroundRainIntensity < 0f || backgroundRainIntensity > 1f)
+            throw new ArgumentOutOfRangeException(nameof(backgroundRainIntensity));
         if (center != _center) Invalidate();
         _center = center;
+        var nextFar = snapFar ? SnapFarCenter(farTarget) : farTarget;
+        bool farTeleport = _hasFarCenter && _valid
+            && nextFar.DistanceSquaredTo(_far.Centers[_far.Latest]) > FarTexelMeters * FarTexelMeters * FarTeleportTexels * FarTeleportTexels;
+        _farCenter = nextFar;
+        _hasFarCenter = true;
         _receivers.Add(water);
-        UpdateProjection(sun, moonDirection, weather, cloudClock, delta, realDelta, sampleIsland, seek);
+        UpdateProjection(sun, moonDirection, weather, cloudClock, delta, realDelta, sampleIsland,
+            backgroundRainIntensity, hasRainSources, seek, farTeleport);
     }
 
     private void UpdateProjection(Vector3 sun, Vector3 moonDirection, Vector2 weather, float clock, float delta, float realDelta,
-        bool sampleIsland, bool seek)
+        bool sampleIsland, float backgroundRainIntensity, bool hasRainSources, bool seek, bool farTeleport)
     {
         bool daylight = sun.Y > 0f;
         bool moon = !daylight && sampleIsland && moonDirection.Y > 0f;
-        if (moon != _moon || daylight != _daylight) Invalidate(false);
+        bool rainActive = (daylight || hasRainSources) && (hasRainSources || backgroundRainIntensity > 0.001f || weather.X > 0.15f);
+        if (moon != _moon || daylight != _daylight || (!daylight && rainActive != _rainMapActive)) Invalidate(false);
         _daylight = daylight;
         _moon = moon;
+        _rainMapActive = rainActive;
         _receivers.Set(Uniform.SolarDirection, sun);
         _receivers.Set(Uniform.Active, _daylight ? 1f : 0f);
+        _receivers.Set(Uniform.RainMapActive, _rainMapActive ? 1f : 0f);
         bool needsIslandProbe = moon || (daylight && SolarCarrier == SolarCarrierMode.IslandSample);
         SetIslandSampling(needsIslandProbe && _canReadLight);
-        if (_daylight || _sampleIsland)
+        if (_daylight || _sampleIsland || _rainMapActive)
         {
-            var source = moon ? moonDirection : sun;
+            var source = _daylight ? sun : _sampleIsland ? moonDirection : Vector3.Down;
             _realAge += realDelta;
             _sampleAge += delta;
             _near.Age += delta;
             _far.Age += delta;
             bool pausedSeek = delta == 0f && !_lastSun.IsEqualApprox(source);
-            bool sunTurn = _lastSun.Dot(source) < MaxSunTurnCosine;
-            if (!_valid || seek || pausedSeek || (_realAge >= MinimumFrameInterval && (sunTurn || _sampleAge >= SampleInterval)))
-                RefreshMaps(new(source, weather, clock, _center), !_valid || seek || pausedSeek || sunTurn);
+            bool sunTurn = (_daylight || _sampleIsland) && _lastSun.Dot(source) < MaxSunTurnCosine;
+            bool periodic = _realAge >= MinimumFrameInterval && (sunTurn || _sampleAge >= SampleInterval);
+            if (!_valid || seek || pausedSeek || periodic)
+            {
+                RefreshMaps(new(source, weather, clock, _center, _farCenter, backgroundRainIntensity),
+                    !_valid || seek || pausedSeek || sunTurn);
+            }
+            else if (farTeleport && (_daylight || _rainMapActive))
+            {
+                Publish(_far, new(source, weather, clock, _center, _farCenter, backgroundRainIntensity), _farCenter, 0f, reset: false);
+                PublishFarCenters();
+            }
             _island.Advance(delta);
         }
         else _valid = false;
@@ -452,19 +509,35 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private void RefreshMaps(ProjectionFrame frame, bool reset)
     {
         if (reset) _nearNext = true;
-        if (reset || _nearNext || !_daylight)
+        bool updateNear = (_daylight || _sampleIsland) && (reset || _nearNext || !_daylight);
+        if (updateNear)
         {
             float height = _daylight ? NearPlaneHeight(frame.Light) : 0f;
-            Publish(_near, frame, height, reset);
+            Publish(_near, frame, frame.NearCenter, height, reset);
             if (_sampleIsland) QueueIslandReadback(frame, height > 0f, reset);
         }
-        if (_daylight && (reset || !_nearNext)) Publish(_far, frame, 0f, reset);
-        if (_daylight && !reset) _nearNext = !_nearNext;
+        bool updateFar = (_daylight && (reset || !_nearNext))
+            || (!_daylight && _rainMapActive && (reset || !_nearNext || !_sampleIsland));
+        if (updateFar)
+        {
+            var farFrame = _daylight ? frame : frame with { Light = Vector3.Down };
+            Publish(_far, farFrame, frame.FarCenter, 0f, reset);
+        }
+        if ((_daylight || (_sampleIsland && _rainMapActive)) && !reset) _nearNext = !_nearNext;
         _receivers.Set(Uniform.Center, _center);
+        PublishFarCenters();
         _receivers.Set(Uniform.NearActive, _daylight ? 1f : 0f);
         _lastSun = frame.Light;
         _valid = true;
         _sampleAge = _realAge = 0f;
+    }
+
+    private void PublishFarCenters()
+    {
+        var earlier = _far.Centers[_far.Earlier];
+        var later = _far.Centers[_far.Latest];
+        _receivers.Set(Uniform.HasFarCenters, true);
+        _receivers.Set(Uniform.FarCenters, new Vector4(earlier.X, earlier.Y, later.X, later.Y));
     }
 
     private void QueueIslandReadback(ProjectionFrame frame, bool lifted, bool reset)
@@ -474,18 +547,20 @@ public partial class SeaCloudShadows : Node, ISerializationListener
             _pendingLight = new(_near.Texture.GetRid(), reset, _moon, Crop: true);
             return;
         }
-        DrawProjection(_islandProjection, frame, 0f);
+        DrawProjection(_islandProjection, frame, frame.NearCenter, 0f);
         _pendingLight = new(_islandProjection.View.GetTexture().GetRid(), reset, _moon, Crop: false);
     }
 
-    private void Publish(Cascade cascade, ProjectionFrame frame, float height, bool reset)
+    private void Publish(Cascade cascade, ProjectionFrame frame, Vector2 center, float height, bool reset)
     {
         int previous = cascade.Latest;
         cascade.Latest = 1 - previous;
         cascade.Earlier = reset ? cascade.Latest : previous;
         cascade.Age = reset ? CascadeInterval : 0f;
         cascade.Rays[cascade.Latest] = new(frame.Light.X, frame.Light.Y, frame.Light.Z, height);
-        DrawProjection(new(cascade.Targets[cascade.Latest], cascade.Projection[cascade.Latest]), frame, height);
+        cascade.Centers[cascade.Latest] = center;
+        if (reset) cascade.Centers[cascade.Earlier] = center;
+        DrawProjection(new(cascade.Targets[cascade.Latest], cascade.Projection[cascade.Latest]), frame, center, height);
         _receivers.Set(cascade.DomainParameter, cascade.Domain);
         _receivers.Set(cascade.EarlierParameter, cascade.Targets[cascade.Earlier].GetTexture());
         _receivers.Set(cascade.LaterParameter, cascade.Texture);
@@ -493,14 +568,15 @@ public partial class SeaCloudShadows : Node, ISerializationListener
         _receivers.Set(cascade.LaterProjection, cascade.Rays[cascade.Latest]);
     }
 
-    private void DrawProjection(ProjectionTarget target, ProjectionFrame frame, float height)
+    private void DrawProjection(ProjectionTarget target, ProjectionFrame frame, Vector2 center, float height)
     {
         target.Pass.SetShaderParameter(Uniform.ProjectionLight, frame.Light);
         target.Pass.SetShaderParameter(Uniform.Squall, frame.Weather.X);
         target.Pass.SetShaderParameter(Uniform.Calm, frame.Weather.Y);
         target.Pass.SetShaderParameter(Uniform.Clock, frame.Clock);
-        target.Pass.SetShaderParameter(Uniform.ProjectionCenter, frame.Center);
+        target.Pass.SetShaderParameter(Uniform.ProjectionCenter, center);
         target.Pass.SetShaderParameter(Uniform.ProjectionHeight, height);
+        target.Pass.SetShaderParameter(Uniform.BackgroundRain, frame.BackgroundRain);
         CopyTransport(target.Pass, TransportParameters);
         using var count = _sky.GetShaderParameter(Uniform.NeighborCount);
         target.Pass.SetShaderParameter(Uniform.NeighborCount, count);

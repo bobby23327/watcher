@@ -38,7 +38,7 @@ public partial class SeaSkyReflection : Node, ISerializationListener
     private static readonly Vector4[] GgxDirections = BuildGgxDirections();
 
     private readonly record struct SkyState(Vector3 Eye, Vector3 Sun, WeatherPreset Preset, float Clock,
-        float Flash, Vector3 FlashPosition);
+        float AuroraClock, float Flash, Vector3 FlashPosition);
 
     private sealed record Atlas(SubViewport Raw, ColorRect Tile, SubViewport Prefilter, ColorRect FilterTile)
     {
@@ -190,30 +190,35 @@ public partial class SeaSkyReflection : Node, ISerializationListener
 
     internal void Invalidate() => _valid = false;
 
-    public void Update(Vector3 eye, Vector3 sun, WeatherPreset preset, float cloudClock, float frameSeconds)
+    public void Update(Vector3 eye, Vector3 sun, WeatherPreset preset, float cloudClock, float frameSeconds) =>
+        Update(eye, sun, preset, cloudClock, frameSeconds, 0f);
+
+    public void Update(Vector3 eye, Vector3 sun, WeatherPreset preset, float cloudClock, float frameSeconds, float auroraClock)
     {
         if (_capture == null) throw new InvalidOperationException("Bind the sky before capturing its reflection.");
-        if (!eye.IsFinite() || !sun.IsNormalized() || !float.IsFinite(cloudClock) || !(frameSeconds >= 0f && float.IsFinite(frameSeconds)))
+        if (!eye.IsFinite() || !sun.IsNormalized() || !float.IsFinite(cloudClock)
+            || !float.IsFinite(auroraClock) || !(frameSeconds >= 0f && float.IsFinite(frameSeconds)))
             throw new ArgumentException("Sky capture requires a finite observer, unit sun and valid clocks.");
         _blendAge = Mathf.Min(_blendAge + frameSeconds, RefreshSeconds);
         _captureAge = Mathf.Min(_captureAge + frameSeconds, RefreshSeconds);
-        SkyState state = ObserveSky(eye, sun, preset, cloudClock);
+        SkyState state = ObserveSky(eye, sun, preset, cloudClock, auroraClock);
         bool cut = NeedsCut(state);
         _observed = state;
         if (cut) StartCapture(state, CaptureMode.Cut);
-        else if (!Capturing && _captureAge >= RefreshSeconds && state.Clock != _captured.Clock)
+        else if (!Capturing && _captureAge >= RefreshSeconds
+            && (state.Clock != _captured.Clock || state.AuroraClock != _captured.AuroraClock))
             StartCapture(state, OrdinaryMode());
         ProgressCapture();
         PublishBlend();
     }
 
-    private SkyState ObserveSky(Vector3 eye, Vector3 sun, WeatherPreset preset, float cloudClock)
+    private SkyState ObserveSky(Vector3 eye, Vector3 sun, WeatherPreset preset, float cloudClock, float auroraClock)
     {
         using var flash = _source.GetShaderParameter(Lightning);
         float energy = flash.AsSingle();
-        if (energy <= 0f) return new(eye, sun, preset, cloudClock, energy, default);
+        if (energy <= 0f) return new(eye, sun, preset, cloudClock, auroraClock, energy, default);
         using var position = _source.GetShaderParameter(LightningPosition);
-        return new(eye, sun, preset, cloudClock, energy, position.AsVector3());
+        return new(eye, sun, preset, cloudClock, auroraClock, energy, position.AsVector3());
     }
 
     private void PublishBlend()

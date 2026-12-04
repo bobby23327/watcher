@@ -24,12 +24,12 @@ internal sealed class CloudShaderSource
     private readonly List<Parameter> _textures = new();
     private int _slots;
 
-    internal readonly string Trace, Vertex, Resolve;
+    internal readonly string Trace, Vertex, Resolve, Aurora;
     internal int ValueCount => _slots * 4;
     internal int TextureCount => _textures.Count;
     internal string TextureName(int index) => _textures[index].Name;
     internal string Fingerprint => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-        string.Join('\0', Trace, Vertex, Resolve).Replace("\r\n", "\n"))));
+        string.Join('\0', Trace, Vertex, Resolve, Aurora).Replace("\r\n", "\n"))));
 
     internal CloudShaderSource()
     {
@@ -37,9 +37,22 @@ internal sealed class CloudShaderSource
         var block = new StringBuilder("layout(std140, set=0, binding=1) uniform WeatherState {\n");
         var types = new Dictionary<string, (string, int)>(StringComparer.Ordinal);
         string body = Uniforms.Replace(Read(Kernel + "cloud_trace.gdshaderinc"), match => Declare(match, samplers, block, types));
-        Trace = samplers.ToString() + block + "};\n" + body;
+        string weatherBlock = block + "};\n";
+        Trace = samplers + weatherBlock + body;
+        string auroraBody = Uniforms.Replace(Read(Kernel + "aurora_trace.gdshaderinc"), match => StripSharedUniform(match, types));
+        Aurora = weatherBlock + auroraBody;
         Vertex = Read(Kernel + "cloud_resolve_vertex.gdshaderinc");
         Resolve = Read(Kernel + "cloud_resolve.gdshaderinc");
+    }
+
+    private static string StripSharedUniform(Match match, Dictionary<string, (string, int)> types)
+    {
+        string type = match.Groups[1].Value, name = match.Groups[2].Value;
+        string array = match.Groups[3].Value;
+        int count = array.Length == 0 ? 0 : int.Parse(array);
+        if (!types.TryGetValue(name, out var declared) || declared != (type, count))
+            throw new InvalidOperationException($"Aurora shader uniform {type} {name} is missing from WeatherState.");
+        return "";
     }
 
     private static string Read(string resource)
@@ -136,11 +149,15 @@ internal sealed class CloudShaderSource
             "sea_cloud_near_earlier_projection" => shadows.Near.EarlierProjection,
             "sea_cloud_near_later_projection" => shadows.Near.LaterProjection,
             "sea_cloud_center_xz" => shadows.CenterXZ,
+            "sea_cloud_far_centers" => new Vector4(shadows.Far.EarlierCenter.X, shadows.Far.EarlierCenter.Y,
+                shadows.Far.LaterCenter.X, shadows.Far.LaterCenter.Y),
+            "sea_cloud_has_far_centers" => shadows.Active || shadows.RainMapActive,
             "sea_cloud_domain_m" => shadows.Far.DomainMeters,
             "sea_cloud_near_domain_m" => shadows.Near.DomainMeters,
             "sea_cloud_blend" => shadows.Far.Blend,
             "sea_cloud_near_blend" => shadows.Near.Blend,
             "sea_cloud_active" or "sea_cloud_near_active" => shadows.Active ? 1f : 0f,
+            "sea_rain_map_active" => shadows.RainMapActive ? 1f : 0f,
             "island_solar_gain" => 1f,
             _ => sky.GetShaderParameter(parameter.Key)
         };

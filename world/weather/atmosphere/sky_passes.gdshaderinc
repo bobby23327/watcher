@@ -1,5 +1,6 @@
 #include "res://world/weather/maritime_sky.gdshaderinc"
 #include "res://world/weather/solar_cloud_projection.gdshaderinc"
+#include "res://world/weather/sea_rain_impact.gdshaderinc"
 
 uniform bool compositor_clouds = false;
 
@@ -7,7 +8,7 @@ uniform bool compositor_clouds = false;
 uniform bool atmosphere_aerial_compositor = false;
 #endif
 
-vec3 maritime_far_sea_sun_glint(vec3 ray, vec3 hit_km, float distance_km) {
+vec3 maritime_far_sea_sun_glint(vec3 ray, float distance_km, float visibility, float rain_mask) {
 	const vec2 sun_fade_in = vec2(0.0, 0.045);
 	const vec2 sun_fade_out = vec2(0.20, 0.52);
 	const vec2 glint_fade_in_km = vec2(0.7, 1.6);
@@ -16,13 +17,12 @@ vec3 maritime_far_sea_sun_glint(vec3 ray, vec3 hit_km, float distance_km) {
 		return vec3(0.0);
 	}
 	float alignment = dot(vec3(ray.x, -ray.y, ray.z), solar_direction);
-	float lobe = smoothstep(mix(0.972, 0.933, squall), 0.9995, alignment);
+	float lobe = smoothstep(mix(0.972, 0.933, max(squall, rain_mask * 0.75)), 0.9995, alignment);
 	if (lobe <= 0.0) { return vec3(0.0); }
 	float daylight = smoothstep(sun_fade_in.x, sun_fade_in.y, solar_altitude)
 			* (1.0 - smoothstep(sun_fade_out.x, sun_fade_out.y, solar_altitude));
-	float visibility = solar_cloud_direct_transmission(hit_km / KM_PER_METRE, solar_direction);
 	float distance_weight = smoothstep(glint_fade_in_km.x, glint_fade_in_km.y, distance_km);
-	float intensity = mix(0.40, 0.14, squall) * (1.0 - anomaly) * distance_weight;
+	float intensity = mix(0.40, 0.14, max(squall, rain_mask * 0.65)) * (1.0 - anomaly) * distance_weight;
 	return solar_tint() * (intensity * lobe * daylight * visibility);
 }
 
@@ -31,7 +31,17 @@ vec3 maritime_view_background(vec3 eye_km, vec3 ray) {
 	vec3 radiance;
 	if (maritime_sea_hit(eye_km, ray, sea_km)) {
 		vec3 point = eye_km + ray * sea_km;
-		vec3 sea = maritime_far_sea_radiance(ray, point.xz, squall, anomaly) + maritime_far_sea_sun_glint(ray, point, sea_km);
+		vec3 cloud_rain = solar_cloud_and_rain(point / KM_PER_METRE, solar_direction);
+		float wall_sky = wall_sky_transmission(point.xz);
+		vec3 aurora_sea = aurora_far_sea_reflection(ray, squall, anomaly) * wall_sky;
+		vec3 sea = maritime_far_sea_radiance(ray, point.xz, squall, anomaly)
+				+ maritime_far_sea_sun_glint(ray, sea_km, cloud_rain.x, cloud_rain.z) + aurora_sea;
+		if (cloud_rain.z > 0.001) {
+			vec3 mist_color = sea_rain_foot_mist_color(horizon_light(ray, squall, anomaly),
+					solar_tint() * sky_daylight(), cloud_rain.x, aurora_ambient, wall_sky);
+			vec3 dummy_albedo = vec3(0.0);
+			apply_sea_rain_foot_mist(cloud_rain.z, -ray.y, 0.0, mist_color, dummy_albedo, sea);
+		}
 		vec3 water = weather_air_path(sea, ray, sea_km);
 		radiance = maritime_fog_layer(vec4(water, 1.0), eye_km, ray, sea_km).rgb;
 	} else {
@@ -68,7 +78,9 @@ void sky() {
 		COLOR = clouds.rgb;
 		ALPHA = clouds.a;
 	} else {
-		vec3 background = AT_CUBEMAP_PASS ? clear_sky(eye_km, EYEDIR, 1.0) : maritime_view_background(eye_km, EYEDIR);
+		vec3 background = AT_CUBEMAP_PASS
+				? clear_sky(eye_km, EYEDIR, 1.0) + aurora_backdrop(eye_km, EYEDIR)
+				: maritime_view_background(eye_km, EYEDIR) + aurora_backdrop(eye_km, EYEDIR);
 		COLOR = HALF_RES_COLOR.rgb + background * (1.0 - HALF_RES_COLOR.a);
 	}
 }

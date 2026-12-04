@@ -27,6 +27,7 @@ varying vec4 world_surface_and_sky;
 #define wave_sky_visibility world_surface_and_sky.w
 #include "res://world/weather/launch_water_lighting.gdshaderinc"
 #include "res://world/weather/sea_cloud_light.gdshaderinc"
+#include "res://world/weather/sea_rain_impact.gdshaderinc"
 #include "res://world/weather/wind_sea_face.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_swash.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_return.gdshaderinc"
@@ -713,7 +714,9 @@ vec3 water_column_skylight() {
 	vec3 filter = mix(NIGHT, day, sky_daylight());
 	filter = mix(filter, TWILIGHT, twilight() * open_sky);
 	const float WATER_COLUMN_SKY_RETURN = 0.64;
-	return water_sky_fill() * filter * (WATER_COLUMN_SKY_RETURN * wave_sky_visibility);
+	float wall_sky = sea_wall_skylight / cloud_wall_light_carriers.z;
+	vec3 base = water_sky_fill() * filter * WATER_COLUMN_SKY_RETURN;
+	return (base + aurora_ambient * (0.30 * wall_sky)) * wave_sky_visibility;
 }
 
 float sun_through_wave() {
@@ -1063,7 +1066,7 @@ float voyage_far_surface_weight(float view_range, float column, bool front) {
 }
 
 float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float macro_variance, float film, mat2 gradient, mat3 world_to_view, float capillary_gain,
-		vec3 transmission_tint, float column_m, WhirlpoolOptics wp, out vec3 normal, out vec3 pigment, out vec3 emission, out float roughness, out float glint_variance) {
+		vec3 transmission_tint, float column_m, float rain_mask, WhirlpoolOptics wp, out vec3 normal, out vec3 pigment, out vec3 emission, out float roughness, out float glint_variance) {
 	float resolved = voyage_wind_detail_weight(view_range);
 	vec2 parcel = water_position.xz - orbital_sweep;
 	vec4 grain = sample_voyage_wind_grain(parcel, ocean_wind, wave_clock, gradient);
@@ -1090,6 +1093,7 @@ float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float ma
 	float wp_core = wp.foam_core * (1.0 - anomaly);
 	float foam = max(max(fresh, suppressed_film), wp_foam);
 	roughness = mix(wind_face_roughness(face, macro_variance, glint_variance), THICK_FOAM_ROUGHNESS, foam);
+	roughness = sea_rain_roughness(roughness, rain_mask, foam);
 	float fresnel = sea_rough_fresnel(dot(world_normal, -ray), roughness, sea_reference_optics * (1.0 - anomaly));
 	float core_share = clamp(wp_core / max(foam, 0.001), 0.0, 1.0);
 	pigment = mix(FOAM_STRAND_ALBEDO, AERATED_CORE_ALBEDO, core_share) * foam;
@@ -1123,6 +1127,11 @@ float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float ma
 	emission = pigment * wp_foam_sky + mix(volume, reflection, fresnel) * (1.0 - foam) * far_ripple_tone;
 	if (sea_reference_optics > 0.0) emission += transmission_tint * hill_transmission_tint(ray) * sea_reference_optics * sea_subsurface_radiance(macro_normal, -ray, shaded_crest_height, crest_compression,
 			vec2(air, foam), anomaly, sun_through_wave(), squall, sea_wall_skylight / cloud_wall_light_carriers.z) * mix(1.0, 0.15, wp.bowl_occlusion * (1.0 - anomaly));
+	if (rain_mask > 0.001) {
+		vec3 mist_color = sea_rain_foot_mist_color(water_sky_fill(), sea_scatter_irradiance.rgb,
+				sea_incident_solar_transmission(sun_through_wave()), aurora_ambient, sea_wall_skylight / cloud_wall_light_carriers.z);
+		apply_sea_rain_foot_mist(rain_mask, dot(world_normal, -ray), foam, mist_color, pigment, emission);
+	}
 	blend_sea_horizon(ray, view_range, pigment, emission);
 	emission += offshore_glint(ray, world_normal, foam, roughness) * mix(1.0, 0.08, wp.bowl_occlusion * (1.0 - anomaly));
 	return max(fresh, wp_core);
@@ -1321,7 +1330,9 @@ void fragment() {
 		if (FRONT_FACING && wake_water > 0.0) wake = sample_launch_wake(world_surface.xz, view_range) * wake_water;
 		far_weight *= 1.0 - smoothstep(WAKE_DENSITY_CUTOFF, 0.20, max(wake.r, wake.g));
 	}
-	sea_sun_visibility = sea_cloud_transmission(world_surface);
+	vec2 cloud_and_rain = sea_cloud_transmission_and_rain(world_surface);
+	sea_sun_visibility = cloud_and_rain.x;
+	float sea_rain_mask = cloud_and_rain.y;
 	sea_wall_skylight = wall_sky_transmission(world_surface.xz * 0.001);
 	vec3 voyage_normal = far_weight > 0.0 ? normalize(model * sea_slope_vector(surface_gradient + offshore_face.xy)) : geometric_normal;
 	mat2 foam_grad = mat2(mix(parcel_dx, offshore_grad[0], optical_weight), mix(parcel_dy, offshore_grad[1], optical_weight));
@@ -1330,7 +1341,7 @@ void fragment() {
 	// Keeping one call site avoids compiling the same deep-water shading into both LOD branches.
 	if (!macro_surface && far_weight > 0.0) {
 		deep.foam_core = shade_voyage_depth(sightline, voyage_normal, view_range, macro_variance, offshore_film_coverage,
-				foam_grad, mat3(VIEW_MATRIX), capillary_gain, transmission_tint, column_m, wp_opt,
+				foam_grad, mat3(VIEW_MATRIX), capillary_gain, transmission_tint, column_m, sea_rain_mask, wp_opt,
 				deep.normal, deep.pigment, deep.emission, deep.roughness, deep.glint_variance);
 	}
 	float surface_coverage;
@@ -1396,6 +1407,9 @@ void fragment() {
 				ROUGHNESS, glint_variance, wind_slope);
 		sea_glint_variance = glint_variance;
 		ROUGHNESS = min(1.0, ROUGHNESS * (1.0 - 0.10 * wavelet_ink.x + 0.07 * wavelet_ink.y));
+		if (FRONT_FACING) {
+			ROUGHNESS = sea_rain_roughness(ROUGHNESS, sea_rain_mask, foam);
+		}
 		if (FRONT_FACING && wake_water > 0.0 && (launch_bow.w > 0.0 || wake.r > 0.0)) {
 			vec2 slope = launch_bow_slope(world_surface.xz, wake_footprint) * wake_water + wake.ba * 0.18;
 			world_normal = launch_wake_normal(world_normal, slope * (1.0 - 0.70 * foam));
@@ -1424,6 +1438,11 @@ void fragment() {
 			EMISSION *= near_ripple_tone;
 			EMISSION *= vec3(1.0) - vec3(0.46, 0.34, 0.25) * wavelet_ink.y;
 			EMISSION += (0.22 * EMISSION + 0.055 * water_sky_fill()) * wavelet_ink.x;
+			if (sea_rain_mask > 0.001) {
+				vec3 mist_color = sea_rain_foot_mist_color(water_sky_fill(), sea_scatter_irradiance.rgb,
+						sea_incident_solar_transmission(sun_through_wave()), aurora_ambient, sea_wall_skylight / cloud_wall_light_carriers.z);
+				apply_sea_rain_foot_mist(sea_rain_mask, dot(world_normal, -sightline), foam, mist_color, ALBEDO, EMISSION);
+			}
 			ALPHA = shore.edge.opacity;
 		} else {
 			ALBEDO = vec3(0.0);

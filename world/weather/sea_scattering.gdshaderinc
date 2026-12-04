@@ -1,6 +1,7 @@
 uniform vec3 sea_scatter_to_sun = vec3(-0.855, 0.362, -0.371);
 uniform vec4 sea_scatter_irradiance = vec4(1.27, 0.704, 0.375, 0.70);
 uniform float sea_reference_optics : hint_range(0.0, 1.0) = 1.0;
+uniform vec3 aurora_ambient = vec3(0.0);
 
 const vec3 SEA_EXTINCTION_PER_M = vec3(0.76, 0.31, 0.17);
 const vec3 SEA_CLEAR_SCATTER = vec3(0.032, 0.20, 0.26);
@@ -116,12 +117,13 @@ vec3 sea_subsurface_radiance(vec3 normal_ws, vec3 to_eye_ws, float height_in_sea
 	float thin_back = pinch * smoothstep(0.05, 0.72, towards_light);
 	crest *= mix(1.0, thin_back, storm);
 	vec3 sun = sea_scatter_irradiance.rgb * phase * (0.23 + 1.85 * wrapped_backlight);
-	float sky = sea_scatter_irradiance.a * sky_gain * mix(SEA_TROUGH_CREST_SKY_EXPOSURE.x, SEA_TROUGH_CREST_SKY_EXPOSURE.y, crest);
+	float sky_exposure = mix(SEA_TROUGH_CREST_SKY_EXPOSURE.x, SEA_TROUGH_CREST_SKY_EXPOSURE.y, crest);
+	vec3 sky = (vec3(sea_scatter_irradiance.a) + aurora_ambient * 0.42) * (sky_gain * sky_exposure);
 	float path_m = mix(SEA_TROUGH_CREST_PATH_M.x, SEA_TROUGH_CREST_PATH_M.y, crest);
 	vec3 transmittance = exp(-SEA_EXTINCTION_PER_M * path_m * mix(1.28, 1.0, exit_cosine));
 	vec3 clear_scatter = mix(SEA_CLEAR_SCATTER, SEA_STORM_CREST_SCATTER, storm * crest);
 	vec3 scatter = mix(clear_scatter, SEA_AERATED_SCATTER, clamp(aeration_foam.x, 0.0, 1.0));
-	return (sun * (crest * solar_visibility) + vec3(sky)) * scatter * transmittance * sea_surface_transmission(exit_cosine) * foam_window;
+	return (sun * (crest * solar_visibility) + sky) * scatter * transmittance * sea_surface_transmission(exit_cosine) * foam_window;
 }
 
 vec3 sea_subsurface_radiance(vec3 normal_ws, vec3 to_eye_ws, float height_in_sea_scales, float compression,

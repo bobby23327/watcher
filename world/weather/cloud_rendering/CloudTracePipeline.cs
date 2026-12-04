@@ -5,18 +5,26 @@ using System.Threading;
 internal readonly record struct CloudTracePipeline(Rid Shader, Rid Pipeline)
 {
     internal static CloudTracePipeline Create(RenderingDevice device, CloudShaderPrograms programs, bool msaa,
-        bool compact, CloudPipelinePhase phase, CancellationToken closing = default)
+        bool compact, CloudPipelinePhase phase, CancellationToken closing = default) =>
+        CreateCompute(device, programs.CreateShader(device, trace: true, msaa, compact, phase),
+            CloudShaderPrograms.Version(trace: true, msaa, compact), phase, closing);
+
+    internal static CloudTracePipeline CreateAurora(RenderingDevice device, CloudShaderPrograms programs, bool msaa,
+        CloudPipelinePhase phase, CancellationToken closing = default) =>
+        CreateCompute(device, programs.CreateAuroraShader(device, msaa, phase),
+            CloudShaderPrograms.AuroraVersion(msaa), phase, closing);
+
+    private static CloudTracePipeline CreateCompute(RenderingDevice device, Rid shader, StringName version,
+        CloudPipelinePhase phase, CancellationToken closing)
     {
         closing.ThrowIfCancellationRequested();
-        Rid shader = programs.CreateShader(device, trace: true, msaa, compact, phase);
         Rid pipeline = default;
         try
         {
             closing.ThrowIfCancellationRequested();
-            var version = CloudShaderPrograms.Version(trace: true, msaa, compact);
             ulong start = CloudPipelineTiming.Start();
             pipeline = device.ComputePipelineCreate(shader);
-            if (!pipeline.IsValid) throw new InvalidOperationException($"Cannot create cloud trace pipeline {version}.");
+            if (!pipeline.IsValid) throw new InvalidOperationException($"Cannot create cloud compute pipeline {version}.");
             CloudPipelineTiming.End(version, phase, "compute_pipeline", start);
             return new(shader, pipeline);
         }

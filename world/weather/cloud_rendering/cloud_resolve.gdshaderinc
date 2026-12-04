@@ -7,13 +7,23 @@ layout(set=0, binding=3) uniform sampler2D cloud_color;
 layout(set=0, binding=5) uniform sampler2D fog_over_black;
 layout(set=0, binding=6) uniform sampler2D fog_over_white;
 layout(set=0, binding=9) uniform sampler2D cloud_discharge;
+layout(set=0, binding=10) uniform sampler2D aurora_color;
 
-vec3 fogged_cloud(vec4 cloud, vec2 uv) {
-	vec3 scatter = textureLod(fog_over_black, uv, 0.0).rgb;
+float sky_fog_transmission(vec2 uv, out vec3 scatter) {
+	scatter = textureLod(fog_over_black, uv, 0.0).rgb;
 	vec3 white = textureLod(fog_over_white, uv, 0.0).rgb;
-	float transmitted_sky_energy = max(dot(white - scatter, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+	return max(dot(white - scatter, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+}
+
+vec3 fogged_cloud(vec4 cloud, vec2 uv, out float transmitted_sky_energy) {
+	vec3 scatter;
+	transmitted_sky_energy = sky_fog_transmission(uv, scatter);
 	// The destination already contains the fog. Restore only the fraction covered by the cloud.
 	return cloud.rgb * transmitted_sky_energy + scatter * cloud.a;
+}
+
+vec3 sample_aurora_sky(ivec2 pixel, float cloud_alpha, float transmitted_sky_energy) {
+	return texelFetch(aurora_color, pixel, 0).rgb * ((1.0 - cloud_alpha) * transmitted_sky_energy);
 }
 
 float resolve_depth(ivec2 pixel) {
@@ -186,10 +196,18 @@ void main() {
 	frag_color = filter_cloud(gl_FragCoord.xy, scene_km, front, beam_opacity);
 	if (frag_color.a == 0.0) {
 		frag_color.rgb *= view_lighting.x;
+		if (depth <= 0.0 && aurora_published()) {
+			vec3 scatter;
+			frag_color.rgb += sample_aurora_sky(ivec2(gl_FragCoord.xy), 0.0, sky_fog_transmission(uv, scatter));
+		}
 		return;
 	}
 	frag_color.rgb += filter_transient_light(gl_FragCoord.xy, scene_km);
-	frag_color.rgb = fogged_cloud(frag_color, uv);
+	float transmitted_sky_energy;
+	frag_color.rgb = fogged_cloud(frag_color, uv, transmitted_sky_energy);
+	if (depth <= 0.0 && aurora_published()) {
+		frag_color.rgb += sample_aurora_sky(ivec2(gl_FragCoord.xy), frag_color.a, transmitted_sky_energy);
+	}
 	if (beam_opacity > 0.002 && front < min(scene_km, view_lighting.z)) {
 		vec3 origin = ray_origin(uv, world_from_clip, eye_m.xyz);
 		vec3 point = origin + world_ray(uv, world_from_clip, origin) * (front / WORLD_TO_KM);

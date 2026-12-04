@@ -83,6 +83,8 @@ public partial class CloudStartupWarmup : Node
             // The player's MSAA setting can differ from the planar reflection's single-sampled depth.
             BeginVariant(programs, msaa: true, compact);
             BeginVariant(programs, msaa: false, compact);
+            BeginAuroraVariant(programs, msaa: true);
+            BeginAuroraVariant(programs, msaa: false);
             _active = this;
         }
         if (_preparation != Preparation.PatrolOpening) return;
@@ -101,6 +103,13 @@ public partial class CloudStartupWarmup : Node
         var closing = _closing.Token;
         var job = Task.Run(() => CloudTracePipeline.Create(_device, programs, msaa, compact, CloudPipelinePhase.Loading, closing), closing);
         _preparations.Add(new(CloudShaderPrograms.Version(trace: true, msaa, compact), job));
+    }
+
+    private void BeginAuroraVariant(CloudShaderPrograms programs, bool msaa)
+    {
+        var closing = _closing.Token;
+        var job = Task.Run(() => CloudTracePipeline.CreateAurora(_device, programs, msaa, CloudPipelinePhase.Loading, closing), closing);
+        _preparations.Add(new(CloudShaderPrograms.AuroraVersion(msaa), job));
     }
 
     internal static bool TryTake(StringName version, string fingerprint, out CloudTracePipeline pipeline)

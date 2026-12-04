@@ -10,6 +10,7 @@ internal sealed class CloudShaderPrograms
     internal static readonly StringName SourceFingerprint = "source_fingerprint";
     private static readonly StringName[] TraceVersions = ["trace", "trace_compact", "trace_msaa", "trace_msaa_compact"];
     private static readonly StringName[] ResolveVersions = ["resolve", "resolve_compact", "resolve_msaa", "resolve_msaa_compact"];
+    private static readonly StringName[] AuroraVersions = ["aurora", "aurora_msaa"];
     private readonly RDShaderFile _file;
     internal string Fingerprint { get; }
 
@@ -24,10 +25,15 @@ internal sealed class CloudShaderPrograms
         return new(file, fingerprint);
     }
 
-    internal Rid CreateShader(RenderingDevice device, bool trace, bool msaa, bool compact, CloudPipelinePhase phase)
+    internal Rid CreateShader(RenderingDevice device, bool trace, bool msaa, bool compact, CloudPipelinePhase phase) =>
+        CreateShader(device, Version(trace, msaa, compact), phase);
+
+    internal Rid CreateAuroraShader(RenderingDevice device, bool msaa, CloudPipelinePhase phase) =>
+        CreateShader(device, AuroraVersion(msaa), phase);
+
+    private Rid CreateShader(RenderingDevice device, StringName version, CloudPipelinePhase phase)
     {
-        var version = Version(trace, msaa, compact);
-        byte[] binary = NativeProgram(device, trace, msaa, compact, phase);
+        byte[] binary = NativeProgram(device, version, phase);
         ulong start = CloudPipelineTiming.Start();
         Rid shader = device.ShaderCreateFromBytecode(binary);
         if (!shader.IsValid) throw new InvalidOperationException($"Cannot create cloud shader {version}.");
@@ -35,9 +41,8 @@ internal sealed class CloudShaderPrograms
         return shader;
     }
 
-    private byte[] NativeProgram(RenderingDevice device, bool trace, bool msaa, bool compact, CloudPipelinePhase phase)
+    private byte[] NativeProgram(RenderingDevice device, StringName version, CloudPipelinePhase phase)
     {
-        var version = Version(trace, msaa, compact);
         ulong start = CloudPipelineTiming.Start();
         if (RenderingServer.GetCurrentRenderingDriverName() == "d3d12")
         {
@@ -50,7 +55,7 @@ internal sealed class CloudShaderPrograms
                 return cached;
             }
         }
-        using var spirv = Read(trace, msaa, compact);
+        using var spirv = Read(version);
         var binary = device.ShaderCompileBinaryFromSpirV(spirv);
         if (binary.Length == 0) throw new InvalidOperationException($"Cannot translate cloud shader {version}.");
         CloudPipelineTiming.End(version, phase, "spirv_to_native", start);
@@ -66,10 +71,16 @@ internal sealed class CloudShaderPrograms
         return $"user://cloud_shader_cache/{hash}";
     }
 
-    internal RDShaderSpirV Read(bool trace, bool msaa, bool compact) =>
-        _file.GetSpirV(Version(trace, msaa, compact))
-            ?? throw new InvalidDataException($"Missing cloud shader variant {Version(trace, msaa, compact)} in {Path}.");
+    internal RDShaderSpirV Read(bool trace, bool msaa, bool compact) => Read(Version(trace, msaa, compact));
+
+    internal RDShaderSpirV ReadAurora(bool msaa) => Read(AuroraVersion(msaa));
+
+    private RDShaderSpirV Read(StringName version) =>
+        _file.GetSpirV(version)
+            ?? throw new InvalidDataException($"Missing cloud shader variant {version} in {Path}.");
 
     internal static StringName Version(bool trace, bool msaa, bool compact) =>
         (trace ? TraceVersions : ResolveVersions)[(msaa ? 2 : 0) + (compact ? 1 : 0)];
+
+    internal static StringName AuroraVersion(bool msaa) => AuroraVersions[msaa ? 1 : 0];
 }

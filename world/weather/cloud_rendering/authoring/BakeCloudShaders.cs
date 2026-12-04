@@ -26,10 +26,19 @@ public partial class BakeCloudShaders : ResourceBake
         var file = new RDShaderFile();
         for (int variant = 0; variant < 4; variant++)
             CompileVariant(device, file, source, (variant & 2) != 0, (variant & 1) != 0);
+        CompileAuroraVariant(device, file, source, msaa: false);
+        CompileAuroraVariant(device, file, source, msaa: true);
         file.SetMeta(CloudShaderPrograms.SourceFingerprint, source.Fingerprint);
         var error = ResourceSaver.Save(file, CloudShaderPrograms.Path, ResourceSaver.SaverFlags.Compress);
         if (error != Error.Ok) throw new IOException($"Cannot save cloud programs ({error}).");
-        GD.Print($"Baked eight cloud programs to {CloudShaderPrograms.Path}.");
+        GD.Print($"Baked ten cloud and aurora programs to {CloudShaderPrograms.Path}.");
+    }
+
+    private static void CompileAuroraVariant(RenderingDevice device, RDShaderFile file, CloudShaderSource source, bool msaa)
+    {
+        string header = msaa ? "#version 450\n#define CLOUD_MSAA\n" : "#version 450\n";
+        using var aurora = new RDShaderSource { SourceCompute = header + source.Aurora };
+        Compile(device, file, aurora, CloudShaderPrograms.AuroraVersion(msaa), TraceStages);
     }
 
     private static void CompileVariant(RenderingDevice device, RDShaderFile file, CloudShaderSource source, bool msaa, bool compact)
@@ -62,7 +71,13 @@ public partial class BakeCloudShaders : ResourceBake
             CheckStages(trace, CloudShaderPrograms.Version(true, msaa, compact), TraceStages);
             CheckStages(resolve, CloudShaderPrograms.Version(false, msaa, compact), ResolveStages);
         }
-        GD.Print("Cloud shader programs match their source and include all eight variants.");
+        for (int variant = 0; variant < 2; variant++)
+        {
+            bool msaa = variant != 0;
+            using var aurora = programs.ReadAurora(msaa);
+            CheckStages(aurora, CloudShaderPrograms.AuroraVersion(msaa), TraceStages);
+        }
+        GD.Print("Cloud shader programs match their source and include all ten variants.");
     }
 
     private static void CheckStages(RDShaderSpirV bytecode, StringName version, RenderingDevice.ShaderStage[] stages)
@@ -88,13 +103,27 @@ public partial class BakeCloudShaders : ResourceBake
             WriteNativeProgram(device, programs, directory, true, msaa, compact);
             WriteNativeProgram(device, programs, directory, false, msaa, compact);
         }
-        GD.Print($"Prepared the eight D3D12 cloud programs in {directory}.");
+        WriteNativeAuroraProgram(device, programs, directory, msaa: false);
+        WriteNativeAuroraProgram(device, programs, directory, msaa: true);
+        GD.Print($"Prepared the ten D3D12 cloud and aurora programs in {directory}.");
     }
 
     private static void WriteNativeProgram(RenderingDevice device, CloudShaderPrograms programs, string directory, bool trace, bool msaa, bool compact)
     {
         var version = CloudShaderPrograms.Version(trace, msaa, compact);
         using var spirv = programs.Read(trace, msaa, compact);
+        WriteNativeSpirV(device, directory, version, spirv);
+    }
+
+    private static void WriteNativeAuroraProgram(RenderingDevice device, CloudShaderPrograms programs, string directory, bool msaa)
+    {
+        var version = CloudShaderPrograms.AuroraVersion(msaa);
+        using var spirv = programs.ReadAurora(msaa);
+        WriteNativeSpirV(device, directory, version, spirv);
+    }
+
+    private static void WriteNativeSpirV(RenderingDevice device, string directory, StringName version, RDShaderSpirV spirv)
+    {
         byte[] binary = device.ShaderCompileBinaryFromSpirV(spirv, version.ToString());
         if (binary.Length == 0) throw new InvalidDataException($"Cannot prepare D3D12 cloud program {version}.");
         string path = Path.Combine(directory, $"{version}.bin");

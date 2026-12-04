@@ -45,7 +45,15 @@ bool wall_beacon_published() {
 }
 
 bool transient_light_published() {
-	return history_control.w > 0.0;
+	return (int(history_control.w) & 3) != 0;
+}
+
+bool aurora_published() {
+	return (int(history_control.w) & 4) != 0;
+}
+
+bool aurora_reset_published() {
+	return (int(history_control.w) & 8) != 0;
 }
 
 ivec2 scene_size() {

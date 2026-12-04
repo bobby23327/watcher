@@ -352,7 +352,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         var position = eye.GetCameraTransform().Origin;
         UpdateCloudWallMistView(position);
         if (!DeferStartupSkyCapture)
-            _skyReflection.Update(position, daylight.SunDirection, Preset, (float)_cloudClock, frameSeconds);
+            _skyReflection.Update(position, daylight.SunDirection, Preset, (float)_cloudClock, frameSeconds,
+                Aurora.IsVisible ? Aurora.ClockSeconds : 0f);
         Rain.Follow(eye.GlobalPosition, delta);
     }
 
@@ -391,6 +392,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         _influences.Advance(seconds);
         AdvanceCloudWall(seconds);
         AdvanceCloudWind(seconds);
+        AdvanceAurora(seconds);
         UpdateLightning(delta, _environmentRate > 0 ? delta / _environmentRate : 0);
     }
 
@@ -458,12 +460,17 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         var moon = daylight.Moon;
         var water = (ShaderMaterial)_sea.MaterialOverride;
         var island = new Vector2(GlobalPosition.X, GlobalPosition.Z);
-        _cloudShadows.Update(water, sun, _weatherBlend, (float)_cloudClock, delta, realDelta, island,
-            HasSupercell(), moon.Direction);
+        var observer = RainObserverPosition;
+        var farObserver = new Vector2(observer.X, observer.Z);
+        float bgRain = Mathf.Clamp(RegionalAir.RainRate / 40f, 0f, 1f);
+        bool hasRainSources = bgRain > 0.001f || HasConvectiveCells || CloudWallActive || _weatherBlend.X > 0.15f;
+        _cloudShadows.Update(water, sun, _weatherBlend, (float)_cloudClock, delta, realDelta, island, farObserver,
+            HasSupercell(), moon.Direction, bgRain, hasRainSources);
         float overcast = _coverage.OvercastAt(island, _publishedCloudWind.DriftKm, _publishedCloudWind.CellAxis);
         float pathGain = SolarCarrier == SeaCloudShadows.SolarCarrierMode.Unoccluded && sun.Y > 0f
             ? 1f - Mathf.Clamp(overcast, 0f, 1f) : _cloudShadows.IslandGain;
         ApplyCloudWallLighting(sun, moon.Direction);
+        PublishAurora(sun, water);
         Rain.SetSolarRainLighting(_cloudShadows, sun, UsesRainSolar && _cloudShadows.CanCapture);
         _air.Illuminate(sun, moon, _weatherBlend, overcast, pathGain, _cloudShadows.SolarCarrierGain, rainRate);
         if (_sea.VoyageOpenWaterEnabled)

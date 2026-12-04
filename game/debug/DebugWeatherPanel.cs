@@ -24,8 +24,9 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
     private Button _resume;
     private Button _wallToggle;
     private MenuButton _storms;
-    private Label _wallReading;
-    private SpinBox _wallDistance;
+    private Label _wallReading, _auroraReading;
+    private SpinBox _wallDistance, _auroraIntensity, _auroraSubstorm;
+    private Button _auroraAuto, _auroraSurge;
     private int _stormSequence;
     private WindDirectionDial _dial;
     private SpinBox _bearing, _wind, _rain;
@@ -46,7 +47,8 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
             new("WeatherPresets", "天气快照", "预设 重演 preset"),
             new("WeatherPrograms", "编排过程", "调度 天气重演 program"),
             new("CloudWallToggle", "终局云墙", "启动 持续 阴影 飑线 cloud wall"),
-            new("StormCells", "外海雷暴", "生成 小雷暴 超级单体 并存 storm cell")
+            new("StormCells", "外海雷暴", "生成 小雷暴 超级单体 并存 storm cell"),
+            new("AuroraSurge", "极光与磁暴", "极光 磁暴 夜空 海面染色 aurora substorm")
         };
         foreach (var preview in weather.Previews)
             entries.Add(new("WeatherPresets", preview.DisplayName, $"天气快照 重演 {preview.Preset}"));
@@ -109,6 +111,53 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
         menu.AddItem("超级单体", (int)WeatherCellKind.Supercell);
         menu.IdPressed += SpawnStorm;
         _storms.TooltipText = "在当前视线前方左右交替布置，云团随后按当地风场移动";
+        BuildAuroraControls(DebugFoldout.AddTo(section, "极光与地磁").Content);
+    }
+
+    private void BuildAuroraControls(VBoxContainer section)
+    {
+        var header = AddRow(section);
+        _auroraReading = AddReading(header, "AuroraStatus", wrap: true);
+        _auroraReading.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _auroraSurge = AddButton(header, "AuroraSurge", "磁暴爆发", () =>
+            ApplyAuroraManual(1.05f, 0.90f, "极光已切至磁暴爆发"));
+        _auroraAuto = AddButton(header, "AuroraAuto", "自动", () =>
+        {
+            actions.Apply("极光已恢复自动周期", weather.ClearAuroraOverride);
+            RefreshEvents();
+        });
+        _auroraIntensity = AddAuroraSlider(section, "极光强度", "AuroraIntensity", "AuroraIntensitySlider",
+            AuroraState.MaxIntensity, value => weather.SetAuroraOverride((float)value, CurrentAuroraSubstorm()),
+            value => $"极光强度 {value:0.00}");
+        _auroraSubstorm = AddAuroraSlider(section, "磁暴强度", "AuroraSubstorm", "AuroraSubstormSlider",
+            1.0, value => weather.SetAuroraOverride(CurrentAuroraIntensity(), (float)value),
+            value => $"磁暴强度 {value:0.00}");
+    }
+
+    private SpinBox AddAuroraSlider(VBoxContainer section, string title, string name, string slider, double maximum,
+        Action<double> apply, Func<double, string> describe)
+    {
+        var row = AddRow(section);
+        var label = AddReading(row, "", title, "Label");
+        label.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var cell = AddColumn(row);
+        cell.CustomMinimumSize = new(TargetWidth, 0);
+        var number = Number(name, "", maximum, 0.05);
+        cell.AddChild(number);
+        BindQuantity(number, AddSlider(cell, slider), actions, apply, describe);
+        return number;
+    }
+
+    private float CurrentAuroraIntensity() =>
+        weather.AuroraMode == AuroraMode.Manual ? weather.AuroraManualIntensity : weather.Aurora.BaseIntensity;
+
+    private float CurrentAuroraSubstorm() =>
+        weather.AuroraMode == AuroraMode.Manual ? weather.AuroraManualSubstorm : weather.Aurora.Substorm;
+
+    private void ApplyAuroraManual(float intensity, float substorm, string message)
+    {
+        actions.Apply(message, () => weather.SetAuroraOverride(intensity, substorm));
+        RefreshEvents();
     }
 
     private void ToggleCloudWall()
@@ -150,6 +199,20 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
             ? $"{formation}来向 {weather.CloudWallFromDegrees:0}° · 距锋面 {distance / MetersPerKilometer:0.0} km"
             : $"{formation}锋面已过 · 持续覆盖");
         _storms.Disabled = eye == null || weather.EventStormCount >= Weather.MaxEventStorms;
+        RefreshAurora();
+    }
+
+    private void RefreshAurora()
+    {
+        var aurora = weather.Aurora;
+        string modeText = aurora.Mode == AuroraMode.Manual ? "手动" : "自动";
+        string stateText = aurora.IsVisible
+            ? $"{modeText} · 有效 {aurora.EffectiveIntensity:0.00} · 磁暴 {aurora.Substorm:0.00}"
+            : $"{modeText} · 待夜幕（基准 {aurora.BaseIntensity:0.00}）";
+        SetLabel(_auroraReading, stateText);
+        _auroraAuto.Disabled = aurora.Mode == AuroraMode.Automatic;
+        SetNumber(_auroraIntensity, CurrentAuroraIntensity());
+        SetNumber(_auroraSubstorm, CurrentAuroraSubstorm());
     }
 
     private void BuildAirReadings(VBoxContainer section)

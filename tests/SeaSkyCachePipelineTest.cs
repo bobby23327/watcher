@@ -208,8 +208,8 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
         var source = new CloudShaderSource();
         using var before = SolidTexture(Colors.Black);
         using var after = SolidTexture(Colors.White);
-        var cascade = new SeaCloudShadows.CascadeSnapshot(before, after, SeaCloudShadows.NearDomainMeters, 0f, default, default);
-        var shadow = new SeaCloudShadows.Snapshot(cascade, cascade, Vector2.Zero, true);
+        var cascade = new SeaCloudShadows.CascadeSnapshot(before, after, SeaCloudShadows.NearDomainMeters, 0f, default, default, Vector2.Zero, Vector2.Zero);
+        var shadow = new SeaCloudShadows.Snapshot(cascade, cascade, Vector2.Zero, true, false);
         var slot = new Rid[source.TextureCount];
         source.Capture(_sky, shadow, new float[source.ValueCount], slot);
         int earlier = TextureSlot(source, "sea_cloud_near_earlier");

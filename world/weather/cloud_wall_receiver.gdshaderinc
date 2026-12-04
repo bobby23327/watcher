@@ -10,6 +10,16 @@ float surface_directional_transmission(vec3 surface_m, vec3 to_sun) {
 	return solar_cloud_transmission(surface_m, to_sun) / (wall_active ? cloud_wall_light_carriers.x : 1.0);
 }
 
+vec2 surface_directional_transmission_and_rain(vec3 surface_m, vec3 to_sun) {
+	bool wall_active = cloud_wall_front.w > 0.0;
+	vec3 sample_rb = solar_cloud_and_rain(surface_m, to_sun);
+	if (wall_active && to_sun.y <= 0.0) {
+		return vec2(wall_beam_transmission(surface_m, cloud_wall_moon_direction) / cloud_wall_light_carriers.y, sample_rb.z);
+	}
+	float transmission = sample_rb.x / (solar_cloud_reference_gain(to_sun) * (wall_active ? cloud_wall_light_carriers.x : 1.0));
+	return vec2(transmission, sample_rb.z);
+}
+
 float wall_horizon_transmission(vec3 surface_m, vec3 direction, float local_skylight) {
 	if (cloud_wall_front.w <= 0.0) { return local_skylight; }
 	// A sunlit wave still reflects the dark rain curtain when viewed at grazing incidence.

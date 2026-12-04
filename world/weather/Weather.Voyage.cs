@@ -23,6 +23,7 @@ public partial class Weather
         var shift = _voyageOrigin - originOffset;
         if (shift == Vector2.Zero) return;
         _voyageOrigin = originOffset;
+        _cloudShadows?.Rebase(shift);
         _coverage.SetVoyageOrigin(_air.Clouds, originOffset);
         PublishCloudWallOrigin();
         RebaseWeatherCells(shift * WeatherKilometresPerMetre);

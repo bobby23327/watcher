@@ -101,8 +101,8 @@ public partial class SeaCloudShadowTest : AsyncSceneTest
         var center = new Vector2(23f, -67f);
         _cache.Update(_water, Noon, Vector2.Zero, 100, 0, 0, center);
         var initial = _cache.Capture();
-        if (!initial.Active || initial.CenterXZ != center || initial.Near.DomainMeters != 1024f
-            || initial.Far.DomainMeters != 8192f || initial.Near.Later == initial.Far.Later)
+        if (!initial.Active || initial.CenterXZ != center || initial.Near.DomainMeters != SeaCloudShadows.NearDomainMeters
+            || initial.Far.DomainMeters != SeaCloudShadows.DomainMeters || initial.Near.Later == initial.Far.Later)
             throw new InvalidOperationException("Near and offshore shadows require separate projections centered on the station.");
         _cache.Update(_water, Noon, Vector2.Zero, 101, 1, 0.02f, center);
         var throttled = _cache.Capture();

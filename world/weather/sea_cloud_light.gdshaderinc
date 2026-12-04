@@ -38,6 +38,10 @@ float sea_cloud_transmission(vec3 surface) {
 	return surface_directional_transmission(surface, sea_scatter_to_sun);
 }
 
+vec2 sea_cloud_transmission_and_rain(vec3 surface) {
+	return surface_directional_transmission_and_rain(surface, sea_scatter_to_sun);
+}
+
 float sea_incident_solar_transmission(float solar_multiplier) {
 	// Cloud compensation can exceed one when the island is darker than the water.
 	return clamp(solar_multiplier * solar_cloud_reference_gain(sea_scatter_to_sun) * cloud_wall_light_carriers.x, 0.0, 1.0);

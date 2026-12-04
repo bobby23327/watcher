@@ -1,4 +1,5 @@
 #include "res://world/weather/horizon_light.gdshaderinc"
+#include "res://world/weather/aurora_curtain.gdshaderinc"
 
 uniform float lightning = 0.0;
 uniform vec3 lightning_cloud_km = vec3(0.0);
@@ -151,8 +152,10 @@ CloudLighting evaluate_cloud_lighting(vec3 ray) {
 	// The broad sky opposite the solar rim supplies the scattered fill between illuminated folds.
 	vec3 ambient = painted_horizon(vec3(-solar_direction.x, 0.0, -solar_direction.z), squall, anomaly)
 			* mix(0.43, 0.79, storm_day);
-	float open_day = (1.0 - squall) * (1.0 - anomaly) * smoothstep(-0.04, 0.28, solar_direction.y);
+	float day_mask = smoothstep(-0.04, 0.28, solar_direction.y);
+	float open_day = (1.0 - squall) * (1.0 - anomaly) * day_mask;
 	ambient *= mix(vec3(1.0), vec3(0.60, 0.92, 1.25), open_day);
+	ambient += aurora_ambient * (0.20 * (1.0 - day_mask));
 	vec3 direct = cloud_beam() * mix(vec3(1.0), vec3(1.10, 0.84, 0.49), open_day);
 	// Air in front of a high cloud sees less of the sunlit horizon than air below the deck.
 	float clear_light = (1.0 - squall) * (1.0 - anomaly) * max(sky_daylight(), twilight());
@@ -555,6 +558,23 @@ vec3 clear_sky(vec3 eye_km, vec3 ray, float disks) {
 		backdrop = mix(horizon_light(ray, squall, anomaly), backdrop, mist);
 	}
 	return wall_twilight_radiance(wall_background_air(eye_km, ray, backdrop), eye_km, ray);
+}
+
+vec3 aurora_backdrop(vec3 eye_km, vec3 ray) {
+	if (aurora_params.x <= 0.001) { return vec3(0.0); }
+	vec3 radiance = eval_aurora_low(ray);
+	if (radiance == vec3(0.0)) { return vec3(0.0); }
+	if (!physical_atmosphere()) {
+		radiance *= marine_haze_visibility(eye_km, ray, CLOUD_RANGE_KM);
+	}
+	if (cloud_wall_front.w > 0.0) {
+		vec2 open_xz = eye_km.xz + ray.xz * WALL_SKY_OPENING_REACH_KM;
+		float local_sky = max(cloud_wall_daylight(eye_km.xz), cloud_wall_daylight(open_xz));
+		float optical = maritime_wall_optical_depth(eye_km, ray, vec2(0.0, STORM_RAIN_RANGE_KM),
+				maritime_sea_level_km, cloud_wall_front);
+		radiance *= local_sky * exp(-optical);
+	}
+	return radiance;
 }
 
 vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km, bool sky_visible) {

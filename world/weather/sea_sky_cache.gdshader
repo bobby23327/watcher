@@ -12,5 +12,6 @@ void fragment() {
 	vec3 ray = sea_sky_direction(FRAGCOORD.xy / cache_side);
 	vec4 clouds = sky_cloud_layers(observer_km, ray, FRAGCOORD.xy);
 	// The water's direct-light BRDF already evaluates the sun and moon highlights.
-	COLOR = vec4(clouds.rgb + (1.0 - clouds.a) * clear_sky(observer_km, ray, 0.0), 1.0);
+	vec3 backdrop = clear_sky(observer_km, ray, 0.0) + aurora_backdrop(observer_km, ray);
+	COLOR = vec4(clouds.rgb + (1.0 - clouds.a) * backdrop, 1.0);
 }
