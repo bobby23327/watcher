@@ -14,6 +14,7 @@ public partial class ModelPaint : Node
     private readonly List<ModelPaintGeometry.Use> _scratch = new();
     private int _cursor;
     private bool _enabled, _observing;
+    internal int PendingRetirements => _materials.PendingRetirements;
 
     public override void _Ready()
     {
@@ -40,6 +41,7 @@ public partial class ModelPaint : Node
             if (enabled) _dirty.Add(shape.Geometry);
             else shape.Clear(_materials);
         }
+        if (!enabled) _materials.RestoreRetirements();
     }
 
     private void OnAdded(Node node)
@@ -72,7 +74,7 @@ public partial class ModelPaint : Node
         int index = _locations[geometry];
         _locations.Remove(geometry);
         _dirty.Remove(geometry);
-        _geometry[index].Clear(_materials);
+        _geometry[index].Clear(_materials, ModelPaintMaterials.ReleaseMode.Retire);
         int last = _geometry.Count - 1;
         if (index != last)
         {
@@ -86,6 +88,13 @@ public partial class ModelPaint : Node
     {
         foreach (var geometry in _departed) ReleaseGeometry(geometry);
         _departed.Clear();
+        UpdateActiveGeometry();
+        // Each native restore can regenerate a shader. A detached island can release many unique materials together.
+        _materials.RetireOne();
+    }
+
+    private void UpdateActiveGeometry()
+    {
         if (!_enabled || _geometry.Count == 0) return;
         var current = GetTree().CurrentScene;
         foreach (var node in _dirty) Inspect(_geometry[_locations[node]], current);

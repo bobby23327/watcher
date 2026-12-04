@@ -57,6 +57,8 @@ Forward+ 的每帧 GPU 时间戳查询上限为 2048。渲染设备启动时读�
 
 玩家落位后，主视口保持暂停，辅助泡沫、实时天空和干燥镜头的水线预绘依次获得绘制帧。浸水时继续按需绘制水线。首张玩家视角仍由加载层遮住，完成绘制后才放开输入。试验原型和其他入口仍可按需创建未预热的管线。[开场落位](../../game/Main.Opening.cs) · [正式入口回归](../../tests/StationDetailStreamingTest.cs)
 
+Debug 测开场时分别记录应用目录和工作区 `.godot/shader_cache` 是否为空。复用缓存时保留上一轮应用目录，记录 ShaderRD 缺项与首绘的起止时间。着色器字节码命中后，D3D12 仍会创建本进程的绘制管线。[开场读取](../../game/startup.gd)
+
 港湾泡沫的 `OffshoreFoam/ContactCapture/UpperContact` 和 `LowerContact` 用 2D 视口生成实体的上下高度。首次接触采集浮标和齿轮箱时不需要 3D 深度预绘。用视口 RID 对齐原生 `vp_begin`、`vp_end` 和内部绘制标记可定位辅助视口的首用等待。[高度图](../../world/weather/WaterContactAtlas.cs) · [视口计时](../../tests/ViewportGpuTimestamps.cs)
 
 海上存档在舵位、未系缆且玩家和艇均处于海岸碰撞预警范围之外时，首帧前恢复航位、艇况和环境时钟。从海上开场可延后本港护舷的区块装配。离主岛较远时，主岛岩体和本地地平线在开船后分批显示，岸景细节到近岸时生成和接入。远岛代理在首帧后分区读取，近岸碰撞可优先触发流送。陆地存档、系泊存档及需要海岸碰撞的存档按落位条件等待。[海上开场](../../game/voyage/OffshoreVoyageOpening.cs) · [航程落位](../../game/voyage/VoyageRuntime.Persistence.cs)
@@ -68,6 +70,8 @@ Forward+ 的每帧 GPU 时间戳查询上限为 2048。渲染设备启动时读�
 ### 区块逐帧装配
 
 同一 `SceneTree` 的站点建筑、站点细节、航行岛岸和海上巨构共享逐帧装配额度。后台读取可在等待额度时继续。已有等待项在后续进程帧依次获得额度，停止请求的项会退出等待。开场和回泊的同步装配仍用于确保落点齐备；海上开场后按距离逐段显现的本岛海岸也使用运行时额度。[共享额度](../../world/RegionalStreamFrameBudget.cs) · [海上开场](../../game/voyage/OffshoreVoyageOpening.cs)
+
+岛岸离树后，`ModelPaint` 当帧注销网格，每帧最多还原一个已无使用者的材质。材质重新被引用时取消还原。显式关闭模型厚涂时立即还原全部材质。退场采样用 `paint_retire_pending` 核对积压和清空时机。[材质生命周期](../../world/materials/model_paint/ModelPaintMaterials.cs) · [航行逐帧采样](../../tests/VoyageReplayAudit.cs)
 
 Forward+ 用隔离视口预绘普通巡视区块、站点细节和航行近景的实际网格与材质。预绘分批使用当前主视口的抗锯齿和所需附件，每批等到绘制提交后再推进。实际视角的光照和特化管线仍需通过首用回放计时。取消尚未发布的灯塔设置预览时，资源可回到预读状态，供玩家接近后继续装配。[区域图形预热](../../world/RegionalGraphicsWarmup.cs) · [设置预览](../../game/settings/LighthousePreview.cs)
 

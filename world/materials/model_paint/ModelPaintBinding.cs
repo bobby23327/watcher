@@ -11,6 +11,7 @@ internal sealed class ModelPaintBinding : IDisposable
     private string _standardCode;
     private int _users, _skinUsers;
     private bool _disposed;
+    internal bool InUse => _users > 0;
 
     internal ModelPaintBinding(Material source, ModelPaintPrograms programs, Action<ModelPaintBinding> dirty)
     {
@@ -32,6 +33,8 @@ internal sealed class ModelPaintBinding : IDisposable
 
     internal int RemoveUse(bool skinUv)
     {
+        if (_users == 0 || (skinUv && _skinUsers == 0))
+            throw new InvalidOperationException("The paint material has no matching use to release.");
         _users--;
         if (skinUv && --_skinUsers == 0 && _users > 0) MarkDirty();
         return _users;

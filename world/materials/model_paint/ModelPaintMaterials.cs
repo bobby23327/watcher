@@ -5,14 +5,19 @@ using System.Collections.Generic;
 // RenderingServer keeps all the material uniform values on the existing material RID when its shader changes.
 internal sealed class ModelPaintMaterials : IDisposable
 {
+    internal enum ReleaseMode { Restore, Retire }
+
     private readonly record struct EmptySlot(Mesh Mesh, int Surface);
     private readonly Dictionary<Material, ModelPaintBinding> _bindings = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<EmptySlot, int> _emptyUsers = new();
+    private readonly LinkedList<Material> _retirements = new();
+    private readonly Dictionary<Material, LinkedListNode<Material>> _pending = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<ModelPaintBinding> _changed = new();
     private readonly List<ModelPaintBinding> _standards = new();
     private int _standardCursor;
     private readonly ModelPaintPrograms _programs = new();
     private ShaderMaterial _default;
+    internal int PendingRetirements => _retirements.Count;
     internal ShaderMaterial Default => _default ??= new ShaderMaterial
     {
         Shader = GD.Load<Shader>("res://world/materials/model_paint/empty_surface.gdshader") ??
@@ -21,13 +26,7 @@ internal sealed class ModelPaintMaterials : IDisposable
 
     internal void Retain(ModelPaintGeometry.Use use)
     {
-        if (!_bindings.TryGetValue(use.Source, out var binding))
-        {
-            binding = new ModelPaintBinding(use.Source, _programs, changed => _changed.Add(changed));
-            _bindings.Add(use.Source, binding);
-            if (use.Source is BaseMaterial3D) _standards.Add(binding);
-        }
-        binding.AddUse(use.SkinUv);
+        FindOrReactivate(use.Source).AddUse(use.SkinUv);
         if (use.EmptyMesh == null) return;
         var slot = new EmptySlot(use.EmptyMesh, use.Slot);
         int count = _emptyUsers.GetValueOrDefault(slot);
@@ -35,15 +34,56 @@ internal sealed class ModelPaintMaterials : IDisposable
         _emptyUsers[slot] = count + 1;
     }
 
-    internal void Release(ModelPaintGeometry.Use use)
+    private ModelPaintBinding FindOrReactivate(Material source)
+    {
+        if (_bindings.TryGetValue(source, out var binding))
+        {
+            if (!_pending.Remove(source, out var retired)) return binding;
+            _retirements.Remove(retired);
+        }
+        else
+        {
+            binding = new ModelPaintBinding(source, _programs, MarkChanged);
+            _bindings.Add(source, binding);
+        }
+        if (source is BaseMaterial3D) _standards.Add(binding);
+        return binding;
+    }
+
+    private void MarkChanged(ModelPaintBinding binding)
+    {
+        if (binding.InUse) _changed.Add(binding);
+    }
+
+    internal void Release(ModelPaintGeometry.Use use, ReleaseMode mode)
     {
         if (use.EmptyMesh != null) ReleaseEmpty(new(use.EmptyMesh, use.Slot));
         var binding = _bindings[use.Source];
         if (binding.RemoveUse(use.SkinUv) != 0) return;
-        binding.Dispose();
         _changed.Remove(binding);
         if (use.Source is BaseMaterial3D) _standards.Remove(binding);
-        _bindings.Remove(use.Source);
+        if (mode == ReleaseMode.Retire) _pending.Add(use.Source, _retirements.AddLast(use.Source));
+        else Restore(use.Source);
+    }
+
+    internal void RetireOne()
+    {
+        if (_retirements.First is not { } next) return;
+        _retirements.RemoveFirst();
+        _pending.Remove(next.Value);
+        Restore(next.Value);
+    }
+
+    internal void RestoreRetirements()
+    {
+        while (_retirements.Count != 0) RetireOne();
+    }
+
+    private void Restore(Material source)
+    {
+        var binding = _bindings[source];
+        _bindings.Remove(source);
+        binding.Dispose();
     }
 
     private void ReleaseEmpty(EmptySlot slot)
@@ -72,8 +112,11 @@ internal sealed class ModelPaintMaterials : IDisposable
     {
         foreach (var binding in _bindings.Values) binding.Dispose();
         _bindings.Clear();
+        _emptyUsers.Clear();
         _standards.Clear();
         _changed.Clear();
+        _retirements.Clear();
+        _pending.Clear();
         if (GodotObject.IsInstanceValid(_default)) _default.Dispose();
         _default = null;
     }

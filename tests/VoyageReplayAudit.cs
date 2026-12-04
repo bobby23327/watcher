@@ -10,13 +10,14 @@ internal sealed partial class VoyageReplayAudit : IDisposable
     private const int ScenePriority = 100_000;
     private const double SecondsToMilliseconds = 1000d;
     private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,total_alloc_bytes,gc_pause_ms,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases,render_wall_ms,root_render_cpu_ms,pipeline_draws,pipeline_surfaces,pipeline_canvas,audio_active,audio_virtual,audio_peak,audio_dropped,audio_evicted,unix_ms,render_video_bytes,render_texture_bytes,render_buffer_bytes,gc_heap_at_last_collection_bytes"
-        + ",nodes,draw_calls,primitives,root_visible_draws,root_visible_primitives,root_shadow_draws,root_shadow_primitives";
+        + ",nodes,draw_calls,primitives,root_visible_draws,root_visible_primitives,root_shadow_draws,root_shadow_primitives,paint_retire_pending";
     private readonly List<(string Name, Span Time)> _spans = new();
     private readonly StringBuilder _rows = new();
     private readonly CanvasLayer _waterline;
     private readonly GpuParticles3D _spray;
     private readonly Ocean _ocean;
     private readonly AcousticVoices _voices;
+    private readonly ModelPaint _modelPaint;
     private long _lastFrame;
     private long _lastAllocated, _lastTotalAllocated;
     private long _drawStarted;
@@ -34,6 +35,21 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         _spray = _ocean.GetNode<GpuParticles3D>("Spindrift");
         _waterline = station.GetNode<CanvasLayer>("Submersion/WaterlineView");
         var root = game.GetTree().Root;
+        _modelPaint = root.GetNode<ModelPaint>(nameof(ModelPaint));
+        BoundPatrol(root, game, station, weather);
+        BoundAudio(station);
+        if (traceCallbacks)
+        {
+            BoundLaunchCallbacks(root);
+            BindOceanStages();
+            _renderTrace = new(game.Player.Lens, AddSpan);
+        }
+        RenderingServer.FramePreDraw += BeginDraw;
+        RenderingServer.FramePostDraw += EndDraw;
+    }
+
+    private void BoundPatrol(Window root, Main game, WatchStation station, Node weather)
+    {
         BoundScene(root, "process", false);
         BoundScene(root, "physics", true);
         BoundNode(station, "station", false);
@@ -46,15 +62,6 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         BoundNode(game.Voyage, "voyage", false);
         BoundNode(game.Voyage, "boat_physics", true);
         BoundNode(game.Player, "player_physics", true);
-        BoundAudio(station);
-        if (traceCallbacks)
-        {
-            BoundLaunchCallbacks(root);
-            BindOceanStages();
-            _renderTrace = new(game.Player.Lens, AddSpan);
-        }
-        RenderingServer.FramePreDraw += BeginDraw;
-        RenderingServer.FramePostDraw += EndDraw;
     }
 
     private void BoundAudio(WatchStation station)
@@ -190,6 +197,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         _rows.Append(CultureInfo.InvariantCulture, $",{nodes},{draws},{primitives}");
         AppendViewportGeometry(viewport, RenderingServer.ViewportRenderInfoType.Visible);
         AppendViewportGeometry(viewport, RenderingServer.ViewportRenderInfoType.Shadow);
+        _rows.Append(CultureInfo.InvariantCulture, $",{_modelPaint.PendingRetirements}");
     }
 
     private void AppendViewportGeometry(Rid viewport, RenderingServer.ViewportRenderInfoType pass)

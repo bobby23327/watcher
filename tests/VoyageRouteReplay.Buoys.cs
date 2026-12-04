@@ -16,6 +16,8 @@ public partial class VoyageRouteReplay
     private const float LegacyHandoffStartFromGate = 1_024f;
     private const float LegacyHandoffEndFromGate = 400f;
 
+    private enum GateHeading { Inbound, Outbound }
+
     private async Task RunBakedBuoyRoute()
     {
         bool legacy = HasOption("buoys-legacy");
@@ -27,6 +29,12 @@ public partial class VoyageRouteReplay
         {
             if (!legacy) throw new ArgumentException("The legacy handoff requires the legacy buoy route.");
             await RunLegacyHandoff(route);
+            return;
+        }
+        if (HasOption("legacy-departure"))
+        {
+            if (!legacy) throw new ArgumentException("The legacy departure requires the legacy buoy route.");
+            await RunLegacyDepartures(route);
             return;
         }
         if (HasOption("buoy-dock-probe"))
@@ -96,11 +104,12 @@ public partial class VoyageRouteReplay
             throw new InvalidOperationException("Legacy terrain, facilities and collision must take over from the proxy.");
     }
 
-    private void PlaceOutboardOfGate(VoyageBuoyRoute route, float distance)
+    private void PlaceOutboardOfGate(VoyageBuoyRoute route, float distance, GateHeading facing = GateHeading.Inbound)
     {
         var gate = route.Centerline[^1];
         var heading = (gate - route.Centerline[^2]).Normalized();
         var start = gate - heading * distance - Runtime.Origin;
+        if (facing == GateHeading.Outbound) heading = -heading;
         float height = _game.Station.SeaHeightAt(start);
         float yaw = Mathf.Atan2(-heading.X, -heading.Y);
         Boat.Place(new(start.X, height, start.Y), yaw, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);

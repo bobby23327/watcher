@@ -1,5 +1,5 @@
-using System;
 using Godot;
+using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
@@ -50,9 +50,9 @@ internal sealed class ModelPaintGeometry(GeometryInstance3D geometry)
         return instance != null && mesh is ArrayMesh arrays && (arrays.SurfaceGetFormat(slot) & mask) == mask;
     }
 
-    internal void Clear(ModelPaintMaterials materials)
+    internal void Clear(ModelPaintMaterials materials, ModelPaintMaterials.ReleaseMode mode = ModelPaintMaterials.ReleaseMode.Restore)
     {
-        foreach (var usage in _bound) materials.Release(usage);
+        foreach (var usage in _bound) materials.Release(usage, mode);
         _bound.Clear();
     }
 }

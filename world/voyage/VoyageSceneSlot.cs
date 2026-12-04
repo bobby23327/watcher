@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Diagnostics;
 using System.IO;
 
 internal sealed class VoyageSceneSlot
@@ -7,6 +8,8 @@ internal sealed class VoyageSceneSlot
     public enum Phase { Unloaded, Reading, Prepared, Staged, Installing, AwaitingGraphics, Warming, Installed, Failed }
     public enum Layer { Near, Proxy }
     public enum GraphicsPreparation { Immediate, Warmup }
+
+    private static readonly bool TraceRetirement = Array.IndexOf(OS.GetCmdlineUserArgs(), "trace-coast-retirement") >= 0;
 
     private readonly string _path;
     private readonly IslandVisualTier _visualTier;
@@ -170,9 +173,19 @@ internal sealed class VoyageSceneSlot
     public void Deactivate()
     {
         if (!HasScene) throw new InvalidOperationException($"The voyage scene {_path} is {State} and has no root to remove.");
+        long started = TraceRetirement ? Stopwatch.GetTimestamp() : 0;
         var parent = _scene.GetParent();
         if (parent != null) parent.RemoveChild(_scene);
+        long detached = TraceRetirement ? Stopwatch.GetTimestamp() : 0;
         DiscardScene();
+        if (TraceRetirement) LogRetirement(started, detached, Stopwatch.GetTimestamp());
+    }
+
+    private void LogRetirement(long started, long detached, long finished)
+    {
+        double detach = Stopwatch.GetElapsedTime(started, detached).TotalMilliseconds;
+        double free = Stopwatch.GetElapsedTime(detached, finished).TotalMilliseconds;
+        GD.Print(FormattableString.Invariant($"Voyage retire path={_path} frame={Engine.GetProcessFrames()} start_qpc={started} end_qpc={finished} detach_ms={detach:F3} free_ms={free:F3} unix_ms={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}"));
     }
 
     public void ReenterTree(ulong physicsFrame)
