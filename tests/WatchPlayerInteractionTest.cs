@@ -14,6 +14,8 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
     private const float SwimmingDepth = SurveyWalker.WaterlineAtChest + 0.16f;
     private const string PressureResult = "油压正常";
     private readonly bool _captureTransfer = OS.GetCmdlineUserArgs().Contains("--capture-transfer");
+    private readonly bool _captureLadderView = OS.GetCmdlineUserArgs().Contains("--capture-ladder-view");
+    private int _ladderCapture;
     private readonly HashSet<KeeperBoatAction> _captures = [];
     private SurveyBoat Boat => Game.Voyage.Boat;
     private CanvasLayer VoyagePrompts => Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts");
@@ -26,7 +28,8 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         try
         {
             Require(Station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Cannot select calm interaction conditions.");
-            if (args.Contains("--moving-helm-only")) await CheckUnderwayHelm();
+            if (args.Contains("--quay-ladder-only")) await CheckHarbourLadder();
+            else if (args.Contains("--moving-helm-only")) await CheckUnderwayHelm();
             else await CheckPatrolInteractions(args);
         }
         finally { await ClosePatrol(); }
@@ -312,14 +315,30 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         string movement = ascend ? "survey_forward" : "survey_back";
         await Tap("patrol_climb");
         Require(Player.IsClimbing, $"Could not take hold of {ladder.Name} from {Player.GlobalPosition}. {LadderDiagnostic(ladder, ascend)}");
+        if (_captureLadderView) await LookDownLadder();
         Input.ActionPress(movement);
         try
         {
-            for (int tick = 0; tick < ClimbTimeoutTicks && Player.IsClimbing; tick++) await Ticks(1);
+            for (int tick = 0; tick < ClimbTimeoutTicks && Player.IsClimbing; tick++)
+            {
+                await Ticks(1);
+                if (_captureLadderView && tick is 4 or 12 or 20 or 28)
+                    await CaptureState($"ladder-{_ladderCapture}-{(ascend ? "up" : "down")}-{tick}");
+            }
         }
         finally { Input.ActionRelease(movement); }
         await Ticks(SettleTicks);
         Require(!Player.IsClimbing, $"The player could not finish climbing {ladder.Name} at {Player.GlobalPosition}.");
+    }
+
+    private async Task LookDownLadder()
+    {
+        _ladderCapture++;
+        const string LookDown = "patrol_look_down";
+        Input.ActionPress(LookDown);
+        try { await Ticks(42); }
+        finally { Input.ActionRelease(LookDown); }
+        Require(Player.Lens.GlobalRotation.X < -1.3f, "Ladder capture did not reach the downward view.");
     }
 
     private string LadderDiagnostic(PatrolLadder ladder, bool ascend)

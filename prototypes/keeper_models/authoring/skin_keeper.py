@@ -1,7 +1,7 @@
 """Fit the Keeper gray meshes to the existing -Z gameplay skeleton and bake their skin."""
 from collections import defaultdict
 from json import loads
-from math import sqrt
+from math import cos, sin, sqrt, tau
 from pathlib import Path
 from re import search
 from struct import Struct, unpack_from
@@ -33,6 +33,11 @@ COLLAR_FACING_TOP = 1.411
 COLLAR_FACING_SPANS = 22
 CAPE_FACE_INSET = .0002
 JACKET_FACING_OVERLAP = .006
+COLLAR_LINING_HEIGHT = 1.4806
+COLLAR_LINING_CROWN = .004
+COLLAR_LINING_DEPTH = .012
+COLLAR_LINING_SEGMENTS = 48
+COLLAR_LINING_BEVEL = .72
 
 
 def finish(hex_color, roughness, metal=0):
@@ -46,6 +51,7 @@ BOOT_RUBBER = finish("303b3a", .65)
 BOOT_TREAD = finish("273a3d", .75)
 BRASS = finish("b08b4e", .35, .72)
 GLOVE_LEATHER = finish("645047", .62)
+COLLAR_LINING = finish("45524b", .78)
 
 # Section centres from the knuckle to the pad, ordered index through little finger, then thumb.
 DIGITS_MM = (
@@ -368,13 +374,64 @@ def collar_facing(rig, points, indices, groups):
     return mesh
 
 
+def horizontal_section(triangles, height):
+    for triangle in triangles:
+        intersections = [mix(a, b, (height - a[1]) / (b[1] - a[1]))
+                         for a, b in zip(triangle, (*triangle[1:], triangle[0]))
+                         if min(a[1], b[1]) <= height < max(a[1], b[1])]
+        if intersections:
+            a, b = intersections
+            yield a, b
+
+
+def collar_wall_midpoint(section, center, direction):
+    tangent = cross(direction, (0, 1, 0))
+    depths = []
+    for a, b in section:
+        side_a, side_b = dot(sub(a, center), tangent), dot(sub(b, center), tangent)
+        if min(side_a, side_b) <= 0 < max(side_a, side_b):
+            point = mix(a, b, side_a / (side_a - side_b))
+            depth = dot(sub(point, center), direction)
+            if depth > 0:
+                depths.append(depth)
+    if len(depths) != 2:
+        raise ValueError(f"Expected an inner and outer collar wall in direction {direction}, found {depths}")
+    return add(center, scale(direction, sum(depths) / 2))
+
+
+def collar_lining(rig, points, indices, collar):
+    chest = {"Chest": 1}
+    mesh = Mesh([("Chest", None, rig.pivots["Chest"])])
+    section = list(horizontal_section(component_triangles(points, indices, collar), COLLAR_LINING_HEIGHT))
+    x, _, z = rig.pivots["Head"]
+    center = (x, COLLAR_LINING_HEIGHT, z)
+    crown = add(center, (0, COLLAR_LINING_CROWN, 0))
+    rgb = COLLAR_LINING[:3]
+    rim, bevel = [], []
+    # The head is culled in first person. The lining meets the collar wall and follows the same bone.
+    for i in range(COLLAR_LINING_SEGMENTS):
+        angle = tau * i / COLLAR_LINING_SEGMENTS
+        point = collar_wall_midpoint(section, center, (cos(angle), 0, sin(angle)))
+        rim.append(mesh.vertex(point, rgb, chest))
+        bevel.append(mesh.vertex(mix(crown, point, COLLAR_LINING_BEVEL), rgb, chest))
+    top = mesh.vertex(crown, rgb, chest)
+    underside = mesh.vertex(sub(center, (0, COLLAR_LINING_DEPTH, 0)), rgb, chest)
+    for i in range(COLLAR_LINING_SEGMENTS):
+        following = (i + 1) % COLLAR_LINING_SEGMENTS
+        mesh.tri(top, bevel[i], bevel[following], (0, 1, 0))
+        mesh.quad(bevel[i], rim[i], rim[following], bevel[following], (0, 1, 0))
+        mesh.tri(underside, rim[i], rim[following], (0, -1, 0))
+    return mesh
+
+
 def uniform_fit(rig, arms):
     points, normals, indices = SourceGlb(MODELS / "batch/keeper_uniform.glb").geometry()
     points = [face_forward(point, BODY_DEPTH_OFFSET) for point in points]
     normals = [face_forward(normal) for normal in normals]
     result, skin, paint = list(points), [None] * len(points), [None] * len(points)
+    groups = sorted(local_groups(points, indices), key=len, reverse=True)
     largest_components = {}
-    for group in sorted(local_groups(points, indices), key=len, reverse=True):
+    for group in groups:
         kind, sleeve = component_fit(group, points, arms)
         largest_components.setdefault(kind, group)
         hardware = kind == "torso" and is_hardware(group, points)
@@ -384,14 +441,17 @@ def uniform_fit(rig, arms):
             result[i], normals[i], skin[i] = fit_uniform_vertex(p, normals[i], kind, arm)
             cuff = sleeve is not None and sleeve.source_local(p)[1] > CUFF_TRIM_START
             paint[i] = uniform_finish(p, kind, cuff, hardware)
+    collar = max(groups, key=lambda group: max(points[i][1] for i in group))
     facing = collar_facing(rig, result, indices, largest_components)
-    first_facing_vertex = len(result)
-    result.extend(facing.positions)
-    normals.extend(facing.normals(facing.positions))
-    indices.extend((first_facing_vertex + i,) for i in facing.indices)
-    skin.extend([{"Chest": 1}] * len(facing.positions))
-    points.extend(facing.positions)
-    paint.extend([YOKE] * len(facing.positions))
+    lining = collar_lining(rig, result, indices, collar)
+    for mesh, finish_color in ((facing, YOKE), (lining, COLLAR_LINING)):
+        first_vertex = len(result)
+        result.extend(mesh.positions)
+        normals.extend(mesh.normals(mesh.positions))
+        indices.extend((first_vertex + i,) for i in mesh.indices)
+        skin.extend([{"Chest": 1}] * len(mesh.positions))
+        points.extend(mesh.positions)
+        paint.extend([finish_color] * len(mesh.positions))
     rig.mesh("Uniform", result, normals, indices, skin, 0, points, paint)
 
 

@@ -17,6 +17,7 @@ internal sealed class PatrolView
 {
     private const float EyeLead = .098f, SprintEyeLead = .126f, SprintEyeDrop = .048f;
     private static readonly float WalkDown = Mathf.DegToRad(73f), RunDown = Mathf.DegToRad(67f);
+    private static readonly float DownwardLeadStart = Mathf.DegToRad(42f), DownwardLeadFull = Mathf.DegToRad(64f);
     private static readonly float TurnWhenLookingDown = Mathf.DegToRad(25f);
     private readonly PatrolViewProfile _profile;
     private PatrolViewOffset _previous, _current;
@@ -53,13 +54,6 @@ internal sealed class PatrolView
         _current = blended with { Roll = Mathf.MoveToward(_previous.Roll, blended.Roll, maxRollStep), Angles = angles };
     }
 
-    internal void SampleSpecialMovement(PatrolPlayer.Movement movement, float delta, bool enableMotion)
-    {
-        if (!float.IsFinite(delta) || delta <= 0f) throw new ArgumentOutOfRangeException(nameof(delta));
-        _previous = new PatrolViewOffset { Angles = _current.Angles };
-        _current = _previous with { Angles = SampleMotion(movement, 0f, 0f, delta, enableMotion) };
-    }
-
     internal void Land(float speed) => _motion.Land(speed);
 
     internal void Step(Stride stride) => _motion.Step(stride);
@@ -91,7 +85,7 @@ internal sealed class PatrolView
         float down = Mathf.Lerp(Mathf.Lerp(idleDown, WalkDown, stride.Walk), RunDown, stride.Run);
         pitch = Mathf.Max(pitch + stride.Angles.X, -down);
         // At a steep downward glance, the body catches up before the lens can swing across the collar.
-        float guard = stride.Walk * Mathf.SmoothStep(Mathf.DegToRad(42f), Mathf.DegToRad(64f), -pitch);
+        float guard = stride.Walk * DownwardGaze(pitch);
         float turn = Mathf.Lerp(Mathf.Pi, TurnWhenLookingDown, guard);
         float heading = Mathf.Atan2(body.Z.X, body.Z.Z);
         float difference = Mathf.AngleDifference(heading, yaw + stride.Angles.Y);
@@ -99,17 +93,20 @@ internal sealed class PatrolView
     }
 
     internal static Vector3 FitEye(Vector3 eye, Vector3 center, CapsuleShape3D capsule,
-        Vector3 forward, PatrolViewOffset stride, float lensRadius)
+        Vector3 forward, float pitch, PatrolViewOffset stride, float lensRadius)
     {
         eye.Y -= SprintEyeDrop * stride.Run;
         var planar = (eye - center).Slide(Vector3.Up);
-        var wanted = planar + forward * Mathf.Lerp(EyeLead * stride.Walk, SprintEyeLead, stride.Run);
+        float lead = Mathf.Lerp(EyeLead * Mathf.Max(stride.Walk, DownwardGaze(pitch)), SprintEyeLead, stride.Run);
+        var wanted = planar + forward * lead;
         // Reserve room for the near-plane corners at the capsule's rounded upper end.
         float radius = Mathf.Max(0, capsule.Radius - lensRadius);
         float dome = Mathf.Max(0, Mathf.Abs(eye.Y - center.Y) - (capsule.Height * .5f - capsule.Radius));
         float reach = Mathf.Sqrt(Mathf.Max(0, radius * radius - dome * dome));
         return eye + wanted.LimitLength(reach) - planar;
     }
+
+    private static float DownwardGaze(float pitch) => Mathf.SmoothStep(DownwardLeadStart, DownwardLeadFull, -pitch);
 
     internal PatrolViewOffset OffsetAt(float fraction)
     {

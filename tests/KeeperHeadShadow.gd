@@ -1,7 +1,10 @@
 extends SceneTree
 
 const PLAYER := preload("res://game/player.tscn")
-const HEAD_MOUNT := "Keeper/Model/Skeleton3D/HeadMount/"
+const RIG := "Keeper/Model/Skeleton3D/"
+const HEAD_MOUNT := RIG + "HeadMount/"
+const COLLAR_LINING_MINIMUM_Y := 1.478
+const COLLAR_SAMPLE_RADIUS := 0.066
 const MINIMUM_SHADOW_PIXELS := 40
 const MINIMUM_SHADOW_DELTA := 0.12
 
@@ -19,6 +22,7 @@ func verify() -> void:
 	var hat := player.get_node(HEAD_MOUNT + "SouWester/keeper_hat") as MeshInstance3D
 	var shadow := player.get_node(HEAD_MOUNT + "Head/HeadShadow") as MeshInstance3D
 	if not verify_layers(lens, head, hat, shadow): return
+	if not verify_collar(lens, player.get_node(RIG + "Uniform") as MeshInstance3D): return
 	var indices: PackedInt32Array = shadow.mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
 	var triangles := indices.size() / 3
 	print("First-person head caster: %d triangles across %d surface." % [triangles, shadow.mesh.get_surface_count()])
@@ -38,6 +42,35 @@ func verify_layers(lens: Camera3D, head: MeshInstance3D, hat: MeshInstance3D, sh
 	if shadow.mesh.get_surface_count() != 1:
 		return fail("The head and hat shadow must use one surface.")
 	return true
+
+
+func verify_collar(lens: Camera3D, uniform: MeshInstance3D) -> bool:
+	if (lens.cull_mask & uniform.layers) == 0 or uniform.mesh.get_surface_count() != 1:
+		return fail("First-person workwear must retain its single visible surface.")
+	var skeleton := uniform.get_parent() as Skeleton3D
+	var head := skeleton.find_bone("Head")
+	if head < 0: return fail("The Keeper rig is missing the head pivot.")
+	var center := skeleton.get_bone_global_rest(head).origin
+	var faces := uniform.mesh.get_faces()
+	for sample in range(17):
+		var angle := TAU * sample / 16.0
+		var radius := 0.0 if sample == 16 else COLLAR_SAMPLE_RADIUS
+		var origin := center + Vector3(cos(angle) * radius, lens.near, sin(angle) * radius)
+		if not hits_lining(origin, faces):
+			return fail("The visible uniform opens into the neck at bind-space point %s." % origin)
+	return true
+
+
+func hits_lining(origin: Vector3, faces: PackedVector3Array) -> bool:
+	for i in range(0, faces.size(), 3):
+		var a := faces[i]
+		var b := faces[i + 1]
+		var c := faces[i + 2]
+		if minf(a.y, minf(b.y, c.y)) < COLLAR_LINING_MINIMUM_Y: continue
+		if (c - a).cross(b - a).y <= 0.0: continue
+		if Geometry3D.ray_intersects_triangle(origin, Vector3.DOWN, a, b, c) != null:
+			return true
+	return false
 
 
 func verify_shadow(lens: Camera3D, shadow: MeshInstance3D, hidden_layer: int) -> void:

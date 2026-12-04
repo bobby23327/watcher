@@ -363,7 +363,7 @@ public partial class PatrolPlayer : SurveyWalker
         if (Climb(axes, delta))
         {
             CurrentMovement = IsClimbing ? Movement.Climbing : MovingState(LocomotionInput.Neutral);
-            _view.SampleSpecialMovement(CurrentMovement, delta, !Comfort.ReducedMotion && HasControlInput);
+            SampleView(Vector3.Zero, Vector2.Zero, delta);
         }
         else AdvanceMotion(MoveInput(axes, fast), delta);
         SampleEye(delta);
@@ -407,9 +407,12 @@ public partial class PatrolPlayer : SurveyWalker
         bool supported = CurrentMedium == Medium.Land && IsOnFloor();
         _ground.ObserveTravel(travel, supported, delta);
         var local = GlobalBasis.Inverse() * new Vector3(input.Horizontal.X, 0, input.Horizontal.Y);
-        _view.Sample(GlobalBasis.Inverse() * travel, new(local.X, local.Z), CurrentMovement,
-            WalkingSpeed, FastWalkingSpeed, delta, StepPhase, !Comfort.ReducedMotion && HasControlInput);
+        SampleView(GlobalBasis.Inverse() * travel, new(local.X, local.Z), delta);
     }
+
+    private void SampleView(Vector3 localTravel, Vector2 groundInput, float delta) =>
+        _view.Sample(localTravel, groundInput, CurrentMovement, WalkingSpeed, FastWalkingSpeed,
+            delta, StepPhase, !Comfort.ReducedMotion && HasControlInput);
 
     private Movement MovingState(LocomotionInput input)
     {
@@ -438,7 +441,7 @@ public partial class PatrolPlayer : SurveyWalker
 
     private void PresentNeutral()
     {
-        Lens.GlobalPosition = RenderEye(GlobalTransform, 1, default);
+        Lens.GlobalPosition = RenderEye(GlobalTransform, 1, _pitch, default);
         Lens.GlobalRotation = new Vector3(_pitch, LookYaw, 0);
         _framingFov = 0f;
         Lens.Fov = BaseVerticalFov;
@@ -477,15 +480,15 @@ public partial class PatrolPlayer : SurveyWalker
         _currentEye = new(rootHeight, offset, ceiling);
     }
 
-    private Vector3 RenderEye(Transform3D body, float fraction, PatrolViewOffset stride)
+    private Vector3 RenderEye(Transform3D body, float fraction, float pitch, PatrolViewOffset stride)
     {
         var offset = _lastEye.Offset.Lerp(_currentEye.Offset, fraction);
         offset.Y = Mathf.Min(offset.Y + stride.Bob, Mathf.Lerp(_lastEye.Ceiling, _currentEye.Ceiling, fraction));
         var eye = body.Origin + offset;
         if (Comfort.ReducedMotion) stride = default;
-        return CurrentMedium == Medium.Land && !_climb.Active
-            ? PatrolView.FitEye(eye, body * _collider.Position, _capsule, -body.Basis.Z, stride, OrbitClearance.LensRadius(Lens))
-            : eye;
+        if (CurrentMovement == Movement.Swimming) return eye;
+        return PatrolView.FitEye(eye, body * _collider.Position, _capsule, -body.Basis.Z, pitch, stride,
+            OrbitClearance.LensRadius(Lens));
     }
 
     public override void _Process(double delta)
@@ -505,9 +508,9 @@ public partial class PatrolPlayer : SurveyWalker
         var offset = _view.OffsetAt(fraction);
         if (Comfort.ReducedMotion) offset = offset with { Bob = 0f, Roll = 0f, Fov = 0f, Angles = Vector3.Zero };
         var body = GetGlobalTransformInterpolated();
-        var eye = RenderEye(body, fraction, offset);
         var aim = PatrolView.FitAim(_pitch, LookYaw, PitchLimit, body.Basis, offset);
         aim.X = Mathf.Min(aim.X, LookUpLimit);
+        var eye = RenderEye(body, fraction, aim.X, offset);
         PresentHookView(seconds, eye, ref aim);
         float viewFov = offset.Fov + AdvanceFramingFov(seconds, _pitch);
         if (_storm != null) _storm.Present(seconds, eye, aim, viewFov);
