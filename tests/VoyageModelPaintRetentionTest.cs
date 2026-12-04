@@ -9,6 +9,7 @@ public partial class VoyageModelPaintRetentionTest : AsyncSceneTest
     {
         if (DisplayServer.GetName() == "headless" || RenderingServer.GetRenderingDevice() == null)
             throw new InvalidOperationException("The voyage paint retention test requires Forward+ graphics.");
+        CheckSharedMaterialRetirement();
         var paint = Root.GetNode<ModelPaint>("ModelPaint");
         var scene = new Node3D();
         Root.AddChild(scene);
@@ -26,11 +27,76 @@ public partial class VoyageModelPaintRetentionTest : AsyncSceneTest
         if (!GodotObject.IsInstanceValid(shader))
             throw new InvalidOperationException("Releasing retention invalidated a live production binding.");
         production.Free();
-        await RenderedFrame();
+        await WaitForRetirements(paint);
         if (GodotObject.IsInstanceValid(shader))
             throw new InvalidOperationException("The reef shader outlived its final binding and retention.");
-        GD.Print("Voyage reef samples and the production mesh reused the same painted shader RID.");
+        GD.Print("Voyage paint verified shared-material retirement, pending reuse and the retained reef shader RID.");
         Quit();
+    }
+
+    private static void CheckSharedMaterialRetirement()
+    {
+        using var shared = new StandardMaterial3D();
+        using var separate = new StandardMaterial3D();
+        using var native = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+        using var materials = new ModelPaintMaterials();
+        var sharedUse = new ModelPaintGeometry.Use(shared, false);
+        var separateUse = new ModelPaintGeometry.Use(separate, false);
+        var nativeUse = new ModelPaintGeometry.Use(native, false);
+        materials.Retain(nativeUse);
+        Retire(materials, nativeUse, 0);
+        materials.Retain(sharedUse);
+        materials.Retain(sharedUse);
+        materials.Retain(separateUse);
+        var program = BoundProgram(materials, shared);
+        if (BoundProgram(materials, separate) != program)
+            throw new InvalidOperationException("The two distinct materials must share one painted program in this test.");
+        Retire(materials, sharedUse, 0);
+        Retire(materials, separateUse, 1);
+        Retire(materials, sharedUse, 2);
+        materials.RetireOne();
+        RequireRetirements(materials, 1);
+        CheckReturnedMaterial(materials, sharedUse, program);
+        Retire(materials, sharedUse, 1);
+        materials.RestoreRetirements();
+        RequireRetirements(materials, 0);
+    }
+
+    private static void CheckReturnedMaterial(ModelPaintMaterials materials, ModelPaintGeometry.Use use,
+        ModelPaintPrograms.Program expected)
+    {
+        materials.Retain(use);
+        RequireRetirements(materials, 0);
+        if (BoundProgram(materials, use.Source) != expected)
+            throw new InvalidOperationException("Reusing the source replaced its painted program.");
+    }
+
+    private static ModelPaintPrograms.Program BoundProgram(ModelPaintMaterials materials, Material source)
+    {
+        using var retained = materials.CreateProgramRetention();
+        materials.RetainBoundProgram(source, retained);
+        return retained.Programs.Single();
+    }
+
+    private static void Retire(ModelPaintMaterials materials, ModelPaintGeometry.Use use, int expected)
+    {
+        materials.Release(use, ModelPaintMaterials.ReleaseMode.Retire);
+        RequireRetirements(materials, expected);
+    }
+
+    private static void RequireRetirements(ModelPaintMaterials materials, int expected)
+    {
+        if (materials.PendingRetirements != expected)
+            throw new InvalidOperationException($"Expected {expected} material retirements, got {materials.PendingRetirements}.");
+    }
+
+    private async Task WaitForRetirements(ModelPaint paint)
+    {
+        await RenderedFrame();
+        int pending = paint.PendingRetirements;
+        for (int i = 0; i < pending && paint.PendingRetirements > 0; i++) await RenderedFrame();
+        if (paint.PendingRetirements != 0)
+            throw new InvalidOperationException("The voyage paint queue failed to drain.");
     }
 
     private async Task<Shader> DrawSamples(Node3D scene, ModelPaint paint, ModelPaintPrograms.Retention retention)

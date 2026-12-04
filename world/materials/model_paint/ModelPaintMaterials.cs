@@ -67,7 +67,8 @@ internal sealed class ModelPaintMaterials : IDisposable
         if (binding.RemoveUse(use.SkinUv) != 0) return;
         _changed.Remove(binding);
         if (use.Source is BaseMaterial3D) _standards.Remove(binding);
-        if (mode == ReleaseMode.Retire) _pending.Add(use.Source, _retirements.AddLast(use.Source));
+        if (mode == ReleaseMode.Retire && binding.Program?.Shader != null)
+            _pending.Add(use.Source, _retirements.AddLast(use.Source));
         else Restore(use.Source);
     }
 

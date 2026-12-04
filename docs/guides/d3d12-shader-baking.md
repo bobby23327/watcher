@@ -13,6 +13,7 @@ D3D12 开场加载阶段预绘接触高度、外海泡沫输运、带状泡膜�
 - 检查本次差异、未跟踪资源和调用方。新增或改变着色器、着色器包含文件、运行时创建的材质、粒子处理材质、合成通道、视口或渲染配置时，找出它们在 Release 的首次使用点。新模型沿用现有着色器时，也检查它是否第一次启用新的材质或渲染组合。
 - 程序化生成的物体也要沿正式工厂检查。以自然礁石为例，代理会在远海流送时通过 `VoyageReefKit.CreateVisual` 创建网格并绑定 `reef_stone.gdshader`。用真实代理和近景材质制作烘焙样本，核对发布包中的着色器容器，并从代理尚未生成的位置复测首用。[礁石工厂](../../world/voyage/obstacles/reefs/VoyageReefKit.cs)
 - 按玩家实际进入的位置选用例。普通港湾开场用 `release-boot-harbour-1080p`。影响塔区或外海续档时，加测 `release-boot-summit` 或 `release-boot-offshore`。航行或区域流送用实际到达该内容的路线，确认镜头、天气、画质和输入确实触发它。 [Release 用例清单](../../tests/playthrough_audit.json) · [旧岛缓存流程](performance.md#旧岛接近的发行缓存)
+- 旧双岛与 Kittiwake 近景同时驻留的覆盖由 `release-legacy-coast-overlap` 验证。补齐该路线的 `SceneForwardClusteredShaderRD` 容器后，用空应用目录复跑。用 `trace-launch-callbacks` 的帧号和 QPC 对齐第一帧 `PreOpaque`、缓存生成时间与场景退场。 [交叠回放](voyage.md#release-性能复测与回放参数)
 - 显示状态和首绘时序分别提供线索。新写出的 `*.d3d12.cache` 记录 ShaderRD 缓存缺项；时间线上的管线创建指向驱动首用。直接以 `RenderingDevice` 创建的着色器也要检查编译和管线耗时，其耗时可能出现在空的 ShaderRD 缓存目录之外。 [引擎计时接入](../../tools/native_startup/README.md) · [计算管线准备](../../game/StartupComputePreparation.cs)
 
 ## 图形导出和捕获

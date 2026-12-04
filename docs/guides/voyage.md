@@ -294,6 +294,10 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj -c Rel
 
 `release-legacy-departure` 用正式驾驶输入两次跨过旧岛退场距离。每次先确认设施、地形和碰撞已接管，再落在退场线内的航线上向外驶离，检查两个近景场景离树和远景代理恢复。`trace-coast-retirement` 记录 QPC、帧号、出树与销毁耗时。诊断时可追加 `trace-launch-callbacks` 对齐绘制前的回调。 [Release 回放矩阵](../../tests/playthrough_audit.json) · [定向回放](../../tests/VoyageRouteReplay.LegacyDeparture.cs)
 
+`release-legacy-coast-overlap` 在同一进程中先后布置旧双岛与 Kittiwake 的两个航向。每轮在交叠区确认两岛近景同时可见，再用实际驾驶输入驶离，检查身后的设施和地形离树、代理恢复。`VoyageModelPaintRetentionTest` 另测共享材质去重、待还原期间复用和队列清空。 [交叠回放](../../tests/VoyageRouteReplay.LegacyDeparture.cs) · [材质生命周期回归](../../tests/VoyageModelPaintRetentionTest.cs)
+
+航线回放用游戏的模拟摇杆输入表达比例舵量和油门。经过航点时维持最低前进杆位，进泊时按停船条件回到空档。 [回放控制](../../tests/VoyageRouteReplay.cs) · [摇杆输入](../../tests/VoyagePatrol.cs)
+
 外海开关对照使用 `--fullscreen --resolution 2560x1440 -- voyage-replay offshore-probe offshore-pair`。可附加 `offshore-case=empty/glow/flotsam/fog/ice/dual/whale` 中的一项和 `offshore-capture`。用 `WATCHER_OFFSHORE_REPLAY_OUTPUT` 指定工作区内的绝对输出目录。连续航行基线可加 `without-offshore-encounters`，关闭外海遭遇和新增船载仪表。打捞、读图、修船和状态落盘用 [OffshoreEncountersTest](../../tests/OffshoreEncountersTest.cs) 回归，脚本参数为 `offshore-fixture`。
 
 航标往返回放从 WATCH 港内航迹的第一个转向点驶向共用南侧外港口，随后沿烘焙中心线往返，在岸外低速抛锚。`buoy-dock-probe` 从外港口前的中心线起航，单独复查转向和近岸减速。加 `without-buoys` 关闭航标显示、浮态、碰撞与声源，可在同一海况和画质下比较整段。近景配对可在同一进程以关、开、开、关的顺序测每种标。传入 `buoy-capture` 在 `.godot/buoy-verification/` 保存画面。

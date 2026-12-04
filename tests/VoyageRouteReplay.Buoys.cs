@@ -18,31 +18,22 @@ public partial class VoyageRouteReplay
 
     private enum GateHeading { Inbound, Outbound }
 
-    private async Task RunBakedBuoyRoute()
+    private Task RunBakedBuoyRoute()
     {
         bool legacy = HasOption("buoys-legacy");
         if (legacy && HasOption("buoys-kittiwake")) throw new ArgumentException("Select one baked buoy route.");
+        bool handoff = HasOption("legacy-handoff");
+        bool departure = HasOption("legacy-departure");
+        bool overlap = HasOption("legacy-coast-overlap");
+        if (!legacy && (handoff || departure || overlap))
+            throw new ArgumentException("A legacy streaming probe requires the legacy buoy route.");
         var target = legacy ? "legacy_watch" : "kittiwake";
         var route = Runtime.Chart.BuoyLayout.Routes.Single(item => item.DestinationId == target);
+        if (handoff) return RunLegacyHandoff(route);
+        if (departure) return RunLegacyDepartures(route);
+        if (overlap) return RunLegacyCoastOverlap(route);
         var berth = Runtime.Chart.Berths.Single(item => item.Id == target);
-        if (HasOption("legacy-handoff"))
-        {
-            if (!legacy) throw new ArgumentException("The legacy handoff requires the legacy buoy route.");
-            await RunLegacyHandoff(route);
-            return;
-        }
-        if (HasOption("legacy-departure"))
-        {
-            if (!legacy) throw new ArgumentException("The legacy departure requires the legacy buoy route.");
-            await RunLegacyDepartures(route);
-            return;
-        }
-        if (HasOption("buoy-dock-probe"))
-        {
-            await ApproachFromOutboard(route, berth);
-            return;
-        }
-        await RunBakedSailingPassage(route, berth);
+        return HasOption("buoy-dock-probe") ? ApproachFromOutboard(route, berth) : RunBakedSailingPassage(route, berth);
     }
 
     private async Task RunBakedSailingPassage(VoyageBuoyRoute route, VoyageBerth berth)
@@ -108,8 +99,14 @@ public partial class VoyageRouteReplay
     {
         var gate = route.Centerline[^1];
         var heading = (gate - route.Centerline[^2]).Normalized();
-        var start = gate - heading * distance - Runtime.Origin;
+        var start = gate - heading * distance;
         if (facing == GateHeading.Outbound) heading = -heading;
+        PlaceReplayBoat(start, heading);
+    }
+
+    private void PlaceReplayBoat(Vector2 point, Vector2 heading)
+    {
+        var start = point - Runtime.Origin;
         float height = _game.Station.SeaHeightAt(start);
         float yaw = Mathf.Atan2(-heading.X, -heading.Y);
         Boat.Place(new(start.X, height, start.Y), yaw, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);
@@ -165,7 +162,7 @@ public partial class VoyageRouteReplay
         const float MinimumLeverRate = 0.08f, MaximumLeverRate = 0.6f;
         float distance = BoatPoint().DistanceTo(point);
         if (distance <= BuoyReplayAnchorRadius) return new(0f, VoyagePatrol.LeverRate(Boat, 0f));
-        var controls = ControlToward(point, BuoyReplayAnchorRadius);
+        var controls = ControlToward(point, BuoyReplayAnchorRadius, SailingTarget.Berth);
         float leverRate = Mathf.Clamp(distance * LeverRatePerMeter, MinimumLeverRate, MaximumLeverRate);
         return new(controls.X, Mathf.Sign(controls.Y) * Mathf.Min(Mathf.Abs(controls.Y), leverRate));
     }

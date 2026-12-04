@@ -59,6 +59,8 @@ Forward+ 的每帧 GPU 时间戳查询上限为 2048。渲染设备启动时读�
 
 Debug 测开场时分别记录应用目录和工作区 `.godot/shader_cache` 是否为空。复用缓存时保留上一轮应用目录，记录 ShaderRD 缺项与首绘的起止时间。着色器字节码命中后，D3D12 仍会创建本进程的绘制管线。[开场读取](../../game/startup.gd)
 
+新 worktree 可以用同一项目和引擎版本的 D3D12 Debug `shader_cache` 副本预填本地缓存。运行 `& .\tools\seed_debug_shader_cache.ps1 -ShaderCacheDirectory <缓存目录>` 后，用全新应用目录和 `--verbose` 复跑正式入口，检查 `Shader cache miss`。预填过程校验缓存格式和内容哈希，保留已有条目。ShaderRD 仍按内容哈希匹配当前着色器。 [Debug 缓存预填](../../tools/seed_debug_shader_cache.ps1)
+
 港湾泡沫的 `OffshoreFoam/ContactCapture/UpperContact` 和 `LowerContact` 用 2D 视口生成实体的上下高度。首次接触采集浮标和齿轮箱时不需要 3D 深度预绘。用视口 RID 对齐原生 `vp_begin`、`vp_end` 和内部绘制标记可定位辅助视口的首用等待。[高度图](../../world/weather/WaterContactAtlas.cs) · [视口计时](../../tests/ViewportGpuTimestamps.cs)
 
 海上存档在舵位、未系缆且玩家和艇均处于海岸碰撞预警范围之外时，首帧前恢复航位、艇况和环境时钟。从海上开场可延后本港护舷的区块装配。离主岛较远时，主岛岩体和本地地平线在开船后分批显示，岸景细节到近岸时生成和接入。远岛代理在首帧后分区读取，近岸碰撞可优先触发流送。陆地存档、系泊存档及需要海岸碰撞的存档按落位条件等待。[海上开场](../../game/voyage/OffshoreVoyageOpening.cs) · [航程落位](../../game/voyage/VoyageRuntime.Persistence.cs)
@@ -82,6 +84,8 @@ Forward+ 用隔离视口预绘普通巡视区块、站点细节和航行近景�
 按运行时镜头记录区块实例化、接入和首次绘制。分别比较最长整帧、超过 33.33 ms 的帧数和到达就绪的时间。台阶、桥面及船体等碰撞需要保留物理帧确认，远景代理随实体就绪切换。Godot 的单次场景实例化和驱动调用会执行到返回，批次上限依据原生帧时间调小。[原生长帧基线](../tasks/approach-hitches-2026-12-02.md) · [航行回归](voyage.md#回归)
 
 ### Release 正式开场
+
+比较 Windows D3D12 热启动时，分别记录应用 ShaderRD 缓存、进程权限和驱动缓存。启动器可隔离游戏配置目录。要确定驱动缓存的实际位置，在同一个可执行文件上采集 ETW 文件 I/O 与 CPU 栈，核对普通进程与沙箱进程访问的系统缓存。对照 Vulkan 时另记其应用 PSO 缓存以及 D3D12 专属预绘阶段。
 
 Windows Voyage 的正式发布包用 D3D12 图形导出。Shader Baker 把着色器编译到 DXIL 并写入 PCK。`--headless` 导出可用于打包检查，只有图形导出会执行 Shader Baker。驱动仍在玩家机器上创建实际绘制管线。[Godot Shader Baker](https://docs.godotengine.org/en/4.7/tutorials/performance/pipeline_compilations.html#shader-baker)
 

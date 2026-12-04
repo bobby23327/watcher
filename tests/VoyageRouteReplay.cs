@@ -8,16 +8,13 @@ using System.Threading.Tasks;
 public partial class VoyageRouteReplay : Node
 {
     private const string GamePath = "res://game/main.tscn";
-    private static readonly StringName Forward = "survey_forward";
-    private static readonly StringName Backward = "survey_back";
-    private static readonly StringName Left = "survey_left";
-    private static readonly StringName Right = "survey_right";
     private const float OpenSeaArrival = 9f;
     private const float HarbourArrival = 3f;
     private const float SecondsPerLegLimit = 390f;
     private const float DepartureTimeoutSeconds = 60f;
     private const double BytesPerMib = 1024d * 1024d;
     private const float MinimumThrottle = 0.34f;
+    private const float MinimumWaypointLever = 0.14f;
     private const float RudderRange = 0.45f;
     private const int ProbeWarmupFrames = 60;
     private const int ProbeSampleFrames = 240;
@@ -391,7 +388,7 @@ public partial class VoyageRouteReplay : Node
             if (elapsed > timeout)
             {
                 PrintLeg(label + "_timeout", elapsed);
-                throw new TimeoutException($"{label}: {BoatPoint()} could not approach {target}.");
+                throw LegTimeout(label, target);
             }
             DriveInput(ControlToward(target, steeringArrival ?? arrival));
             await NextFrame();
@@ -400,6 +397,20 @@ public partial class VoyageRouteReplay : Node
         }
         DriveInput(Vector2.Zero);
         PrintLeg(label, elapsed);
+    }
+
+    private TimeoutException LegTimeout(string leg, Vector2 target)
+    {
+        var point = BoatPoint();
+        var telemetry = Boat.Telemetry;
+        float depth = Runtime.Chart.DepthAt(point);
+        if (!float.IsFinite(depth)) depth = _game.Station.Ocean.Sea.MeanVoyageDepthAt(point - Runtime.Origin);
+        return new TimeoutException($"{leg}: {point} could not approach {target}. Velocity {Boat.VelocityXZ}, " +
+            $"yaw {Boat.RotationDegrees.Y:F1}, rudder {telemetry.RudderAngle:F2}, gear {telemetry.Gear}, " +
+            $"lever {telemetry.LeverPosition:F2}/{Boat.LeverDemand:F2}, throttle {telemetry.Throttle:F2}, " +
+            $"grip {telemetry.PropellerGrip:F2}, shaft load {telemetry.ShaftLoad:F2}, flow {Boat.WakeInput.Flow}, " +
+            $"engine {telemetry.EngineMode}, fault {Boat.HazardFault.Stage}, mooring {Boat.Mooring}, " +
+            $"helm enabled {Runtime.AllowsHandInput}, mean depth {depth:F2}m.");
     }
 
     private async Task RunProbes()
@@ -501,7 +512,9 @@ public partial class VoyageRouteReplay : Node
         _audit?.Reset(_lastFrame);
     }
 
-    private Vector2 ControlToward(Vector2 target, float arrival)
+    private enum SailingTarget { Waypoint, Berth }
+
+    private Vector2 ControlToward(Vector2 target, float arrival, SailingTarget kind = SailingTarget.Waypoint)
     {
         Vector2 offset = target - BoatPoint();
         float desired = Mathf.Atan2(-offset.X, -offset.Y);
@@ -511,6 +524,8 @@ public partial class VoyageRouteReplay : Node
         if (Mathf.Abs(headingError) > Mathf.Pi * 0.3f) return new(steering, VoyagePatrol.LeverRate(Boat, MinimumThrottle));
         float speed = Mathf.Clamp((distance - arrival) * .24f, .75f, BoatDrive.CruiseMetersPerSecond);
         float throttle = arrival == OpenSeaArrival ? 1f : BoatDrive.ThrottleForSpeed(speed);
+        // A passage waypoint can lie beyond the last of the boat's momentum in the mechanical detent.
+        if (kind == SailingTarget.Waypoint) throttle = Mathf.Max(MinimumWaypointLever, throttle);
         return new(steering, VoyagePatrol.LeverRate(Boat, throttle));
     }
 
@@ -518,16 +533,8 @@ public partial class VoyageRouteReplay : Node
 
     private static void DriveInput(Vector2 control)
     {
-        SetAction(Forward, control.Y);
-        SetAction(Backward, -control.Y);
-        SetAction(Left, -control.X);
-        SetAction(Right, control.X);
-    }
-
-    private static void SetAction(StringName action, float value)
-    {
-        if (value > 0f) Input.ActionPress(action, value);
-        else Input.ActionRelease(action);
+        // The digital input path treats every nonzero correction as full travel.
+        VoyagePatrol.SetMovement(new(control.X, -control.Y));
     }
 
     private void RecordFrame()

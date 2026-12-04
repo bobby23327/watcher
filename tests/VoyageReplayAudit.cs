@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Threading;
 
 internal sealed partial class VoyageReplayAudit : IDisposable
 {
@@ -21,10 +22,13 @@ internal sealed partial class VoyageReplayAudit : IDisposable
     private long _lastFrame;
     private long _lastAllocated, _lastTotalAllocated;
     private long _drawStarted;
+    private long _drawFinished;
+    private ulong _drawFrame;
     private double _renderWallMs;
     private TimeSpan _lastGcPause;
     private ulong _lastPhysics;
     private RenderTrace _renderTrace;
+    private FftSea _fft;
 
     internal VoyageReplayAudit(Main game, bool traceCallbacks = false)
     {
@@ -42,6 +46,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         {
             BoundLaunchCallbacks(root);
             BindOceanStages();
+            BindFftSnapshots();
             _renderTrace = new(game.Player.Lens, AddSpan);
         }
         RenderingServer.FramePreDraw += BeginDraw;
@@ -100,9 +105,19 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         _ocean.UpdateMeasured = (stage, ticks) => spans[(int)stage].Record(ticks);
     }
 
+    private void BindFftSnapshots()
+    {
+        _fft = _ocean.GetNode<FftSea>("FFTSea");
+        var stages = Enum.GetValues<FftSea.SnapshotStage>();
+        var spans = new Span[stages.Length];
+        foreach (var stage in stages) spans[(int)stage] = AddSpan($"fft_{stage}");
+        _fft.SnapshotMeasured = (stage, ticks) => spans[(int)stage].RecordConcurrent(ticks);
+    }
+
     public void Dispose()
     {
         _ocean.UpdateMeasured = null;
+        if (_fft != null) _fft.SnapshotMeasured = null;
         RenderingServer.FramePreDraw -= BeginDraw;
         RenderingServer.FramePostDraw -= EndDraw;
         _renderTrace?.Dispose();
@@ -118,6 +133,11 @@ internal sealed partial class VoyageReplayAudit : IDisposable
     {
         long end = Stopwatch.GetTimestamp();
         _renderWallMs = Stopwatch.GetElapsedTime(_drawStarted, end).TotalMilliseconds;
+        if (_renderTrace != null)
+        {
+            _drawFinished = end;
+            _drawFrame = Engine.GetProcessFrames();
+        }
         _renderTrace?.Record(_drawStarted, end);
     }
 
@@ -125,6 +145,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
     {
         _rows.Clear();
         _rows.Append(Columns);
+        if (_renderTrace != null) _rows.Append(",frame_end_qpc,draw_begin_qpc,draw_end_qpc,draw_frame");
         foreach (var (name, span) in _spans)
         {
             _rows.Append(',').Append(name).Append("_ms,").Append(name).Append("_alloc_bytes");
@@ -157,17 +178,23 @@ internal sealed partial class VoyageReplayAudit : IDisposable
             $",{_voices.ActiveCount},{_voices.VirtualCount},{_voices.Peak},{_voices.Dropped},{_voices.Evicted}");
         AppendMemoryCounters();
         AppendGeometry(viewport);
-        foreach (var (_, span) in _spans)
-        {
-            var (milliseconds, bytes) = span.Take();
-            _rows.Append(CultureInfo.InvariantCulture, $",{milliseconds:F3},{bytes}");
-        }
+        if (_renderTrace != null) _rows.Append(CultureInfo.InvariantCulture, $",{now},{_drawStarted},{_drawFinished},{_drawFrame}");
+        AppendSpans();
         _rows.AppendLine();
         _lastFrame = now;
         _lastPhysics = physics;
         _lastAllocated = allocated;
         _lastTotalAllocated = totalAllocated;
         _lastGcPause = gcPause;
+    }
+
+    private void AppendSpans()
+    {
+        foreach (var (_, span) in _spans)
+        {
+            var (milliseconds, bytes) = span.Take();
+            _rows.Append(CultureInfo.InvariantCulture, $",{milliseconds:F3},{bytes}");
+        }
     }
 
     private void AppendMemoryCounters()
@@ -273,6 +300,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         private long _start, _elapsed, _startAllocated, _allocated;
 
         internal void Record(long ticks) => _elapsed += ticks;
+        internal void RecordConcurrent(long ticks) => Interlocked.Add(ref _elapsed, ticks);
 
         internal void Stamp(bool start)
         {
@@ -292,8 +320,9 @@ internal sealed partial class VoyageReplayAudit : IDisposable
 
         internal (double Milliseconds, long Bytes) Take()
         {
-            var totals = (_elapsed * SecondsToMilliseconds / Stopwatch.Frequency, _allocated);
-            _elapsed = _allocated = 0;
+            var elapsed = Interlocked.Exchange(ref _elapsed, 0L);
+            var totals = (elapsed * SecondsToMilliseconds / Stopwatch.Frequency, _allocated);
+            _allocated = 0;
             return totals;
         }
     }
