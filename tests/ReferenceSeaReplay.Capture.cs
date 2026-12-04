@@ -30,7 +30,7 @@ public partial class ReferenceSeaReplay
         var views = new List<object>();
         foreach (var view in Views)
             views.Add(await CaptureView(atlas, lowerOnly, view, phase));
-        var parity = await MeasureParity(atlas, lowerOnly, bands, seconds);
+        var parity = await MeasureParity(atlas, lowerOnly, bands);
         Require(_sea.VoyageWaveSeconds == seconds && _water.GetShaderParameter("fft_sea_field").As<Texture2D>() == atlas.Texture,
             "Wave time or the published GPU atlas changed during a paired sample.");
         return new { phase, wave_seconds = seconds, atlas_side = FftSea.Side, atlas_height = atlas.Height, bands, views, parity };

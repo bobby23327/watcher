@@ -1,6 +1,0 @@
-#include "res://world/weather/special/sea_wave_shape.gdshaderinc"
-#include "res://world/weather/special/cleanup_set.gdshaderinc"
-#include "res://world/weather/special/rogue_wave.gdshaderinc"
-#include "res://world/weather/special/rogue_barrier.gdshaderinc"
-#include "res://world/weather/special/clapotis.gdshaderinc"
-#include "res://world/weather/special/combined_wave_shape.gdshaderinc"

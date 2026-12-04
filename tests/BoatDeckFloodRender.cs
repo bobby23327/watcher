@@ -59,8 +59,6 @@ public partial class BoatDeckFloodRender : AsyncSceneTest
         station.Clock.SetHour(10f);
         station.Ocean.SetProcess(false);
         _sea.SetProcess(false);
-        _sea.SetPatrolWaves(false, 0);
-        _sea.ClearSpecialWaves();
         _sea.SetSeaState(Vector2.Down);
         Boat.Freeze = true;
         Boat.Place(Offshore, 0f, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);

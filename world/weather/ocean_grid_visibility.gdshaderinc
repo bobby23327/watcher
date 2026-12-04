@@ -16,7 +16,7 @@ bool ocean_grid_overlaps_shore(vec2 point, vec2 reach) {
 }
 
 bool ocean_surface_outside_view(vec2 source, float edge, mat4 local_to_clip) {
-	if (any(lessThan(fft_displacement_bound, vec3(0.0))) || special_sea_state.x != 0.0) return false;
+	if (any(lessThan(fft_displacement_bound, vec3(0.0)))) return false;
 	float numerical_pad = max(0.02, 0.000002 * max(abs(source.x), abs(source.y)));
 	vec2 reach = vec2(edge + numerical_pad + hill_displacement_bound.y) + fft_displacement_bound.xz * orbital_steepness;
 	if (ocean_grid_overlaps_shore(source, reach)) return false;

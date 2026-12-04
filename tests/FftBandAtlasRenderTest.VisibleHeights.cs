@@ -27,7 +27,7 @@ public partial class FftBandAtlasRenderTest
             vec2 slope;
             mat2 mapping;
             vec4 compression;
-            sample_fft_orbits(point, span, 3.375, orbital_steepness, 1.0, true, orbit, slope, mapping, compression);
+            sample_fft_orbits(point, span, orbital_steepness, 1.0, true, orbit, slope, mapping, compression);
             float raw_height = fft_wind_displacement(point, fft_snapshot_timing.x).y;
             COLOR = vec4(visible_height(point), orbit.y, raw_height, span);
         }

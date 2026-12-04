@@ -32,7 +32,7 @@ float wave_sun_occlusion(vec2 source, float height_m, float wave_gain, float spa
 }
 
 vec2 sea_wave_lighting(vec2 source, float wave_height_m, float wave_gain, float span, vec2 curvature, vec4 hill) {
-	if (!voyage_open_water || hill_view_mode != 0 || special_sea_state.x != 0.0 || cross_sea_primary.w > 0.0
+	if (!voyage_open_water || hill_view_mode != 0 || cross_sea_primary.w > 0.0
 			|| cross_sea_secondary.w > 0.0 || hill_fft_frequency() != 1.0 || anomaly >= 1.0) return vec2(1.0);
 	vec2 eye_delta = source - voyage_grid_center;
 	vec2 range_sq = SEA_WAVE_LIGHT_RANGE_M * SEA_WAVE_LIGHT_RANGE_M;

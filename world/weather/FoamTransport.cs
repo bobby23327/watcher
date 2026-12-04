@@ -39,7 +39,7 @@ public partial class FoamTransport : Node
         "offshore_rise_m",
         "particle_wave_times",
         "particle_wave_gain",
-        ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
+        ..CrossSea.ShaderInputs,
         "fft_snapshot_timing",
         "fft_domain_m",
         "fft_detail_scale_m", "fft_detail_rms_m",

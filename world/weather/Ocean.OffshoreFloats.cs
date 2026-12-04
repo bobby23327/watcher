@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 public partial class Ocean
 {
-    private static readonly StringName FloatCoast = "offshore_float_coast_from_world", FloatLevelClock = "offshore_float_level_clock";
+    private static readonly StringName FloatCoast = "offshore_float_coast_from_world", FloatLevel = "offshore_float_level";
     private readonly List<ShaderMaterial> _offshoreFloatMaterials = [];
 
     internal float SampleOffshoreLongHeight(Vector2 engineXZ)
@@ -53,6 +53,6 @@ public partial class Ocean
     private void UpdateOffshoreFloatMaterial(ShaderMaterial material)
     {
         _oceanFft.BindLongSurface(material);
-        material.SetShaderParameter(FloatLevelClock, new Vector2(_pose.Origin.Y + TideLevel, WaveClock));
+        material.SetShaderParameter(FloatLevel, _pose.Origin.Y + TideLevel);
     }
 }

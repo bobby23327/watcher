@@ -4,8 +4,8 @@
 | --- | --- |
 | 负责人 | 拍岸浪群子任务 |
 | 分支与起点 | `codex/sea-cleanup`，`d997a20` |
-| 实现 | [事件参数与 CPU 采样](../../world/weather/special/CleanupSet.cs) · [GPU 位移与导数](../../world/weather/special/cleanup_set.gdshaderinc) |
-| 验证 | [浪群回归](../../tests/CleanupSetTest.cs) |
+| 实现 | 移除前版本的 `world/weather/special/CleanupSet.cs` 与 `cleanup_set.gdshaderinc` |
+| 验证 | 移除前版本的 `tests/CleanupSetTest.cs` |
 
 ## 岸边观测
 

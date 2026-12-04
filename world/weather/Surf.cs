@@ -141,7 +141,7 @@ public partial class Surf : MultiMeshInstance3D
     private bool ObserveShore(double clock, FftSea fft, WaveParticles packets)
     {
         if (clock < _lastPossibleStrike) _lastPossibleStrike = double.NegativeInfinity;
-        if (packets.CanDisplaceSurface || fft.Events.Mask != 0 || fft.PublishedCrestBound() >= MinimumRockContactM)
+        if (packets.CanDisplaceSurface || fft.PublishedCrestBound() >= MinimumRockContactM)
             _lastPossibleStrike = clock;
         return clock - _lastPossibleStrike <= HistoryDrainSeconds;
     }
@@ -163,16 +163,11 @@ public partial class Surf : MultiMeshInstance3D
             _draw.Advance(clock, _regionalWind, awake ? 1f : 0f, tide, envelope);
         }
         if (fogLength > 0) _mist.Advance(realSeconds, clock, tide, _regionalWind, awake ? 1f : 0f, observer, fogLength, SurfaceWind);
-        if (_overtopping != null)
-        {
-            float forcing = weather.X;
-            if (fft.Events.Mask != 0 && _overtopping.IsAttached && fft.Events.AffectsSurface(LocalXz(_overtopping.ProbePosition))) forcing = 1;
-            _overtopping.Update(clock, forcing * (1 - weather.Y), observer);
-        }
+        _overtopping?.Update(clock, weather.X * (1 - weather.Y), observer);
         if (observer == null || weather.Y >= 1 || Cells.Length == 0) return;
         Vector3 listener = ToLocal(observer.GlobalPosition);
-        if (RockStruck != null && (weather.X > 0 || fft.Events.Mask != 0))
-            _feedback.Observe(clock, heading, listener, Cells, fft, bed, rise, _publishRock, weather.X == 0);
+        if (RockStruck != null && weather.X > 0)
+            _feedback.Observe(clock, heading, listener, Cells, fft, bed, rise, _publishRock);
         if (ShoreSoundContact != null && (_soundProbeAge += realSeconds) >= SoundProbeRealtimeSeconds)
         {
             _soundProbeAge = 0;
@@ -186,9 +181,7 @@ public partial class Surf : MultiMeshInstance3D
         if (!awake || clock < _lastEnvelopeClock)
             (_maximumDrive, _lowestLaunch, _highestLaunch) = (0, 0, 0);
         _lastEnvelopeClock = clock;
-        float height = fft.Events.Mask == 0
-            ? fft.PublishedDisplacementBound().Y + packets.PublishedHeightBound + LaunchRoundingMarginM
-            : float.PositiveInfinity;
+        float height = fft.PublishedDisplacementBound().Y + packets.PublishedHeightBound + LaunchRoundingMarginM;
         // A growing crest and its spray retain their earlier peak and launch through a weather transition.
         _maximumDrive = Mathf.Max(_maximumDrive, height);
         _lowestLaunch = Mathf.Min(_lowestLaunch, -height);
@@ -217,12 +210,6 @@ public partial class Surf : MultiMeshInstance3D
     {
         _mist?.Suspend();
         _overtopping?.Clear();
-    }
-
-    private Vector2 LocalXz(Vector3 world)
-    {
-        var local = ToLocal(world);
-        return new(local.X, local.Z);
     }
 
     private void PublishStrike(Vector3 local, float speed, CoastalImpactKind _) => RockStruck?.Invoke(ToGlobal(local), speed);

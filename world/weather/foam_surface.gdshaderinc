@@ -35,7 +35,7 @@ bool needs_hill_inverse(vec2 point) {
 
 vec2 hill_foam_orbit(vec2 source) {
 	vec3 coast = hill_wave_control_mask(source);
-	vec3 fft = mesh_fft_displacement_at_frequency(source, wave_clock, orbital_steepness, hill_fft_frequency(), coast);
+	vec3 fft = mesh_fft_displacement_at_frequency(source, orbital_steepness, hill_fft_frequency(), coast);
 	return limit_coupled_orbit(source, tide_wave_at_source(source) * fft).xz;
 }
 

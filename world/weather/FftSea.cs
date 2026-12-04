@@ -130,7 +130,6 @@ public partial class FftSea : Node
     internal OffshoreSwellState TargetSwell => _prescribedSwell ?? _initialSwell;
     private SwellShelterField _shelter;
     internal CrossSea CrossSeaPreview { get; } = new();
-    internal SpecialSea Events { get; } = new();
     internal SwellShelterField CrossingShelter { get; set; }
     private readonly WindSeaHistory[] _windHistories = new WindSeaHistory[CascadeCount - FirstWindTile];
     private Vector2 _windHeading;
@@ -311,8 +310,6 @@ public partial class FftSea : Node
         DrainSlots();
         Array.Clear(_slots);
         _nextSlot = 0;
-        Events.Clear();
-        Events.Advance(0, 0);
         _shelter = shelter;
         var wind = windDirection.Normalized();
         BuildSpectra(wind, initialSwell);
@@ -385,7 +382,6 @@ public partial class FftSea : Node
     {
         if (what != NotificationPredelete) return;
         _gpuAtlas?.Dispose();
-        Events?.Dispose();
     }
 
     internal void SetAirVelocity(Vector2 velocity)
@@ -422,7 +418,6 @@ public partial class FftSea : Node
         _liveWind = false;
         UpdateShortSwell(weather.Y, 0f);
         PublishAt(clock, refresh);
-        Events.Advance((float)clock, weather.Y);
         if (CrossSeaPreview.Blend > 0) CrossSeaPreview.Publish(clock, _gains.X * _bandContributions.X, weather.Y);
     }
 
@@ -448,7 +443,6 @@ public partial class FftSea : Node
         _gains = SurfaceRms(stormScale, regionalStormSwellWeight).Lerp(FairRmsM * deadCalmScale, weather.Y);
         UpdateShortSwell(weather.Y, deltaSeconds);
         PublishAt(clock, discardForecast || resumeShortSwell);
-        Events.Advance((float)clock, weather.Y);
         if (CrossSeaPreview.Requested || CrossSeaPreview.Blend > 0)
             CrossSeaPreview.Advance(clock, deltaSeconds, SwellHeading, _gains.X * _bandContributions.X, weather.Y);
         return RmsMeters.Length() / FairCombinedRmsM.Length();
@@ -686,7 +680,6 @@ public partial class FftSea : Node
         RequirePublishedPair();
         material.SetShaderParameter(Uniform.FftField, _atlas);
         material.SetShaderParameter(Uniform.Domain, ActiveDomainM);
-        Events.BindTo(material);
         material.SetShaderParameter(Uniform.SnapshotInterpolation, PublishedTiming);
         material.SetShaderParameter(Uniform.FftGains, CrossSeaPreview.Background(_gains));
         material.SetShaderParameter(Uniform.CrossSeaPrimary, CrossSeaPreview.Primary);
@@ -735,20 +728,13 @@ public partial class FftSea : Node
     internal Vector3 SampleDisplacement(Vector2 source, float gridSpan, float windFrequency, Vector3 shortDamping = default)
     {
         ValidateSample(source, gridSpan);
-        if (Events.Mask == 0) return SampleBands(source, gridSpan, false, windFrequency, shortDamping);
-        var wave = Events.Sample(source, withVelocity: false);
-        return wave.Gain == 0 ? wave.Offset : SampleBands(source, gridSpan, false, windFrequency, shortDamping) * wave.Gain + wave.Offset;
+        return SampleBands(source, gridSpan, false, windFrequency, shortDamping);
     }
 
     internal Vector3 SampleOrbitalVelocity(Vector2 source, float gridSpan, float windFrequency = 1f, Vector3 shortDamping = default)
     {
         ValidateSample(source, gridSpan);
-        if (Events.Mask == 0) return SampleBands(source, gridSpan, true, windFrequency, shortDamping);
-        var wave = Events.Sample(source);
-        var rate = wave.Velocity;
-        if (wave.Gain != 0) rate += SampleBands(source, gridSpan, true, windFrequency, shortDamping) * wave.Gain;
-        if (wave.GainRate != 0) rate += SampleBands(source, gridSpan, false, windFrequency, shortDamping) * wave.GainRate;
-        return rate;
+        return SampleBands(source, gridSpan, true, windFrequency, shortDamping);
     }
 
     private void ValidateSample(Vector2 source, float gridSpan)

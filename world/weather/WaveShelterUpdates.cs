@@ -20,10 +20,6 @@ internal sealed class WaveShelterUpdates
     private Task<Boundary> _slice;
     private bool _hasImpactCoast;
     internal event Action<CoastalImpactCell[]> CoastChanged;
-    internal IReadOnlyList<CoastalImpactCell> Coast => _boundary.Cells;
-
-    internal RogueBarrier RogueBarrierAt(Vector2 focus, Vector2 heading, float rise, float tide) =>
-        _geometry?.RogueBarrierAt(focus, heading, rise, tide) ?? default;
 
     private sealed record Boundary(float Rise, IReadOnlyList<(Vector2 A, Vector2 B)> Edges,
         IReadOnlyList<(Vector2 A, Vector2 B)> ImpactEdges, WaveBarrierSegments Reflectors, CoastalImpactCell[] Cells)

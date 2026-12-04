@@ -32,6 +32,6 @@
 
 普通岸物和投放来物读取水高、水速、材料浮性及承托面，可能漂动、搁浅、复漂与漂出。风暴提高部分来物出现机会。投放器保留活动实例并提供种类、运行内编号和状态变化事件，已记录的后续设计可据此接入调查与持久化。[漂流物模块](../../world/island/flotsam/) · [漂浮物与后续玩法](../decisions/2026-11-24-shore-flotsam.md)
 
-远处地平线和悬停雨滴随异常静海改变。特殊海况模块另外提供可回放的异常浪形，包括交叉浪与畸浪。站点设备可按离散海况调整响应。风暴设施用放电预报驱动电晕，实际放电可造成暖灯压降，压力波传到现场后触发索具和声响。这些世界响应给玩家提供局部海况提示。[异常海况](../../world/weather/special/) · [设备海况资源](../../world/weather/equipment/) · [风暴设施](../../world/storm_fixtures/StormFixtures.cs)
+远处地平线和悬停雨滴随异常静海改变。站点设备可按离散海况调整响应。风暴设施用放电预报驱动电晕，实际放电可造成暖灯压降，压力波传到现场后触发索具和声响。这些世界响应给玩家提供局部海况提示。[海面与海岸](../guides/coast.md) · [设备海况资源](../../world/weather/equipment/) · [风暴设施](../../world/storm_fixtures/StormFixtures.cs)
 
-**验收场景**。观察来物随浪上岸并复漂，核对同一物件的编号。回放异常海况和近雷，检查浪面、灯和索具反馈的时序。[漂流物回归](../../tests/OffshoreFlotsamTest.cs) · [异常海况集成](../../tests/SpecialSeaIntegrationTest.cs) · [风暴设施回归](../../tests/StormFixtureTest.cs)
+**验收场景**。观察来物随浪上岸并复漂，核对同一物件的编号。回放暴雨和近雷，检查浪面、灯和索具反馈的时序。[漂流物回归](../../tests/OffshoreFlotsamTest.cs) · [巡岛风暴回归](../../tests/PatrolStormTest.cs) · [风暴设施回归](../../tests/StormFixtureTest.cs)

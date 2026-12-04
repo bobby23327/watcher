@@ -9,7 +9,7 @@ public partial class ReferenceSeaReplay
     private const float ProbeWidth = 24f;
     private sealed record Parity(float grid_span_m, float max_cpu_gpu_height_error_m, double added_rms_height_m);
 
-    private async Task<List<Parity>> MeasureParity(ReferenceSeaAtlas atlas, Texture2D control, ReferenceSeaAtlas.Band[] bands, float clock)
+    private async Task<List<Parity>> MeasureParity(ReferenceSeaAtlas atlas, Texture2D control, ReferenceSeaAtlas.Band[] bands)
     {
         var result = new List<Parity>();
         var fft = _sea.GetNode<FftSea>("FFTSea");
@@ -18,7 +18,6 @@ public partial class ReferenceSeaReplay
         fft.BindTo(pass);
         pass.SetShaderParameter("probe_center", Chart);
         pass.SetShaderParameter("probe_width", ProbeWidth);
-        pass.SetShaderParameter("probe_clock", clock);
         foreach (float span in new float[] { 0f, 0.6f, 4f })
         {
             pass.SetShaderParameter("probe_span", span);

@@ -26,7 +26,6 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         internal static readonly StringName FftDomain = "fft_domain_m";
         internal static readonly StringName FftDetailScale = "fft_detail_scale_m";
         internal static readonly StringName FftDetailRms = "fft_detail_rms_m";
-        internal static readonly StringName SpecialSeaState = "special_sea_state";
         internal static readonly StringName CoastalGrid = "coastal_grid";
         internal static readonly StringName ShelterDomain = "swell_shelter_domain";
         internal static readonly StringName FftGains = "fft_sea_gains";
@@ -46,26 +45,22 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         internal static readonly StringName Backwash = "shore_backwash";
         internal static readonly StringName BackwashGrid = "shore_backwash_grid";
         internal static readonly StringName BackwashBlend = "shore_backwash_blend";
-        internal static readonly StringName WaveEvents = "special_sea_parameters";
     }
 
     // A complemented site ID marks a changed survey row without widening the shared cell buffer.
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Cell(Vector2 Position, Vector2 Outward, int Kind, int WetSite, Vector2I Neighbors);
 
-    // Low three bits select wave events. The sign marks a resurvey within the 128-byte push-constant budget.
+    private enum SurveyChange { Unchanged, Updated }
+
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Forcing(Vector4 CoastalGrid, Vector4 ShelterDomain, Vector2 Heading, Vector2 Gains, Vector2 FftTiming,
-        Vector2 PacketTimes, float Clock, float SpecialStrength, float ShelterBlend, float Rise, float Choppiness,
-        float PacketGain, int SignedCount, float CrossingBlend, Vector4 Primary, Vector4 Crossing)
-    {
-        internal int Count => Math.Abs(SignedCount) >> 3;
-        internal bool HasWaveEvents => (Math.Abs(SignedCount) & 7) != 0;
-    }
+        Vector2 PacketTimes, float Clock, SurveyChange Survey, float ShelterBlend, float Rise, float Choppiness,
+        float PacketGain, int Count, float CrossingBlend, Vector4 Primary, Vector4 Crossing);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Backwash(Vector4 Grid, Vector4 BlendTideDomain, Vector4 DetailDomainsAndRms);
-    private readonly record struct Fields(Rid Fft, Rid Shelter, Rid Bed, Rid Packets, Rid Crossing, Rid WaveEvents, Rid Backwash);
+    private readonly record struct Fields(Rid Fft, Rid Shelter, Rid Bed, Rid Packets, Rid Crossing, Rid Backwash);
     private sealed record Survey(Cell[] Rows, int WetCapacity);
     private readonly Texture2Drd _wetHistory = new();
     private readonly Dictionary<Vector2I, int> _wetSites = new();
@@ -170,7 +165,6 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         var shelter = Texture(water, Uniform.ShelterField);
         var fields = new Fields(fft, shelter, Texture(water, Uniform.Bed), Texture(water, Uniform.PacketField),
             forcing.Crossing.W > 0 ? Texture(water, Uniform.CrossingField) : shelter,
-            forcing.HasWaveEvents ? Texture(water, Uniform.WaveEvents) : shelter,
             drainage.Grid.X > 0 ? Texture(water, Uniform.Backwash) : shelter);
         RenderingServer.CallOnRenderThread(Callable.From(() => Evaluate(forcing, fields, drainage, survey, tide)));
     }
@@ -221,8 +215,6 @@ internal sealed partial class CoastalImpactGpu : IDisposable
 
     private static Forcing ReadForcing(float clock, Vector2 heading, ShaderMaterial water, Vector2 timing, int count, bool resurvey)
     {
-        using var specialState = water.GetShaderParameter(Uniform.SpecialSeaState);
-        int packed = checked(count * 8) | (int)specialState.AsVector3().X;
         using var coastalGrid = water.GetShaderParameter(Uniform.CoastalGrid);
         using var shelterDomain = water.GetShaderParameter(Uniform.ShelterDomain);
         using var fftGains = water.GetShaderParameter(Uniform.FftGains);
@@ -235,8 +227,8 @@ internal sealed partial class CoastalImpactGpu : IDisposable
         using var primary = water.GetShaderParameter(Uniform.Primary);
         using var crossing = water.GetShaderParameter(Uniform.Crossing);
         return new(coastalGrid.AsVector4(), shelterDomain.AsVector4(), heading, fftGains.AsVector2(),
-            timing, packetTimes.AsVector2(), clock, specialState.AsVector3().Y, shelterBlend.AsSingle(),
-            rise.AsSingle(), choppiness.AsSingle(), packetGain.AsSingle(), resurvey ? -packed : packed,
+            timing, packetTimes.AsVector2(), clock, resurvey ? SurveyChange.Updated : SurveyChange.Unchanged, shelterBlend.AsSingle(),
+            rise.AsSingle(), choppiness.AsSingle(), packetGain.AsSingle(), count,
             crossingBlend.AsSingle(), primary.AsVector4(), crossing.AsVector4());
     }
 

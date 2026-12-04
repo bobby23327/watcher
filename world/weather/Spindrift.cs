@@ -74,7 +74,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         "offshore_rise_m",
         "crest_front_domain",
         "ocean_wind",
-        ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
+        ..CrossSea.ShaderInputs,
         "fft_snapshot_timing",
         "fft_domain_m",
         "fft_detail_scale_m", "fft_detail_rms_m",

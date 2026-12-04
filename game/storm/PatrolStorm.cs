@@ -219,17 +219,15 @@ public partial class PatrolStorm : Node
 
     private void RockStruck(Vector3 source, float launchSpeed)
     {
+        const float WavePadStrikeScale = 0.82f;
         if (!_controlled || _water.IsSubmerged || _waveRefractory > 0) return;
-        var sea = _station.Ocean.Sea;
-        bool rogue = sea.SpecialWaves.Active(SpecialWave.RogueWave)
-            && sea.SpecialWaves.AffectsSurface(sea.ToCoastXZ(new Vector2(source.X, source.Z)));
-        if (_station.Weather != WatchStation.SeaState.Squall && !rogue) return;
+        if (_station.Weather != WatchStation.SeaState.Squall) return;
         float height = Mathf.SmoothStep(5.5f, 8.4f, launchSpeed);
         float distance = source.DistanceTo(_player.EyePosition());
         float load = height * (1f - Mathf.SmoothStep(12, 78, distance));
         if (load < 0.22f) return;
         _waveRefractory = 2.8f;
-        _pad.Strike((rogue ? 1f : 0.82f) * load);
+        _pad.Strike(WavePadStrikeScale * load);
         _head.Pressure(load * 0.55f);
         Ripple(load * 0.4f);
         var eye = _player.Lens;

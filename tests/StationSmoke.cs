@@ -325,14 +325,8 @@ public partial class StationSmoke : AsyncSceneTest
         Check(sea.SquareSeaPreview, "The square-sea action did not reach the station.");
         StationConsoleFixture.Toggle(console, "SquareSea", false);
         Check(!sea.SquareSeaPreview, "The square-sea action did not clear the preview.");
-        sea.SetSeaState(Vector2.Zero);
-        visit.Camera.LookAtFromPosition(new(-80, 9, -55), new(-160, 3, -75));
-        var pose = visit.Camera.GlobalTransform;
-        StationConsoleFixture.Press(console, "RogueWave");
-        Check(sea.SpecialWaves.Active(SpecialWave.RogueWave) && Root.GetCamera3D() == visit.Camera &&
-            visit.Camera.GlobalTransform.IsEqualApprox(pose), "The manual wave failed to start without changing the lens.");
-        StationConsoleFixture.Press(console, "RogueWave");
-        Check(!sea.SpecialWaves.Active(SpecialWave.RogueWave), "The manual wave did not stop.");
+        Check(console.FindChild("WaveAvailability", recursive: true, owned: false) == null,
+            "The sea panel still exposes special wave controls.");
     }
 
     private void VerifyFixtureCatalog(WatchStation station)

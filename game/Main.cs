@@ -233,8 +233,6 @@ public partial class Main : IslandVisit
     private void ApplyPatrolActivity()
     {
         bool active = !VoyageExitOpen && _session != Session.KeeperDefeat && (_session == Session.Patrol || HasDebugControl);
-        bool waves = !VoyageExitOpen && (active || _session == Session.Opening);
-        Station.Ocean.Sea.SetPatrolWaves(waves, Station.Ocean.WeatherSeed, Player.Lens);
         if (_voyage != null) _voyage.SetPlayerActive(active);
         else Player.SetControlled(active);
     }

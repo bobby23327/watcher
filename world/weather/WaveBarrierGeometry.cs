@@ -189,22 +189,6 @@ internal sealed class WaveBarrierGeometry
         return segments;
     }
 
-    internal RogueBarrier RogueBarrierAt(Vector2 focus, Vector2 heading, float rise, float tide)
-    {
-        const float FocusReach = 100;
-        float nearest = FocusReach * FocusReach;
-        RogueBarrier best = default;
-        foreach (var (slice, effects) in _surfaces)
-        {
-            if ((effects & WaveBarrierEffects.Waves) == 0) continue;
-            if (!slice.TryRogueBarrier(rise, tide, focus, heading, out var barrier, out float distance) || distance >= nearest)
-                continue;
-            nearest = distance;
-            best = barrier;
-        }
-        return best;
-    }
-
     public void Shutdown()
     {
         if (_disposed) return;

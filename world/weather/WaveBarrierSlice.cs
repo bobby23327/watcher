@@ -55,29 +55,6 @@ internal sealed class WaveBarrierSlice
             CutFace(vertices[i], vertices[i + 1], vertices[i + 2], rise, segments, tide);
     }
 
-    internal bool TryRogueBarrier(float rise, float tide, Vector2 focus, Vector2 heading, out RogueBarrier barrier, out float distance)
-    {
-        var edges = new List<(Vector2 A, Vector2 B)>();
-        var vertices = _survey.Value;
-        for (int i = 0; i < vertices.Length; i += VerticesPerFace)
-            CutFace(vertices[i], vertices[i + 1], vertices[i + 2], rise, edges, tide);
-        barrier = default;
-        distance = float.PositiveInfinity;
-        if (edges.Count == 0) return false;
-        float along = float.NegativeInfinity, left = float.PositiveInfinity, right = float.NegativeInfinity;
-        foreach (var (a, b) in edges)
-        {
-            along = Mathf.Max(along, Mathf.Max(heading.Dot(a), heading.Dot(b)));
-            left = Mathf.Min(left, Mathf.Min(heading.Cross(a), heading.Cross(b)));
-            right = Mathf.Max(right, Mathf.Max(heading.Cross(a), heading.Cross(b)));
-            distance = Mathf.Min(distance, Geometry2D.GetClosestPointToSegment(focus, a, b).DistanceSquaredTo(focus));
-        }
-        float top = float.NegativeInfinity;
-        foreach (var vertex in vertices) top = Mathf.Max(top, vertex.Freeboard(rise) - tide);
-        barrier = new(new Vector4(along, left, right, top), heading);
-        return true;
-    }
-
     private static void CutFace(Vertex a, Vertex b, Vertex c, float rise, List<(Vector2 A, Vector2 B)> segments, float tide = 0)
     {
         float ha = a.Freeboard(rise) - tide, hb = b.Freeboard(rise) - tide, hc = c.Freeboard(rise) - tide;

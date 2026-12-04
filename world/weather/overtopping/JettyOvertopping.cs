@@ -10,8 +10,8 @@ internal sealed class JettyOvertopping
     private readonly ShaderMaterial _surface;
     private readonly OvertoppingBore _bore = new();
     private float _lastSample = float.NegativeInfinity, _lastUpdate = float.NegativeInfinity;
-    internal Vector3 ProbePosition => _quay.ToGlobal(new(0, OvertoppingBore.LipY, OvertoppingBore.LipZ + SeawardProbe));
-    internal bool IsAttached => GodotObject.IsInstanceValid(_quay) && _quay.IsInsideTree();
+    private Vector3 ProbePosition => _quay.ToGlobal(new(0, OvertoppingBore.LipY, OvertoppingBore.LipZ + SeawardProbe));
+    private bool IsAttached => GodotObject.IsInstanceValid(_quay) && _quay.IsInsideTree();
 
     internal JettyOvertopping(Node3D quay, Func<Vector2, float> heightAt)
     {

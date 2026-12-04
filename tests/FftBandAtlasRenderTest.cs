@@ -6,7 +6,7 @@ public partial class FftBandAtlasRenderTest : AsyncSceneTest
 {
     private const int Side = 64, LayerRows = Side + 1, TileRows = 3 * LayerRows;
     private const float Choppiness = 0.65f, TimeBlend = 0.375f, Tolerance = 0.003f;
-    private const float SnapshotInterval = 1f, HistoryOffset = -0.25f, LongWaveClock = 16_777_216f;
+    private const float SnapshotInterval = 1f, HistoryOffset = -0.25f;
     private static readonly float[] Domains = [512f, 80f, 24f, 8f];
     private static readonly float[] Peaks = [76.8f, 10f, 4f, 1.4f];
     private static readonly float[] Gains = [0.8f, 0.5f, 0.12f, 0.04f];
@@ -26,7 +26,7 @@ public partial class FftBandAtlasRenderTest : AsyncSceneTest
             vec2 slope;
             mat2 mapping;
             vec4 compression;
-            sample_fft_orbits(probe_source, probe_span, wave_clock, orbital_steepness, 1.0, true, orbit, slope, mapping, compression);
+            sample_fft_orbits(probe_source, probe_span, orbital_steepness, 1.0, true, orbit, slope, mapping, compression);
             int column = int(FRAGCOORD.x);
             COLOR = vec4(orbit, 1.0);
             if (column == 1) COLOR = vec4(slope, 0.0, 1.0);
@@ -36,8 +36,7 @@ public partial class FftBandAtlasRenderTest : AsyncSceneTest
             if (column == 5) {
                 vec3 short_form;
                 vec4 curvature;
-                sample_fft_orbits_with_short_form_at_offset(probe_source, probe_span, wave_clock + probe_offset_s,
-                        probe_offset_s, orbital_steepness, 1.0, 1.0, vec3(1.0, 0.0, 0.0), FFT_NOMINAL_WIND_GAINS,
+                sample_fft_orbits_with_short_form_at_offset(probe_source, probe_span, probe_offset_s, orbital_steepness, 1.0, 1.0, vec3(1.0, 0.0, 0.0), FFT_NOMINAL_WIND_GAINS,
                         false, orbit, slope, mapping, compression, short_form, curvature);
                 COLOR = vec4(orbit, 1.0);
             }
@@ -54,7 +53,6 @@ public partial class FftBandAtlasRenderTest : AsyncSceneTest
         pass.SetShaderParameter("orbital_steepness", Choppiness);
         pass.SetShaderParameter("fft_sea_gains", new Vector2(Gains[0], Gains[1]));
         pass.SetShaderParameter("fft_snapshot_timing", new Vector2(TimeBlend, SnapshotInterval));
-        pass.SetShaderParameter("wave_clock", LongWaveClock);
         pass.SetShaderParameter("probe_offset_s", HistoryOffset);
         pass.SetShaderParameter("probe_source", Source);
         foreach (int bands in new[] { 2, 4 })

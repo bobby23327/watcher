@@ -168,9 +168,6 @@ public partial class OceanSurfaceGridTest
         await CheckDecisionPixels(field, false);
         pass.SetShaderParameter("fft_displacement_bound", new Vector3(9, 12, 8));
         await CheckDecisionPixels(field, true);
-        pass.SetShaderParameter("special_sea_state", Vector3.Right);
-        await CheckDecisionPixels(field, false);
-        pass.SetShaderParameter("special_sea_state", Vector3.Zero);
         pass.SetShaderParameter("shore_backwash_grid", new Vector4(0.001f, 0.001f, 0.5f, 0.5f));
         await CheckDecisionPixels(field, false);
         field.Free();

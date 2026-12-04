@@ -208,7 +208,6 @@ public partial class Ocean
         RequireVoyage();
         if (!SupportsVoyageWaveTime(seconds))
             throw new ArgumentOutOfRangeException(nameof(seconds));
-        ClearSpecialWaves();
         _waveClock = seconds;
         RefreshHills();
         _localWaves.SeekVoyageClock(WaveClock);

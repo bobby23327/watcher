@@ -1,13 +1,6 @@
 #[compute]
 #version 450
-// RDShaderFile imports expand direct includes. Keep the shared wave definitions at this level.
 #include "res://world/weather/fft_atlas_layout.gdshaderinc"
-#include "res://world/weather/special/sea_wave_shape.gdshaderinc"
-#include "res://world/weather/special/cleanup_set.gdshaderinc"
-#include "res://world/weather/special/rogue_wave.gdshaderinc"
-#include "res://world/weather/special/rogue_barrier.gdshaderinc"
-#include "res://world/weather/special/clapotis.gdshaderinc"
-#include "res://world/weather/special/combined_wave_shape.gdshaderinc"
 #include "res://world/weather/shore_backwash_sampling.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_surge.gdshaderinc"
 #include "res://world/weather/shore_impact/coastal_surge_fall.gdshaderinc"
@@ -30,9 +23,8 @@ layout(set = 1, binding = 1) uniform sampler2D shelter;
 layout(set = 1, binding = 2) uniform sampler2D bed;
 layout(set = 1, binding = 3) uniform sampler2D packets;
 layout(set = 1, binding = 4) uniform sampler2D crossing_shelter;
-layout(set = 1, binding = 5) uniform sampler2D wave_events;
-layout(set = 1, binding = 6) uniform sampler2D backwash_field;
-layout(set = 1, binding = 7, std140) uniform Backwash {
+layout(set = 1, binding = 5) uniform sampler2D backwash_field;
+layout(set = 1, binding = 6, std140) uniform Backwash {
     vec4 grid;
     vec2 blend_tide;
     vec2 fft_domain_m;
@@ -48,12 +40,12 @@ layout(push_constant, std430) uniform Forcing {
     vec2 fft_snapshot_timing;
     vec2 packet_times;
     float clock;
-    float special_strength;
+    int survey_changed;
     float shelter_blend;
     float sea_rise;
     float choppiness;
     float packet_gain;
-    int signed_count;
+    int cell_count;
     float crossing_blend;
     vec4 primary;
     vec4 crossing;
@@ -129,11 +121,7 @@ vec3 orbit(vec2 source, int frame) {
         swell += peak_orbit(sea.primary, source, offset_s);
         chop += peak_orbit(sea.crossing, source, offset_s) * directional_transmission(source, crossing_shelter, sea.crossing_blend);
     }
-    vec3 background = swell * transmission(source) + chop;
-    int mask = abs(sea.signed_count) & 7;
-    if (mask == 0) return background;
-    SeaWaveShape wave = special_sea_shape(wave_events, mask, sea.special_strength, source, sea.clock + offset_s);
-    return background * wave.gain + wave.displacement;
+    return swell * transmission(source) + chop;
 }
 
 vec2 height_and_rate(vec2 pair, vec2 timing) {
@@ -172,14 +160,6 @@ vec2 incident_exposure(Cell cell, vec2 upstream, out vec2 direction) {
         exposure = max(exposure, cross_exposure);
         incidence /= max(exposure, 0.0001);
     }
-    int mask = abs(sea.signed_count) & 7;
-    if (mask != 0) {
-        SeaWaveShape local = special_sea_shape(wave_events, mask, sea.special_strength, cell.position, sea.clock);
-        // The emitted wave has already crossed its local barrier. A strong rising crest can strike from the reflected side.
-        float local_crest = smoothstep(0.10, 0.80, local.displacement.y);
-        exposure = max(exposure, local_crest);
-        incidence = max(incidence, local_crest);
-    }
     return vec2(incidence, exposure);
 }
 
@@ -203,8 +183,6 @@ float swell_impulse(Cell cell, vec2 surface, out IncomingWave incoming) {
     // Height and vertical velocity are in quadrature, so large incoming waves already carry strong energy on the rising face.
     float amplitude = length(wave * vec2(1.0, SWELL_RATE_TO_HEIGHT_S));
     if (sea.primary.w > 0.0) amplitude = length(vec3(amplitude, sea.primary.w, sea.crossing.w));
-    if ((abs(sea.signed_count) & 7) != 0)
-        amplitude = max(amplitude, length(surface * vec2(1.0, SWELL_RATE_TO_HEIGHT_S)));
     incoming.amplitude_m = amplitude;
     float swell = smoothstep(INCIDENT_AMPLITUDE_M.x, INCIDENT_AMPLITUDE_M.y, amplitude);
     float rise = smoothstep(RISE_BAND_MPS.x, RISE_BAND_MPS.y, surface.y);
@@ -445,10 +423,10 @@ void strike(Cell cell, ivec2 pixel) {
 
 void main() {
     int index = int(gl_GlobalInvocationID.x);
-    if (index >= (abs(sea.signed_count) >> 3)) return;
+    if (index >= sea.cell_count) return;
     Cell cell = cells[index];
     ivec2 pixel = ivec2(floor(cell.position + vec2(imageSize(impacts)) * 0.5));
-    if (sea.signed_count < 0 && cell.wet_site < 0) clear_strikes(pixel);
+    if (sea.survey_changed != 0 && cell.wet_site < 0) clear_strikes(pixel);
     if (cell.kind != RETIRED) strike(cell, pixel);
     if (cell.kind == ROCK || cell.kind == ISOLATED_ROCK)
         for (int slot = 0; slot < SPRAY_HISTORY_SLOTS; slot++) observe_landing(cell, pixel, slot);

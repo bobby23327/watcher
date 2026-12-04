@@ -7,7 +7,7 @@ internal sealed class WindRibbonSurface
         ["coastal_bed", "fft_sea_field", "swell_shelter_field", "particle_wave_field"];
     private static readonly StringName[] SurfaceState =
     [
-        ..CrossSea.ShaderInputs, ..SpecialSea.ShaderInputs,
+        ..CrossSea.ShaderInputs,
         "coast_from_world", "coastal_grid", "wave_clock", "offshore_rise_m", "orbital_steepness",
         "fft_snapshot_timing", "fft_sea_gains", "fft_domain_m", "fft_detail_scale_m", "fft_detail_rms_m", "fft_swell_peak_m",
         "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_removed_intervals", "swell_grid_cell_m", "swell_grid_hill_rings",

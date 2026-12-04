@@ -43,12 +43,11 @@ vec2 sample_wavelet_spectrum(WaveletSpectrum sea, float blend, bool derivatives,
 	mapping = mat2(1.0);
 	vec2 curvature;
 	vec3 axes = vec3(orbital_steepness, 1.0, orbital_steepness);
-	vec3 envelope = vec3(0.0, 0.0, 1.0);
 	accumulate_wind_cascade(sea.source, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, blend, axes,
-			vec2(sea.gains.x, sea.scaled_gains.x), envelope, sea.frequency, sea.coast, FFT_NOMINAL_WIND_GAINS[1], derivatives,
+			vec2(sea.gains.x, sea.scaled_gains.x), 1.0, sea.frequency, sea.coast, FFT_NOMINAL_WIND_GAINS[1], derivatives,
 			orbit, slope, mapping, curvature.x);
 	accumulate_wind_cascade(sea.source, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, blend, axes,
-			vec2(sea.gains.y, sea.scaled_gains.y), envelope, sea.frequency, sea.coast, FFT_NOMINAL_WIND_GAINS[2], derivatives,
+			vec2(sea.gains.y, sea.scaled_gains.y), 1.0, sea.frequency, sea.coast, FFT_NOMINAL_WIND_GAINS[2], derivatives,
 			orbit, slope, mapping, curvature.y);
 	return vec2(orbit.y, dot(curvature, vec2(1.0, 0.38)));
 }
@@ -61,7 +60,6 @@ float crossed_compression(mat2 mapping) {
 
 float wavelet_impact(vec2 source, float span) {
 	float interval = fft_snapshot_timing.y;
-	if (special_sea_state.x != 0.0) return 0.0;
 	WaveletSpectrum sea = wavelet_spectrum(source, span);
 	float blend = fft_snapshot_timing.x;
 	mat2 mapping;

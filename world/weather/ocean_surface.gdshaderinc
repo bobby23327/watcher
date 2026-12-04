@@ -102,7 +102,7 @@ float sample_hill_fft_input(vec2 source, float span, float clock, float offset_s
 	float gain = attenuation * shelter.transmission * whirlpool.ambient_gain;
 	mat3 wind_gains = (sea_surface_mask & SEA_SURFACE_PHYSICAL) != 0
 			? sea_surface_wind_gains(sea_surface_waves(source)) : FFT_NOMINAL_WIND_GAINS;
-	sample_fft_orbits_with_short_form_at_offset(source, span, clock, offset_s, orbital_steepness, gain * band_gain, hill_fft_frequency(),
+	sample_fft_orbits_with_short_form_at_offset(source, span, offset_s, orbital_steepness, gain * band_gain, hill_fft_frequency(),
 			coast, wind_gains, true, displacement, gradient, mapping, compression, short_form, curvature);
 	vec2 slope = attenuation * shelter.transmission_slope * whirlpool.ambient_gain;
 	gradient = gain * gradient + displacement.y * slope;

@@ -148,7 +148,6 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         SetSeaState(Vector2.Zero);
         UpdateDisplacementFields(0, 0, 0);
         InitializeTide();
-        PrepareWallSpray();
         InitializeHills();
     }
 
@@ -269,7 +268,6 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
             return;
         }
         _surf.Rebuild(cells);
-        RefreshSpecialCoast(cells);
         if (ImpactEvents != null) _foam.RebuildImpactFootprints(cells);
     }
 
@@ -413,7 +411,6 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         phase = MeasureUpdate(UpdateStage.Observer, phase);
         phase = UpdateDisplacementFields((float)deltaSeconds, delta, waveSeconds, phase);
         UpdateTide(deltaSeconds);
-        UpdateSpecialWaves(waveSeconds);
         UpdateOffshoreFloatMaterials();
         if (_voyageCoastActive) UpdateBackwash();
         phase = MeasureUpdate(UpdateStage.WaveFields, phase);
@@ -683,7 +680,6 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         var source = coastXz;
         WaveParcel best = default;
         var bestError = float.PositiveInfinity;
-        var eventInverse = new EventSurfaceInverse();
         // The buoy supplies a displaced position. Solve the horizontal orbital motion before reading elevation.
         for (int step = 0; step < MaxInverseSteps; step++)
         {
@@ -698,10 +694,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
             }
             if (error <= WaterlinePrecisionM * WaterlinePrecisionM)
                 break;
-            if (_oceanFft.Events.Mask != 0 && eventInverse.TryStep(source, residual, out var correction))
-                source -= correction;
-            else
-                source -= step < FixedPointSteps ? residual : InverseStep(source, orbit, residual);
+            source -= step < FixedPointSteps ? residual : InverseStep(source, orbit, residual);
         }
         if (!float.IsFinite(bestError)) throw new InvalidOperationException("No finite wave source matched the water query.");
         return best;

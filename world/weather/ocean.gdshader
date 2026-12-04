@@ -179,10 +179,6 @@ vec4 offshore_mesh_amplitudes(vec2 parcel, float span) {
 			missing, hill_wave_control_mask(parcel).x);
 	vec4 amplitude = missing * fft_band_gains();
 	if (amplitude.x > 0.0) amplitude.x *= offshore_swell_transmission(parcel);
-	if (special_sea_state.x != 0.0 && any(greaterThan(amplitude, vec4(0.0)))) {
-		amplitude *= special_sea_shape(special_sea_parameters, int(special_sea_state.x),
-				special_sea_state.y, parcel, wave_clock).gain;
-	}
 	return amplitude;
 }
 
@@ -628,7 +624,7 @@ float foam_reflection_cover(float foam, float view_range) {
 
 float offshore_optical_weight(float column_m) {
 	if (!voyage_open_water || anomaly >= 1.0 || hill_macro_only() || hill_view_mode >= 3 ||
-			special_sea_state.x != 0.0 || cross_sea_primary.w > 0.0 || cross_sea_secondary.w > 0.0 || hill_fft_frequency() != 1.0)
+			cross_sea_primary.w > 0.0 || cross_sea_secondary.w > 0.0 || hill_fft_frequency() != 1.0)
 		return 0.0;
 	return smoothstep(OFFSHORE_WHITECAP_DEPTH_M.x, OFFSHORE_WHITECAP_DEPTH_M.y, column_m);
 }
@@ -644,7 +640,7 @@ vec4 offshore_crest_form(vec2 parcel, float pixel_m, vec2 wave_gains, mat3 wind_
 	vec3 displacement, short_form;
 	mat2 mapping;
 	vec4 compression, curvature;
-	sample_fft_orbits_with_short_form(parcel, CREST_FILTER_PIXELS * pixel_m, wave_clock, orbital_steepness, 1.0,
+	sample_fft_orbits_with_short_form(parcel, CREST_FILTER_PIXELS * pixel_m, orbital_steepness, 1.0,
 			1.0, vec3(1.0, 0.0, 0.0), wind_gains, true, displacement, slope, mapping, compression, short_form, curvature);
 	slope *= wave_gains.x;
 	float squeeze = 1.0 - determinant(mat2(1.0) + wave_gains.y * (mapping - mat2(1.0)));
@@ -866,10 +862,6 @@ Whitewater sample_water_face(vec2 uv, vec3 view_position, vec3 geometric_normal,
 	float spill = spilling_shore_crest(local_crest_m, bathymetric_column, sounding.y);
 	Whitewater whitewater = breaking_water(water_position.xz, vec2(sounding.x + mean_height, depth), contact, view_range, parallax, spill, footprint);
 	add_breaker_core(whitewater, edge.core * (1.0 - anomaly), edge.sun_occlusion);
-	if ((int(special_sea_state.x) & 4) != 0) {
-		float jet = clapotis_foam_core(special_sea_parameters, water_position.xz - orbital_sweep, wave_clock);
-		add_breaker_core(whitewater, jet * special_sea_state.y);
-	}
 	whitewater.surface_foam = max(whitewater.surface_foam, windrow_foam(water_position.xz - orbital_sweep));
 	return whitewater;
 }

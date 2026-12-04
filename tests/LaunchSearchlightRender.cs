@@ -53,8 +53,6 @@ public partial class LaunchSearchlightRender : AsyncSceneTest
             _game.Station.Clock.SetHour(0) != Error.Ok || _game.Station.Clock.SetRateMultiplier(0) != Error.Ok)
             throw new InvalidOperationException("Cannot stage a calm midnight sea.");
         var sea = _game.Station.Ocean.Sea;
-        sea.SetPatrolWaves(false, 0);
-        sea.ClearSpecialWaves();
         sea.SetSeaState(Vector2.Zero);
         Boat.Place(new(220, sea.TideLevel, 220), 0, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0);
         Boat.Freeze = true;

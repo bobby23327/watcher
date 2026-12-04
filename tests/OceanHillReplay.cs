@@ -84,8 +84,6 @@ public partial class OceanHillReplay : AsyncSceneTest
         Require(_game.Station.SetWeatherPreset(WeatherPreset.SeaBreeze) == Error.Ok, "Sea breeze preset unavailable.");
         _game.Station.Ocean.SetWindOverride(AirConditions.DefaultBearing, 0f);
         Clock.RestoreVoyageClock(LightHour, WavePhase);
-        Sea.SetPatrolWaves(false, Seed);
-        Sea.ClearSpecialWaves();
         Sea.SetTideLevel(0f);
         var home = Voyage.Chart.HomeBerth.Land;
         var sectors = Voyage.GetNode<VoyageStreaming>("Sectors");
