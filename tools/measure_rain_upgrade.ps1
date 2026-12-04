@@ -14,7 +14,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'godot_runtime.ps1')
-. (Join-Path $PSScriptRoot 'watcher_game_slot.ps1')
 $timestampQueries = 2048
 $gpuOverride = "[debug]`nsettings/profiler/max_timestamp_query_elements=$timestampQueries`n"
 
@@ -44,7 +43,7 @@ function Invoke-RainReplay($Project, [string]$Folder, [string]$Size, [string]$Ca
     Push-Location -LiteralPath $Project.Root
     try {
         $launch = Get-LocalGodotLaunch $Project.Root $arguments
-        Invoke-WatcherGameSlot { Invoke-RainGodot $launch $Project.Root "$capture.log" }
+        Invoke-RainGodot $launch $Project.Root "$capture.log"
     } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $capture 'replay.json'))) {
         throw "The rain replay failed. See '$capture.log'."

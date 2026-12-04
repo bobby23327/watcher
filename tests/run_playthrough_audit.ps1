@@ -16,7 +16,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\tools\godot_runtime.ps1')
-. (Join-Path $PSScriptRoot '..\tools\watcher_game_slot.ps1')
+. (Join-Path $PSScriptRoot '..\tools\watcher_game_executable.ps1')
 . (Join-Path $PSScriptRoot '..\tools\audit_artifact_identity.ps1')
 if ($ObserveHost) { . (Join-Path $PSScriptRoot 'playthrough_host_counters.ps1') }
 $project = (Get-Location).Path
@@ -99,14 +99,12 @@ function Invoke-CaseProcess([Diagnostics.ProcessStartInfo] $Start, [string] $Dir
 }
 
 function Invoke-TimedCaseProcess($Case, [Diagnostics.ProcessStartInfo] $Start, [string] $Directory) {
-    Invoke-WatcherGameSlot {
-        $started = [datetime]::UtcNow
-        $status = Invoke-CaseProcess $Start $Directory $Case.timeoutSeconds
-        $status.started = $started
-        $status.wallSeconds = [math]::Round(([datetime]::UtcNow - $started).TotalSeconds, 3)
-        Copy-CaseArtifacts $Case $Start $Directory $started
-        return $status
-    }
+    $started = [datetime]::UtcNow
+    $status = Invoke-CaseProcess $Start $Directory $Case.timeoutSeconds
+    $status.started = $started
+    $status.wallSeconds = [math]::Round(([datetime]::UtcNow - $started).TotalSeconds, 3)
+    Copy-CaseArtifacts $Case $Start $Directory $started
+    return $status
 }
 
 function Stop-CaseProcess([Diagnostics.Process] $Process) {

@@ -12,7 +12,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'watcher_game_slot.ps1')
+. (Join-Path $PSScriptRoot 'watcher_game_executable.ps1')
 $audit = Join-Path $PSScriptRoot '../tests/run_playthrough_audit.ps1'
 $baseline = Resolve-WatcherGameExecutable $BaselineExecutable
 $candidate = Resolve-WatcherGameExecutable $CandidateExecutable

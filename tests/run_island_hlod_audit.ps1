@@ -23,7 +23,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\tools\godot_runtime.ps1')
-. (Join-Path $PSScriptRoot '..\tools\watcher_game_slot.ps1')
+. (Join-Path $PSScriptRoot '..\tools\watcher_game_executable.ps1')
 if ($ObserveHost) { . (Join-Path $PSScriptRoot 'playthrough_host_counters.ps1') }
 $project = (Get-Location).Path
 if (-not [IO.File]::Exists((Join-Path $project 'project.godot'))) {
@@ -118,23 +118,21 @@ function Invoke-AuditRun([string] $Directory, [string] $Program, [string] $AppPr
     New-AuditDirectory $Directory
     $cacheState = if (-not $Program) { 'worktree' } elseif ([IO.Directory]::Exists($AppProfile)) { 'warm' } else { 'cold' }
     $launch = New-AuditLaunch $Directory $Program $AppProfile $IsBaseline
-    $status = Invoke-WatcherGameSlot {
-        $started = [DateTimeOffset]::UtcNow
-        $code = Invoke-AuditProcess $launch $Directory
-        @{
-            executable = $launch.Executable
-            started = $started.ToString('o')
-            finished = [DateTimeOffset]::UtcNow.ToString('o')
-            exit_code = $code
-            driver = $Driver
-            resolution = $Resolution
-            warmup = $Warmup
-            samples = $Samples
-            observe_host = $ObserveHost.IsPresent
-            app_cache = $cacheState
-            app_profile = $AppProfile
-            baseline = $IsBaseline
-        }
+    $started = [DateTimeOffset]::UtcNow
+    $code = Invoke-AuditProcess $launch $Directory
+    $status = @{
+        executable = $launch.Executable
+        started = $started.ToString('o')
+        finished = [DateTimeOffset]::UtcNow.ToString('o')
+        exit_code = $code
+        driver = $Driver
+        resolution = $Resolution
+        warmup = $Warmup
+        samples = $Samples
+        observe_host = $ObserveHost.IsPresent
+        app_cache = $cacheState
+        app_profile = $AppProfile
+        baseline = $IsBaseline
     }
     $status | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Directory 'run.json') -Encoding UTF8
     if ($status.exit_code -ne 0) {
