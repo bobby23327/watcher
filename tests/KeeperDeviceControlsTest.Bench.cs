@@ -91,6 +91,7 @@ public partial class KeeperDeviceControlsTest
         private readonly Vector3 _socket;
         private readonly int _wrist, _forearm;
         private readonly Quaternion _neutral;
+        private readonly GloveCoverProbe _cover;
         private Quaternion? _last;
         private float _drift, _envelope, _twist, _step;
         private int _samples;
@@ -104,11 +105,13 @@ public partial class KeeperDeviceControlsTest
             _forearm = KeeperBody.RequireBone(rig, "Forearm" + suffix);
             var rest = rig.GetBoneGlobalRest(_forearm).Origin.DirectionTo(rig.GetBoneGlobalRest(_wrist).Origin);
             _neutral = new(Vector3.Forward, rest);
+            _cover = new(rig, hand);
         }
 
         internal void Observe()
         {
             var wrist = _rig.GetBoneGlobalPose(_wrist);
+            _cover.Observe(wrist);
             var palm = _rig.GetGlobalTransformInterpolated() * (wrist * _socket);
             _drift = Mathf.Max(_drift, palm.DistanceTo(_anchor.GetGlobalTransformInterpolated().Origin));
             var forearm = _rig.GetBoneGlobalPose(_forearm).Basis.GetRotationQuaternion();
@@ -133,6 +136,63 @@ public partial class KeeperDeviceControlsTest
             Require(_samples >= BenchTravelTicks && _drift <= PalmDriftLimit, $"{label} slipped off the grip.");
             Require(_envelope <= WristEnvelopeTolerance && twist <= Mathf.RadToDeg(KeeperArmSolver.BenchForearmAndWristTwist) + TwistToleranceDegrees &&
                 step <= StepLimitDegrees, $"{label} exceeded the wrist limits or snapped during the throw.");
+            _cover.RequireRecess(label);
+        }
+    }
+
+    private sealed class GloveCoverProbe
+    {
+        // The cuff rim ends about 9 mm behind the wrist joint in the hand's frame.
+        private const float CapBand = .001f, MinimumRecess = .015f;
+        private readonly record struct Influence(int Bone, Vector3 Local, float Weight);
+        private readonly Skeleton3D _rig;
+        private readonly Influence[][] _cap;
+        private float _recess = float.PositiveInfinity;
+
+        internal GloveCoverProbe(Skeleton3D rig, KeeperHand hand)
+        {
+            _rig = rig;
+            var glove = rig.GetNode<MeshInstance3D>(hand == KeeperHand.Left ? "LeftGlove" : "RightGlove");
+            var arrays = glove.Mesh.SurfaceGetArrays(0);
+            var stations = arrays[(int)Mesh.ArrayType.TexUV2].AsVector2Array();
+            var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            var binds = arrays[(int)Mesh.ArrayType.Bones].AsInt32Array();
+            var weights = arrays[(int)Mesh.ArrayType.Weights].AsFloat32Array();
+            Require(points.Length > 0 && stations.Length == points.Length && weights.Length == binds.Length &&
+                binds.Length % points.Length == 0, "The glove must expose skinned vertices and wrist coordinates.");
+            float cap = stations.Min(p => p.X);
+            int stride = binds.Length / points.Length;
+            Require(stride is 4 or 8, "The glove must have a supported skin influence layout.");
+            _cap = Enumerable.Range(0, points.Length).Where(i => stations[i].X <= cap + CapBand)
+                .Select(i => ReadWeights(glove.Skin, points[i], binds, weights, i * stride, stride)).ToArray();
+            Require(_cap.Length >= 3, "The glove cap must have a skinned surface.");
+        }
+
+        private Influence[] ReadWeights(Skin skin, Vector3 point, int[] binds, float[] weights, int start, int count) =>
+            Enumerable.Range(start, count).Where(i => weights[i] > 0f).Select(i =>
+            {
+                int bind = binds[i];
+                var name = skin.GetBindName(bind);
+                int bone = name.IsEmpty ? skin.GetBindBone(bind) : KeeperBody.RequireBone(_rig, name);
+                Require(bone >= 0, $"The glove refers to an unresolved bind slot {bind}.");
+                return new Influence(bone, skin.GetBindPose(bind) * point, weights[i]);
+            }).ToArray();
+
+        internal void Observe(Transform3D wrist)
+        {
+            var forward = wrist.Basis * Vector3.Forward;
+            foreach (var vertex in _cap)
+            {
+                var point = Vector3.Zero;
+                foreach (var link in vertex) point += (_rig.GetBoneGlobalPose(link.Bone) * link.Local) * link.Weight;
+                _recess = Mathf.Min(_recess, (wrist.Origin - point).Dot(forward));
+            }
+        }
+
+        internal void RequireRecess(string label)
+        {
+            GD.Print($"{label}: glove cap {1000f * _recess:F1} mm behind the wrist.");
+            Require(float.IsFinite(_recess) && _recess >= MinimumRecess, $"{label} pulled the glove cap toward the cuff opening.");
         }
     }
 }
