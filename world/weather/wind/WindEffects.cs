@@ -3,7 +3,7 @@ using System;
 using System.Collections.Generic;
 
 [Tool]
-public partial class WindEffects : Node3D, IEnvironmentPlayback
+public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationListener
 {
     private const float StrokeFullWind = 12;
     private const float HazeStartWind = 5;
@@ -65,6 +65,11 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback
         _haze = new WindRibbonLayer(GetNode<GpuParticles3D>("WindHaze"), HazeNearMeters, HazeFarMeters);
         _litter = GetNode<GpuParticles3D>("GrassAndFeathers");
     }
+
+    void ISerializationListener.OnBeforeSerialize() { }
+
+    // Reopening the scene rebuilds the managed ribbon layers together with the weather preview.
+    void ISerializationListener.OnAfterDeserialize() => SetProcess(false);
 
     internal void BindAirflowMaterial(ShaderMaterial receiver)
     {

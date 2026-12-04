@@ -104,7 +104,7 @@ public partial class OceanWaterline : AsyncSceneTest
     private async Task<float> MeasureSquareSea()
     {
         _sea.SetOffshoreRise(0);
-        _sea.SquareSeaPreview = true;
+        _sea.SetSquareSeaPreview(true);
         _sea.SetSeaState(Vector2.Zero);
         _probe.SetShaderParameter("probe_mode", (int)ProbeMode.Waterline);
         _probe.SetShaderParameter("domain_meters", 0f);

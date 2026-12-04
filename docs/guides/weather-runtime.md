@@ -149,6 +149,8 @@ flowchart TD
 
 ## 配置与扩展入口
 
+编辑器重编译 C# 后，当前场景里的天气、海浪和风线预览暂停。重新打开场景即可恢复预览。
+
 | 配置目标 | 编辑位置 |
 | --- | --- |
 | 自动列表、开场、阶段时长与风暴路线 | [weather.tscn](../../world/weather/weather.tscn) · [过程资源](../../world/weather/processes/) · 站点 `InitialProcess` |

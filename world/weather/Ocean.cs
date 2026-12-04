@@ -3,7 +3,7 @@ using System;
 using Watcher.Domain.Coast;
 
 [Tool]
-public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSea, IShoreWaterField
+public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSea, IShoreWaterField, ISerializationListener
 {
     public const int MaxInverseSteps = 12;
     public const int FixedPointSteps = 3;
@@ -151,6 +151,11 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         InitializeHills();
     }
 
+    void ISerializationListener.OnBeforeSerialize() { }
+
+    // The managed wave fields are created when a fresh scene enters the tree.
+    void ISerializationListener.OnAfterDeserialize() => SetProcess(false);
+
     public override void _ExitTree()
     {
         _fftSurface?.Dispose();
@@ -273,11 +278,8 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
 
     internal long ShelterPublicationCount => _swellShelter.PublishedSteps;
     internal float SwellTransmissionAt(Vector2 source) => _swellShelter.TransmissionAt(source);
-    internal bool SquareSeaPreview
-    {
-        get => _oceanFft.CrossSeaPreview.Requested;
-        set => _oceanFft.CrossSeaPreview.Requested = value;
-    }
+    internal bool SquareSeaPreview => _oceanFft.CrossSeaPreview.Requested;
+    internal void SetSquareSeaPreview(bool enabled) => _oceanFft.CrossSeaPreview.Requested = enabled;
 
     private float MeanLocalHeight(Vector2 coastXz) =>
         TideLevel + (OffshoreRiseMeters == 0f ? 0f : _localWaves.Bed.OffshoreRiseAt(coastXz, OffshoreRiseMeters));

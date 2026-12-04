@@ -42,7 +42,7 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
         _seaStatus = AddReading(section, "SeaStatus");
         _offshoreRise = AddNumber(section, "OffshoreRise", "外海抬升", "m", Ocean.MaxOffshoreRiseM, OffshoreRiseStep);
         BindQuantity(_offshoreRise, AddSlider(section, "OffshoreRiseSlider"), actions,
-            value => weather.OffshoreRiseMeters = (float)value, value => $"外海抬升 {value:0.0} m");
+            value => weather.SetOffshoreRise((float)value), value => $"外海抬升 {value:0.0} m");
         _squareSea = new CheckButton { Name = "SquareSea", Text = "方形海" };
         section.AddChild(_squareSea);
         _squareSea.Toggled += ToggleSquareSea;
@@ -50,7 +50,7 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
 
     private void ToggleSquareSea(bool enabled)
     {
-        actions.Apply(enabled ? "已启用方形海" : "已关闭方形海", () => Sea.SquareSeaPreview = enabled);
+        actions.Apply(enabled ? "已启用方形海" : "已关闭方形海", () => Sea.SetSquareSeaPreview(enabled));
         _squareSea.SetPressedNoSignal(Sea.SquareSeaPreview);
     }
 

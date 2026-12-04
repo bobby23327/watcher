@@ -4,7 +4,7 @@ using Watcher.Domain.Weather;
 using SeaState = WatchStation.SeaState;
 
 [Tool]
-public partial class Weather : Node3D, IEnvironmentPlayback
+public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListener
 {
     private const float SquallCloudSpeedRatio = 2.2f;
     private const float DeadCalmCloudSpeedRatio = 0.12f;
@@ -65,11 +65,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback
     internal void BindOffshoreSignal(Func<float, OffshoreBeam> capture) => _air.BindOffshoreSignal(capture, _sea);
     internal void BindOffshorePaint(OilPaintEffect paint) => _air.BindPainterlyFinish(paint);
     internal Gulls Birds => _gulls;
-    public float OffshoreRiseMeters
-    {
-        get => _sea.OffshoreRiseMeters;
-        set => _sea.SetOffshoreRise(value);
-    }
+    public float OffshoreRiseMeters => _sea.OffshoreRiseMeters;
+    public void SetOffshoreRise(float meters) => _sea.SetOffshoreRise(meters);
     private MaritimeLight _air;
     internal MaritimeLight Atmosphere => _air;
     private SeaCloudShadows _cloudShadows;
@@ -116,6 +113,11 @@ public partial class Weather : Node3D, IEnvironmentPlayback
         UpdateLight(Clock.Daylight, 0f, RainRateAt(RainObserverPosition));
         if (GetParent() is not WatchStation) Clock.BindEnvironment(this);
     }
+
+    void ISerializationListener.OnBeforeSerialize() { }
+
+    // Assembly reload replaces the script instance without rebuilding the scene's weather director.
+    void ISerializationListener.OnAfterDeserialize() => SetProcess(false);
 
     private void BindWeatherNodes()
     {

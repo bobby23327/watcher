@@ -26,7 +26,7 @@ public partial class SquareSeaTest : AsyncSceneTest
         var fft = sea.GetNode<FftSea>("FFTSea");
         sea._Process(1);
         double ordinary = QueryCost(sea);
-        sea.SquareSeaPreview = true;
+        sea.SetSquareSeaPreview(true);
         sea._Process(4);
         CheckDirections(fft);
         CheckProbes(sea, fft);
@@ -49,7 +49,7 @@ public partial class SquareSeaTest : AsyncSceneTest
         sea.SetProcess(false);
         sea.EnableVoyage();
         sea._Process(0);
-        sea.SquareSeaPreview = true;
+        sea.SetSquareSeaPreview(true);
         sea._Process(4);
 
         var fft = sea.GetNode<FftSea>("FFTSea");
@@ -84,7 +84,7 @@ public partial class SquareSeaTest : AsyncSceneTest
             throw new InvalidOperationException("Returning to the coast did not initialize crossing shelter.");
         observer.Position = offshore;
         sea._Process(0);
-        sea.SquareSeaPreview = false;
+        sea.SetSquareSeaPreview(false);
         sea._Process(4);
         if (fft.CrossSeaPreview.Blend != 0f || fft.CrossingShelter != null)
             throw new InvalidOperationException("An offshore preview ended without retiring its coastal crossing shelter.");
@@ -166,7 +166,7 @@ public partial class SquareSeaTest : AsyncSceneTest
         sea._Process(0.3);
         if (fft.CrossSeaPreview.Primary.W != 0 || fft.CrossSeaPreview.Crossing.W != 0)
             throw new InvalidOperationException("Dead calm retained a crossed swell.");
-        sea.SquareSeaPreview = false;
+        sea.SetSquareSeaPreview(false);
         sea._Process(0.3);
         if (fft.CrossSeaPreview.Blend != 0 || fft.CrossingShelter != null)
             throw new InvalidOperationException("Ended preview kept a directional field.");
