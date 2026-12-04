@@ -46,10 +46,12 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
 
     protected override async Task RunTest()
     {
-        bool modalOnly = OS.GetCmdlineUserArgs() is ["--modal-priority-only"];
+        var arguments = OS.GetCmdlineUserArgs();
+        bool flightOnly = arguments is ["--flight-speed-only"];
+        bool fullSuite = !flightOnly && arguments is not ["--modal-priority-only"];
         try
         {
-            if (!modalOnly)
+            if (fullSuite)
             {
                 CheckInstalledManifestLifetime();
                 _deferredCaveView = ReadDeferredCaveLocation();
@@ -57,10 +59,14 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
             _patrolScene = GD.Load<PackedScene>(PlayerPatrol.GameScene)
                 ?? throw new InvalidOperationException($"Cannot load {PlayerPatrol.GameScene}.");
             OpenPatrol();
-            await CheckPerformanceOverlay();
-            await CheckModalPriority();
-            GD.Print("Recovery and settings prompts kept priority over runtime debug controls.");
-            if (!modalOnly) await CheckPatrolTools();
+            if (flightOnly) await CheckFlightSpeed();
+            else
+            {
+                await CheckPerformanceOverlay();
+                await CheckModalPriority();
+                GD.Print("Recovery and settings prompts kept priority over runtime debug controls.");
+                if (fullSuite) await CheckPatrolTools();
+            }
             Quit();
         }
         finally { Cleanup(); }
@@ -72,6 +78,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         CheckRenderShortcuts();
         await CheckDiagnosticsLifecycle();
         await CheckFlightAndFocus();
+        await CheckFlightSpeed();
         await CheckCameraShortcuts();
         await CheckFlightStreaming();
         await CheckProceduralTerrainTeleport();
@@ -438,6 +445,72 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         Require(lens.GlobalPosition.IsEqualApprox(stopped) && Root.GetCamera3D() == lens,
             "Regaining focus resumed flight before the user clicked Fly again.");
         CheckMouseMode(Input.MouseModeEnum.Visible);
+    }
+
+    private async Task CheckFlightSpeed()
+    {
+        const float defaultSpeed = 9f;
+        const float fasterSpeed = 11.25f;
+        Press(Key.F6);
+        var pose = Player.Lens.GlobalTransform;
+        Input.ActionPress(PlayerPatrol.Forward);
+        try
+        {
+            await RequireFlightSpeed(defaultSpeed);
+            ScrollFlight(MouseButton.WheelUp);
+            await RequireFlightSpeed(fasterSpeed);
+            Press(Key.Quoteleft);
+            ScrollFlight(MouseButton.WheelDown);
+            Press(Key.Escape);
+            await RequireFlightSpeed(fasterSpeed);
+            ScrollFlight(MouseButton.WheelDown);
+            await RequireFlightSpeed(defaultSpeed);
+            await CheckFlightSpeedLimits();
+            Press(Key.F6);
+            Press(Key.F6);
+            await RequireFlightSpeed(defaultSpeed);
+        }
+        finally { Input.ActionRelease(PlayerPatrol.Forward); }
+        Player.RelocateDebugFlight(pose);
+        Press(Key.F6);
+        GD.Print("The flight wheel passed speed, bounds, boost, pause, and re-entry checks.");
+    }
+
+    private async Task CheckFlightSpeedLimits()
+    {
+        const int scrollToLimit = 24;
+        const float maximum = 31.5f;
+        const string boost = "survey_fast";
+        ScrollFlight(MouseButton.WheelDown, scrollToLimit);
+        await RequireFlightSpeed(1f);
+        Input.ActionPress(boost);
+        try
+        {
+            await RequireFlightSpeed(3.5f);
+            ScrollFlight(MouseButton.WheelUp, scrollToLimit);
+            await RequireFlightSpeed(maximum);
+        }
+        finally { Input.ActionRelease(boost); }
+        await RequireFlightSpeed(maximum);
+    }
+
+    private void ScrollFlight(MouseButton button, int count = 1)
+    {
+        using var wheel = new InputEventMouseButton { ButtonIndex = button };
+        for (int step = 0; step < count; step++)
+        {
+            wheel.Pressed = true;
+            Root.PushInput(wheel);
+            wheel.Pressed = false;
+            Root.PushInput(wheel);
+        }
+    }
+
+    private async Task RequireFlightSpeed(float expected)
+    {
+        await Ticks(SampleTicks);
+        float actual = Player.Velocity.Length();
+        Require(Mathf.IsEqualApprox(actual, expected), $"Expected flight at {expected} m/s, measured {actual} m/s.");
     }
 
     private async Task CheckCameraShortcuts()
