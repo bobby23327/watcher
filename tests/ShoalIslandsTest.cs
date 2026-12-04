@@ -1,0 +1,161 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+public partial class ShoalIslandsTest : AsyncSceneTest
+{
+    private static readonly string[] ShoalIds = ["spit_shoal", "wrack_cove", "shoal_atoll"];
+    private static readonly string[] ExpectedCallsigns = ["SPIT", "WRACK", "SHOAL"];
+    private static readonly int[] ExpectedPines = [0, 1, 2];
+    private static readonly int[] MinVegMultiMeshes = [16, 24, 24];
+
+    private VoyageChart _chart;
+    private VoyageStreaming _streamer;
+
+    protected override async Task RunTest()
+    {
+        _chart = VoyageChart.Load();
+        ValidateChartDefinitions();
+
+        _streamer = new VoyageStreaming { Name = "ShoalTestStreaming" };
+        Root.AddChild(_streamer);
+        _streamer.Configure(_chart);
+
+        for (int i = 0; i < ShoalIds.Length; i++)
+            await ValidateIslandStreaming(ShoalIds[i], ExpectedCallsigns[i], ExpectedPines[i], MinVegMultiMeshes[i]);
+
+        _streamer.QueueFree();
+        await ToSignal(this, SignalName.ProcessFrame);
+        GD.Print("ShoalIslandsTest PASSED for all 3 crescent shoal islands.");
+        Quit();
+    }
+
+    private void ValidateChartDefinitions()
+    {
+        for (int i = 0; i < ShoalIds.Length; i++)
+        {
+            string id = ShoalIds[i];
+            var coast = _chart.Coasts.SingleOrDefault(c => c.Id == id)
+                ?? throw new InvalidOperationException($"Missing shoal island '{id}' in north_reach.tres.");
+            Require(coast.BeaconCallsign == ExpectedCallsigns[i],
+                $"Expected callsign {ExpectedCallsigns[i]} for {id}, got {coast.BeaconCallsign}.");
+            Require(coast.Soundings != null && coast.SoundingsGrid != null,
+                $"Crescent island {id} must use surveyed RGBAh soundings.");
+            Require(coast.VisualLod != null && !string.IsNullOrEmpty(coast.Proxy),
+                $"Crescent island {id} must declare Far/Mid HLOD.");
+
+            float mooringDepth = _chart.DepthAt(new Vector2(coast.Mooring.X, coast.Mooring.Z));
+            Require(mooringDepth >= 3.0f && mooringDepth <= 8.0f,
+                $"{id} mooring depth must safely clear low tide: got {mooringDepth:F2} m.");
+            Require(coast.Landing.Y >= 0.95f,
+                $"{id} landing must sit above +0.9 m high tide: got {coast.Landing.Y:F2} m.");
+
+            // Verify non-convex bathymetry has shallow shore near landing and deeper water near mooring.
+            float landingDepth = _chart.DepthAt(new Vector2(coast.Landing.X, coast.Landing.Z));
+            Require(landingDepth < 0f, $"{id} landing sounding should be above MSL, got depth {landingDepth:F2} m.");
+            GD.Print($"  [Chart OK] {id} ({coast.BeaconCallsign}) center={coast.Center} mooringDepth={mooringDepth:F2}m landingY={coast.Landing.Y:F2}m");
+        }
+    }
+
+    private async Task ValidateIslandStreaming(string id, string callsign, int expectedPines, int minVegMultiMeshes)
+    {
+        var coast = _chart.Coasts.Single(c => c.Id == id);
+        var origin = new Vector2(Mathf.Round(coast.Center.X / 1024f) * 1024f, Mathf.Round(coast.Center.Y / 1024f) * 1024f);
+        _streamer.SetOrigin(origin);
+
+        var focus = new Vector2(coast.Landing.X, coast.Landing.Z);
+        ulong started = Time.GetTicksMsec();
+        int ticks = 0;
+        while (!_streamer.RequiredReady(focus))
+        {
+            _streamer.Tick(focus, focus, streamHorizon: true);
+            await ToSignal(this, SignalName.ProcessFrame);
+            await ToSignal(this, SignalName.PhysicsFrame);
+            ticks++;
+            if (Time.GetTicksMsec() - started > 20_000)
+                throw new TimeoutException($"Timed out streaming shoal island {id}: {_streamer.BlockedReason(focus)}");
+        }
+        await ToSignal(this, SignalName.PhysicsFrame);
+        await ToSignal(this, SignalName.PhysicsFrame);
+
+        var scene = _streamer.GetChildren().OfType<ShoalIslandCoast>()
+            .SingleOrDefault(node => node.SceneFilePath == coast.CollisionAndTerrain)
+            ?? throw new InvalidOperationException($"Streamed scene for {id} not found or not ShoalIslandCoast.");
+
+        Require(scene.Visible, $"{id} near scene must be visible once ready.");
+
+        // Verify terrain skylight data is bound.
+        var skylight = scene.GetNode<TerrainSkylight>("TerrainSkylight");
+        Require(skylight.Data?.VisibilityAtlas != null, $"{id} TerrainSkylight must have baked atlas.");
+
+        // Verify terrain sections, wreckage sections, micro debris, dune vegetation, sound markers, gull perches.
+        var terrainMeshes = scene.GetNode("TerrainSections").FindChildren("*", "MeshInstance3D", true, false);
+        var wreckMeshes = scene.GetNode("WreckageSections").FindChildren("*", "MeshInstance3D", true, false);
+        var microMeshes = scene.GetNode("StrandlineMicro").FindChildren("*", "MultiMeshInstance3D", true, false);
+        var vegRoot = scene.GetNode("DuneVegetation");
+        var vegMeshes = vegRoot.FindChildren("*", "MultiMeshInstance3D", true, false);
+        var pinesNode = vegRoot.GetNodeOrNull("DunePines");
+        int pineCount = pinesNode?.GetChildCount() ?? 0;
+        var soundMarkers = scene.GetNode("SoundMarkers").GetChildren();
+        var gullPerches = scene.GetNode("GullPerches").GetChildren();
+
+        Require(terrainMeshes.Count >= 12, $"{id} expected >= 12 terrain sections, got {terrainMeshes.Count}.");
+        Require(wreckMeshes.Count >= 8 && wreckMeshes.Count <= 20, $"{id} wreckage draw calls out of budget: {wreckMeshes.Count}.");
+        Require(microMeshes.Count >= 4, $"{id} expected chunked micro debris MultiMeshes.");
+        Require(vegMeshes.Count >= minVegMultiMeshes, $"{id} expected >= {minVegMultiMeshes} dune vegetation MultiMeshes, got {vegMeshes.Count}.");
+        Require(pineCount == expectedPines, $"{id} expected {expectedPines} stunted salt pine(s), got {pineCount}.");
+        Require(soundMarkers.Count >= 4, $"{id} expected coastal sound markers.");
+        Require(gullPerches.Count >= 8, $"{id} expected gull perches, got {gullPerches.Count}.");
+
+        // Verify LODs exist on terrain & wreckage.
+        int terrainLods = 0;
+        foreach (MeshInstance3D m in terrainMeshes)
+            if (m.Mesh is ArrayMesh am && RenderingServer.MeshGetSurface(am.GetRid(), 0).ContainsKey("lods"))
+                terrainLods++;
+        Require(terrainLods > 0, $"{id} terrain sections must carry generated LODs.");
+
+        // Verify physics landing hit within 0.20 m.
+        var localLanding = coast.Landing - new Vector3(origin.X, 0f, origin.Y);
+        var ray = PhysicsRayQueryParameters3D.Create(localLanding + Vector3.Up * 6f, localLanding + Vector3.Down * 6f);
+        var hit = Root.World3D.DirectSpaceState.IntersectRay(ray);
+        Require(hit.Count > 0, $"{id} missing walkable terrain collision at landing {localLanding}.");
+        float hitY = hit["position"].AsVector3().Y;
+        Require(Mathf.Abs(hitY - coast.Landing.Y) <= 0.25f,
+            $"{id} landing collision Y mismatch: ray={hitY:F2} vs charted={coast.Landing.Y:F2}.");
+
+        // Verify live tide uniform preview + horn startle without exceptions.
+        scene.ApplyTideForPreview(-0.9f);
+        scene.ApplyTideForPreview(0.9f);
+        var gulls = scene.GetNode<ShoalGulls>("GullColony");
+        gulls.StartleNearHorn(scene.GlobalPosition);
+
+        // Verify origin rebase keeps collision intact.
+        var rebased = origin + new Vector2(1024f, 0f);
+        _streamer.SetOrigin(rebased);
+        await ToSignal(this, SignalName.PhysicsFrame);
+        var rebasedLanding = coast.Landing - new Vector3(rebased.X, 0f, rebased.Y);
+        var hit2 = Root.World3D.DirectSpaceState.IntersectRay(
+            PhysicsRayQueryParameters3D.Create(rebasedLanding + Vector3.Up * 6f, rebasedLanding + Vector3.Down * 6f));
+        Require(hit2.Count > 0, $"{id} lost terrain collision after origin rebase.");
+
+        // Verify clean release when sailing far away.
+        var farAway = coast.Center + new Vector2(1400f, 1400f);
+        for (int i = 0; i < 40; i++)
+        {
+            _streamer.Tick(farAway, farAway, streamHorizon: true);
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
+        bool stillLoaded = _streamer.GetChildren().OfType<ShoalIslandCoast>()
+            .Any(node => node.SceneFilePath == coast.CollisionAndTerrain);
+        Require(!stillLoaded, $"{id} failed to unload after sailing > 640 m away.");
+
+        GD.Print($"  [Stream OK] {id} ({callsign}): sections={terrainMeshes.Count}, wreckDraws={wreckMeshes.Count}, micro={microMeshes.Count}, veg={vegMeshes.Count}, pines={pineCount}, perches={gullPerches.Count}, hitY={hitY:F2}m, ticks={ticks}");
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

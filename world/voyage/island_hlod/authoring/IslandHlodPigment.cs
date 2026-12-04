@@ -49,6 +49,10 @@ internal sealed class IslandHlodPigments : IDisposable
         "res://world/island/rope_bridge/plank.gdshader" => new(new(0.74f, 0f), BridgeTimber),
         "res://world/voyage/island/jetty_timber.gdshader" => JettyTimber(material),
         "res://world/voyage/island/jetty_pile.gdshader" => JettyPile(material),
+        "res://world/voyage/shoal_kit/materials/shoal_sand.gdshader" => ShoalSand(material),
+        "res://world/voyage/shoal_kit/materials/shoal_driftwood.gdshader" => ShoalDriftwood(material),
+        "res://world/voyage/shoal_kit/materials/shoal_buoy_wreck.gdshader" => ShoalBuoyWreck(material),
+        "res://world/voyage/shoal_kit/materials/shoal_rope_timber.gdshader" => ShoalRopeTimber(material),
         _ => throw new InvalidDataException($"Map material {material.Shader.ResourcePath} on {source} to an exterior pigment."),
     };
 
@@ -132,6 +136,67 @@ internal sealed class IslandHlodPigments : IDisposable
             float tide = 1f - Mathf.SmoothStep(-0.12f, 0.23f, vertex.Point.Y - 1.4f * sampled.R);
             float cut = Mathf.SmoothStep(0.81f, 0.97f, vertex.Normal.Y);
             return (tar + sampled * 0.8f).Lerp(immersed + sampled * 0.28f, tide).Lerp(grain, cut);
+        });
+    }
+
+    private static IslandHlodPigment ShoalSand(ShaderMaterial material)
+    {
+        var dry = new Color(0.805f, 0.794f, 0.752f).SrgbToLinear();
+        var damp = new Color(0.585f, 0.588f, 0.572f).SrgbToLinear();
+        var wet = new Color(0.435f, 0.462f, 0.474f).SrgbToLinear();
+        var silt = new Color(0.365f, 0.435f, 0.428f).SrgbToLinear();
+        var rockDark = new Color(0.345f, 0.376f, 0.392f).SrgbToLinear();
+        var rockPale = new Color(0.595f, 0.608f, 0.585f).SrgbToLinear();
+        var turf = new Color(0.395f, 0.455f, 0.305f).SrgbToLinear();
+        var straw = new Color(0.530f, 0.495f, 0.355f).SrgbToLinear();
+        var wrack = new Color(0.225f, 0.215f, 0.160f).SrgbToLinear();
+        var duneCover = turf.Lerp(straw, 0.32f);
+        return new(new(0.84f, 0f), vertex =>
+        {
+            float y = vertex.Point.Y;
+            float submerged = 1f - Mathf.SmoothStep(-0.55f, -0.02f, y);
+            float wetMix = 1f - Mathf.SmoothStep(-0.04f, 0.28f, y);
+            float dampMix = 1f - Mathf.SmoothStep(0.22f, 0.90f, y);
+            var sand = dry.Lerp(damp, dampMix * 0.85f).Lerp(wet, wetMix).Lerp(silt, submerged);
+            float rock = Mathf.Clamp(vertex.Color.R, 0f, 1f);
+            float upland = Mathf.Clamp(vertex.Color.G, 0f, 1f) * (1f - dampMix * 0.85f) * (1f - rock)
+                * Mathf.SmoothStep(0.50f, 0.90f, vertex.Normal.Y);
+            sand = sand.Lerp(duneCover, upland * 0.58f);
+            sand = sand.Lerp(wrack, Mathf.Clamp(vertex.Color.A, 0f, 1f) * (1f - upland * 0.8f) * 0.26f);
+            var stone = rockDark.Lerp(rockPale, Mathf.SmoothStep(0.30f, 0.85f, vertex.Normal.Y));
+            return sand.Lerp(stone, rock);
+        });
+    }
+
+    private IslandHlodPigment ShoalDriftwood(ShaderMaterial material)
+    {
+        var baseTone = new Color(0.62f, 0.60f, 0.55f).SrgbToLinear();
+        return new(new(0.87f, 0f), vertex =>
+        {
+            float wet = 1f - Mathf.SmoothStep(-0.1f, 0.55f, vertex.Point.Y);
+            return baseTone * vertex.Color.SrgbToLinear() * Mathf.Lerp(1f, 0.58f, wet);
+        });
+    }
+
+    private IslandHlodPigment ShoalBuoyWreck(ShaderMaterial material)
+    {
+        var rust = new Color(0.36f, 0.21f, 0.14f).SrgbToLinear();
+        return new(new(0.68f, 0.22f), vertex =>
+        {
+            float paint = Mathf.Clamp(vertex.Color.A, 0f, 1f);
+            var tint = vertex.Color.SrgbToLinear();
+            return rust.Lerp(tint, 0.35f + 0.65f * paint);
+        });
+    }
+
+    private IslandHlodPigment ShoalRopeTimber(ShaderMaterial material)
+    {
+        var tarWood = new Color(0.22f, 0.19f, 0.15f).SrgbToLinear();
+        var hemp = new Color(0.54f, 0.49f, 0.40f).SrgbToLinear();
+        return new(new(0.86f, 0f), vertex =>
+        {
+            var baseCol = vertex.Uv.Y >= 0.5f ? hemp : tarWood;
+            return baseCol * vertex.Color.SrgbToLinear();
         });
     }
 

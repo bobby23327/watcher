@@ -19,6 +19,7 @@ internal sealed class IslandHlodSources(Window root) : IDisposable
     private const string Watch = "res://world/island/";
     private const string Legacy = "res://world/voyage/legacy_watch/";
     private const string Kittiwake = "res://world/voyage/island/";
+    private const string Shoals = "res://world/voyage/shoals/";
     private readonly List<Node3D> _instances = [];
 
     internal IEnumerable<IslandHlodSelection> For(string island, IslandHlodTier tier) => island switch
@@ -26,6 +27,7 @@ internal sealed class IslandHlodSources(Window root) : IDisposable
         "watch_station" => WatchStation(tier),
         "legacy_watch" => LegacyWatch(tier),
         "kittiwake" => KittiwakeIsland(tier),
+        "spit_shoal" or "wrack_cove" or "shoal_atoll" => ShoalIsland(island, tier),
         _ => throw new ArgumentOutOfRangeException(nameof(island), island, "Unknown island bake."),
     };
 
@@ -91,6 +93,14 @@ internal sealed class IslandHlodSources(Window root) : IDisposable
         return exterior.Concat(Select(proxy, IslandHlodPart.Reflection, "Silhouette", "StonePlinth", "SignalHouseBack",
                 "GabledRedRoof", "GabledRedRoofLeeward"))
             .Concat(Select(proxy, IslandHlodPart.Marker, "SignalLamp"));
+    }
+
+    private IEnumerable<IslandHlodSelection> ShoalIsland(string id, IslandHlodTier tier)
+    {
+        var coast = Open($"{Shoals}{id}/{id}_coast.tscn");
+        var part = tier == IslandHlodTier.Far || id == "shoal_atoll" ? IslandHlodPart.Land : IslandHlodPart.Harbour;
+        return Select(coast, IslandHlodPart.Land, "TerrainSections")
+            .Concat(Select(coast, part, "WreckageSections"));
     }
 
     private static IEnumerable<IslandHlodSelection> Tower(Node3D scene, string path, IslandHlodTier tier)

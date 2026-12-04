@@ -7,14 +7,16 @@ render_mode diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
 #include "res://world/weather/foam_transport_sampling.gdshaderinc"
 #include "res://world/island/tracks/boot_relief.gdshaderinc"
 #include "res://world/ecology/shore_sediment.gdshaderinc"
+#include "res://world/ecology/north_sea_sand.gdshaderinc"
 
-uniform vec4 shell_sand : source_color = vec4(0.70, 0.625, 0.515, 1.0);
-uniform vec4 washed_sand : source_color = vec4(0.43, 0.40, 0.36, 1.0);
-uniform vec4 drowned_silt : source_color = vec4(0.36, 0.40, 0.35, 1.0);
+uniform vec4 shell_sand : source_color = vec4(0.645, 0.635, 0.592, 1.0);
+uniform vec4 washed_sand : source_color = vec4(0.410, 0.422, 0.416, 1.0);
+uniform vec4 drowned_silt : source_color = vec4(0.305, 0.365, 0.355, 1.0);
 uniform vec4 basalt_scree : source_color = vec4(0.19, 0.23, 0.235, 1.0);
 uniform vec3 shelf_sky_irradiance = vec3(0.0);
 uniform float swash_activity = 0.0;
 uniform sampler2D runup_foam_density : repeat_enable, filter_linear_mipmap;
+uniform sampler2D sand_ripple_normal : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 const float DAMP_SAND_REACH_M = 0.75;
 const float SATURATED_SAND_DARKENING = 0.38;
 const float CAPILLARY_OFFSET_M = 0.12;
@@ -31,7 +33,6 @@ const vec3 RUNUP_FOAM_PIGMENT = vec3(0.82, 0.90, 0.92);
 const vec3 RUNUP_WATER_PIGMENT = vec3(0.064, 0.17, 0.18);
 varying vec3 site;
 varying vec3 surveyed_bed;
-varying vec3 view_grain_tilt;
 varying float bore_head_m;
 
 float hash(vec2 p) {
@@ -50,7 +51,6 @@ float field(vec2 p) {
 
 void vertex() {
 	site = VERTEX;
-	view_grain_tilt = MODELVIEW_NORMAL_MATRIX * vec3(0.020, 0.0, 0.059);
 	surveyed_bed = (coast_from_world * MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	caustic_parcel_depth = shelf_receiver(surveyed_bed,
 			caustic_strength > 0.0 && solar_direction.y > 0.0, swash_activity > 0.0);
@@ -69,31 +69,33 @@ struct SandDetail {
 	float dry;
 	float strata;
 	float gravel;
-	float ridge;
+	float underwater;
 	float mica;
 };
 
-vec3 sediment_pigment(float sand_mask, float pixel_m, out SandDetail detail) {
+vec3 sediment_pigment(float sand_mask, out SandDetail detail) {
 	vec2 p = site.xz;
 	float flow = field(p * 0.20);
 	float strata = field(vec2(p.x * 0.25 + p.y * 0.17, p.y * 0.91));
 	float gravel = field(p * 2.5);
+	float macro_drift = field(p * 0.052 + vec2(flow * 1.2, strata * 0.9));
 	float patch = smoothstep(0.32, 0.74, gravel * 0.17 + strata * 0.27 + flow * 0.56);
 	float wet_edge = 0.60 + 0.23 * sin(p.x * 0.43) + 0.16 * (flow - 0.5);
 	float dry = smoothstep(wet_edge - 0.4, wet_edge + 0.30, site.y);
 	float underwater = 1.0 - smoothstep(-1.8, -0.01, site.y);
 	float sand = max(sand_mask, underwater * (0.22 + 0.65 * patch));
-	vec3 grains = mix(washed_sand.rgb, shell_sand.rgb, dry) * (0.82 + 0.18 * flow + 0.13 * gravel);
-	grains = mix(grains, drowned_silt.rgb * (0.72 + 0.4 * strata), underwater);
+	float shell_band = smoothstep(0.44, 0.84, macro_drift * 0.58 + strata * 0.42) * dry;
+	vec3 wet_col = washed_sand.rgb * vec3(0.76, 0.81, 0.84);
+	vec3 grains = north_sea_sand_palette(
+			shell_sand.rgb, washed_sand.rgb, wet_col, drowned_silt.rgb,
+			0.0, 1.0 - dry, underwater, macro_drift, shell_band);
+	grains *= 0.91 + 0.10 * flow + 0.08 * gravel;
 	vec3 stone = basalt_scree.rgb * (0.65 + 0.72 * strata + 0.25 * gravel);
-	float ripple_phase = dot(p, vec2(1.8, 14.1)) + 2.6 * sin(p.x * 0.6 + p.y * 0.24) + flow * 8.2;
-	float ridge = cos(ripple_phase) * (1.0 - smoothstep(0.13, 1.6, fwidth(ripple_phase)));
 	float tide_mark = 1.0 - smoothstep(0.02, 0.16, abs(site.y - 0.87 + (strata - 0.5) * 0.35));
-	grains *= 1.0 - tide_mark * patch * 0.16;
-	float mica = field(p * 63.0) - 0.5;
-	float resolution = 1.0 - smoothstep(0.01, 0.04, pixel_m);
-	detail = SandDetail(sand, dry, strata, gravel, ridge, mica);
-	return mix(stone, grains * (1.0 + ridge * (0.022 + 0.025 * underwater) + mica * resolution * 0.20), sand);
+	grains *= 1.0 - tide_mark * patch * 0.14;
+	float mica = north_sea_fine_grain(p);
+	detail = SandDetail(sand, dry, strata, gravel, underwater, mica);
+	return mix(stone, grains, sand);
 }
 
 vec2 sand_afterwash(float sand, float column, float pixel_m, inout vec3 pigment) {
@@ -209,9 +211,9 @@ vec3 sediment_light(vec3 world, mat4 inverse_view, float connected, vec3 normal,
 
 float finish_wet_sand(float wet, float connected, float sand, float pixel_m, vec3 macro_normal,
 		inout vec3 pigment, inout float roughness, inout vec3 normal) {
-	pigment *= mix(1.0, 0.38, wet);
-	roughness = mix(roughness, 0.08, wet);
-	normal = normalize(mix(normal, macro_normal, wet * 0.6));
+	pigment *= mix(vec3(1.0), vec3(0.38, 0.41, 0.43), wet);
+	roughness = mix(roughness, 0.10, wet);
+	normal = normalize(mix(normal, macro_normal, wet * 0.65));
 	float column = caustic_parcel_depth.z;
 	vec2 wash = active_beach_wash(sand * connected, column, pixel_m);
 	vec2 afterwash = sand_afterwash(sand * connected, column, pixel_m, pigment);
@@ -229,29 +231,41 @@ void fragment() {
 	float connected = tide_pool_ocean_alpha(surveyed_bed.xz, u_WaveEnvelope);
 	float pixel_m = max(fwidth(site.x), fwidth(site.z));
 	SandDetail detail;
-	ALBEDO = sediment_pigment(COLOR.r, pixel_m, detail);
+	ALBEDO = sediment_pigment(COLOR.r, detail);
 	vec2 capillary_m = vec2(detail.strata - 0.5, detail.gravel - 0.5) * CAPILLARY_OFFSET_M;
 	vec2 sill = tide_pool_barrier(surveyed_bed.xz);
 	float wet = exposed_sand_wetness(tide_pool_sand_wetness(surveyed_bed.xz, capillary_m) * COLOR.r, sill);
 	vec3 macro_normal = NORMAL;
-	NORMAL = normalize(NORMAL + view_grain_tilt * detail.ridge * detail.sand);
-	ROUGHNESS = mix(0.40, 0.88, detail.dry) + 0.09 * detail.gravel;
+	float ripple_weight = detail.sand * (1.0 - wet * 0.56) * smoothstep(0.46, 0.86, rain_face.y);
+	float ripple_crest;
+	NORMAL = north_sea_wind_ripple_normal(
+			sand_ripple_normal, site.xz, macro_normal, mat3(VIEW_MATRIX) * MODEL_NORMAL_MATRIX, ripple_weight, ripple_crest);
+	float sparkle = north_sea_shell_sparkle(site.xz, NORMAL, VIEW, pixel_m) * detail.sand * (1.0 - detail.underwater);
+	ALBEDO *= 1.0 + ripple_crest * (0.088 + 0.024 * detail.underwater) + sparkle;
+	ROUGHNESS = mix(0.42, 0.88, detail.dry) + 0.08 * detail.gravel;
 	float pit = smoothstep(0.02, 0.26, sill.g) * (1.0 - smoothstep(mean_tide_m + tidal_amplitude_m, mean_tide_m + 2.0, sill.r));
+	vec3 north_sea_base = ALBEDO;
 	grade_sediment(surveyed_bed, rain_face, pit, detail.gravel, ALBEDO, ROUGHNESS);
-	SPECULAR = mix(0.42, 0.25, detail.dry);
+	ALBEDO = north_sea_regrade_pigment(ALBEDO, north_sea_base, detail.sand);
+	SPECULAR = mix(0.46, 0.26, detail.dry);
 	float moisture = surface_moisture(rain_face);
-	rain_finish(moisture * detail.dry, detail.strata * 0.65, 0.46, ALBEDO, ROUGHNESS);
+	rain_finish(moisture * detail.dry, detail.strata * 0.65, 0.44, ALBEDO, ROUGHNESS);
 	vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	sediment_footprint(VERTEX, world, detail, moisture, pixel_m, ALBEDO, ROUGHNESS, NORMAL, AO);
 	float runup = finish_wet_sand(wet, connected, COLOR.r, pixel_m, macro_normal, ALBEDO, ROUGHNESS, NORMAL);
+	vec4 sky_irrad = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world);
+	float exposed_film = clamp(wet, 0.0, 1.0) * (1.0 - detail.underwater);
 	float sun_visibility;
+	// Compute diffuse shelf sky fill before grazing mirror reflection so sky irradiance is never squared through ALBEDO.
 	EMISSION = sediment_light(world, INV_VIEW_MATRIX, connected, NORMAL, AO, ALBEDO, sun_visibility);
-	float grazing = pow(1.0 - clamp(dot(macro_normal, VIEW), 0.0, 1.0), 5.0);
-	EMISSION += shelf_sky_irradiance * runup * mix(0.02, 0.75, grazing);
+	north_sea_swash_glaze(ALBEDO, ROUGHNESS, NORMAL, VIEW, sky_irrad, exposed_film, 0.0);
+	SPECULAR = mix(SPECULAR, 0.68, exposed_film);
+	float grazing = pow(1.0 - clamp(dot(macro_normal, VIEW), 0.0, 1.0), 4.2);
+	EMISSION += shelf_sky_irradiance * max(runup, exposed_film * 0.34) * mix(0.02, 0.72, grazing);
 	if (cloud_wall_front.w > 0.0) { EMISSION *= wall_sky_transmission(world.xz * 0.001) / cloud_wall_light_carriers.z; }
 	land_sun_visibility = sun_visibility;
 	land_specular = SPECULAR;
-	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world);
+	IRRADIANCE = sky_irrad;
 	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF && tide_pool_in_survey(surveyed_bed.xz)) {
 		ALBEDO = vec3(0.0);
 		EMISSION = pool_debug_color(tide_pool_barrier(surveyed_bed.xz), tide_pool_state(surveyed_bed.xz), surveyed_bed.y);

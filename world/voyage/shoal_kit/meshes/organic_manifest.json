@@ -1,0 +1,993 @@
+{
+  "generator": "res://world/voyage/shoal_kit/authoring/bake_driftwood_and_nets.gd",
+  "materials": {
+    "debris": "res://world/voyage/shoal_kit/materials/shoal_debris.tres",
+    "driftwood": "res://world/voyage/shoal_kit/materials/shoal_driftwood.tres",
+    "rope_timber": "res://world/voyage/shoal_kit/materials/shoal_rope_timber.tres",
+    "torn_net": "res://world/voyage/shoal_kit/materials/shoal_torn_net.tres"
+  },
+  "meshes": [
+    {
+      "aabb": {
+        "max": [
+          3.3493,
+          1.7378,
+          1.4222
+        ],
+        "min": [
+          -3.017,
+          -0.2252,
+          -1.2782
+        ]
+      },
+      "burial_offset_y": -0.08,
+      "category": "driftwood",
+      "collision": [
+        {
+          "center": [
+            0.6,
+            0.26,
+            0.05
+          ],
+          "height": 5.859,
+          "radius": 0.32,
+          "rotation_deg": [
+            3.6,
+            -3.6,
+            -90.4
+          ],
+          "type": "capsule"
+        },
+        {
+          "center": [
+            -2.35,
+            0.68,
+            0.05
+          ],
+          "rotation_deg": [
+            0.0,
+            6.0,
+            0.0
+          ],
+          "size": [
+            1.45,
+            1.52,
+            2.15
+          ],
+          "type": "box"
+        }
+      ],
+      "id": "drift_rootball_a",
+      "lod_count": 6,
+      "path": "res://world/voyage/shoal_kit/meshes/driftwood/drift_rootball_a.res",
+      "perches": [
+        [
+          -1.597,
+          1.721,
+          0.238
+        ],
+        [
+          -2.238,
+          1.422,
+          -0.952
+        ],
+        [
+          0.705,
+          0.937,
+          -0.302
+        ]
+      ],
+      "surfaces": [
+        "driftwood"
+      ],
+      "triangles_lod0": 1172,
+      "wave_barrier": true
+    },
+    {
+      "aabb": {
+        "max": [
+          2.8883,
+          2.0838,
+          1.0046
+        ],
+        "min": [
+          -2.3301,
+          -0.1555,
+          -1.2298
+        ]
+      },
+      "burial_offset_y": -0.1,
+      "category": "driftwood",
+      "collision": [
+        {
+          "center": [
+            0.55,
+            0.41,
+            -0.05
+          ],
+          "height": 4.732,
+          "radius": 0.3,
+          "rotation_deg": [
+            -4.0,
+            3.9,
+            -88.7
+          ],
+          "type": "capsule"
+        },
+        {
+          "center": [
+            -1.8,
+            1.035,
+            0.04
+          ],
+          "height": 2.646,
+          "radius": 0.48,
+          "rotation_deg": [
+            2.3,
+            0.1,
+            2.9
+          ],
+          "type": "capsule"
+        }
+      ],
+      "id": "drift_rootball_b",
+      "lod_count": 4,
+      "path": "res://world/voyage/shoal_kit/meshes/driftwood/drift_rootball_b.res",
+      "perches": [
+        [
+          -1.646,
+          2.022,
+          0.102
+        ],
+        [
+          -1.785,
+          1.72,
+          0.703
+        ],
+        [
+          2.738,
+          0.988,
+          -0.416
+        ]
+      ],
+      "surfaces": [
+        "driftwood"
+      ],
+      "triangles_lod0": 977,
+      "wave_barrier": true
+    },
+    {
+      "aabb": {
+        "max": [
+          2.6542,
+          1.0211,
+          0.5525
+        ],
+        "min": [
+          -2.6953,
+          -0.1475,
+          -0.5231
+        ]
+      },
+      "burial_offset_y": -0.06,
+      "category": "driftwood",
+      "collision": [
+        {
+          "center": [
+            -1.21,
+            0.3,
+            -0.01
+          ],
+          "height": 2.98,
+          "radius": 0.23,
+          "rotation_deg": [
+            9.1,
+            -7.6,
+            -79.5
+          ],
+          "type": "capsule"
+        },
+        {
+          "center": [
+            1.29,
+            0.3,
+            0.03
+          ],
+          "height": 2.77,
+          "radius": 0.2,
+          "rotation_deg": [
+            -7.8,
+            9.5,
+            -101.2
+          ],
+          "type": "capsule"
+        }
+      ],
+      "id": "drift_trunk_bent_a",
+      "lod_count": 5,
+      "path": "res://world/voyage/shoal_kit/meshes/driftwood/drift_trunk_bent_a.res",
+      "perches": [
+        [
+          0.073,
+          0.801,
+          0.113
+        ],
+        [
+          -0.163,
+          0.966,
+          0.47
+        ]
+      ],
+      "surfaces": [
+        "driftwood"
+      ],
+      "triangles_lod0": 586,
+      "wave_barrier": true
+    },
+    {
+      "aabb": {
+        "max": [
+          2.1299,
+          0.5067,
+          0.4824
+        ],
+        "min": [
+          -2.1679,
+          -0.1754,
+          -0.7375
+        ]
+      },
+      "burial_offset_y": -0.06,
+      "category": "driftwood",
+      "collision": [
+        {
+          "center": [
+            0.0,
+            0.18,
+            -0.09
+          ],
+          "height": 4.392,
+          "radius": 0.28,
+          "rotation_deg": [
+            0.9,
+            -0.9,
+            -90.0
+          ],
+          "type": "capsule"
+        }
+      ],
+      "id": "drift_trunk_bent_b",
+      "lod_count": 6,
+      "path": "res://world/voyage/shoal_kit/meshes/driftwood/drift_trunk_bent_b.res",
+      "perches": [
+        [
+          0.171,
+          0.367,
+          0.457
+        ]
+      ],
+      "surfaces": [
+        "driftwood"
+      ],
+      "triangles_lod0": 777,
+      "wave_barrier": true
+    },
+    {
+      "aabb": {
+        "max": [
+          1.7645,
+          0.646,
+          0.9264
+        ],
+        "min": [
+          -1.6179,
+          -0.1641,
+          -0.8095
+        ]
+      },
+      "burial_offset_y": -0.05,
+      "category": "driftwood",
+      "collision": [
+        {
+          "center": [
+            0.05,
+            0.15,
+            -0.01
+          ],
+          "height": 3.133,
+          "radius": 0.16,
+          "rotation_deg": [
+            2.8,
+            -2.6,
+            -86.4
+          ],
+          "type": "capsule"
+        }
+      ],
+      "id": "drift_fork_branch_a",
+      "lod_count": 4,
+      "path": "res://world/voyage/shoal_kit/meshes/driftwood/drift_fork_branch_a.res",
+      "perches": [],
+      "surfaces": [
+        "driftwood"
+      ],
+      "triangles_lod0": 520,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          1.3464,
+          0.5724,
+          0.4544
+        ],
+        "min": [
+          -1.3292,
+          -0.172,
+          -0.7163
+        ]
+      },
+      "burial_offset_y": -0.04,
+      "category": "driftwood",
+      "collision": [
+        {
+          "center": [
+            0.0,
+            0.19,
+            0.19
+          ],
+          "height": 2.4,
+          "radius": 0.13,
+          "rotation_deg": [
+            2.6,
+            -2.3,
+            -83.3
+          ],
+          "type": "capsule"
+        }
+      ],
+      "id": "drift_fork_branch_b",
+      "lod_count": 5,
+      "path": "res://world/voyage/shoal_kit/meshes/driftwood/drift_fork_branch_b.res",
+      "perches": [],
+      "surfaces": [
+        "driftwood"
+      ],
+      "triangles_lod0": 379,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          1.4481,
+          0.4627,
+          0.7813
+        ],
+        "min": [
+          -1.5445,
+          -0.0926,
+          -0.6294
+        ]
+      },
+      "burial_offset_y": -0.04,
+      "category": "driftwood",
+      "collision": [
+        {
+          "center": [
+            0.02,
+            0.17,
+            0.04
+          ],
+          "rotation_deg": [
+            0.0,
+            6.0,
+            0.0
+          ],
+          "size": [
+            2.55,
+            0.36,
+            1.05
+          ],
+          "type": "box"
+        }
+      ],
+      "id": "drift_plank_pile_a",
+      "lod_count": 5,
+      "path": "res://world/voyage/shoal_kit/meshes/driftwood/drift_plank_pile_a.res",
+      "perches": [],
+      "surfaces": [
+        "driftwood"
+      ],
+      "triangles_lod0": 576,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          1.193,
+          0.526,
+          0.7812
+        ],
+        "min": [
+          -1.2013,
+          -0.065,
+          -0.8403
+        ]
+      },
+      "burial_offset_y": -0.05,
+      "category": "driftwood",
+      "collision": [
+        {
+          "center": [
+            0.04,
+            0.2,
+            0.0
+          ],
+          "rotation_deg": [
+            0.0,
+            12.0,
+            0.0
+          ],
+          "size": [
+            2.15,
+            0.42,
+            1.35
+          ],
+          "type": "box"
+        }
+      ],
+      "id": "drift_plank_pile_b",
+      "lod_count": 6,
+      "path": "res://world/voyage/shoal_kit/meshes/driftwood/drift_plank_pile_b.res",
+      "perches": [],
+      "surfaces": [
+        "driftwood"
+      ],
+      "triangles_lod0": 528,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          2.4108,
+          1.0178,
+          1.0413
+        ],
+        "min": [
+          -2.2488,
+          -0.2961,
+          -0.7934
+        ]
+      },
+      "burial_offset_y": -0.12,
+      "category": "driftwood",
+      "collision": [
+        {
+          "center": [
+            0.05,
+            0.44,
+            0.08
+          ],
+          "rotation_deg": [
+            11.0,
+            0.0,
+            -3.5
+          ],
+          "size": [
+            4.35,
+            1.05,
+            1.72
+          ],
+          "type": "box"
+        }
+      ],
+      "id": "drift_boat_ribs",
+      "lod_count": 6,
+      "path": "res://world/voyage/shoal_kit/meshes/driftwood/drift_boat_ribs.res",
+      "perches": [
+        [
+          2.245,
+          0.916,
+          0.135
+        ],
+        [
+          -0.776,
+          0.91,
+          0.864
+        ],
+        [
+          0.103,
+          0.842,
+          0.939
+        ]
+      ],
+      "surfaces": [
+        "driftwood",
+        "rope_timber"
+      ],
+      "triangles_lod0": 1338,
+      "wave_barrier": true
+    },
+    {
+      "aabb": {
+        "max": [
+          0.7519,
+          2.917,
+          0.7475
+        ],
+        "min": [
+          -0.8884,
+          -0.1902,
+          -0.5666
+        ]
+      },
+      "burial_offset_y": -0.15,
+      "category": "driftwood",
+      "collision": [
+        {
+          "center": [
+            -0.37,
+            1.29,
+            -0.25
+          ],
+          "height": 3.104,
+          "radius": 0.163,
+          "rotation_deg": [
+            -2.8,
+            -0.1,
+            5.2
+          ],
+          "type": "capsule"
+        },
+        {
+          "center": [
+            0.41,
+            1.08,
+            -0.21
+          ],
+          "height": 2.673,
+          "radius": 0.154,
+          "rotation_deg": [
+            -3.3,
+            0.2,
+            -6.1
+          ],
+          "type": "capsule"
+        },
+        {
+          "center": [
+            0.32,
+            0.89,
+            0.47
+          ],
+          "height": 2.303,
+          "radius": 0.144,
+          "rotation_deg": [
+            8.2,
+            -0.6,
+            -7.7
+          ],
+          "type": "capsule"
+        },
+        {
+          "center": [
+            -0.53,
+            0.67,
+            0.41
+          ],
+          "height": 1.881,
+          "radius": 0.141,
+          "rotation_deg": [
+            8.9,
+            1.0,
+            13.2
+          ],
+          "type": "capsule"
+        }
+      ],
+      "id": "drift_piling_cluster",
+      "lod_count": 5,
+      "path": "res://world/voyage/shoal_kit/meshes/driftwood/drift_piling_cluster.res",
+      "perches": [
+        [
+          -0.354,
+          2.728,
+          -0.32
+        ],
+        [
+          0.387,
+          2.31,
+          -0.28
+        ],
+        [
+          0.378,
+          1.951,
+          0.535
+        ],
+        [
+          -0.627,
+          1.529,
+          0.439
+        ]
+      ],
+      "surfaces": [
+        "rope_timber",
+        "driftwood"
+      ],
+      "triangles_lod0": 1130,
+      "wave_barrier": true
+    },
+    {
+      "aabb": {
+        "max": [
+          2.2247,
+          1.8704,
+          0.4757
+        ],
+        "min": [
+          -2.238,
+          0.4009,
+          -0.0296
+        ]
+      },
+      "burial_offset_y": 0.0,
+      "category": "nets",
+      "collision": [],
+      "id": "net_drape_arch",
+      "lod_count": 6,
+      "path": "res://world/voyage/shoal_kit/meshes/nets/net_drape_arch.res",
+      "perches": [],
+      "surfaces": [
+        "torn_net",
+        "rope_timber"
+      ],
+      "triangles_lod0": 744,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          3.221,
+          2.124,
+          0.6358
+        ],
+        "min": [
+          -3.2279,
+          0.3487,
+          -0.2086
+        ]
+      },
+      "burial_offset_y": 0.0,
+      "category": "nets",
+      "collision": [],
+      "id": "net_drape_wide",
+      "lod_count": 6,
+      "path": "res://world/voyage/shoal_kit/meshes/nets/net_drape_wide.res",
+      "perches": [],
+      "surfaces": [
+        "torn_net",
+        "rope_timber"
+      ],
+      "triangles_lod0": 848,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          1.9019,
+          2.0171,
+          0.8685
+        ],
+        "min": [
+          -1.5227,
+          -0.06,
+          -0.529
+        ]
+      },
+      "burial_offset_y": -0.04,
+      "category": "nets",
+      "collision": [],
+      "id": "net_drape_sloped",
+      "lod_count": 6,
+      "path": "res://world/voyage/shoal_kit/meshes/nets/net_drape_sloped.res",
+      "perches": [],
+      "surfaces": [
+        "torn_net",
+        "rope_timber"
+      ],
+      "triangles_lod0": 728,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          1.2409,
+          0.6747,
+          0.8632
+        ],
+        "min": [
+          -1.3699,
+          -0.08,
+          -1.0331
+        ]
+      },
+      "burial_offset_y": -0.05,
+      "category": "nets",
+      "collision": [],
+      "id": "net_mound_a",
+      "lod_count": 6,
+      "path": "res://world/voyage/shoal_kit/meshes/nets/net_mound_a.res",
+      "perches": [],
+      "surfaces": [
+        "torn_net",
+        "rope_timber"
+      ],
+      "triangles_lod0": 644,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          1.1939,
+          0.5909,
+          0.8498
+        ],
+        "min": [
+          -0.9171,
+          -0.07,
+          -0.6452
+        ]
+      },
+      "burial_offset_y": -0.04,
+      "category": "nets",
+      "collision": [],
+      "id": "net_mound_b",
+      "lod_count": 6,
+      "path": "res://world/voyage/shoal_kit/meshes/nets/net_mound_b.res",
+      "perches": [],
+      "surfaces": [
+        "torn_net",
+        "rope_timber"
+      ],
+      "triangles_lod0": 600,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          1.9501,
+          0.2475,
+          1.1456
+        ],
+        "min": [
+          -1.9494,
+          -0.045,
+          -1.1278
+        ]
+      },
+      "burial_offset_y": -0.02,
+      "category": "nets",
+      "collision": [],
+      "id": "net_ground_snag",
+      "lod_count": 6,
+      "path": "res://world/voyage/shoal_kit/meshes/nets/net_ground_snag.res",
+      "perches": [],
+      "surfaces": [
+        "torn_net",
+        "rope_timber"
+      ],
+      "triangles_lod0": 746,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          1.62,
+          0.094,
+          0.1757
+        ],
+        "min": [
+          -0.0411,
+          -0.6484,
+          -0.136
+        ]
+      },
+      "burial_offset_y": 0.0,
+      "category": "nets",
+      "collision": [],
+      "id": "net_flag_shred",
+      "lod_count": 5,
+      "path": "res://world/voyage/shoal_kit/meshes/nets/net_flag_shred.res",
+      "perches": [],
+      "surfaces": [
+        "torn_net",
+        "rope_timber"
+      ],
+      "triangles_lod0": 466,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          1.524,
+          0.2488,
+          0.7508
+        ],
+        "min": [
+          -0.6574,
+          -0.0683,
+          -0.5459
+        ]
+      },
+      "burial_offset_y": -0.03,
+      "category": "nets",
+      "collision": [],
+      "id": "rope_coil_anchor",
+      "lod_count": 4,
+      "path": "res://world/voyage/shoal_kit/meshes/nets/rope_coil_anchor.res",
+      "perches": [],
+      "surfaces": [
+        "rope_timber"
+      ],
+      "triangles_lod0": 684,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          0.2541,
+          0.045,
+          0.0688
+        ],
+        "min": [
+          -0.286,
+          -0.0268,
+          -0.1249
+        ]
+      },
+      "burial_offset_y": -0.01,
+      "category": "micro",
+      "collision": [],
+      "id": "micro_twig_a",
+      "lod_count": 2,
+      "path": "res://world/voyage/shoal_kit/meshes/micro/micro_twig_a.res",
+      "perches": [],
+      "surfaces": [
+        "debris"
+      ],
+      "triangles_lod0": 36,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          0.28,
+          0.027,
+          0.048
+        ],
+        "min": [
+          -0.27,
+          -0.021,
+          -0.048
+        ]
+      },
+      "burial_offset_y": -0.01,
+      "category": "micro",
+      "collision": [],
+      "id": "micro_twig_b",
+      "lod_count": 2,
+      "path": "res://world/voyage/shoal_kit/meshes/micro/micro_twig_b.res",
+      "perches": [],
+      "surfaces": [
+        "debris"
+      ],
+      "triangles_lod0": 24,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          0.1038,
+          0.0288,
+          0.0857
+        ],
+        "min": [
+          -0.1057,
+          -0.0071,
+          -0.0974
+        ]
+      },
+      "burial_offset_y": -0.01,
+      "category": "micro",
+      "collision": [],
+      "id": "micro_shell_cluster",
+      "lod_count": 3,
+      "path": "res://world/voyage/shoal_kit/meshes/micro/micro_shell_cluster.res",
+      "perches": [],
+      "surfaces": [
+        "debris"
+      ],
+      "triangles_lod0": 48,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          0.1464,
+          0.036,
+          0.1064
+        ],
+        "min": [
+          -0.1481,
+          -0.0102,
+          -0.1312
+        ]
+      },
+      "burial_offset_y": -0.01,
+      "category": "micro",
+      "collision": [],
+      "id": "micro_pebble_cluster",
+      "lod_count": 3,
+      "path": "res://world/voyage/shoal_kit/meshes/micro/micro_pebble_cluster.res",
+      "perches": [],
+      "surfaces": [
+        "debris"
+      ],
+      "triangles_lod0": 60,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          0.2292,
+          0.07,
+          0.1495
+        ],
+        "min": [
+          -0.2183,
+          -0.005,
+          -0.1475
+        ]
+      },
+      "burial_offset_y": -0.01,
+      "category": "micro",
+      "collision": [],
+      "id": "micro_kelp_wrack",
+      "lod_count": 1,
+      "path": "res://world/voyage/shoal_kit/meshes/micro/micro_kelp_wrack.res",
+      "perches": [],
+      "surfaces": [
+        "debris"
+      ],
+      "triangles_lod0": 42,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          0.0882,
+          0.0769,
+          0.0577
+        ],
+        "min": [
+          -0.0882,
+          -0.0089,
+          -0.0577
+        ]
+      },
+      "burial_offset_y": -0.01,
+      "category": "micro",
+      "collision": [],
+      "id": "micro_net_float",
+      "lod_count": 3,
+      "path": "res://world/voyage/shoal_kit/meshes/micro/micro_net_float.res",
+      "perches": [],
+      "surfaces": [
+        "debris"
+      ],
+      "triangles_lod0": 48,
+      "wave_barrier": false
+    }
+  ],
+  "version": 1
+}

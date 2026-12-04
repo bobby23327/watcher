@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="IslandHlodProfile" format=3]
+
+[ext_resource type="Script" path="res://world/voyage/IslandHlodProfile.cs" id="hlod"]
+
+[resource]
+script = ExtResource("hlod")
+MiddleScene = "res://world/voyage/island_hlod/shoal_atoll_mid.scn"
+VisualBounds = AABB(-226.39, -8.26, -226.39, 452.78, 28.71, 455.76)
+FarErrorMeters = 0.792
+MiddleErrorMeters = 0.130

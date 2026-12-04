@@ -4,6 +4,9 @@
 [ext_resource type="Script" path="res://world/voyage/VoyageCoastDefinition.cs" id="coast"]
 [ext_resource type="Resource" path="res://world/voyage/island/watch_chart.tres" id="watch_station"]
 [ext_resource type="Resource" path="res://world/voyage/island/kittiwake_chart.tres" id="kittiwake"]
+[ext_resource type="Resource" path="res://world/voyage/shoals/spit_shoal/spit_shoal_chart.tres" id="spit_shoal"]
+[ext_resource type="Resource" path="res://world/voyage/shoals/wrack_cove/wrack_cove_chart.tres" id="wrack_cove"]
+[ext_resource type="Resource" path="res://world/voyage/shoals/shoal_atoll/shoal_atoll_chart.tres" id="shoal_atoll"]
 [ext_resource type="Script" path="res://world/weather/CoastSurveyGrid.cs" id="survey_grid"]
 [ext_resource type="Image" path="res://world/voyage/legacy_watch/coastal_bed.res" id="legacy_soundings"]
 [ext_resource type="Resource" path="res://world/voyage/north_reach_hydrography.tres" id="hydrography"]
@@ -39,7 +42,7 @@ VisualLod = ExtResource("legacy_hlod")
 script = ExtResource("chart")
 Bounds = Rect2(-8000, -8000, 16000, 16000)
 Hydrography = ExtResource("hydrography")
-Coasts = Array[ExtResource("coast")]([ExtResource("watch_station"), ExtResource("kittiwake"), SubResource("legacy_watch")])
+Coasts = Array[ExtResource("coast")]([ExtResource("watch_station"), ExtResource("kittiwake"), SubResource("legacy_watch"), ExtResource("spit_shoal"), ExtResource("wrack_cove"), ExtResource("shoal_atoll")])
 HomeId = "watch_station"
 DestinationId = "kittiwake"
 BuoyLayout = ExtResource("buoys")

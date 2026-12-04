@@ -3,9 +3,11 @@
 [ext_resource type="Shader" path="res://world/voyage/legacy_watch/materials/sediment.gdshader" id="1"]
 [ext_resource type="Texture2D" path="res://world/voyage/legacy_watch/ecology/climate.png" id="habitat_climate"]
 [ext_resource type="Texture2D" path="res://world/voyage/legacy_watch/ecology/ground.png" id="habitat_ground"]
+[ext_resource type="Texture2D" path="res://world/ecology/north_sea_sand_normal.png" id="sand_ripple_normal"]
 
 [resource]
 resource_local_to_scene = true
 shader = ExtResource("1")
 shader_parameter/habitat_climate = ExtResource("habitat_climate")
 shader_parameter/habitat_ground = ExtResource("habitat_ground")
+shader_parameter/sand_ripple_normal = ExtResource("sand_ripple_normal")

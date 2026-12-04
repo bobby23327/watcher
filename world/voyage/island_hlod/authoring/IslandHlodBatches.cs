@@ -10,10 +10,10 @@ internal readonly record struct IslandHlodCell(IslandHlodPart Part, Vector2I Ind
     internal string Label => Part == IslandHlodPart.Marker ? "PassiveLamp" : $"{Part}_{Index.X}_{Index.Y}";
 }
 
-internal sealed class IslandHlodBatches(IslandHlodTier tier)
+internal sealed class IslandHlodBatches(IslandHlodTier tier, float farCellMeters = 128f, float midCellMeters = 64f)
 {
-    private const float FarCellMeters = 128f;
-    private const float MidCellMeters = 64f;
+    private readonly float _farCellMeters = farCellMeters;
+    private readonly float _midCellMeters = midCellMeters;
     private readonly Dictionary<IslandHlodCell, IslandHlodBatch> _cells = [];
 
     internal int InputTriangles { get; private set; }
@@ -55,7 +55,7 @@ internal sealed class IslandHlodBatches(IslandHlodTier tier)
     private IslandHlodCell Cell(IslandHlodPart part, Vector3 position)
     {
         if (part is IslandHlodPart.Reflection or IslandHlodPart.Marker) return new(part, Vector2I.Zero);
-        float meters = tier == IslandHlodTier.Far ? FarCellMeters : MidCellMeters;
+        float meters = tier == IslandHlodTier.Far ? _farCellMeters : _midCellMeters;
         return new(part, new Vector2I(Mathf.FloorToInt(position.X / meters), Mathf.FloorToInt(position.Z / meters)));
     }
 }

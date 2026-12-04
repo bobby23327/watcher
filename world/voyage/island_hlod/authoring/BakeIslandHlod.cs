@@ -9,7 +9,8 @@ public partial class BakeIslandHlod : SceneTree
     private const string AssetRoot = "res://world/voyage/island_hlod/";
     private const string ScratchRoot = "res://.godot/island_hlod_bake/";
     private const string LegacyWatch = "legacy_watch";
-    private static readonly string[] Islands = ["watch_station", LegacyWatch, "kittiwake"];
+    private const string ShoalTornNetShader = "res://world/voyage/shoal_kit/materials/shoal_torn_net.gdshader";
+    private static readonly string[] Islands = ["watch_station", LegacyWatch, "kittiwake", "spit_shoal", "wrack_cove", "shoal_atoll"];
     private enum BakeMode { Bake, Check, Inspect }
 
     public override void _Initialize() => Callable.From(Run).CallDeferred();
@@ -41,7 +42,7 @@ public partial class BakeIslandHlod : SceneTree
         };
         var islands = args.Except(options).ToArray();
         if (islands.Any(island => !Islands.Contains(island)))
-            throw new ArgumentException("Pass one or more of watch_station, legacy_watch, and kittiwake.");
+            throw new ArgumentException($"Pass one or more of {string.Join(", ", Islands)}.");
         foreach (var island in islands.Length > 0 ? islands : Islands)
             ProcessIsland(island, mode);
     }
@@ -92,7 +93,9 @@ public partial class BakeIslandHlod : SceneTree
     {
         using var source = new IslandHlodSources(Root);
         using var pigments = new IslandHlodPigments();
-        var batches = new IslandHlodBatches(tier);
+        float farCell = island == "shoal_atoll" ? 256f : 128f;
+        float midCell = island == "shoal_atoll" ? 128f : 64f;
+        var batches = new IslandHlodBatches(tier, farCell, midCell);
         StandardMaterial3D marker = null;
         foreach (var section in source.For(island, tier))
         {
@@ -111,6 +114,10 @@ public partial class BakeIslandHlod : SceneTree
             if (island == "kittiwake" && tier == IslandHlodTier.Far && IsLandingFender(surface))
             {
                 batches.RecordOmittedFender(surface);
+                continue;
+            }
+            if (IsOmittedAlphaNet(surface))
+            {
                 continue;
             }
             if (surface.Part == IslandHlodPart.Marker)
@@ -134,6 +141,9 @@ public partial class BakeIslandHlod : SceneTree
 
     private static bool IsLandingFender(IslandHlodSurface surface) =>
         surface.Part == IslandHlodPart.Harbour && surface.Material?.ResourceName == "tire";
+
+    private static bool IsOmittedAlphaNet(IslandHlodSurface surface) =>
+        surface.Material is ShaderMaterial { Shader: { } shader } && shader.ResourcePath == ShoalTornNetShader;
 
     private static string StagePath(string island, IslandHlodTier tier) => $"{AssetRoot}{island}_{tier.ToString().ToLowerInvariant()}.scn";
 

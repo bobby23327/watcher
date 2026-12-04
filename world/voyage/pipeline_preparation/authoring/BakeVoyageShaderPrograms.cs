@@ -20,6 +20,15 @@ public partial class BakeVoyageShaderPrograms : AsyncSceneTest
     [
         "res://world/voyage/obstacles/surface/voyage_structure_reflection_capture.gdshader",
         "res://world/voyage/obstacles/surface/voyage_structure_impact.gdshader",
+        "res://world/voyage/legacy_watch/materials/sediment.gdshader",
+        "res://world/island/woodland/foliage.gdshader",
+        "res://world/island/woodland/pine.gdshader",
+        "res://world/voyage/shoal_kit/materials/shoal_sand.gdshader",
+        "res://world/voyage/shoal_kit/materials/shoal_driftwood.gdshader",
+        "res://world/voyage/shoal_kit/materials/shoal_buoy_wreck.gdshader",
+        "res://world/voyage/shoal_kit/materials/shoal_torn_net.gdshader",
+        "res://world/voyage/shoal_kit/materials/shoal_rope_timber.gdshader",
+        "res://world/voyage/shoal_kit/materials/shoal_debris.gdshader",
     ];
 
     protected override Task RunTest()

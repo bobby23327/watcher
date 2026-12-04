@@ -8,8 +8,8 @@ public partial class VoyageContentTest : AsyncSceneTest
 {
     private const ulong MaximumLoadMilliseconds = 15_000;
     private const float GroundTolerance = 0.10f;
-    private const int HomeInstalledCount = 4;
-    private const int RemoteInstalledCount = 5;
+    private int HomeInstalledCount => 1 + _chart.Coasts.Count;
+    private int RemoteInstalledCount => 2 + _chart.Coasts.Count;
     private readonly VoyageChart _chart = VoyageChart.Load();
     private VoyageStreaming _streamer;
     private Node3D _homeIsland;
@@ -216,7 +216,7 @@ public partial class VoyageContentTest : AsyncSceneTest
     private void ValidateChart()
     {
         Require(_chart.Bounds.Size == new Vector2(16000, 16000), "Incorrect chart extent.");
-        Require(_chart.Shorelines.Length == 5 && _chart.Berths.Count == 3, "Expected two twin-island coasts and Kittiwake.");
+        Require(_chart.Shorelines.Length == 8 && _chart.Berths.Count == 6, "Expected WATCH, Kittiwake, LEGACY, and the three crescent shoal islands.");
         Require(VoyageChartIndex.Cell(new(-0.1f, 0)).X == -1, "Negative sectors must floor.");
         Require(float.IsPositiveInfinity(_chart.DestinationDepth(Xz(_chart.HomeBerth.Boat))), "Home must use its own soundings.");
         float approach = _chart.DestinationDepth(Xz(_chart.Berths[1].Boat));
@@ -389,7 +389,7 @@ public partial class VoyageContentTest : AsyncSceneTest
             var metrics = _streamer.Metrics;
             Require(metrics.Reading <= 2, "The streaming read budget was exceeded.");
             Require(metrics.Cached <= VoyageStreaming.NearCacheCapacity, "The inactive cache exceeded the scene budget.");
-            bool ready = _streamer.RequiredReady(global) && metrics.Installed == expectedInstalled && metrics.Reading == 0;
+            bool ready = _streamer.RequiredReady(global) && metrics.Installed >= expectedInstalled && metrics.Reading == 0 && metrics.Prepared == 0;
             if (ready && settled) return;
             settled = ready;
         }

@@ -1,0 +1,15 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://world/voyage/shoal_kit/materials/shoal_rope_timber.gdshader" id="shader"]
+[ext_resource type="Texture2D" path="res://world/voyage/shoal_kit/textures/rope_timber_albedo.png" id="albedo"]
+[ext_resource type="Texture2D" path="res://world/voyage/shoal_kit/textures/rope_timber_normal.png" id="normal"]
+[ext_resource type="Texture2D" path="res://world/voyage/shoal_kit/textures/rope_timber_orm.png" id="orm"]
+
+[resource]
+shader = ExtResource("shader")
+shader_parameter/albedo_map = ExtResource("albedo")
+shader_parameter/normal_map = ExtResource("normal")
+shader_parameter/orm_map = ExtResource("orm")
+shader_parameter/tide_level = 0.0
+shader_parameter/uv_scale = 1.0
+shader_parameter/normal_strength = 1.0

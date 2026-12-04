@@ -1,0 +1,677 @@
+{
+  "generator": "res://world/voyage/shoal_kit/authoring/bake_buoy_wrecks.gd",
+  "materials": {
+    "buoy_wreck": "res://world/voyage/shoal_kit/materials/shoal_buoy_wreck.tres",
+    "rope_timber": "res://world/voyage/shoal_kit/materials/shoal_rope_timber.tres"
+  },
+  "meshes": [
+    {
+      "aabb": {
+        "max": [
+          3.4833,
+          3.1652,
+          1.4125
+        ],
+        "min": [
+          -3.6782,
+          -1.0798,
+          -1.6295
+        ]
+      },
+      "burial_offset_y": -0.08,
+      "category": "buoys",
+      "collision": [
+        {
+          "center": [
+            -0.1005,
+            0.3448,
+            0.0251
+          ],
+          "height": 2.7876,
+          "radius": 1.38,
+          "rotation_deg": [
+            0.0,
+            14.0,
+            -54.0
+          ],
+          "type": "capsule"
+        },
+        {
+          "center": [
+            1.9292,
+            1.8645,
+            -0.481
+          ],
+          "height": 3.15,
+          "radius": 0.78,
+          "rotation_deg": [
+            0.0,
+            14.0,
+            -54.0
+          ],
+          "type": "capsule"
+        }
+      ],
+      "id": "wreck_bell_tilted_red",
+      "lod_count": 3,
+      "path": "res://world/voyage/shoal_kit/meshes/buoys/wreck_bell_tilted_red.res",
+      "perches": [
+        [
+          -0.3272,
+          1.9103,
+          0.0816
+        ],
+        [
+          3.3442,
+          3.1254,
+          -0.7994
+        ],
+        [
+          2.237,
+          2.4404,
+          -0.4371
+        ]
+      ],
+      "surface_count": 1,
+      "surfaces": [
+        "buoy_wreck"
+      ],
+      "triangles_lod0": 17164,
+      "wave_barrier": true
+    },
+    {
+      "aabb": {
+        "max": [
+          3.577,
+          2.0737,
+          2.1311
+        ],
+        "min": [
+          -2.5174,
+          -0.8335,
+          -1.5035
+        ]
+      },
+      "burial_offset_y": -0.08,
+      "category": "buoys",
+      "collision": [
+        {
+          "center": [
+            -0.1041,
+            0.4817,
+            -0.0554
+          ],
+          "height": 2.7068,
+          "radius": 1.34,
+          "rotation_deg": [
+            0.0,
+            -28.0,
+            -72.0
+          ],
+          "type": "capsule"
+        },
+        {
+          "center": [
+            2.0305,
+            1.2672,
+            1.0796
+          ],
+          "height": 3.1,
+          "radius": 0.74,
+          "rotation_deg": [
+            0.0,
+            -28.0,
+            -72.0
+          ],
+          "type": "capsule"
+        }
+      ],
+      "id": "wreck_bell_tilted_green",
+      "lod_count": 3,
+      "path": "res://world/voyage/shoal_kit/meshes/buoys/wreck_bell_tilted_green.res",
+      "perches": [
+        [
+          0.0528,
+          2.0395,
+          0.0483
+        ],
+        [
+          2.952,
+          2.0887,
+          1.5977
+        ],
+        [
+          1.5996,
+          1.747,
+          0.8505
+        ]
+      ],
+      "surface_count": 1,
+      "surfaces": [
+        "buoy_wreck"
+      ],
+      "triangles_lod0": 17068,
+      "wave_barrier": true
+    },
+    {
+      "aabb": {
+        "max": [
+          1.4693,
+          1.4023,
+          1.4377
+        ],
+        "min": [
+          -3.8541,
+          -1.6439,
+          -1.7138
+        ]
+      },
+      "burial_offset_y": -0.06,
+      "category": "buoys",
+      "collision": [
+        {
+          "center": [
+            -0.18,
+            0.52,
+            0.0
+          ],
+          "rotation_deg": [
+            0.0,
+            18.0,
+            0.0
+          ],
+          "size": [
+            2.85,
+            1.35,
+            2.6
+          ],
+          "type": "box"
+        }
+      ],
+      "id": "wreck_bell_hull_buried",
+      "lod_count": 3,
+      "path": "res://world/voyage/shoal_kit/meshes/buoys/wreck_bell_hull_buried.res",
+      "perches": [
+        [
+          0.195,
+          1.296,
+          -0.0496
+        ],
+        [
+          -1.1037,
+          0.9724,
+          0.383
+        ]
+      ],
+      "surface_count": 1,
+      "surfaces": [
+        "buoy_wreck"
+      ],
+      "triangles_lod0": 10244,
+      "wave_barrier": true
+    },
+    {
+      "aabb": {
+        "max": [
+          1.878,
+          1.1946,
+          1.2871
+        ],
+        "min": [
+          -1.6962,
+          -0.6824,
+          -0.6642
+        ]
+      },
+      "burial_offset_y": -0.06,
+      "category": "buoys",
+      "collision": [
+        {
+          "center": [
+            0.05,
+            0.56,
+            0.0
+          ],
+          "rotation_deg": [
+            0.0,
+            10.0,
+            0.0
+          ],
+          "size": [
+            3.35,
+            1.18,
+            1.55
+          ],
+          "type": "box"
+        }
+      ],
+      "id": "wreck_bell_truss_snapped",
+      "lod_count": 3,
+      "path": "res://world/voyage/shoal_kit/meshes/buoys/wreck_bell_truss_snapped.res",
+      "perches": [
+        [
+          -0.3033,
+          1.1063,
+          -0.0444
+        ],
+        [
+          1.4918,
+          1.077,
+          -0.2263
+        ]
+      ],
+      "surface_count": 1,
+      "surfaces": [
+        "buoy_wreck"
+      ],
+      "triangles_lod0": 7514,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          2.9207,
+          1.0548,
+          0.5418
+        ],
+        "min": [
+          -3.0685,
+          -0.2195,
+          -1.0563
+        ]
+      },
+      "burial_offset_y": -0.06,
+      "category": "buoys",
+      "collision": [
+        {
+          "center": [
+            -1.2953,
+            0.1489,
+            0.1361
+          ],
+          "height": 2.8,
+          "radius": 0.44,
+          "rotation_deg": [
+            0.0,
+            6.0,
+            -86.0
+          ],
+          "type": "capsule"
+        },
+        {
+          "center": [
+            1.3204,
+            0.1532,
+            -0.1388
+          ],
+          "height": 2.9,
+          "radius": 0.24,
+          "rotation_deg": [
+            0.0,
+            6.0,
+            -70.0
+          ],
+          "type": "capsule"
+        }
+      ],
+      "id": "wreck_spar_beached",
+      "lod_count": 3,
+      "path": "res://world/voyage/shoal_kit/meshes/buoys/wreck_spar_beached.res",
+      "perches": [
+        [
+          -0.8932,
+          0.6182,
+          0.0939
+        ],
+        [
+          0.8454,
+          0.4209,
+          -0.0951
+        ],
+        [
+          2.3545,
+          1.0698,
+          0.0193
+        ]
+      ],
+      "surface_count": 1,
+      "surfaces": [
+        "buoy_wreck"
+      ],
+      "triangles_lod0": 7507,
+      "wave_barrier": true
+    },
+    {
+      "aabb": {
+        "max": [
+          2.5058,
+          4.1732,
+          1.0286
+        ],
+        "min": [
+          -1.5564,
+          -1.8973,
+          -0.5804
+        ]
+      },
+      "burial_offset_y": -0.1,
+      "category": "buoys",
+      "collision": [
+        {
+          "center": [
+            0.6762,
+            1.4229,
+            0.1939
+          ],
+          "height": 4.4,
+          "radius": 0.48,
+          "rotation_deg": [
+            0.0,
+            -16.0,
+            -34.0
+          ],
+          "type": "capsule"
+        }
+      ],
+      "id": "wreck_spar_upright_lean",
+      "lod_count": 3,
+      "path": "res://world/voyage/shoal_kit/meshes/buoys/wreck_spar_upright_lean.res",
+      "perches": [
+        [
+          2.3573,
+          4.1864,
+          0.6141
+        ],
+        [
+          1.0134,
+          1.7441,
+          0.3477
+        ]
+      ],
+      "surface_count": 1,
+      "surfaces": [
+        "buoy_wreck"
+      ],
+      "triangles_lod0": 7601,
+      "wave_barrier": true
+    },
+    {
+      "aabb": {
+        "max": [
+          2.5344,
+          2.0088,
+          1.6237
+        ],
+        "min": [
+          -1.444,
+          -0.7895,
+          -1.5683
+        ]
+      },
+      "burial_offset_y": -0.08,
+      "category": "buoys",
+      "collision": [
+        {
+          "center": [
+            0.0,
+            0.62,
+            0.0
+          ],
+          "height": 2.95,
+          "radius": 1.46,
+          "rotation_deg": [
+            0.0,
+            -18.0,
+            -38.0
+          ],
+          "type": "capsule"
+        }
+      ],
+      "id": "wreck_drum_crushed",
+      "lod_count": 4,
+      "path": "res://world/voyage/shoal_kit/meshes/buoys/wreck_drum_crushed.res",
+      "perches": [
+        [
+          0.4246,
+          1.7547,
+          0.138
+        ],
+        [
+          -0.6116,
+          1.9302,
+          0.01
+        ]
+      ],
+      "surface_count": 2,
+      "surfaces": [
+        "buoy_wreck",
+        "rope_timber"
+      ],
+      "triangles_lod0": 23500,
+      "wave_barrier": true
+    },
+    {
+      "aabb": {
+        "max": [
+          0.7078,
+          0.4989,
+          0.5851
+        ],
+        "min": [
+          -0.6169,
+          -0.2572,
+          -0.5737
+        ]
+      },
+      "burial_offset_y": -0.05,
+      "category": "buoys",
+      "collision": [
+        {
+          "center": [
+            0.04,
+            0.22,
+            0.02
+          ],
+          "rotation_deg": [
+            0.0,
+            22.0,
+            0.0
+          ],
+          "size": [
+            1.32,
+            0.56,
+            1.28
+          ],
+          "type": "box"
+        }
+      ],
+      "id": "wreck_drum_tire_loose",
+      "lod_count": 3,
+      "path": "res://world/voyage/shoal_kit/meshes/buoys/wreck_drum_tire_loose.res",
+      "perches": [
+        [
+          0.3362,
+          0.4706,
+          0.4795
+        ]
+      ],
+      "surface_count": 2,
+      "surfaces": [
+        "buoy_wreck",
+        "rope_timber"
+      ],
+      "triangles_lod0": 3110,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          2.6931,
+          3.065,
+          1.2613
+        ],
+        "min": [
+          -2.002,
+          -0.8884,
+          -1.4976
+        ]
+      },
+      "burial_offset_y": -0.08,
+      "category": "buoys",
+      "collision": [
+        {
+          "center": [
+            -0.0849,
+            0.2964,
+            0.0378
+          ],
+          "height": 2.5856,
+          "radius": 1.28,
+          "rotation_deg": [
+            0.0,
+            24.0,
+            -48.0
+          ],
+          "type": "capsule"
+        },
+        {
+          "center": [
+            1.5275,
+            1.8855,
+            -0.6801
+          ],
+          "height": 2.75,
+          "radius": 0.68,
+          "rotation_deg": [
+            0.0,
+            24.0,
+            -48.0
+          ],
+          "type": "capsule"
+        }
+      ],
+      "id": "wreck_warning_can",
+      "lod_count": 1,
+      "path": "res://world/voyage/shoal_kit/meshes/buoys/wreck_warning_can.res",
+      "perches": [
+        [
+          2.1175,
+          3.0745,
+          -1.0429
+        ],
+        [
+          -0.1819,
+          1.5782,
+          0.081
+        ]
+      ],
+      "surface_count": 1,
+      "surfaces": [
+        "buoy_wreck"
+      ],
+      "triangles_lod0": 3968,
+      "wave_barrier": true
+    },
+    {
+      "aabb": {
+        "max": [
+          2.5218,
+          0.2255,
+          0.5779
+        ],
+        "min": [
+          -2.5043,
+          -0.1431,
+          -0.5264
+        ]
+      },
+      "burial_offset_y": -0.02,
+      "category": "buoys",
+      "collision": [],
+      "id": "wreck_chain_drag",
+      "lod_count": 0,
+      "path": "res://world/voyage/shoal_kit/meshes/buoys/wreck_chain_drag.res",
+      "perches": [],
+      "surface_count": 1,
+      "surfaces": [
+        "buoy_wreck"
+      ],
+      "triangles_lod0": 896,
+      "wave_barrier": false
+    },
+    {
+      "aabb": {
+        "max": [
+          1.1228,
+          0.9527,
+          1.0995
+        ],
+        "min": [
+          -1.3562,
+          -0.4416,
+          -0.9043
+        ]
+      },
+      "burial_offset_y": -0.05,
+      "category": "buoys",
+      "collision": [
+        {
+          "center": [
+            -0.02,
+            0.42,
+            0.04
+          ],
+          "rotation_deg": [
+            0.0,
+            18.0,
+            0.0
+          ],
+          "size": [
+            2.05,
+            0.92,
+            1.42
+          ],
+          "type": "box"
+        },
+        {
+          "center": [
+            0.5278,
+            0.2889,
+            0.5806
+          ],
+          "height": 1.05,
+          "radius": 0.37,
+          "rotation_deg": [
+            0.0,
+            24.0,
+            -82.0
+          ],
+          "type": "capsule"
+        }
+      ],
+      "id": "wreck_harbour_cluster",
+      "lod_count": 2,
+      "path": "res://world/voyage/shoal_kit/meshes/buoys/wreck_harbour_cluster.res",
+      "perches": [
+        [
+          -0.5968,
+          0.8164,
+          -0.0083
+        ],
+        [
+          0.3105,
+          0.9249,
+          -0.0385
+        ]
+      ],
+      "surface_count": 2,
+      "surfaces": [
+        "buoy_wreck",
+        "rope_timber"
+      ],
+      "triangles_lod0": 5648,
+      "wave_barrier": false
+    }
+  ],
+  "version": 1
+}

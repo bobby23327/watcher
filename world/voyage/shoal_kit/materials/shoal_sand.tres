@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://world/voyage/shoal_kit/materials/shoal_sand.gdshader" id="shader"]
+[ext_resource type="Texture2D" path="res://world/ecology/north_sea_sand_normal.png" id="sand_ripple_normal"]
+[ext_resource type="Texture2D" path="res://world/island/woodland/species/turf_detail.png" id="turf_detail"]
+[ext_resource type="Texture2D" path="res://world/island/woodland/species/turf_slope.png" id="turf_slope"]
+
+[resource]
+shader = ExtResource("shader")
+shader_parameter/tide_level = 0.0
+shader_parameter/sand_ripple_normal = ExtResource("sand_ripple_normal")
+shader_parameter/turf_detail = ExtResource("turf_detail")
+shader_parameter/turf_slope = ExtResource("turf_slope")

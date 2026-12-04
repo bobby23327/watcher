@@ -13,6 +13,8 @@ const OPENING_AUDIT_SCRIPT := "res://tests/StartupTimingProbe.gd"
 const CLOUD_WARMUP_SCRIPT := "res://world/weather/cloud_rendering/CloudStartupWarmup.cs"
 const STARTUP_CONTROL_TIMING_ARGUMENT := "startup-control-timing"
 const STARTUP_CONTROL_TIMING_SCRIPT := "res://tests/ReleaseStartupControlTiming.cs"
+const SHOAL_AUDIT_ARGUMENT := "shoal-islands-audit"
+const SHOAL_AUDIT_SCRIPT := "res://tests/ReleaseShoalAudit.cs"
 const SKIP_SETUP_FOR_TEST := &"skip_first_run_for_test"
 
 enum LoadStage { READING, LOADED, PREPARING, ASSEMBLING }
@@ -44,9 +46,10 @@ func _ready() -> void:
 	select_entry(arguments)
 	opening_audit = patrol_scene == PATROL_SCENE and arguments.has(OPENING_AUDIT_ARGUMENT)
 	var control_timing := patrol_scene == PATROL_SCENE and arguments.has(STARTUP_CONTROL_TIMING_ARGUMENT)
+	var shoal_audit := patrol_scene == PATROL_SCENE and arguments.has(SHOAL_AUDIT_ARGUMENT)
 	trace_opening = opening_audit or control_timing or arguments.has("--render-stages")
 	mark_phase("startup_ready")
-	if not attach_timing_probes(control_timing):
+	if not attach_timing_probes(control_timing, shoal_audit):
 		fail("Cannot attach the formal patrol startup timing probe.")
 		return
 	loading_path = OPENING_ASSETS if patrol_scene == PATROL_SCENE else patrol_scene
@@ -55,7 +58,7 @@ func _ready() -> void:
 	if patrol_scene == PATROL_SCENE and not prepare_voyage_entry():
 		return
 	mark_phase("opening_assets_requested")
-	begin_setup(opening_audit or control_timing)
+	begin_setup(opening_audit or control_timing or shoal_audit)
 
 func select_entry(arguments: PackedStringArray) -> void:
 	if not arguments.is_empty() and arguments[0] == OFFSHORE_SWELL_REPLAY_ARGUMENT:
@@ -63,11 +66,13 @@ func select_entry(arguments: PackedStringArray) -> void:
 	elif arguments.has(VOYAGE_REPLAY_ARGUMENT):
 		patrol_scene = VOYAGE_REPLAY_SCENE
 
-func attach_timing_probes(control_timing: bool) -> bool:
+func attach_timing_probes(control_timing: bool, shoal_audit: bool = false) -> bool:
 	if opening_audit:
 		return attach_probe(load(OPENING_AUDIT_SCRIPT) as GDScript)
 	elif control_timing:
 		return attach_probe(load(STARTUP_CONTROL_TIMING_SCRIPT) as CSharpScript)
+	elif shoal_audit:
+		return attach_probe(load(SHOAL_AUDIT_SCRIPT) as CSharpScript)
 	return true
 
 func prepare_voyage_entry() -> bool:

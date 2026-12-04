@@ -1,0 +1,7 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://world/voyage/shoal_kit/materials/shoal_debris.gdshader" id="shader"]
+
+[resource]
+shader = ExtResource("shader")
+shader_parameter/tide_level = 0.0

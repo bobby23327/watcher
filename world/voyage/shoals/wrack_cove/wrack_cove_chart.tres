@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="VoyageCoastDefinition" format=3]
+
+[ext_resource type="Script" path="res://world/voyage/VoyageCoastDefinition.cs" id="coast"]
+[ext_resource type="Script" path="res://world/weather/CoastSurveyGrid.cs" id="survey_grid"]
+[ext_resource type="Image" path="res://world/voyage/shoals/wrack_cove/wrack_cove_soundings.res" id="soundings"]
+[ext_resource type="Resource" path="res://world/voyage/island_hlod/wrack_cove_profile.tres" id="hlod"]
+
+[sub_resource type="Resource" id="grid"]
+script = ExtResource("survey_grid")
+Size = Vector2i(480, 480)
+CellMeters = 1
+
+[resource]
+script = ExtResource("coast")
+Id = "wrack_cove"
+DisplayName = "浮木礁湾"
+BeaconCallsign = "WRACK"
+Center = Vector2(1580.000, -340.000)
+CoastalBounds = Rect2(1340.000, -580.000, 480.000, 480.000)
+Shoreline = PackedVector2Array(0.000, -84.000, 5.396, -82.323, 10.703, -81.298, 15.729, -79.076, 20.706, -77.274, 25.715, -75.754, 30.256, -73.044, 34.913, -70.797, 39.500, -68.416, 44.029, -65.894, 48.701, -63.468, 52.913, -60.335, 57.276, -57.276, 62.732, -55.014, 68.923, -52.886, 74.832, -50.001, 78.971, -45.594, 82.961, -40.912, 86.902, -35.996, 90.905, -30.858, 94.661, -25.364, 98.140, -19.521, 101.561, -13.371, 104.775, -6.867, 108.000, -0.000, 110.451, 7.239, 113.025, 14.880, 114.629, 22.801, 115.971, 31.074, 116.709, 39.617, 116.698, 48.338, 115.304, 56.862, 111.230, 64.219, 103.674, 69.273, 95.202, 73.051, 84.206, 73.847, 81.052, 81.052, 77.143, 87.965, 72.252, 94.161, 66.668, 99.776, 60.281, 104.410, 53.268, 108.017, 45.707, 110.346, 37.608, 110.791, 3.122, 11.651, 2.146, 10.789, 1.354, 10.286, 0.654, 9.979, 0.000, 9.625, -0.617, 9.417, -1.207, 9.171, -1.780, 8.950, -2.346, 8.754, -2.913, 8.582, -3.468, 8.373, -4.008, 8.128, -4.531, 7.848, -5.070, 7.587, -5.631, 7.339, -6.181, 7.048, -6.762, 6.762, -7.518, 6.593, -8.082, 6.202, -8.782, 5.868, -9.580, 5.531, -10.426, 5.142, -11.433, 4.736, -12.606, 4.279, -14.006, 3.753, -15.754, 3.134, -109.059, 14.358, -116.001, 7.603, -117.125, 0.000, -116.687, -7.648, -115.194, -15.166, -112.729, -22.423, -109.331, -29.295, -105.050, -35.660, -99.894, -41.378, -100.618, -49.619, -101.704, -58.719, -98.581, -65.870, -93.616, -71.834, -87.683, -76.896, -80.875, -80.875, -73.270, -83.548, -65.746, -85.682, -57.779, -86.473, -50.188, -86.927, -42.957, -87.109, -36.092, -87.133, -29.572, -87.118, -23.294, -86.933, -17.168, -86.309, -11.266, -85.574, -5.555, -84.756)
+SecondaryShoreline = PackedVector2Array()
+Soundings = ExtResource("soundings")
+SoundingsGrid = SubResource("grid")
+Landing = Vector3(1576.010, 1.250, -346.597)
+Mooring = Vector3(1564.357, 0.000, -319.683)
+Heading = 2.58299
+CollisionAndTerrain = "res://world/voyage/shoals/wrack_cove/wrack_cove_coast.tscn"
+Facilities = ""
+Proxy = "res://world/voyage/island_hlod/wrack_cove_far.scn"
+VisualLod = ExtResource("hlod")

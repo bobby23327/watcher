@@ -145,6 +145,8 @@ internal sealed partial class VoyageRuntime
     {
         _hornAudio.Sound(source, _player.EyePosition());
         _voyageGulls.StartleNearHorn(source);
+        foreach (var node in GetTree().GetNodesInGroup(ShoalGulls.GroupName))
+            if (node is ShoalGulls colony) colony.StartleNearHorn(source);
     }
 
     private void OperateBoatSystem(HelmButton key)

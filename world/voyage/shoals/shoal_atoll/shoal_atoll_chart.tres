@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="VoyageCoastDefinition" format=3]
+
+[ext_resource type="Script" path="res://world/voyage/VoyageCoastDefinition.cs" id="coast"]
+[ext_resource type="Script" path="res://world/weather/CoastSurveyGrid.cs" id="survey_grid"]
+[ext_resource type="Image" path="res://world/voyage/shoals/shoal_atoll/shoal_atoll_soundings.res" id="soundings"]
+[ext_resource type="Resource" path="res://world/voyage/island_hlod/shoal_atoll_profile.tres" id="hlod"]
+
+[sub_resource type="Resource" id="grid"]
+script = ExtResource("survey_grid")
+Size = Vector2i(560, 560)
+CellMeters = 1
+
+[resource]
+script = ExtResource("coast")
+Id = "shoal_atoll"
+DisplayName = "残标环礁"
+BeaconCallsign = "SHOAL"
+Center = Vector2(560.000, -1480.000)
+CoastalBounds = Rect2(280.000, -1760.000, 560.000, 560.000)
+Shoreline = PackedVector2Array(0.000, -168.750, 14.996, -171.408, 30.312, -171.910, 45.552, -170.003, 59.683, -163.976, 73.536, -157.698, 86.719, -150.201, 100.412, -143.403, 112.046, -133.531, 124.053, -124.053, 133.962, -112.407, 144.171, -100.949, 151.500, -87.469, 171.802, -80.113, 177.073, -64.449, 180.507, -48.367, 183.913, -32.429, 188.966, -16.532, 189.688, -0.000, 186.849, 16.347, 184.282, 32.494, 180.870, 48.464, 175.605, 63.915, 169.196, 78.898, 142.028, 82.000, 124.818, 87.399, 49.507, 136.021, 37.901, 141.448, 25.559, 144.951, 12.790, 146.192, 0.000, 146.688, -12.801, 146.316, -25.103, 142.366, -136.000, 0.000, -152.480, -13.340, -155.600, -27.436, -154.186, -41.314, -161.627, -58.827, -163.589, -76.283, -158.374, -91.438, -143.147, -100.232, -121.131, -101.641, -111.723, -111.723, -101.721, -121.227, -91.880, -131.218, -81.094, -140.458, -69.468, -148.974, -56.946, -156.459, -42.996, -160.464, -29.249, -165.879, -14.724, -168.295)
+SecondaryShoreline = PackedVector2Array()
+Soundings = ExtResource("soundings")
+SoundingsGrid = SubResource("grid")
+Landing = Vector3(508.000, 1.323, -1556.000)
+Mooring = Vector3(506.000, 0.000, -1414.000)
+Heading = 2.78000
+CollisionAndTerrain = "res://world/voyage/shoals/shoal_atoll/shoal_atoll_coast.tscn"
+Facilities = ""
+Proxy = "res://world/voyage/island_hlod/shoal_atoll_far.scn"
+VisualLod = ExtResource("hlod")

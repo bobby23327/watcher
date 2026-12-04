@@ -17,6 +17,12 @@
 [ext_resource type="Shader" path="res://world/materials/painted_finish.gdshader" id="shader12"]
 [ext_resource type="Shader" path="res://world/weather/rain_surfaces/harbour_finish.gdshader" id="shader13"]
 [ext_resource type="Shader" path="res://world/island/window_station/limestone.gdshader" id="limestone"]
+[ext_resource type="Shader" path="res://world/voyage/shoal_kit/materials/shoal_sand.gdshader" id="shoal_sand"]
+[ext_resource type="Shader" path="res://world/voyage/shoal_kit/materials/shoal_driftwood.gdshader" id="shoal_driftwood"]
+[ext_resource type="Shader" path="res://world/voyage/shoal_kit/materials/shoal_buoy_wreck.gdshader" id="shoal_buoy_wreck"]
+[ext_resource type="Shader" path="res://world/voyage/shoal_kit/materials/shoal_torn_net.gdshader" id="shoal_torn_net"]
+[ext_resource type="Shader" path="res://world/voyage/shoal_kit/materials/shoal_rope_timber.gdshader" id="shoal_rope_timber"]
+[ext_resource type="Shader" path="res://world/voyage/shoal_kit/materials/shoal_debris.gdshader" id="shoal_debris"]
 [ext_resource type="Texture2D" path="res://world/harbour/materials/roof.png" id="pigment_roof"]
 [ext_resource type="Texture2D" path="res://world/harbour/materials/teal.png" id="pigment_teal"]
 [ext_resource type="Texture2D" path="res://world/harbour/materials/hardware.png" id="pigment_hardware"]
@@ -64,5 +70,5 @@ Pigments = Array[Texture2D]([ExtResource("pigment_tire"), ExtResource("pigment_r
 [resource]
 script = ExtResource("profile")
 ConvertedFinish = ExtResource("shader13")
-WetShaders = Array[Shader]([ExtResource("shader0"), ExtResource("shader1"), ExtResource("shader2"), ExtResource("shader3"), ExtResource("shader4"), ExtResource("shader5"), ExtResource("shader6"), ExtResource("shader7"), ExtResource("shader8"), ExtResource("shader9"), ExtResource("shader10"), ExtResource("shader11"), ExtResource("shader12"), ExtResource("shader13"), ExtResource("limestone")])
+WetShaders = Array[Shader]([ExtResource("shader0"), ExtResource("shader1"), ExtResource("shader2"), ExtResource("shader3"), ExtResource("shader4"), ExtResource("shader5"), ExtResource("shader6"), ExtResource("shader7"), ExtResource("shader8"), ExtResource("shader9"), ExtResource("shader10"), ExtResource("shader11"), ExtResource("shader12"), ExtResource("shader13"), ExtResource("limestone"), ExtResource("shoal_sand"), ExtResource("shoal_driftwood"), ExtResource("shoal_buoy_wreck"), ExtResource("shoal_torn_net"), ExtResource("shoal_rope_timber"), ExtResource("shoal_debris")])
 Finishes = Array[ExtResource("finish")]([SubResource("metal"), SubResource("masonry"), SubResource("wood"), SubResource("canvas"), SubResource("rubber")])
