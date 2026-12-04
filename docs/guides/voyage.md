@@ -227,6 +227,8 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 & .\tools\godot.ps1 --rendering-driver d3d12 --script res://world/voyage/legacy_watch/terrain/bake_detail_rendering.gd
 ```
 
+旧双岛的近景生态烘焙会沿藤壶、贻贝和海带的附着方向核对原始岩面。旧 WATCH 离岸防波柱上的实例在这里找不到宿主，烘焙时会剔除。[附着检查](../../world/voyage/legacy_watch/terrain/legacy_habitat_anchors.gd)
+
 ## 随玩家移动的海浪细节
 
 - **几何分级与材质渐变**。镜头选择海图上的近细远粗分块，细级在换块前贴合粗级三角形。镜头 **36 米以内**共用完整的风纹、反光和白沫。远处深水在 **36–88 米**间渐变到简化材质。浅水按连续水深平滑保留岸边光学。
