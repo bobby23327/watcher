@@ -15,6 +15,7 @@
 | --- | --- |
 | 空中雨和远处雨带 | 中景及近景雨滴用 `GPUParticles3D`，下落速度叠加区域风，发射密度和对比随降雨量改变；近滴为世界坐标并随主镜头调整发射位置。远处以雾体雨幕和天空降水柱形成雨带，局部雷雨可只覆盖一段海岸。塔体及登记遮蔽区域限制雨的可见范围；异常静海另有悬停/倒向雨滴绘制路径。[雨层控制](../../world/weather/LayeredRain.cs) · [雨滴与远帘](../../world/weather/rain.tscn) · [静海雨粒子](../../world/weather/inverted_rain.tscn) |
 | 落地雨与湿材质 | `SurfaceRain` 按受雨区域与站点遮蔽采样，驱动岩面、砖、金属、木、帆布等外表含水状态；材质按表面朝向、纹理、吸水性和湿度调颜色与粗糙度。雨溅实例与固定水洼环纹分开绘制，屋顶、檐口、墙面和脚边有不同响应。[雨面响应](../../world/weather/rain_surfaces/SurfaceRain.cs) · [半干湿材质](../../world/weather/rain_surfaces/rain_surface.gdshaderinc) · [雨溅](../../world/weather/rain_surfaces/RainSplashes.cs) |
+| 屋檐径流雨幕 | `RunoffCurtain` 统一驱动灯塔圆檐（`LanternEave`）、柴油房直檐（`ShedEave`）与补给栈桥边缘（`JettyEdge`）。单网格单次绘制合批多股离散 3D 椭圆柱水股（檐口收束、下落自然展开，按非均匀集群与接缝权重布置，粗中细三级流股差异化下坠深度，小雨仅启主水股并顶点坍缩闲置流股）；迎风侧按 `KeepOutRadius`（灯塔 3.45 m，避开 3.36 m 玻璃）或 `WallClearanceMeters` 绕流防穿模，背风侧沿重力受风弯折。着色器复用两张 512² BC7 mipmap 贴图（稀疏辫状水股/拉伸落珠/微斜率 `runoff_streams.png` 与多模糊喷雾/扰动/涌动断裂波 `runoff_veil.png`），以轮廓零边保护彻底消除管壁边界，在 4 次核心采样内完成重力加速双层视差、涌动断裂与多级模糊水雾、提前丢弃透明像素后的深度软裁与撞底微雾、近镜柔化以及自定义前向背光透射与水脊高光（适配油画高光保护与 MSAA 有限辐射），并带停雨余滴排干滞后。[屋檐雨幕](../../world/weather/rain_surfaces/RunoffCurtain.cs) · [雨幕着色器](../../world/weather/rain_surfaces/runoff_curtain.gdshader) · [贴图烘焙](../../world/weather/rain_surfaces/authoring/BakeRunoffMaps.cs) |
 | 可见风与环境动作 | `WindEffects` 绘制近处干刷状风线、远处风雾、草屑及羽片，受 5 × 5 局部风网格、地形障碍高度图、塔身和实时海面约束；近远默认 8–32 m 与 20–52 m，依当前镜头裁剪发射范围。草叶、树冠、绳索和布带通过各自的风接收器或着色器变形。[风线与风场](../../world/weather/wind/WindEffects.cs) · [地物风响应](../../world/weather/wind/SceneWind.cs) · [风线实景验证](../tasks/wind-ribbon-full-validation.md) |
 
 默认体积雨帘在近处保留低密度底层，随视距在 12–48 米间渐浓，在 90–111 米间淡出。阵风在这个底层上增加密度，峰值降低，已有风带噪声调制阵风内部的疏密。局地零雨率及屋檐遮挡继续控制体积密度。用固定雨相的灯塔侧视比较扫入、扫中和扫出，并单独读回强雨中的近物轮廓。[体积雨帘](../../world/weather/rain_curtain.gdshader) · [图形回归](../../tests/LayeredRainTest.cs) · [灯塔扫光配对](../../tests/RainCurtainSweep.cs)
@@ -94,7 +95,7 @@ FLIP 水柱、主水帘、侧帘与浪冠飞沫分别绕自己的水体锚点朝
 
 | 现象 | 用例 |
 | --- | --- |
-| 近中远雨、遮蔽、湿面与声场 | [LayeredRainTest](../../tests/LayeredRainTest.cs) · [RainSurfacePatrol](../../tests/RainSurfacePatrol.cs) · [StormRainIntegrationTest](../../tests/StormRainIntegrationTest.cs) · [StormAcousticsTest](../../tests/StormAcousticsTest.cs) |
+| 近中远雨、遮蔽、湿面与声场 | [LayeredRainTest](../../tests/LayeredRainTest.cs) · [RainSurfacePatrol](../../tests/RainSurfacePatrol.cs) · [StormRainIntegrationTest](../../tests/StormRainIntegrationTest.cs) · [RunoffCurtainRender](../../tests/RunoffCurtainRender.cs) · [StormAcousticsTest](../../tests/StormAcousticsTest.cs) |
 | 遮雨深度、门扇变化和图层归属 | [RainCoverParity](../../tests/RainCoverParity.cs) 用旧 WATCH 的玄武岩与灯室资源做深度对照，覆盖站点变换前后。 |
 | 步行受风、离开遮蔽与偏头速度 | [PatrolStormTest](../../tests/PatrolStormTest.cs)，固定帧率 60 |
 | 放电、声压抵达与掠过镜头 | [StormLightningTest](../../tests/StormLightningTest.cs) · [ThunderPropagationTest](../../tests/ThunderPropagationTest.cs) · [StormFlashRendering](../../tests/StormFlashRendering.cs) |

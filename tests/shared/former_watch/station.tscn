@@ -263,7 +263,9 @@ script = ExtResource("runoff_edge")
 Anchor = NodePath("../../LighthouseSite/Lighthouse")
 WeatherSource = NodePath("../../Weather")
 Lip = PackedVector3Array(3.613, 16.04, -0.968, 3.613, 16.04, 0.968, 2.645, 16.04, 2.645, 0.968, 16.04, 3.613, -0.968, 16.04, 3.613, -2.645, 16.04, 2.645, -3.613, 16.04, 0.968, -3.613, 16.04, -0.968, -2.645, 16.04, -2.645, -0.968, 16.04, -3.613, 0.968, 16.04, -3.613, 2.645, 16.04, -2.645, 3.613, 16.04, -0.968)
-FallMeters = 3.35
+FallMeters = 4.08
+KeepOutRadius = 3.45
+SeamWeight = 0.45
 
 [node name="ShedEave" type="MeshInstance3D" parent="Runoff" node_paths=PackedStringArray("Anchor", "WeatherSource")]
 layers = 524288

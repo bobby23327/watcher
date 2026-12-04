@@ -14,11 +14,16 @@ public partial class StormRainIntegrationTest : AsyncSceneTest
         station.Ocean.SetConditions(new AirConditions(270, 20, 65));
         curtain._Process(1);
         var sheet = (ShaderMaterial)curtain.MaterialOverride;
-        Require(curtain.Visible && sheet.GetShaderParameter("runoff_volume").AsSingle() > 0.9f, "Rain did not spill from the copper eave.");
+        float peakVolume = sheet.GetShaderParameter("runoff_volume").AsSingle();
+        Require(curtain.Visible && peakVolume > 0.9f, "Rain did not spill from the copper eave.");
         CheckWavefront(station, game.Player.Lens, puddle);
         station.Ocean.SetConditions(new AirConditions(270, 20, 0));
         curtain._Process(1);
-        Require(!curtain.Visible, "The eave still shed water during dry wind.");
+        float drainingVolume = sheet.GetShaderParameter("runoff_volume").AsSingle();
+        Require(curtain.Visible && drainingVolume < peakVolume && sheet.GetShaderParameter("drain_fraction").AsSingle() > 0.5f,
+            "The eave did not retain residual draining drips right after rain stopped.");
+        curtain._Process(16);
+        Require(!curtain.Visible, "The eave still shed water after roof drainage finished.");
         game.QueueFree();
         await ToSignal(game, Node.SignalName.TreeExited);
         await ToSignal(this, SignalName.ProcessFrame);
