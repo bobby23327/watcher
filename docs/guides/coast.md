@@ -154,6 +154,10 @@ WATCH 大陆架由同一份 1 米格距测绘生成完整网格和 16 个渲染�
 
 荧光带使用现有白沫和桨后扰动。在夜间，定向带状区域只给有效扰动自发光。远处复用海面已有破浪信号。白天、静水和空槽经过原有海面着色。远处来物批次与近处浮体共用长涌采样和原点偏移。[表面调制实现](../../world/weather/Ocean.SeaSurfaceModulation.cs)
 
+### 海面随机漩涡
+
+正式航行默认启用四档（小、中、大、超大）海面漩涡与偶发漩涡群，参数通过 [voyage_whirlpools.tres](../../world/weather/whirlpool/voyage_whirlpools.tres)（[WhirlpoolConfig](../../world/weather/whirlpool/WhirlpoolConfig.cs) 与 [WhirlpoolTierConfig](../../world/weather/whirlpool/WhirlpoolTierConfig.cs)）完整配置。共享海面按最多 **8 槽**发布紧凑 Uniform（空闲时零遍历开销），由 [WhirlpoolField](../../architecture/Watcher.Domain/Voyage/WhirlpoolField.cs) 与 [whirlpool_surface.gdshaderinc](../../world/weather/whirlpool/whirlpool_surface.gdshaderinc) 提供 CPU/GPU 同源的深平缓连续漏斗凹陷（小 1.8–3.2 m 至超大 20–30 m）、轻外缘浪肩与内区环境浪阻尼；[whirlpool_optics.gdshaderinc](../../world/weather/whirlpool/whirlpool_optics.gdshaderinc) 采用三维弧长补偿的各向同性双相流场平流与旋转多倍频破纹，在近景和远景深水双路径中叠加无拉伸纤细白沫旋臂、深凹涡坑真实天空/太阳自遮蔽、克制的北海青灰内壁散射并平滑抑制周边浪冠白沫落入漏斗壁。船体浮力、裁水、甲板进水、漂流物卷带与游泳水流共用同一表面与速度场。[海面发布](../../world/weather/whirlpool/Ocean.Whirlpools.cs) · [航行调度](../../game/voyage/whirlpools/VoyageWhirlpoolDirector.cs)
+
 ## 回归
 
 可以用正式航行场景在原生 1080p、2× MSAA 下复拍地平线。回放捕捉双岛方向、海图四侧、角点、贴水机位和 6× 望远镜，并在切到区域阵风后重拍。输出校验 2.4 km 玩家远裁面、晴天与阵风的 10 km 和 4 km 对比度距离，以及约 112 m 的原生雾范围。追加 `squall night` 复拍暴雨夜的岛影和航标。
@@ -171,5 +175,6 @@ WATCH 大陆架由同一份 1 米格距测绘生成完整网格和 16 个渲染�
 | 岩岸浪击起落与接触 | Forward+ 运行 [ShoreImpactTest](../../tests/ShoreImpactTest.cs) 检查连续撞击历史、长浪钟、无效插值参数、回拨与高低水位的落水时间。运行 [ShoreVolumeRender](../../tests/ShoreVolumeRender.gd) 检查根部接水、高宽比、水帘倾角、回落轨迹、退浪羽化、岩壁遮挡、余雾和液丝。运行 [ShoreRockFilmTest](../../tests/ShoreRockFilmTest.cs) 检查泡沫和波纹从落水点扩散。运行 [ShoreCrestHandoffTest](../../tests/ShoreCrestHandoffTest.cs) 验证三道浪竞争时的全分和半分辨率画面、折返和距离渐变。 |
 | 折射、焦散、潮池和离水 | Forward+ 运行 [SouthBayRefractionAB](../../tests/SouthBayRefractionAB.gd) 的 [海面光学配对测量](../tasks/ocean-optics.md#验证)、[ShallowCausticsTest](../../tests/ShallowCausticsTest.cs)、[TidePoolRendering](../../tests/TidePoolRendering.cs)、[WetLensRender](../../tests/WetLensRender.cs)。 |
 | 低太阳角水体吸收、云影及局部灯光 | Forward+ 运行 [SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs)，核对早晚水柱的吸收、云影对海面光照的影响，以及固定灯色时水深和海况对灯光散射颜色的影响。 |
+| 海面随机漩涡与四档流场 | 无图形与 Forward+ 运行 [VoyageWhirlpoolTest](../../tests/VoyageWhirlpoolTest.cs)（追加 `'--' --capture` 输出俯视、低视角与满载性能采样），纯领域规则运行 `dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj --filter FullyQualifiedName~WhirlpoolFieldTests`。 |
 
 命令形式见[构建与验证](../validation.md)。机位、媒体和历史对照见[海面与海岸任务索引](../tasks/index/coast.md)。

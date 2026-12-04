@@ -77,6 +77,7 @@ internal sealed partial class VoyageRuntime : Node3D
         PrepareBuoys(opening);
         PrepareBoatHook();
         PrepareOffshore(departure.Saved);
+        PrepareWhirlpools();
         PrepareSupplySources();
         PrepareSaveClock();
         PrepareKeeperRest();
@@ -185,6 +186,7 @@ internal sealed partial class VoyageRuntime : Node3D
         DiscardKeeperRestore();
         if (IsInstanceValid(_player)) _player.DetachVoyage(this);
         ReleaseOffshorePresentation();
+        ReleaseWhirlpools();
         ReleaseObstacles();
         ReleaseBoatEffects();
         ReleaseSupplySources();
@@ -217,6 +219,7 @@ internal sealed partial class VoyageRuntime : Node3D
         PresentBoatEffects((float)seconds);
         PresentBoatHook();
         PresentOffshore((float)seconds);
+        PresentWhirlpools();
         PresentObstacleEffects((float)seconds);
     }
 
@@ -248,6 +251,7 @@ internal sealed partial class VoyageRuntime : Node3D
         SetApproachBlock(block);
         _buoys.Step(delta, _player.Lens.GlobalPosition, _boat);
         StepOffshore(delta);
+        StepWhirlpools(delta);
         _player.StepInteractions();
         StepBoatHook(delta);
         AdvanceBoat(delta, block.IsBlocked && _player.Piloting);
@@ -300,6 +304,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _station.Ocean.SetVoyageOrigin(_frame.Origin);
         _buoys.SetOrigin(_frame.Origin);
         RebaseOffshore(shift);
+        RebaseWhirlpools(shift);
         RebaseSupplyTimbers(shift);
         ResetBoatHookInterpolation();
         _voyageGulls.Rebase(shift);

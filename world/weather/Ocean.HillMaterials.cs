@@ -34,6 +34,7 @@ public partial class Ocean
         if (_hillCoast != null) BindHillSettings(material);
         else BindHillFrame(material);
         if (_voyageObstacleWater != null) BindVoyageObstacleWater(material);
+        BindWhirlpoolsToMaterial(material);
     }
 
     private void BindHillFrame(ShaderMaterial material)
@@ -150,7 +151,7 @@ public partial class Ocean
             Mathf.Ceil(wave * amplitude * (c.NormalProjectionMix + c.WaveSteepness * crestGain))) : Vector2.Zero;
         if (bound == _hillBound) return false;
         _hillBound = bound;
-        SetHillCullingBounds(bound);
+        RefreshCombinedCullingBounds();
         return true;
     }
 

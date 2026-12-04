@@ -44,6 +44,7 @@ public partial class CoastalSubmersion : Node3D
     private WetLens _lens;
     private WaterlineView _split;
     internal void SetFrozenBackdrop(bool frozen) => _split.SetFrozenBackdrop(frozen);
+    internal void SplashLens(Vector2 uv, float strength) => _lens?.Splash(uv.Clamp(Vector2.One * 0.08f, Vector2.One * 0.92f), strength);
     private Ocean _sea;
 
     public override void _Ready()

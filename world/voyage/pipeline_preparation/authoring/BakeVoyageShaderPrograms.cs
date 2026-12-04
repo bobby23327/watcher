@@ -20,6 +20,9 @@ public partial class BakeVoyageShaderPrograms : AsyncSceneTest
     [
         "res://world/voyage/obstacles/surface/voyage_structure_reflection_capture.gdshader",
         "res://world/voyage/obstacles/surface/voyage_structure_impact.gdshader",
+        "res://game/voyage/whirlpools/whirlpool_mist.gdshader",
+        "res://game/voyage/whirlpools/whirlpool_debris.gdshader",
+        "res://game/voyage/whirlpools/whirlpool_debug_ring.gdshader",
     ];
 
     protected override Task RunTest()

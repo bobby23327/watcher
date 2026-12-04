@@ -80,6 +80,22 @@ public partial class SurveyBoat
         return false;
     }
 
+    internal void ApplyWhirlpoolShearTorque(float yawShear, float scale = 1.65f)
+    {
+        if (!float.IsFinite(yawShear) || Mathf.IsZeroApprox(yawShear) || !IsNodeReady()) return;
+        if (_holdingPosition || Mooring == BoatMooring.Tied) return;
+        float clamped = Mathf.Clamp(yawShear * scale, -2.4f, 2.4f);
+        ApplyTorque(Vector3.Up * (clamped * _buoyancy.YawInertia));
+    }
+
+    internal bool TryTriggerWhirlpoolStall()
+    {
+        if (!IsNodeReady() || _holdingPosition || Mooring != BoatMooring.Free || _hazardFaultStage != VoyageBoatFaultStage.Ready)
+            return false;
+        StallEngine();
+        return true;
+    }
+
     private void StallEngine()
     {
         _hazardFaultStage = VoyageBoatFaultStage.Stalled;
