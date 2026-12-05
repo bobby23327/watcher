@@ -1,12 +1,12 @@
 using Godot;
 using System;
 
-internal enum HelmButton { Searchlight, Sounding, Bearing, Engine, Wiper, Defrost, Bilge, Hydrophone, LeaveHelm }
+internal enum HelmButton { Searchlight, Sounding, Bearing, Engine, Wiper, Defrost, Bilge, Hydrophone, LeaveHelm, Anchor }
+internal enum HelmAnchorState { Raised, Lowering, Lowered, Raising }
 
 public partial class HelmPanel : Node3D
 {
-    private const float HalfKeyPitch = .0325f;
-    private const float AuxHalfKeyPitch = .0315f;
+    private const float HalfKeyPitch = .0315f;
     private const float HalfKeyWidth = .034f;
     private const float ExitHalfKeyWidth = .070f;
     private const float ExitHalfKeyHeight = .024f;
@@ -24,6 +24,7 @@ public partial class HelmPanel : Node3D
     private readonly record struct Key(Vector2 Center, Vector2 HalfSize, MeshInstance3D Cap, MeshInstance3D Lamp, Sprite3D Icon);
     private MeshInstance3D _housingExtension;
     private HelmButton? _highlighted;
+    private HelmAnchorState _anchorState;
     private float _backlight = 1f;
     private bool _bilgeEnabled = true;
     private bool _offshoreInstrumentsVisible = true;
@@ -38,6 +39,7 @@ public partial class HelmPanel : Node3D
     internal event Action<bool> ManualPump;
     internal bool Powered => Searchlight.Visible;
     internal bool HydrophoneDeployed => Hydrophone.Deployed;
+    internal HelmAnchorState AnchorState => _anchorState;
 
     internal bool BilgeEnabled
     {
@@ -68,14 +70,12 @@ public partial class HelmPanel : Node3D
         }
         Highlight(null);
         SetSearchlight(Powered);
+        SetLamp(HelmButton.Anchor, _anchorState == HelmAnchorState.Lowered);
     }
 
-    private static Vector2 HalfSizeFor(HelmButton key) => key switch
-    {
-        HelmButton.LeaveHelm => new(ExitHalfKeyWidth, ExitHalfKeyHeight),
-        HelmButton.Engine or HelmButton.Wiper or HelmButton.Defrost or HelmButton.Bilge => new(HalfKeyWidth, AuxHalfKeyPitch),
-        _ => new(HalfKeyWidth, HalfKeyPitch),
-    };
+    private static Vector2 HalfSizeFor(HelmButton key) => key == HelmButton.LeaveHelm
+        ? new(ExitHalfKeyWidth, ExitHalfKeyHeight)
+        : new(HalfKeyWidth, HalfKeyPitch);
 
     internal Vector2 KeyCenter(HelmButton key) => _keys[(int)key].Center;
 
@@ -137,6 +137,9 @@ public partial class HelmPanel : Node3D
 
     internal float PadHeight(float pressure) => CapFace - CapTravel * pressure;
 
+    internal bool IsKeyBusy(HelmButton key) =>
+        key == HelmButton.Anchor && _anchorState is HelmAnchorState.Lowering or HelmAnchorState.Raising;
+
     internal string Instruction(HelmButton key) => key switch
     {
         HelmButton.Searchlight => Powered ? ControlText.Local("关闭远光灯", "Turn searchlight off")
@@ -152,6 +155,14 @@ public partial class HelmPanel : Node3D
         HelmButton.Hydrophone => HydrophoneDeployed ? ControlText.Local("收回水听器", "Recover hydrophone")
             : ControlText.Local("放下水听器", "Deploy hydrophone"),
         HelmButton.LeaveHelm => ControlText.Local("离开驾驶位", "Leave the helm"),
+        HelmButton.Anchor => _anchorState switch
+        {
+            HelmAnchorState.Lowered => ControlText.Local("收起船锚", "Raise anchor"),
+            HelmAnchorState.Raised => ControlText.Local("放下船锚", "Lower anchor"),
+            HelmAnchorState.Raising => ControlText.Local("正在收锚…", "Raising anchor…"),
+            HelmAnchorState.Lowering => ControlText.Local("正在放锚…", "Lowering anchor…"),
+            _ => throw new ArgumentOutOfRangeException(nameof(_anchorState)),
+        },
         _ => throw new ArgumentOutOfRangeException(nameof(key)),
     };
 
@@ -195,6 +206,14 @@ public partial class HelmPanel : Node3D
         _housingExtension.Visible = enabled;
         ChartLight.Visible = enabled;
         SetRecoveredChartVisible(_recoveredChartVisible);
+    }
+
+    internal void SetAnchorState(HelmAnchorState state)
+    {
+        if (!Enum.IsDefined(state)) throw new ArgumentOutOfRangeException(nameof(state));
+        if (_anchorState == state) return;
+        _anchorState = state;
+        if (IsNodeReady()) SetLamp(HelmButton.Anchor, state == HelmAnchorState.Lowered);
     }
 
     internal void SetLamp(HelmButton key, bool lit)

@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 public partial class KeeperDeviceControlsTest
@@ -307,7 +308,7 @@ public partial class KeeperDeviceControlsTest
         Require(Player.HelmPanelPrompt == "发出测深脉冲", "Disabling button hints must keep the active panel action.");
         ClickPanel(sounding);
         await Ticks(72);
-        var prompt = Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts").GetChild<Label>(0);
+        var prompt = Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts").GetChildren().OfType<Label>().Single();
         Require(prompt.Text.Contains("水深"), "The echo sounder must report depth on the helm display.");
         Player.ShowButtonHints = true;
         var callsign = Boat.BearingReceiver.GetNode<Label3D>("Callsign");
@@ -317,6 +318,47 @@ public partial class KeeperDeviceControlsTest
         Require(callsign.Text != before, "The bearing key must retune the actual receiver.");
         ClickPanel(HoverButton(HelmButton.Bearing));
         await Ticks(72);
+        await CheckPanelAnchorButton();
+    }
+
+    private async Task CheckPanelAnchorButton()
+    {
+        var icon = Boat.Panel.GetNode<Sprite3D>("Anchor/Cap/Icon");
+        var lamp = Boat.Panel.GetNode<MeshInstance3D>("Anchor/Cap/Power");
+        var anchor = Boat.GetNode<Node3D>("Deck/AnchorWindlass/Anchor");
+        Require(icon.Hframes == 3 && icon.Vframes == 4 && icon.Frame == (int)HelmButton.Anchor,
+            "The helm anchor key must use its dedicated icon frame.");
+        Require(Boat.Mooring == BoatMooring.Anchored && Boat.Panel.AnchorState == HelmAnchorState.Lowered && lamp.Visible,
+            "The helm anchor indicator must start lit while anchored.");
+        float deployedHeight = anchor.Position.Y;
+        var screen = await InspectRow(HelmButton.Anchor, "收起船锚");
+        ClickPanel(screen);
+        await WaitForAnchorState(HelmAnchorState.Raising);
+        Require(Player.HelmPanelPrompt.Contains("正在收锚") && !Player.HelmPanelPrompt.Contains("左键"),
+            $"Busy anchor prompt was {Player.HelmPanelPrompt}.");
+        ClickPanel(screen);
+        await Ticks(10);
+        Require(anchor.Position.Y > deployedHeight && Boat.Panel.AnchorState == HelmAnchorState.Raising,
+            "Clicking anchor must haul the physical windlass and ignore duplicate presses while busy.");
+        await WaitForAnchorState(HelmAnchorState.Raised);
+        Require(Boat.Mooring == BoatMooring.Free && !lamp.Visible && Player.HelmPanelPrompt.Contains("放下船锚"),
+            "Raising anchor from the helm must free the boat, extinguish its lamp, and switch its prompt.");
+        ClickPanel(HoverButton(HelmButton.Anchor));
+        await WaitForAnchorState(HelmAnchorState.Lowering);
+        Require(Player.HelmPanelPrompt.Contains("正在放锚"), $"Lowering anchor prompt was {Player.HelmPanelPrompt}.");
+        await WaitForAnchorState(HelmAnchorState.Lowered);
+        Require(Boat.Mooring == BoatMooring.Anchored && lamp.Visible && Player.HelmPanelPrompt.Contains("收起船锚"),
+            "Lowering anchor from the helm must re-anchor the boat and relight its lamp.");
+    }
+
+    private async Task WaitForAnchorState(HelmAnchorState expected)
+    {
+        for (int tick = 0; tick < 160; tick++)
+        {
+            if (Boat.Panel.AnchorState == expected) return;
+            await Ticks(1);
+        }
+        throw new TimeoutException($"Helm anchor stayed {Boat.Panel.AnchorState} (mooring {Boat.Mooring}) waiting for {expected}.");
     }
 
     private async Task CheckGripRelease()

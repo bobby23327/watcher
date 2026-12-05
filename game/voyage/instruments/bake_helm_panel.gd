@@ -92,14 +92,14 @@ func _build_extension() -> ArrayMesh:
 	var steel := _surface(_steel)
 
 	const CX := -0.004
-	const CY := -0.148
-	var back := _rounded_ring(CX, CY, -0.104, 0.090, 0.056, 0.010)
-	var rear_step := _rounded_ring(CX, CY, -0.096, 0.098, 0.064, 0.011)
-	var body_front := _rounded_ring(CX, CY, -0.014, 0.102, 0.068, 0.012)
-	var flange_outer := _rounded_ring(CX, CY, -0.008, 0.106, 0.072, 0.012)
-	var flange_lip := _rounded_ring(CX, CY, -0.002, 0.100, 0.066, 0.010)
-	var recess_front := _rounded_ring(CX, CY, -0.002, 0.092, 0.058, 0.008)
-	var faceplate := _rounded_ring(CX, CY, -0.0055, 0.090, 0.056, 0.007)
+	const CY := -0.179
+	var back := _rounded_ring(CX, CY, -0.104, 0.090, 0.068, 0.010)
+	var rear_step := _rounded_ring(CX, CY, -0.096, 0.098, 0.076, 0.011)
+	var body_front := _rounded_ring(CX, CY, -0.014, 0.102, 0.080, 0.012)
+	var flange_outer := _rounded_ring(CX, CY, -0.008, 0.106, 0.084, 0.012)
+	var flange_lip := _rounded_ring(CX, CY, -0.0024, 0.100, 0.078, 0.010)
+	var recess_front := _rounded_ring(CX, CY, -0.0024, 0.092, 0.070, 0.008)
+	var faceplate := _rounded_ring(CX, CY, -0.0055, 0.090, 0.068, 0.007)
 
 	_cap_back(steel, back)
 	_join_rings(steel, rear_step, back)
@@ -110,8 +110,8 @@ func _build_extension() -> ArrayMesh:
 	_join_inner_wall(enamel, recess_front, faceplate)
 	_cap_front(enamel, faceplate)
 
-	_slotted_screw(brass, steel, Vector3(-0.0415, -0.168, -0.0055), 0.0036, 0.0019, 0.65)
-	_slotted_screw(brass, steel, Vector3(0.0335, -0.168, -0.0055), 0.0036, 0.0019, 1.92)
+	_slotted_screw(brass, steel, Vector3(-0.0415, -0.206, -0.0055), 0.0036, 0.0019, 0.65)
+	_slotted_screw(brass, steel, Vector3(0.0335, -0.206, -0.0055), 0.0036, 0.0019, 1.92)
 	return _commit([enamel, brass, steel])
 
 func _build_mount() -> ArrayMesh:

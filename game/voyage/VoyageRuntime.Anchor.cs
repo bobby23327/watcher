@@ -12,6 +12,20 @@ internal sealed partial class VoyageRuntime
 
     private bool AnchorDown => _boat.Mooring == BoatMooring.Anchored;
 
+    private HelmAnchorState CurrentAnchorState() => _windlassCommand switch
+    {
+        Kind.LowerAnchor => HelmAnchorState.Lowering,
+        Kind.RaiseAnchor => HelmAnchorState.Raising,
+        _ => AnchorDown ? HelmAnchorState.Lowered : HelmAnchorState.Raised,
+    };
+
+    private void ToggleAnchorFromHelm()
+    {
+        if (!AllowsHandInput || _windlassCommand != Kind.None || _boat.Mooring == BoatMooring.Tied) return;
+        _windlassCommand = AnchorDown ? Kind.RaiseAnchor : Kind.LowerAnchor;
+        _boat.Panel.SetAnchorState(CurrentAnchorState());
+    }
+
     private PatrolInteractionChoice AnchorChoice()
     {
         if (_windlassCommand != Kind.None || !CanOperateWindlass()) return default;
@@ -48,5 +62,6 @@ internal sealed partial class VoyageRuntime
         _windlassCommand = Kind.None;
         _windlassElapsed = 0f;
         _windlass.Present(AnchorDown, 0f);
+        _boat.Panel.SetAnchorState(CurrentAnchorState());
     }
 }

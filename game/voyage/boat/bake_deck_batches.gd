@@ -20,7 +20,7 @@ const FIXED_CASTERS: Array[NodePath] = [
 	^"IslandBearingReceiver/Housing/ReceiverCabinet",
 	^"Throttle/Foot", ^"Throttle/Column", ^"Throttle/Gate",
 	^"HelmPanel/Housing", ^"HelmPanel/Mount",
-	^"HelmPanel/Searchlight", ^"HelmPanel/Sounding", ^"HelmPanel/Bearing",
+	^"HelmPanel/Searchlight", ^"HelmPanel/Sounding", ^"HelmPanel/Bearing", ^"HelmPanel/Anchor",
 	^"HelmPanel/Engine", ^"HelmPanel/Wiper", ^"HelmPanel/Defrost", ^"HelmPanel/Bilge",
 	^"HelmPanel/LeaveHelm",
 ]

@@ -29,7 +29,21 @@ public partial class PatrolPlayer
     private HelmButton? HandTarget => UsingHelmPanel ? (_stroke == ButtonStroke.Idle ? _hover : _pressedKey) : null;
     internal string HelmPanelPrompt => (_hornActive || _hornHover)
         ? PanelActionHint(ControlText.Local("按住配重球拉响雾笛", "Hold the pull to sound the horn"))
-        : HandTarget is { } key ? PanelActionHint(_helmBoat.Panel.Instruction(key)) : PanelSelectionHint();
+        : HandTarget is { } key ? PanelKeyHint(key) : PanelSelectionHint();
+
+    private string PanelKeyHint(HelmButton key)
+    {
+        string action = _helmBoat.Panel.Instruction(key);
+        return _helmBoat.Panel.IsKeyBusy(key) ? PanelStatusHint(action) : PanelActionHint(action);
+    }
+
+    private string PanelStatusHint(string status)
+    {
+        if (!ShowButtonHints) return status;
+        var device = _panelUsesPad ? BindingDevice.Gamepad : BindingDevice.KeyboardMouse;
+        string opener = ControlPrompt.For(ControlCatalog.Inspect, device);
+        return $"{status}  ·  {ControlText.ReleaseInspection(opener)}";
+    }
 
     private string PanelSelectionHint()
     {
@@ -66,7 +80,7 @@ public partial class PatrolPlayer
     {
         if (pressed && !_panelPressDown && _stroke == ButtonStroke.Idle)
         {
-            if (_hover is { } key)
+            if (_hover is { } key && !_helmBoat.Panel.IsKeyBusy(key))
             {
                 _pressedKey = key;
                 _stroke = ButtonStroke.WaitingForHand;

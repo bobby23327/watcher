@@ -141,6 +141,7 @@ internal sealed partial class VoyageRuntime
         panel.SetLamp(HelmButton.Wiper, _windscreen.Mode != WiperMode.Off);
         panel.SetLamp(HelmButton.Defrost, _windscreen.Defrost);
         if (panel.BilgeEnabled) panel.SetLamp(HelmButton.Bilge, _bilge.PumpRunning);
+        panel.SetAnchorState(CurrentAnchorState());
     }
 
     private void PresentVoltage(float voltage)

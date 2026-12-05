@@ -110,7 +110,10 @@ internal sealed partial class VoyageRuntime
             case Kind.TakeHelm: TakeHelm(); break;
             case Kind.LeaveHelm: _player.AnimateHelmExit(); break;
             case Kind.LowerAnchor:
-            case Kind.RaiseAnchor: _windlassCommand = kind; break;
+            case Kind.RaiseAnchor:
+                _windlassCommand = kind;
+                _boat.Panel.SetAnchorState(CurrentAnchorState());
+                break;
             case Kind.TakeBoatHook: _boatHook.Take(_player.Lens.GlobalTransform); break;
             case Kind.ReturnBoatHook: ReturnBoatHook(); break;
             case Kind.OpenOffshoreCanister: OpenOffshoreCanister(); break;
@@ -153,6 +156,7 @@ internal sealed partial class VoyageRuntime
                 NotifyPlayer(UiText.Format("UI_VOYAGE_SOUNDING", Mathf.Max(0, depth)));
                 break;
             case HelmButton.Bearing: TuneBeacon(); break;
+            case HelmButton.Anchor: ToggleAnchorFromHelm(); break;
             case HelmButton.Hydrophone: ToggleOffshoreHydrophone(); break;
             case HelmButton.LeaveHelm:
                 if (CanLeaveHelm) _player.AnimateHelmExit();

@@ -459,12 +459,16 @@ mesh = ExtResource("panel_extension")
 mesh = ExtResource("panel_mount")
 
 [node name="Searchlight" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
-position = Vector3(0, 0.065, 0)
+position = Vector3(0, 0.096, 0)
 
 [node name="Sounding" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
+position = Vector3(0, 0.032, 0)
 
 [node name="Bearing" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
-position = Vector3(0, -0.065, 0)
+position = Vector3(0, -0.032, 0)
+
+[node name="Anchor" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
+position = Vector3(0, -0.096, 0)
 
 [node name="Engine" parent="Deck/HelmPanel" instance=ExtResource("aux_key")]
 position = Vector3(0.076, 0.096, 0)
@@ -479,7 +483,7 @@ position = Vector3(0.076, -0.032, 0)
 position = Vector3(0.076, -0.096, 0)
 
 [node name="Hydrophone" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
-position = Vector3(0, -0.130, 0)
+position = Vector3(0, -0.174, 0)
 
 [node name="LeaveHelm" parent="Deck/HelmPanel" instance=ExtResource("exit_key")]
 position = Vector3(0.038, 0.156, 0)
