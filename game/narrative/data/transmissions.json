@@ -74,7 +74,7 @@
       "act": 2,
       "channel": "handheld_radio",
       "speakerKey": "UI_STATION_SEVEN",
-      "factOnComplete": "platform.echo-intercept",
+      "factOnComplete": null,
       "sourceId": "platform-01.radio-pocket",
       "voices": {
         "en": {
@@ -110,7 +110,7 @@
       "act": 3,
       "channel": "handheld_radio",
       "speakerKey": "UI_STATION_SEVEN",
-      "factOnComplete": "fortress.double-echo",
+      "factOnComplete": null,
       "sourceId": "fortress-01.lee-water",
       "voices": {
         "en": {
@@ -367,7 +367,7 @@
       "act": 1,
       "channel": "field_tape",
       "speakerKey": "STORY_SPEAKER_HOLT",
-      "factOnComplete": "watch.tide-cave.tape",
+      "factOnComplete": null,
       "sourceId": "watch-04.tide-cave-case",
       "voices": {
         "en": {
@@ -413,7 +413,7 @@
       "act": 2,
       "channel": "field_tape",
       "speakerKey": "STORY_SPEAKER_HOLT",
-      "factOnComplete": "spit.buoy-anomaly",
+      "factOnComplete": null,
       "sourceId": "spit.stranded-buoy",
       "voices": {
         "en": {
@@ -449,7 +449,7 @@
       "act": 2,
       "channel": "field_tape",
       "speakerKey": "STORY_SPEAKER_HOLT",
-      "factOnComplete": "kittiwake.holt-log",
+      "factOnComplete": null,
       "sourceId": "kittiwake.lookout-desk",
       "voices": {
         "en": {
@@ -485,7 +485,7 @@
       "act": 3,
       "channel": "field_tape",
       "speakerKey": "STORY_SPEAKER_HOLT",
-      "factOnComplete": "legacy.filter-manual",
+      "factOnComplete": null,
       "sourceId": "legacy.subisland-lookout",
       "voices": {
         "en": {
@@ -521,7 +521,7 @@
       "act": 3,
       "channel": "field_tape",
       "speakerKey": "STORY_SPEAKER_HOLT",
-      "factOnComplete": "wrack.magnetized-core",
+      "factOnComplete": null,
       "sourceId": "wrack.buoy-graveyard",
       "voices": {
         "en": {
@@ -557,7 +557,7 @@
       "act": 4,
       "channel": "field_tape",
       "speakerKey": "STORY_SPEAKER_HOLT",
-      "factOnComplete": "trough.subsea-pulse",
+      "factOnComplete": null,
       "sourceId": "east-trough.hydrophone",
       "voices": {
         "en": {
@@ -593,7 +593,7 @@
       "act": 4,
       "channel": "field_tape",
       "speakerKey": "STORY_SPEAKER_HOLT",
-      "factOnComplete": "black-reef.triangulation",
+      "factOnComplete": null,
       "sourceId": "magnetite.field-survey",
       "voices": {
         "en": {
@@ -634,7 +634,7 @@
       "act": 4,
       "channel": "field_tape",
       "speakerKey": "STORY_SPEAKER_HOLT",
-      "factOnComplete": "offshore.meridian-truth",
+      "factOnComplete": null,
       "sourceId": "wreck-01.blackbox",
       "voices": {
         "en": {
@@ -821,6 +821,264 @@
               "startSeconds": 3.24,
               "endSeconds": 6.09,
               "textKey": "STORY_REMARK_CLOUDWALL_STORY"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.wall_inbound",
+      "act": 1,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_wall_inbound.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.9,
+              "textKey": "EVAC_ALERT_WALL_INBOUND"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.anomaly_detected",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_anomaly_detected.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.9,
+              "textKey": "EVAC_ALERT_ANOMALY_DETECTED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.bearing_lost",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_bearing_lost.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.6,
+              "textKey": "EVAC_ALERT_BEARING_LOST"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.tower_offline",
+      "act": 1,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_tower_offline.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.7,
+              "textKey": "EVAC_ALERT_TOWER_OFFLINE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.clutch_engaged",
+      "act": 1,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_clutch_engaged.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.3,
+              "textKey": "EVAC_ALERT_CLUTCH_ENGAGED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.core_synced",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_core_synced.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.7,
+              "textKey": "EVAC_ALERT_CORE_SYNCED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.overload_trip",
+      "act": 4,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_overload_trip.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.8,
+              "textKey": "EVAC_ALERT_OVERLOAD_TRIP"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.warning_sent",
+      "act": 4,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_warning_sent.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.1,
+              "textKey": "EVAC_ALERT_WARNING_SENT"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.evac.wake_brief",
+      "act": 1,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_DISPATCH",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_evac_wake_brief.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.8,
+              "textKey": "TX_EVAC_WAKE_BRIEF_01"
+            },
+            {
+              "startSeconds": 3.9,
+              "endSeconds": 5.7,
+              "textKey": "TX_EVAC_WAKE_BRIEF_02"
+            },
+            {
+              "startSeconds": 5.8,
+              "endSeconds": 10.2,
+              "textKey": "TX_EVAC_WAKE_BRIEF_03"
+            },
+            {
+              "startSeconds": 10.3,
+              "endSeconds": 13.2,
+              "textKey": "TX_EVAC_WAKE_BRIEF_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.evac.core_locked",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "STORY_SPEAKER_KEEPER",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_evac_core_locked.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.1,
+              "textKey": "TX_EVAC_CORE_LOCKED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.evac.race_home",
+      "act": 3,
+      "channel": "keeper_remark",
+      "speakerKey": "STORY_SPEAKER_KEEPER",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_evac_race_home.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.2,
+              "textKey": "TX_EVAC_RACE_HOME"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.evac.broadcast",
+      "act": 4,
+      "channel": "station_radio",
+      "speakerKey": "STORY_SPEAKER_KEEPER",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_evac_broadcast.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.65,
+              "textKey": "TX_EVAC_BROADCAST_01"
+            },
+            {
+              "startSeconds": 2.65,
+              "endSeconds": 4.15,
+              "textKey": "TX_EVAC_BROADCAST_02"
+            },
+            {
+              "startSeconds": 4.15,
+              "endSeconds": 6.65,
+              "textKey": "TX_EVAC_BROADCAST_03"
+            },
+            {
+              "startSeconds": 6.65,
+              "endSeconds": 8.0,
+              "textKey": "TX_EVAC_BROADCAST_04"
             }
           ]
         }
