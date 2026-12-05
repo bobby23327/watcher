@@ -59,23 +59,23 @@ public partial class KeeperDeviceControlsTest
         ClickPanel(await InspectRow(HelmButton.Defrost, "开启除雾"));
         await Ticks(54);
         Require(pane.Defrost, "The defrost button must start the installed blower.");
-        await CheckPumpButton();
+        await CheckDisabledPumpButton();
         PanelKey(false);
     }
 
-    private async Task CheckPumpButton()
+    private async Task CheckDisabledPumpButton()
     {
         bool held = false;
         void Follow(bool down) => held = down;
         Boat.Panel.ManualPump += Follow;
         try
         {
-            var screen = await InspectRow(HelmButton.Bilge, "手动抽水");
+            var screen = HoverButton(HelmButton.Bilge);
+            Require(Boat.Panel.KeyAt(Player.Lens, screen) != HelmButton.Bilge, "The inactive pump must not be selectable.");
             PanelMouse(screen, true);
             await Ticks(60);
-            Require(held, "Holding the physical pump button must activate the pump.");
+            Require(!held, "Holding the inactive pump button triggered pumping.");
             PanelMouse(screen, false);
-            Require(!held, "Releasing the physical pump button must stop manual pumping.");
         }
         finally { Boat.Panel.ManualPump -= Follow; }
     }

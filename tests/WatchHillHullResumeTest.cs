@@ -22,6 +22,7 @@ public partial class WatchHillHullResumeTest : WatchStartupTest
             Require(legacy.Basis.Y.DistanceTo(Vector3.Up) < 0.0001f && legacy.Angular == Vector3.Zero && legacy.Linear.Y == 0,
                 "A legacy voyage acquired a new tilt, spin or heave.");
             var before = await SaveOnMovingHill();
+            float hullMass = Game.Voyage.Boat.Mass;
             var equipment = StageSavedEquipment();
             string path = ProjectSettings.GlobalizePath(SavePath);
             byte[] voyage = File.ReadAllBytes(path);
@@ -31,7 +32,7 @@ public partial class WatchHillHullResumeTest : WatchStartupTest
             await OpenFromStartup(waitForHome: false);
             var after = _firstPlacement ?? throw new InvalidDataException("The moving hull was unavailable on the first placement.");
             CompareFirstFrame(before, after);
-            await CheckRestoredEquipment(equipment);
+            await CheckRestoredEquipment(equipment, hullMass);
             await CheckFlatSeaAndBerth();
         }
         finally { SceneChanged -= ObserveFirstPlacement; await ClosePatrol(); }
@@ -47,7 +48,7 @@ public partial class WatchHillHullResumeTest : WatchStartupTest
         return equipment;
     }
 
-    private async Task CheckRestoredEquipment(VoyageBoatEquipmentState expected)
+    private async Task CheckRestoredEquipment(VoyageBoatEquipmentState expected, float hullMass)
     {
         await ToSignal(this, SignalName.PhysicsFrame);
         await ToSignal(this, SignalName.PhysicsFrame);
@@ -59,9 +60,12 @@ public partial class WatchHillHullResumeTest : WatchStartupTest
             boat.DeckDevices.Aim.IsEqualApprox(new(expected.SearchlightYawRadians, expected.SearchlightPitchRadians)),
             "The saved wiper, defrost and lamp settings must reach the installed hardware.");
         Require(Mathf.IsEqualApprox(boat.Engine.FuelLiters, expected.FuelLiters) &&
-            Mathf.Abs(boat.Engine.OilTemperatureC - expected.OilTemperatureC) < .05f &&
-            Mathf.Abs(boat.Telemetry.BilgeLiters - expected.BilgeLiters) < .05f,
-            "The saved instrument readings and bilge mass must reach the moving hull.");
+            Mathf.Abs(boat.Engine.OilTemperatureC - expected.OilTemperatureC) < .05f,
+            "The saved engine readings must reach the moving hull.");
+        Require(boat.Telemetry.BilgeLiters == 0f && boat.Mass == hullMass,
+            "Archived bilge water must not reach the live equipment or hull mass.");
+        Require(Game.Voyage.SaveNow() && Storage.Load().Snapshot?.Boat.Equipment?.BilgeLiters == expected.BilgeLiters,
+            "Saving a voyage must preserve its archived bilge water.");
     }
 
     private void WriteLegacyHelm()

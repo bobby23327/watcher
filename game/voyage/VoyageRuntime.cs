@@ -128,8 +128,9 @@ internal sealed partial class VoyageRuntime : Node3D
         _boat = (launch ?? throw new InvalidOperationException($"Cannot load {BoatScene}.")).Instantiate<SurveyBoat>();
         AddChild(_boat);
         _boat.BindAudio(_station.Audio);
-        _boat.Configure(SampleBoatWater, SoundHullDepth, Sea.SampleVoyageHeight, Sea.SampleRenderedHeight);
-        PrepareObstacleBoat();
+        _boat.Configure(SampleBoatWater, SoundHullDepth, Sea.SampleVoyageHeight, Sea.SampleRenderedHeight,
+            speedModifiers: BoatSpeedModifiers.None);
+        if (_boat.UsesSpeedModifier(BoatSpeedModifiers.EngineFaults)) PrepareObstacleBoat();
         var start = _chart.HomeBerth;
         var afloat = VoyageOpeningPlan.LaunchWaterPosition(start);
         _boat.Place(afloat, start.Yaw, Vector2.Zero, BoatMooring.Anchored, Xz(afloat), SurveyBoat.ShelteredAnchorSwing);
@@ -388,7 +389,7 @@ internal sealed partial class VoyageRuntime : Node3D
         if (loss.LengthSquared() >= HullHitSpeedLoss * HullHitSpeedLoss)
             _boundary.RecordContact(_frame.ChartPoint(Xz(position)), position.Y, BoundaryHullContact, loss);
         _lastBoatVelocity = velocity;
-        AdvanceBilge(delta, nearby);
+        if (_boat.UsesSpeedModifier(BoatSpeedModifiers.BilgeWater)) AdvanceBilge(delta, nearby);
         if (!holdPosition) StepObstacleHull(position, nearby);
         AdvanceBoatHelm(delta, drive, nearby, piloting, holdPosition);
         AdvanceBoatSystems(delta, nearby);

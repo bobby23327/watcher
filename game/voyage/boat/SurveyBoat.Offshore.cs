@@ -32,6 +32,7 @@ public partial class SurveyBoat
     public Vector3 OffshorePropellerPosition => GlobalTransform * BoatPropeller.DiscCenter;
     private float HullCruiseFraction => Mathf.Lerp(MinimumHullCruiseFraction, 1f,
         Mathf.Min(HullCondition, FullCruiseHullCondition) / (float)FullCruiseHullCondition);
+    private float FoulingCruiseFraction => UsesSpeedModifier(BoatSpeedModifiers.PropellerFouling) ? _propeller.CruiseFraction : 1f;
     internal event Action<BoatHullImpact> OffshoreHullImpact;
 
     public void SetOffshoreKelpDensity(float density)
@@ -59,7 +60,8 @@ public partial class SurveyBoat
         if (!float.IsFinite(strength) || strength is < 0f or > 1f)
             throw new ArgumentOutOfRangeException(nameof(strength));
         if (!float.IsFinite(depth)) throw new ArgumentOutOfRangeException(nameof(depth));
-        if (strength <= WaveDamageThreshold || depth <= ShallowShelterDepth) return;
+        if (!UsesSpeedModifier(BoatSpeedModifiers.HullDamage) || strength <= WaveDamageThreshold || depth <= ShallowShelterDepth)
+            return;
         float severity = Mathf.InverseLerp(WaveDamageThreshold, 1f, strength);
         HullCondition = Math.Max(0, HullCondition - Mathf.CeilToInt(MaximumWaveImpactDamage * severity));
     }
@@ -115,8 +117,12 @@ public partial class SurveyBoat
 
     private void ApplyHullImpact(HullSurface surface, ContactSample sample)
     {
-        int damage = Math.Min(HullCondition, Mathf.CeilToInt(MaximumHullImpactDamage * ImpactStrength(sample.ClosingSpeed)));
-        HullCondition -= damage;
+        int damage = 0;
+        if (UsesSpeedModifier(BoatSpeedModifiers.HullDamage))
+        {
+            damage = Math.Min(HullCondition, Mathf.CeilToInt(MaximumHullImpactDamage * ImpactStrength(sample.ClosingSpeed)));
+            HullCondition -= damage;
+        }
         _offshoreImpacts.Add(new(surface.ColliderId, surface.ColliderShape, sample.Position, sample.Normal,
             sample.ClosingSpeed, damage));
     }

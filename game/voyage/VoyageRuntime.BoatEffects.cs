@@ -213,7 +213,7 @@ internal sealed partial class VoyageRuntime
 
     private void OnBowSlam(BoatSlam impact)
     {
-        if (impact.Strength > SurveyBoat.WaveDamageThreshold)
+        if (_boat.UsesSpeedModifier(BoatSpeedModifiers.HullDamage) && impact.Strength > SurveyBoat.WaveDamageThreshold)
             _boat.ApplyWaveSlamWear(impact.Strength, SoundBoatDepth(Xz(impact.Position)));
         const float StemReach = 0.52f;
         var leading = new Vector3(impact.Forward.X, 0f, impact.Forward.Y) * StemReach;

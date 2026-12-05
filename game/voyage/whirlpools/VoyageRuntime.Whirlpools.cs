@@ -144,7 +144,8 @@ internal sealed partial class VoyageRuntime
     private void StepBoatWhirlpoolInteraction(float delta)
     {
         _boatCoreSlamCooldown = Mathf.Max(0f, _boatCoreSlamCooldown - delta);
-        _boatCoreStallCooldown = Mathf.Max(0f, _boatCoreStallCooldown - delta);
+        bool engineFaultsEnabled = _boat.UsesSpeedModifier(BoatSpeedModifiers.EngineFaults);
+        if (engineFaultsEnabled) _boatCoreStallCooldown = Mathf.Max(0f, _boatCoreStallCooldown - delta);
         _boatCoreEscapeCooldown = Mathf.Max(0f, _boatCoreEscapeCooldown - delta);
         _whirlpoolSprayCooldown = Mathf.Max(0f, _whirlpoolSprayCooldown - delta);
         _whirlpoolKickCooldown = Mathf.Max(0f, _whirlpoolKickCooldown - delta);
@@ -189,12 +190,13 @@ internal sealed partial class VoyageRuntime
         if (_boatCoreSlamCooldown <= 0f)
         {
             float slamStrength = Mathf.Clamp(0.79f + 0.19f * flow.CoreFactor * flow.HazardSeverity, 0.79f, 0.98f);
-            _boat.ApplyWaveSlamWear(slamStrength, SoundBoatDepth(Xz(boatPos)));
+            if (_boat.UsesSpeedModifier(BoatSpeedModifiers.HullDamage))
+                _boat.ApplyWaveSlamWear(slamStrength, SoundBoatDepth(Xz(boatPos)));
             if (near && _playerActive) _player.FeelBowImpact(slamStrength * 0.85f);
             _boatCoreSlamCooldown = CoreSlamIntervalSeconds;
         }
 
-        if (flow.CoreFactor > 0.55f && _boatCoreStallCooldown <= 0f && _boat.TryTriggerWhirlpoolStall())
+        if (engineFaultsEnabled && flow.CoreFactor > 0.55f && _boatCoreStallCooldown <= 0f && _boat.TryTriggerWhirlpoolStall())
         {
             _boatCoreStallCooldown = CoreStallCooldownSeconds;
         }

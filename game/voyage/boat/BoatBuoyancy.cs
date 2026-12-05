@@ -103,7 +103,8 @@ internal sealed class BoatBuoyancy
     }
 
     internal (Vector3 Force, Vector3 Torque) Evaluate(Transform3D pose, Vector3 velocity, Vector3 spin,
-        Func<Vector2, float> surfaceHeight, float? sharedHeight, float planingBlend, float planingPressure, float delta)
+        Func<Vector2, float> surfaceHeight, float? sharedHeight, float planingBlend, float planingPressure, float delta,
+        bool measureBowWaveLoad)
     {
         _bowImpact.Begin(delta);
         if (sharedHeight is float level)
@@ -113,7 +114,8 @@ internal sealed class BoatBuoyancy
         }
         else ObserveSurface(pose, surfaceHeight, planingBlend, delta);
         var (lift, torque) = EvaluateProbes(pose, velocity.Y, spin, sharedHeight, planingPressure);
-        BowWaveLoad = _preview.ApproachingBowFace * Mathf.Clamp(lift / (Mass * _gravity), 0f, 1f);
+        if (measureBowWaveLoad)
+            BowWaveLoad = _preview.ApproachingBowFace * Mathf.Clamp(lift / (Mass * _gravity), 0f, 1f);
         if (sharedHeight.HasValue) return (Vector3.Up * lift, torque);
         var (impactLift, impactMoment) = _bowImpact.Resolve(pose, CenterOfMass, Mass, delta);
         return (Vector3.Up * (lift + impactLift), torque + impactMoment);

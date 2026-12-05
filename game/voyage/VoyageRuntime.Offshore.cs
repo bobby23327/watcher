@@ -85,7 +85,8 @@ internal sealed partial class VoyageRuntime
         _flotsam.Step(boat, _frame.Origin, _offshoreFrame.EnvironmentSeconds, delta, near, ProtectedOffshoreObject(), _pendingCanister);
         StepStrandedFlotsam(_offshoreFrame.EnvironmentSeconds);
         _phenomena.Step(in _offshoreFrame);
-        _boat.SetOffshoreKelpDensity(_flotsam.KelpDensity(ToChart(_boat.OffshorePropellerPosition)));
+        if (_boat.UsesSpeedModifier(BoatSpeedModifiers.PropellerFouling))
+            _boat.SetOffshoreKelpDensity(_flotsam.KelpDensity(ToChart(_boat.OffshorePropellerPosition)));
         PublishOffshoreWater(ToChart(boat));
         StepHydrophone(_boat.LeverPosition);
         StepOffshorePresentation(near);
