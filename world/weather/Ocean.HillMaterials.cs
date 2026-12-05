@@ -35,6 +35,7 @@ public partial class Ocean
         else BindHillFrame(material);
         if (_voyageObstacleWater != null) BindVoyageObstacleWater(material);
         BindWhirlpoolsToMaterial(material);
+        BindRogueWavesToMaterial(material);
     }
 
     private void BindHillFrame(ShaderMaterial material)

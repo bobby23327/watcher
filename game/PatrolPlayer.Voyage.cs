@@ -31,6 +31,7 @@ public partial class PatrolPlayer
     private BoatSpring _slowRoll, _slowPitch, _returnLook;
     private CameraAngularImpulse _helmSlam, _helmSettle;
     private float _helmSlamAngle, _helmSettleAngle;
+    private float _surfFovOffset;
     private uint _horizonPlacement;
 
     [Export] public bool HelmEffortLeanEnabled { get; set; } = true;
@@ -172,8 +173,11 @@ public partial class PatrolPlayer
         AdvanceHelmMicroMotion(delta);
         if (_controlsEnabled) _storm?.SamplePhysics(delta);
         var view = SeatedView();
-        float previousFraming = _framingFov;
-        float framing = AdvanceFramingFov(delta, _pitch);
+        float previousFraming = _framingFov + _surfFovOffset;
+        float surfTarget = Comfort.ReducedMotion ? 0f : _helmBoat.HandlingAdjustment.RecommendedFovOffsetDeg;
+        float surfRate = surfTarget > _surfFovOffset ? 4.5f : 2.2f;
+        _surfFovOffset = Mathf.Lerp(_surfFovOffset, surfTarget, 1f - Mathf.Exp(-surfRate * delta));
+        float framing = AdvanceFramingFov(delta, _pitch) + _surfFovOffset;
         if (_controlsEnabled && _storm != null) _storm.Present(delta, view.Origin, view.Basis.GetEuler(), framing);
         else
         {
@@ -189,6 +193,7 @@ public partial class PatrolPlayer
         _slowRoll.Reset(attitude.Z);
         _slowPitch.Reset(attitude.X);
         _helmEffortRoll = 0f;
+        _surfFovOffset = 0f;
         ResetHelmMicroMotion();
     }
 

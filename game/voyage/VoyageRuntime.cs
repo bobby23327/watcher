@@ -85,6 +85,7 @@ internal sealed partial class VoyageRuntime : Node3D
         PrepareBoatHook();
         PrepareOffshore(departure.Saved);
         PrepareWhirlpools();
+        PrepareDynamics();
         PrepareSupplySources();
         PrepareSaveClock();
         PrepareKeeperRest();
@@ -152,8 +153,9 @@ internal sealed partial class VoyageRuntime : Node3D
         _boat = (launch ?? throw new InvalidOperationException($"Cannot load {BoatScene}.")).Instantiate<SurveyBoat>();
         AddChild(_boat);
         _boat.BindAudio(_station.Audio);
+        var speedModifiers = PrepareDynamicsConfig();
         _boat.Configure(SampleBoatWater, SoundHullDepth, Sea.SampleVoyageHeight, Sea.SampleRenderedHeight,
-            speedModifiers: BoatSpeedModifiers.None);
+            speedModifiers: speedModifiers);
         if (_boat.UsesSpeedModifier(BoatSpeedModifiers.EngineFaults)) PrepareObstacleBoat();
         var start = _chart.HomeBerth;
         var afloat = VoyageOpeningPlan.LaunchWaterPosition(start);
@@ -256,6 +258,7 @@ internal sealed partial class VoyageRuntime : Node3D
             _player.DetachVoyage(this);
         ReleaseOffshorePresentation();
         ReleaseWhirlpools();
+        ReleaseDynamics();
         ReleaseObstacles();
         _openingDebris?.DisposeCorridor();
         ReleaseBoatEffects();
@@ -292,6 +295,7 @@ internal sealed partial class VoyageRuntime : Node3D
         PresentBoatHook();
         PresentOffshore((float)seconds);
         PresentWhirlpools();
+        PresentDynamics((float)seconds);
         PresentObstacleEffects((float)seconds);
     }
 
@@ -325,6 +329,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _openingDebris?.Step(delta);
         StepOffshore(delta);
         StepWhirlpools(delta);
+        StepDynamics(delta);
         _player.StepInteractions();
         StepWindlass(delta);
         StepBoatHook(delta);
@@ -380,6 +385,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _openingDebris?.Rebase(shift);
         RebaseOffshore(shift);
         RebaseWhirlpools(shift);
+        RebaseDynamics(shift);
         RebaseSupplyTimbers(shift);
         ResetBoatHookInterpolation();
         _voyageGulls.Rebase(shift);

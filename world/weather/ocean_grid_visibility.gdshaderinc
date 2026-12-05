@@ -27,7 +27,7 @@ bool ocean_surface_outside_view(vec2 source, float edge, mat4 local_to_clip) {
 		bottom -= 1000.0 * maritime_sea_drop_km(outer_km);
 	}
 	const float MAX_ROCK_CLIMB_M = 0.074;
-	float vertical = 0.5 * (top - bottom) + fft_displacement_bound.y + hill_displacement_bound.x + whirlpool_vertical_bound + MAX_ROCK_CLIMB_M + numerical_pad;
+	float vertical = 0.5 * (top - bottom) + fft_displacement_bound.y + hill_displacement_bound.x + whirlpool_vertical_bound + rogue_wave_vertical_bound + MAX_ROCK_CLIMB_M + numerical_pad;
 	vec4 center = local_to_clip * vec4(source.x, 0.5 * (top + bottom), source.y, 1.0);
 	vec4 margin = abs(local_to_clip[0]) * reach.x + abs(local_to_clip[1]) * vertical + abs(local_to_clip[2]) * reach.y;
 	// Each eye uses its own clip transform. Includes every real adjacent triangle, including those crossing the near plane.

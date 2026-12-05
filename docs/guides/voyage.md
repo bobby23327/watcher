@@ -77,6 +77,13 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 
 漩涡切向与向心流场直接叠加到共享海面漂移。小/中涡可操控脱出，大/超大涡需顺切向全速外切。跌入大/超大涡眼核心会触发船体剧烈倾侧打转、甲板越浪和拍击反馈。持续困在深核后会触发有界切向甩出脉冲避免软锁。游泳落水者被吸入深核后受向下抽吸转入潜泳并持续扣血。大/超大漩涡附带单批次旋转水雾气幕（远距可读且打湿前窗/镜头）、单批次涡缘旋转碎物与 3D 空间轰鸣/水听器深层脉动声场，画质档按渲染比例自适应缩放次级实例。反引号调试控制台「海况 → 海面漩涡」提供四档及漩涡群瞄准生成、清除、自动开关、参数倍率与力场辅助环。Release 1080p 配对复测入口为 `voyage-replay whirlpool-probe whirlpool-pair audit`。[视觉批次](../../game/voyage/whirlpools/VoyageWhirlpoolVisuals.cs) · [空间声场](../../game/voyage/whirlpools/VoyageWhirlpoolAudio.cs) · [调试面板](../../game/debug/DebugSeaPanel.Whirlpools.cs) · [Release 复测入口](../../tests/VoyageRouteReplay.Whirlpools.cs)
 
+## 航行浪态与疯狗浪
+
+正式航行通过可插拔的[海面模块接口](../../game/voyage/dynamics/IVoyageSeaModule.cs)与[操船修正接口](../../game/voyage/dynamics/IBoatHandlingModifier.cs)挂载浪面油门节奏与不定时横袭大涌／疯狗浪，由[总配置资源](../../game/voyage/dynamics/voyage_dynamics.tres)与[航行装配](../../game/voyage/dynamics/VoyageRuntime.Dynamics.cs)统一管理。后续增删航行机制只需注册或移除模块实现，或通过配置开关与 `without-voyage-dynamics` 命令行参数整体关闭，不影响核心船体与海面主循环。[操船接入](../../game/voyage/boat/SurveyBoat.Handling.cs)
+
+- **浪面油门节奏（迎浪斜切与顺浪骑浪）**：复用水线浮力已采样的八点坡度（零额外海面查询），实时求解迎浪顶撞阻力、28°–55° 斜切破浪减阻、顺浪背坡骑浪加速（滑行上限 16.2 m/s）与横浪有界横倾／偏航力矩（严格限幅，不会失控倾覆）。骑浪时叠加油门水流冲刷声与受舒适设置约束的轻微视野延伸，顶撞强浪头时触发舵盘震冲与前窗泼水。[领域求解](../../architecture/Watcher.Domain/Voyage/WaveRhythmSolver.cs) · [运行时修正器](../../game/voyage/dynamics/WaveRhythmModifier.cs) · [节奏配置](../../game/voyage/dynamics/wave_rhythm.tres)
+- **不定时横袭大涌与疯狗浪**：在航行前方外海深水随机生成三档非正弦陡峭浪墙（横涌 `CrossSwell`、疯狗浪 `FreakWave`、巨型浪墙 `MonsterWall`，自然上限 2 槽），具备陡峭前壁、长可骑乘后坡、先行深谷、双谐波弯曲浪脊、起伏子峰与单脊有机锯齿，并放大叠乘的四带 FFT 风浪。渲染复用海面已有噪声纹理绘制撕裂白沫与深海翠蓝透光，另以单个 `MultiMesh` 批次（最多 220 簇、零纹理）沿浪脊抛洒翻卷水沫与飞溅水滴，配合 3D 空间浪墙轰鸣与近距破浪嘶鸣声场。选址自动避开泊位、岛岸、巨构礁险与浅滩，逼近岸线或异常静海时提前平息；瞬态现象不写入第 19 版存档。反引号调试控制台「海况 → 航行浪态与疯狗浪」提供开关、实时读数、四类定向生成与参数倍率；Release 1080p 配对复测入口为 `voyage-replay rogue-wave-probe rogue-wave-pair audit`。[解析浪场](../../architecture/Watcher.Domain/Voyage/RogueWaveField.cs) · [疯狗浪配置](../../world/weather/rogue_wave/voyage_rogue_waves.tres) · [航行调度](../../game/voyage/rogue_waves/VoyageRogueWaveDirector.cs) · [飞沫批次](../../game/voyage/rogue_waves/VoyageRogueWaveVisuals.cs) · [空间声场](../../game/voyage/rogue_waves/VoyageRogueWaveAudio.cs) · [调试面板](../../game/debug/DebugSeaPanel.Dynamics.cs) · [功能回归](../../tests/VoyageDynamicsTest.cs) · [Release 复测入口](../../tests/VoyageRouteReplay.Dynamics.cs)
+
 ## 北海区巨构与礁险
 
 北海区固定布局有五型巨构各两座和四类礁群各三处。沿 Kittiwake 航线能看到钻井平台，沿 LEGACY 航线能看到混凝土堡垒。现有航标走廊可正常往返，驶离主航线后可穿过平台腿间、进入堡垒背浪侧、沿断桥辨向、穿静态坝口或绕过倾覆船身。主航道按 24 m 宽、低潮水深至少 1.2 m 校验。[布局资源](../../world/voyage/obstacles/layout/north_reach_obstacles.tres)

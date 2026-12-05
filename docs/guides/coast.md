@@ -97,7 +97,7 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 区域风速同时驱动短风浪、外海丘峦和极端海况下的长涌振幅。丘峦和长涌增幅共用风雨强度包络。**40 m/s 无雨**即可达到满幅，**26 m/s 配 60 mm/h**也能达到同一强度。满幅时已启用的长涌至少达到暴雨谱的均方根浪高，并沿用当前阶段的来向、周期和两源比例。默认暴雨的丘高权重约 0.61。强度变化后，升高约 12 环境秒、回落约 30 环境秒走完 90%，暂停时冻结。异常静海压低波幅并将丘峦权重降到零，航程保存风雨响应进度。[风雨响应](../../world/weather/RegionalSeaWeather.cs) · [海谱振幅](../../world/weather/FftSea.cs) · [风速回归](../../tests/WeatherProcessIntegration.cs)
 
-短浪依据坡面高程改变振幅与水平挤压，部分垂直位移沿丘面法线投影，谷底由丘形导致的波高增益至少为 0.95。最终波面驱动船体、临水镜头、碎沫和飞沫。丘峦坡度上限默认 24°。岸区保护使用全航图各岛的浅水、岸缘和泊位，过渡带同时衰减高度与坡度。临时水丘随浪时隆起和消退，沿实际海图位置移动。[岸线保护](../../world/weather/hills/OceanHillCoast.cs) · [共享浪面](../../world/weather/ocean_surface.gdshaderinc)
+短浪依据坡面高程改变振幅与水平挤压，部分垂直位移沿丘面法线投影，谷底由丘形导致的波高增益至少为 0.95。最终波面驱动船体、临水镜头、碎沫和飞沫。丘峦坡度上限默认 24°。岸区保护使用全航图各岛的浅水、岸缘和泊位，过渡带同时衰减高度与坡度。临时水丘随浪时隆起和消退，沿实际海图位置移动。航行横袭大涌与疯狗浪经同一共享海面链路叠加至多 2 槽解析非对称陡浪与精确坡度，复用海面噪声纹理生成撕裂浪脊白沫与冷翠透光，并在视锥纵向上界中一并计入。[岸线保护](../../world/weather/hills/OceanHillCoast.cs) · [共享浪面](../../world/weather/ocean_surface.gdshaderinc) · [疯狗浪表面](../../world/weather/rogue_wave/rogue_wave_surface.gdshaderinc) · [疯狗浪光学](../../world/weather/rogue_wave/rogue_wave_optics.gdshaderinc) · [海面发布](../../world/weather/rogue_wave/Ocean.RogueWaves.cs)
 
 主海面的水平位移用平滑绝对值计算两轴总量。归一化超过 0.30 时，位移平滑约束在 0.45 以内。粗格端点沿用细一级的边长作为位移预算，分级混合期间的顶点也满足细网格的约束，三角形水平投影保持正朝向。最细一级用本级的 0.22 米格距。渲染和 CPU 水线共用这套约束，破浪强度由原始波形的挤压决定。[CPU 位移](../../world/weather/Ocean.VoyageSurface.cs) · [GPU 位移](../../world/weather/ocean_tiles.gdshaderinc) · [逐档网格回归](../../tests/OceanGridWindingTest.cs)
 

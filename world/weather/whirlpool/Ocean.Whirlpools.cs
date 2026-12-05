@@ -164,7 +164,7 @@ public partial class Ocean
     private void RefreshCombinedCullingBounds()
     {
         if (_baseCullingBounds == null) return;
-        var combined = new Vector2(_hillBound.X + _whirlpoolVerticalBound, _hillBound.Y);
+        var combined = new Vector2(_hillBound.X + _whirlpoolVerticalBound + _rogueWaveVerticalBound, _hillBound.Y);
         SetHillCullingBounds(combined);
     }
 }

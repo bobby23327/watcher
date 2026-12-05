@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="VoyageDynamicsConfig" format=3]
+
+[ext_resource type="Script" path="res://game/voyage/dynamics/VoyageDynamicsConfig.cs" id="config"]
+[ext_resource type="Resource" path="res://game/voyage/dynamics/wave_rhythm.tres" id="wave_rhythm"]
+[ext_resource type="Resource" path="res://world/weather/rogue_wave/voyage_rogue_waves.tres" id="rogue_waves"]
+
+[resource]
+script = ExtResource("config")
+WaveRhythmEnabled = true
+RogueWavesEnabled = true
+EnableBowWaveResistance = true
+EnablePropellerVentilation = true
+EnableEngineFaults = false
+EnableBilgeWater = false
+EnableHullDamage = false
+EnablePropellerFouling = false
+WaveRhythm = ExtResource("wave_rhythm")
+RogueWaves = ExtResource("rogue_waves")

@@ -23,6 +23,10 @@ public partial class BoatFeedback : Node3D
     private const float MinimumAudibleScrub = 0.04f;
     private const float ScrubMinimumDb = -35f;
     private const float ScrubMaximumDb = -23f;
+    private const float MinimumAudibleSurf = 0.03f;
+    private const float SurfMinimumDb = -33f;
+    private const float SurfMaximumDb = -18.5f;
+    private const float SurfRangeMeters = 22f;
     private static readonly float WheelLock = Mathf.DegToRad(108f);
     private static readonly Vector3 PortRimGrip = new Vector3(-.88f, .475f, 0).Normalized() * .184f;
     private const float WheelResponsePerSecond = 18f;
@@ -35,6 +39,7 @@ public partial class BoatFeedback : Node3D
     private AudioStreamPlayer3D _helmSettle;
     private AudioStreamPlayer3D _starter;
     private AudioStreamPlayer3D _scrub;
+    private AudioStreamPlayer3D _surf;
     private MeshInstance3D _wake;
     private ShaderMaterial _wash;
     private float _power;
@@ -47,13 +52,14 @@ public partial class BoatFeedback : Node3D
     private StringName _engineRoute;
     private bool _engineQuiet;
     private bool _scrubbing;
+    private bool _surfing;
     private bool _playedHelmSettle;
     internal event Action<float> ImpactPlayed;
 
     internal void BindAudio(ImmersionAudio audio)
     {
         _audio = audio;
-        _engine.Bus = _scrub.Bus = _engineRoute = audio.WorldEffectsBus;
+        _engine.Bus = _scrub.Bus = _surf.Bus = _engineRoute = audio.WorldEffectsBus;
         _impact.Bus = audio.WorldEffectsBus;
     }
 
@@ -72,6 +78,7 @@ public partial class BoatFeedback : Node3D
         PrepareHelmSettleVoice();
         _starter = PrepareMechanicalVoice(_starter, "Starter", 0.45f, true);
         PrepareScrubVoice();
+        PrepareSurfVoice();
         _wake.Hide();
     }
 
@@ -83,7 +90,8 @@ public partial class BoatFeedback : Node3D
         DetachStream(_engine);
         DetachStream(_impact);
         DetachStream(_scrub);
-        _engineQuiet = _scrubbing = false;
+        DetachStream(_surf);
+        _engineQuiet = _scrubbing = _surfing = false;
         if (IsInstanceValid(_wheel)) ResetWheel();
         RequestReady();
     }
@@ -118,6 +126,19 @@ public partial class BoatFeedback : Node3D
         _scrub.Stream = ScrubLoop();
     }
 
+    private void PrepareSurfVoice()
+    {
+        if (!IsInstanceValid(_surf))
+        {
+            _surf = new AudioStreamPlayer3D
+            {
+                Name = "HullSurfRush", Position = new Vector3(0f, 0.2f, -1.8f), MaxDistance = SurfRangeMeters,
+            };
+            AddChild(_surf);
+        }
+        _surf.Stream = SurfLoop();
+    }
+
     internal void Present(float speed, float throttle, float steering, BoatWakeInput wake, float scrub, float delta, float authority)
     {
         TurnWheel(steering * WheelLock, delta);
@@ -129,12 +150,14 @@ public partial class BoatFeedback : Node3D
 
     internal void PresentLever(float throttle) => _throttle.SetDemand(.5f + .5f * throttle);
 
-    internal void PresentMechanical(in BoatTelemetry sample, bool shifted, float leverTremor, BoatWakeInput wake, float scrub, float authority)
+    internal void PresentMechanical(in BoatTelemetry sample, bool shifted, float leverTremor, BoatWakeInput wake,
+        float scrub, float authority, float surfAudio = 0f)
     {
         SetWheelAngle(Mathf.DegToRad(sample.WheelVisualDeg));
         _throttle.PresentPosition(.5f + .5f * sample.LeverPosition, leverTremor);
         if (shifted) _detent.Play();
         PresentWash(wake.WashStrength);
+        PresentSurf(surfAudio);
         if (!CanPresentEngine(authority)) return;
         PresentRpm(sample.EngineRpm, sample.ShaftLoad, authority);
         PresentScrub(scrub * authority);
@@ -160,7 +183,7 @@ public partial class BoatFeedback : Node3D
     }
 
     internal void BindAudio(StringName bus) =>
-        _engine.Bus = _starter.Bus = _impact.Bus = _detent.Bus = _helmSettle.Bus = _scrub.Bus = bus;
+        _engine.Bus = _starter.Bus = _impact.Bus = _detent.Bus = _helmSettle.Bus = _scrub.Bus = _surf.Bus = bus;
 
     internal void PlayHelmSettle(Vector3 position)
     {
@@ -253,7 +276,22 @@ public partial class BoatFeedback : Node3D
     {
         if (_audio == null) return;
         var route = _audio.ListenerRoom == AcousticRoom.Wheelhouse ? _audio.NearBus : _audio.WorldEffectsBus;
-        if (_engineRoute != route) _engine.Bus = _scrub.Bus = _engineRoute = route;
+        if (_engineRoute != route) _engine.Bus = _scrub.Bus = _surf.Bus = _engineRoute = route;
+    }
+
+    private void PresentSurf(float strength)
+    {
+        if (!IsInstanceValid(_surf) || strength <= MinimumAudibleSurf)
+        {
+            if (_surfing) StopVoice(_surf);
+            _surfing = false;
+            return;
+        }
+        UpdateEngineRoute();
+        _surfing = true;
+        _surf.VolumeDb = Mathf.Lerp(SurfMinimumDb, SurfMaximumDb, strength);
+        _surf.PitchScale = Mathf.Lerp(0.86f, 1.32f, strength);
+        PlayLoop(_surf);
     }
 
     private void PresentScrub(float strength)
@@ -307,6 +345,8 @@ public partial class BoatFeedback : Node3D
         StopVoice(_engine);
         if (_scrubbing) StopVoice(_scrub);
         _scrubbing = false;
+        if (_surfing) StopVoice(_surf);
+        _surfing = false;
     }
 
     private void StopVoice(AudioStreamPlayer3D voice)
@@ -437,6 +477,25 @@ public partial class BoatFeedback : Node3D
             float burst = Mathf.Sin(Mathf.Tau * BurstHz * seconds);
             float rasp = 0.55f * noise + 0.14f * Mathf.Sin(Mathf.Tau * ScrubHz * seconds);
             WriteSample(sound, i, burst * burst * rasp);
+        }
+        return Loop(sound);
+    }
+
+    private static AudioStreamWav SurfLoop()
+    {
+        const int SoundSeed = 31417;
+        var random = new Random(SoundSeed);
+        var sound = new byte[LoopSamples * sizeof(short)];
+        float low = 0f, mid = 0f;
+        for (int i = 0; i < LoopSamples; i++)
+        {
+            float white = (float)random.NextDouble() * 2f - 1f;
+            low = Mathf.Lerp(low, white, 0.055f);
+            mid = Mathf.Lerp(mid, white, 0.24f);
+            float airy = mid - low;
+            float t = (float)i / SampleRate;
+            float swell = 0.82f + 0.18f * Mathf.Sin(Mathf.Tau * 2f * t);
+            WriteSample(sound, i, Mathf.Clamp((airy * 0.58f + low * 0.30f) * swell, -1f, 1f));
         }
         return Loop(sound);
     }

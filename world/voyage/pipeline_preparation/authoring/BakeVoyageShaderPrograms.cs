@@ -24,6 +24,7 @@ public partial class BakeVoyageShaderPrograms : AsyncSceneTest
         "res://game/voyage/whirlpools/whirlpool_splash.gdshader",
         "res://game/voyage/whirlpools/whirlpool_debris.gdshader",
         "res://game/voyage/whirlpools/whirlpool_debug_ring.gdshader",
+        "res://game/voyage/rogue_waves/rogue_wave_spray.gdshader",
         "res://world/voyage/legacy_watch/materials/sediment.gdshader",
         "res://world/island/woodland/foliage.gdshader",
         "res://world/island/woodland/pine.gdshader",

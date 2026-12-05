@@ -26,6 +26,7 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
         };
         AddHillSearchEntries(entries);
         AddWhirlpoolSearchEntries(entries);
+        AddDynamicsSearchEntries(entries);
         return entries.ToArray();
     }
 
@@ -34,6 +35,7 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
         BuildSeaLevel(AddSection(body, "水位与海面"));
         BuildHillSection(AddSection(body, "外海水丘"));
         BuildWhirlpoolSection(AddSection(body, "海面漩涡"));
+        BuildDynamicsSection(AddSection(body, "航行浪态与疯狗浪"));
         return new(body, Refresh, () => Dismiss(_hillView.GetPopup()));
     }
 
@@ -61,5 +63,6 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
         SetLabel(_seaStatus, $"潮位 {Sea.TideLevel:0.00} m");
         RefreshHills();
         RefreshWhirlpools();
+        RefreshDynamics();
     }
 }

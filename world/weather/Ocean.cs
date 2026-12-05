@@ -219,6 +219,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         }
         ClearVoyageObstacleWater();
         ClearWhirlpools();
+        ClearRogueWaves();
         ReleaseHills();
         _offshoreFoam?.ResetHistory();
         _shoreQueryVersion++;
@@ -741,7 +742,8 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         var orbital = SimulationOrbitalVelocity(point.Source) * Mathf.Lerp(1, CalmClockRate, _weatherBlend.Y);
         var current = _current.VelocityAt(new CoastXZ(new(point.Local.X, point.Local.Y)), new(_foamDriftHeading.X, _foamDriftHeading.Y), WaveClock, _weatherBlend.X);
         var whirlpool = WhirlpoolCoastVelocity(point.Local);
-        var velocity = orbital + (new Vector2(current.X, current.Y) + whirlpool) * (1 - _weatherBlend.Y);
+        var rogue = RogueWaveCoastVelocity(point.Local);
+        var velocity = orbital + (new Vector2(current.X, current.Y) + whirlpool + rogue) * (1 - _weatherBlend.Y);
         return velocity * point.Attenuation;
     }
 

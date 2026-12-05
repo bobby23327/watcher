@@ -421,6 +421,7 @@ internal sealed partial class VoyageRuntime
         RestoreBoat(snapshot.Boat, hull);
         RestoreOffshore(snapshot.Offshore);
         ResetWhirlpools();
+        ResetDynamics();
         _boat.RestoreOffshoreCondition(snapshot.Boat.HullCondition ?? snapshot.Offshore?.BoatCondition ??
             SurveyBoat.MaximumHullCondition, snapshot.Offshore?.PropellerFouling ?? 0f);
         RestorePlayer(snapshot.Player, feet, snapshot.Boat.Yaw);
