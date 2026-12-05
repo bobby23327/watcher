@@ -88,24 +88,11 @@ public partial class KeeperDeviceControlsTest
         await Ticks(PumpReleaseAndRegripTicks);
         var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
         var devices = Boat.DeckDevices;
-        await CheckAimGrip(new(Boat, rig, KeeperHand.Right, devices.AimGrip));
+        Require(devices.GetNodeOrNull("AimStand") == null && devices.GetNodeOrNull("AimPivot") == null,
+            "The old clipping searchlight crank must be removed.");
         await CheckHornGrip(new(Boat, rig, KeeperHand.Left, devices.HornGrip));
         PanelKey(false);
         await Ticks(60);
-    }
-
-    private async Task CheckAimGrip(DeckGripProbe grip)
-    {
-        var screen = HoverDeckGrip(grip.Marker, "转动探照灯");
-        try
-        {
-            await CheckDeckGripApproach(grip, screen);
-            using var drag = new InputEventMouseMotion { Position = screen, ScreenRelative = new(85, -30) };
-            Root.PushInput(drag, true);
-            Require(Boat.DeckDevices.Aim.Length() > 0.05f, "Dragging the crank must turn the live searchlight.");
-            await CheckDeckGripReturn(grip, screen);
-        }
-        finally { PanelMouse(screen, false); }
     }
 
     private async Task CheckHornGrip(DeckGripProbe grip)

@@ -374,6 +374,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
 
     internal float GustAt(Vector3 worldPosition) => GustAt(worldPosition, SampleAt(worldPosition).Wind);
 
+    internal float GustAt(HorizontalWind wind, Vector3 worldPosition) => GustAt(worldPosition, wind);
+
     internal float GustAt(Vector3 worldPosition, HorizontalWind wind) =>
         wind.GustAt(ToWeatherChartPoint(worldPosition), _weatherClock);
 

@@ -74,7 +74,7 @@ internal partial class InteractionStackHud : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.Center);
         _stackInk = new InkModalController { Name = "StackInk" };
         AddChild(_stackInk);
-        _stackInk.Configure(InkModalConfig.HudCard, null, animateContentOffset: false);
+        _stackInk.Configure(InkModalConfig.HudPrompt, null, animateContentOffset: false);
         _stackInk.Closed += UpdateVisibility;
         _stackBacking = new Control { Name = "StackBacking", MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_stackBacking);
@@ -153,7 +153,7 @@ internal partial class InteractionStackHud : Control
         _motion = preferences.AnimateInterface;
         _inkOpacity = preferences.InkOpacity;
         _reduceFlashes = preferences.ReduceFlashes;
-        _stackInk?.SetAppearance(_inkOpacity * 0.78f, !_motion, _reduceFlashes);
+        _stackInk?.SetAppearance(_inkOpacity * 0.72f, !_motion, _reduceFlashes);
         if (_textScale == preferences.TextScale) return;
         _textScale = preferences.TextScale;
         int countSize = preferences.ScaleFontSize(CountFontSize), optionSize = preferences.ScaleFontSize(OptionFontSize);
@@ -164,6 +164,7 @@ internal partial class InteractionStackHud : Control
         ResizeLabel(_previousOption, OptionWidth, optionSize);
         ResizeLabel(_selectedOption, OptionWidth, optionSize);
         ResizeLabel(_nextOption, OptionWidth, optionSize);
+        if (_inkVisible) SyncInkBacking();
     }
 
     internal void Present(bool enabled, PatrolInteractionStackView view, string hint)
@@ -249,17 +250,36 @@ internal partial class InteractionStackHud : Control
             else _stackInk.ResetImmediate();
             return;
         }
-        float top = CountTop + _countLineHeight + OptionGap - 6f;
-        float rows = _selecting ? 3f : 1f;
-        float height = _optionLineHeight * rows + 14f;
-        float width = _selecting ? 280f : 230f;
-        _stackBacking.Position = new(-width * 0.5f, top);
+        float selection = Ease(_optionsProgress);
+        float rows = Mathf.Lerp(1f, 3f, selection);
+        float top = CountTop + _countLineHeight + OptionGap;
+        float centerY = top + _optionLineHeight * rows * 0.5f;
+        // Frost ink shader adds +14px padding on all sides, so keep the logical target box tight to the glyphs.
+        float height = Mathf.Max(8f, _optionLineHeight * rows - 10f);
+        float singleWidth = MeasurePromptWidth(_selectedText);
+        float width = singleWidth;
+        if (selection > 0.001f)
+        {
+            float stackWidth = Mathf.Max(singleWidth, Mathf.Max(MeasurePromptWidth(_previousText), MeasurePromptWidth(_nextText)));
+            width = Mathf.Lerp(singleWidth, stackWidth, selection);
+        }
+        _stackBacking.Position = new(-width * 0.5f, centerY - height * 0.5f);
         _stackBacking.Size = new(width, height);
         if (_inkVisible) return;
         _inkVisible = true;
         _stackInk.SetQuality(_inkQuality);
-        _stackInk.SetAppearance(_inkOpacity * 0.78f, !_motion, _reduceFlashes);
+        _stackInk.SetAppearance(_inkOpacity * 0.72f, !_motion, _reduceFlashes);
         _stackInk.OpenModal(_stackBacking, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
+    }
+
+    private float MeasurePromptWidth(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return 24f;
+        var font = _selectedOption.GetThemeFont("font");
+        if (font == null) return 64f;
+        int fontSize = _selectedOption.GetThemeFontSize("font_size");
+        float measured = font.GetStringSize(text, fontSize: fontSize).X;
+        return Mathf.Clamp(Mathf.Ceil(measured) + 4f, 24f, OptionWidth);
     }
 
     private float Step(float current, float target, float elapsed, float duration) =>

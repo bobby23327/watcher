@@ -12,10 +12,6 @@ albedo_color = Color(0.41, 0.295, 0.15, 1)
 metallic = 0.7
 roughness = 0.4
 
-[sub_resource type="StandardMaterial3D" id="rubber"]
-albedo_color = Color(0.043, 0.036, 0.027, 1)
-roughness = 0.86
-
 [sub_resource type="StandardMaterial3D" id="rope"]
 albedo_color = Color(0.43, 0.35, 0.224, 1)
 roughness = 0.96
@@ -36,29 +32,6 @@ bottom_radius = 0.067
 height = 0.072
 radial_segments = 16
 rings = 1
-
-[sub_resource type="CylinderMesh" id="aim_yoke"]
-material = SubResource("brass")
-top_radius = 0.014
-bottom_radius = 0.018
-height = 0.104
-radial_segments = 12
-rings = 1
-
-[sub_resource type="CylinderMesh" id="crank_axle"]
-material = SubResource("brass")
-top_radius = 0.009
-bottom_radius = 0.009
-height = 0.103
-radial_segments = 10
-rings = 1
-
-[sub_resource type="CapsuleMesh" id="aim_grip"]
-material = SubResource("rubber")
-radius = 0.021
-height = 0.101
-radial_segments = 12
-rings = 4
 
 [sub_resource type="CylinderMesh" id="lamp_pedestal"]
 material = SubResource("brass")
@@ -223,30 +196,6 @@ size = Vector2(0.44, 0.44)
 
 [node name="DeckDevices" type="Node3D"]
 script = ExtResource("controls")
-
-[node name="AimStand" type="MeshInstance3D" parent="."]
-position = Vector3(-0.105, 1.49, 0.015)
-mesh = SubResource("aim_mount")
-
-[node name="AimPivot" type="Node3D" parent="."]
-position = Vector3(-0.105, 1.535, 0.015)
-
-[node name="Yoke" type="MeshInstance3D" parent="AimPivot"]
-position = Vector3(0, 0.041, 0.019)
-rotation = Vector3(0.41, 0, 0)
-mesh = SubResource("aim_yoke")
-
-[node name="Axle" type="MeshInstance3D" parent="AimPivot"]
-position = Vector3(0, 0.075, 0.067)
-rotation = Vector3(1.5707963, 0, 0)
-mesh = SubResource("crank_axle")
-
-[node name="Grip" type="Marker3D" parent="AimPivot"]
-position = Vector3(0, 0.075, 0.104)
-
-[node name="CrankKnob" type="MeshInstance3D" parent="AimPivot/Grip"]
-rotation = Vector3(1.5707963, 0, 0)
-mesh = SubResource("aim_grip")
 
 [node name="Lamp" type="Node3D" parent="."]
 

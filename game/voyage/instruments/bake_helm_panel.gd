@@ -116,19 +116,13 @@ func _build_extension() -> ArrayMesh:
 
 func _build_mount() -> ArrayMesh:
 	var steel := _surface(_steel)
-	var brass := _surface(_brass)
 
-	# Heavy angled instrument-steel mounting pedestal and dashboard flange anchoring the switchboard.
-	_chamfered_slab(steel, Vector3(-0.058, -0.094, -0.094), Vector3(0.114, 0.148, 0.066), 0.008, 0.003)
-	_chamfered_slab(steel, Vector3(-0.014, -0.020, -0.098), Vector3(0.096, 0.128, 0.026), 0.007, 0.0025)
-	# Twin stiffening gusset ribs along the pedestal sides.
-	for gy: float in [-0.128, -0.058]:
-		_chamfered_slab(steel, Vector3(-0.064, gy, -0.058), Vector3(0.092, 0.014, 0.024), 0.003, 0.0015)
-	# Lower dashboard flange plate with twin brass hex bolts.
-	_chamfered_slab(steel, Vector3(-0.072, -0.172, -0.092), Vector3(0.128, 0.018, 0.088), 0.009, 0.003)
-	for bz: float in [-0.118, -0.066]:
-		_hex_bolt(brass, Vector3(-0.116, -0.163, bz), Vector3.UP, 0.0065)
-	return _commit([steel, brass])
+	# Angled cast-steel bracket bridging the switchboard rear into the starboard console corner.
+	_chamfered_slab(steel, Vector3(-0.056, -0.096, -0.112), Vector3(0.104, 0.144, 0.052), 0.008, 0.003)
+	_chamfered_slab(steel, Vector3(-0.008, -0.024, -0.108), Vector3(0.088, 0.118, 0.024), 0.007, 0.0025)
+	for gy: float in [-0.126, -0.062]:
+		_chamfered_slab(steel, Vector3(-0.056, gy, -0.092), Vector3(0.086, 0.013, 0.014), 0.003, 0.0012)
+	return _commit([steel])
 
 func _build_standard_bezel(rim_material: Material) -> ArrayMesh:
 	var steel := _surface(_steel)
@@ -212,23 +206,6 @@ func _slotted_screw(head_surface: SurfaceTool, slot_surface: SurfaceTool, seat: 
 	_face(slot_surface, [f0, f1, f2, f3])
 	_join_rings(slot_surface, [f0, f1, f2, f3], [b0, b1, b2, b3])
 
-func _hex_bolt(surface: SurfaceTool, base: Vector3, direction: Vector3, radius: float) -> void:
-	var washer := CylinderMesh.new()
-	washer.bottom_radius = radius * 1.25
-	washer.top_radius = radius * 1.25
-	washer.height = radius * 0.24
-	washer.radial_segments = 10
-	washer.rings = 0
-	var head := CylinderMesh.new()
-	head.bottom_radius = radius * 0.85
-	head.top_radius = radius * 0.78
-	head.height = radius * 0.55
-	head.radial_segments = 6
-	head.rings = 0
-	var rot := Basis(Quaternion(Vector3.UP, direction.normalized()))
-	_append_primitive(surface, washer, Transform3D(rot, base + direction * (washer.height * 0.5)))
-	_append_primitive(surface, head, Transform3D(rot, base + direction * (washer.height + head.height * 0.5)))
-
 # Clockwise XY ring when viewed from +Z so _face produces +Z outward front normals.
 func _rounded_ring(cx: float, cy: float, z: float, width: float, height: float, radius: float) -> Array[Vector3]:
 	var r := minf(radius, minf(width, height) * 0.48)
@@ -305,16 +282,3 @@ func _face(surface: SurfaceTool, points: Array[Vector3]) -> void:
 			var point := points[corner]
 			surface.set_uv(Vector2(point.dot(tangent), point.dot(bitangent)) * UV_PER_METER)
 			surface.add_vertex(point)
-
-func _append_primitive(surface: SurfaceTool, mesh: PrimitiveMesh, pose: Transform3D) -> void:
-	var arrays := mesh.get_mesh_arrays()
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
-	var count := vertices.size() if indices.is_empty() else indices.size()
-	for c in count:
-		var idx := c if indices.is_empty() else indices[c]
-		surface.set_normal(pose.basis * normals[idx])
-		surface.set_uv(uvs[idx])
-		surface.add_vertex(pose * vertices[idx])
