@@ -120,6 +120,7 @@ public partial class PatrolPlayer
         _view.Reset();
         ResetPhysicsInterpolation();
         ResetEyeHistory();
+        RefreshResetEyeClearance();
         PresentNeutral();
         return true;
     }

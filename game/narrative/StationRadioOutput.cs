@@ -6,16 +6,27 @@ using Watcher.Domain.Investigation;
 
 public partial class StationRadioOutput : Node3D
 {
-    [Export] private AudioStreamWav English { get; set; } = null!;
-    [Export] private float EnglishCueStartSeconds { get; set; }
-
     internal AudioStreamPlayer3D Speech { get; private set; } = null!;
     internal AudioStreamPlayer3D Carrier { get; private set; } = null!;
 
-    internal readonly record struct Transmission(string Id, string SpeakerKey, AudioStream Voice, VoiceTrackDefinition Track)
+    internal readonly record struct Transmission(string Id, string SpeakerKey, AudioStream Voice, VoiceTrackDefinition Track);
+
+    internal struct SubtitleCursor
     {
-        internal StationRadioCaption? CaptionAt(double seconds) =>
-            Track.CueAt(seconds) is { } cue ? new(SpeakerKey, cue.TextKey) : null;
+        private int _index;
+        private double _lastSeconds;
+
+        internal StationRadioCaption? CaptionAt(Transmission transmission, double seconds)
+        {
+            var cues = transmission.Track.Cues;
+            if (seconds < 0 || !double.IsFinite(seconds) || cues.IsDefaultOrEmpty) return null;
+            if (seconds < _lastSeconds) _index = 0;
+            _lastSeconds = seconds;
+            // Shared end/start timestamps belong to the earlier cue, as in VoiceTrackDefinition.CueAt.
+            while (_index < cues.Length && seconds > cues[_index].EndSeconds) _index++;
+            if (_index >= cues.Length || seconds < cues[_index].StartSeconds) return null;
+            return new(transmission.SpeakerKey, cues[_index].TextKey);
+        }
     }
 
     internal void RouteThrough(StringName bus)
@@ -32,13 +43,20 @@ public partial class StationRadioOutput : Node3D
         var track = definition.ResolveVoice(locale, defaultVoiceLocale);
         if (track.Status != VoiceAssetStatus.InUse || string.IsNullOrWhiteSpace(track.AudioPath))
             throw new InvalidOperationException($"Transmission '{definition.Id}' has no recorded voice for '{track.Locale}'.");
-        var voice = English is { } english && track.AudioPath == english.ResourcePath
-            ? english
-            : GD.Load<AudioStream>(track.AudioPath) ?? throw new InvalidOperationException($"Cannot load voice '{track.AudioPath}'.");
-        if (IsLooping(voice))
-            throw new InvalidOperationException($"Transmission voice '{track.AudioPath}' must finish after one play.");
-        NarrativeCatalogLoader.ValidateCueBounds(track, voice);
-        return new(definition.Id, definition.SpeakerKey, voice, track);
+        var voice = ResourceLoader.Load<AudioStream>(track.AudioPath, cacheMode: ResourceLoader.CacheMode.Ignore)
+            ?? throw new InvalidOperationException($"Cannot load voice '{track.AudioPath}'.");
+        try
+        {
+            if (IsLooping(voice))
+                throw new InvalidOperationException($"Transmission voice '{track.AudioPath}' must finish after one play.");
+            NarrativeCatalogLoader.ValidateCueBounds(track, voice);
+            return new(definition.Id, definition.SpeakerKey, voice, track);
+        }
+        catch
+        {
+            voice.Dispose();
+            throw;
+        }
     }
 
     internal Transmission ChooseVoice(string locale)

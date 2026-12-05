@@ -18,7 +18,6 @@ internal sealed class PatrolStepProbe : IDisposable
     private bool _lowerTread;
     private Vector3 _plant;
     private Vector3 _approach;
-    private readonly PhysicsRayQueryParameters3D _treadRay = new();
 
     public PatrolStepProbe(PatrolPlayer owner, CapsuleShape3D capsule, PatrolGroundProfile profile)
     {
@@ -29,7 +28,6 @@ internal sealed class PatrolStepProbe : IDisposable
         owner.AddChild(_shoe);
         _toe = CreateCast(owner, "StairToe", new CylinderShape3D { Radius = capsule.Radius, Height = ToeHeight });
         _toe.Position = Vector3.Up * (ToeHeight * 0.5f + ContactGap);
-        _treadRay.Exclude = new Godot.Collections.Array<Rid> { owner.GetRid() };
     }
 
     internal static ShapeCast3D CreateCast(PatrolPlayer owner, string name, Shape3D shape)
@@ -148,15 +146,12 @@ internal sealed class PatrolStepProbe : IDisposable
 
     private bool SampleTread(Vector3 point, float top, float bottom, out Vector3 tread, out Vector3 normal)
     {
-        _treadRay.CollisionMask = _owner.CollisionMask;
-        _treadRay.From = point with { Y = top };
-        _treadRay.To = point with { Y = bottom };
-        var hit = _owner.GetWorld3D().DirectSpaceState.IntersectRay(_treadRay);
+        using var hit = _owner.TraceFootRay(point with { Y = top }, point with { Y = bottom });
         tread = default;
         normal = default;
         if (hit.Count == 0) return false;
-        normal = hit["normal"].AsVector3();
-        tread = hit["position"].AsVector3();
+        normal = hit[FootContacts.NormalKey].AsVector3();
+        tread = hit[FootContacts.PositionKey].AsVector3();
         return normal.Y >= Mathf.Cos(_owner.FloorMaxAngle);
     }
 
@@ -165,6 +160,5 @@ internal sealed class PatrolStepProbe : IDisposable
         _floorHit.Dispose();
         _toe.Free();
         _shoe.Free();
-        _treadRay.Dispose();
     }
 }

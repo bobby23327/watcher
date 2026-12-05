@@ -63,6 +63,8 @@ func start_patrol() -> bool:
 	if station.SetWeather(replay_sea) != OK or station.Clock.SetHour(AFTERNOON_HOUR) != OK:
 		return fail("Cannot configure the patrol sea and its time.")
 	var player: Node3D = game.get_node("Player")
+	player.SetControlled(false)
+	player.disable_mode = CollisionObject3D.DISABLE_MODE_KEEP_ACTIVE
 	player.process_mode = Node.PROCESS_MODE_DISABLED
 	eye = player.get_node("Lens")
 	eye.make_current()

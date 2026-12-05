@@ -44,7 +44,8 @@ internal sealed class KeeperFingers
         private static readonly float ThinHandleClearance = Mathf.DegToRad(23);
         private static readonly float MinJointDot = Mathf.Cos(Mathf.DegToRad(142));
         private readonly Skeleton3D _rig;
-        private readonly int _index, _base, _middle, _tip;
+        private readonly int _index;
+        private KeeperBoneRotation _base, _middle, _tip;
         private readonly Vector3 _basePosition, _proximal, _intermediate, _distal, _palm, _thumbSide, _socket, _pinch;
         private readonly float _thumbToIndex;
         private readonly record struct Joints(Quaternion Base, Quaternion Middle, Quaternion Tip);
@@ -58,10 +59,13 @@ internal sealed class KeeperFingers
             _rig = rig;
             _index = index;
             int Joint(string prefix) => KeeperBody.RequireBone(rig, $"{prefix}{index}{suffix}");
-            (_base, _middle, _tip) = (Joint("Digit"), Joint("Middle"), Joint("Tip"));
-            _basePosition = toHand * rig.GetBoneGlobalRest(_base).Origin;
-            _proximal = rig.GetBoneRest(_middle).Origin;
-            _intermediate = rig.GetBoneRest(_tip).Origin;
+            int root = Joint("Digit"), middle = Joint("Middle"), tip = Joint("Tip");
+            _base = new(rig, root);
+            _middle = new(rig, middle);
+            _tip = new(rig, tip);
+            _basePosition = toHand * rig.GetBoneGlobalRest(root).Origin;
+            _proximal = rig.GetBoneRest(middle).Origin;
+            _intermediate = rig.GetBoneRest(tip).Origin;
             _distal = rig.GetBoneRest(Joint("Pad")).Origin;
             _socket = KeeperArmSolver.SocketOffset(hand);
             _pinch = KeeperArmSolver.SocketOffset(hand, KeeperGrip.Pinch);
@@ -244,9 +248,9 @@ internal sealed class KeeperFingers
         {
             // SkeletonModifier3D restores the base pose after skinning. Keep the interpolation history here.
             Quaternion FromRest(Quaternion target) => shapeWeight == 1 ? target : Quaternion.Identity.Slerp(target, shapeWeight);
-            _rig.SetBonePoseRotation(_base, _rootPose = Approach(_rootPose, FromRest(_rootTarget), response.X));
-            _rig.SetBonePoseRotation(_middle, _middlePose = Approach(_middlePose, FromRest(_middleTarget), response.Y));
-            _rig.SetBonePoseRotation(_tip, _tipPose = Approach(_tipPose, FromRest(_tipTarget), response.Z));
+            _base.Modify(_rig, _rootPose = Approach(_rootPose, FromRest(_rootTarget), response.X));
+            _middle.Modify(_rig, _middlePose = Approach(_middlePose, FromRest(_middleTarget), response.Y));
+            _tip.Modify(_rig, _tipPose = Approach(_tipPose, FromRest(_tipTarget), response.Z));
         }
 
         private static Quaternion Approach(Quaternion current, Quaternion target, float weight) =>

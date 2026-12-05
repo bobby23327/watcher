@@ -19,7 +19,9 @@ public partial class AcousticPortal : Marker3D
     internal float Transmission(Vector3 listener, AcousticRoom room)
     {
         if (room != Room) return 0;
-        float distance = GlobalPosition.DistanceTo(listener);
-        return Mathf.Clamp(Door.Opening, 0, 1) * (1 - Mathf.SmoothStep(NearMeters, ReachMeters, distance));
+        float squaredDistance = GlobalPosition.DistanceSquaredTo(listener);
+        float reach = ReachMeters;
+        if (squaredDistance > reach * reach) return 0;
+        return Mathf.Clamp(Door.Opening, 0, 1) * (1 - Mathf.SmoothStep(NearMeters, reach, Mathf.Sqrt(squaredDistance)));
     }
 }

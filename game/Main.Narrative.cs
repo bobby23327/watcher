@@ -1,10 +1,14 @@
 using Godot;
 using System;
+using System.Collections.Immutable;
 using System.Globalization;
 using Watcher.Domain.Investigation;
 
 public partial class Main
 {
+    private ImmutableArray<InvestigationFact> _logbookFacts;
+    private string _logbookLocale;
+
     private void BindStationReceiver()
     {
         NarrativeCatalogLoader.Load();
@@ -50,12 +54,21 @@ public partial class Main
 
     private void ShowLogbook()
     {
+        EnsureLogbook();
+        RefreshLogbookEntries();
+        SetSession(Session.Logbook);
+        _logbook.Open(_presentation.InkTheme);
+    }
+
+    private void RefreshLogbookEntries()
+    {
         var facts = _investigation.Facts;
+        string locale = TranslationServer.GetLocale();
+        if (_logbookFacts == facts && _logbookLocale == locale) return;
         var entries = new UiLogEntry[facts.Length];
         for (int i = 0; i < entries.Length; i++) entries[i] = PresentFact(facts[facts.Length - i - 1]);
-        EnsureLogbook();
-        SetSession(Session.Logbook);
-        _logbook.Open(entries, _presentation.InkTheme);
+        _logbook.SetEntries(entries);
+        (_logbookFacts, _logbookLocale) = (facts, locale);
     }
 
     private void EnsureLogbook()

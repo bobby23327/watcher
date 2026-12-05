@@ -50,16 +50,17 @@ public partial class PatrolPlayer : SurveyWalker
         internal EyeSample Shift(float displacement) => this with { RootHeight = RootHeight + displacement };
     }
     private EyeSample _lastEye, _currentEye;
+    private bool _eyeClearancePending;
     protected override float CurrentEyeHeight => Piloting ? HelmEyeHeight : _ground.EyeLevel;
     internal bool DebugInputBlocked => _debugInput != DebugInput.Available;
     internal bool HasControlInput => _controlsEnabled && !DebugInputBlocked && (!VitalityEnabled || !Vitals.IsDown);
     internal bool IsClimbing => _climb?.Active == true;
     private bool UsesPatrolEyeFit => CurrentMedium == Medium.Land && !IsClimbing;
-    internal void FitKeeperCollar(KeeperMotionRig rig)
+    internal void FitKeeperCollar(KeeperMotionRig rig, Transform3D rigToWorld)
     {
         if (!_controlsEnabled || !UsesPatrolEyeFit || Piloting || PresentingBoatTransfer || IsDebugFlying) return;
         var aim = Lens.Rotation;
-        if (aim.X < 0f) rig.KeepCollarBehindLens(Lens, aim);
+        if (aim.X < 0f) rig.KeepCollarBehindLens(Lens, aim, rigToWorld);
     }
     internal bool InteractionRetryOffered => _interaction?.RetryOffered == true;
 
@@ -82,6 +83,7 @@ public partial class PatrolPlayer : SurveyWalker
         Landed += OnViewLanding;
         StrideTaken += OnViewStride;
         ResetEyeHistory();
+        RefreshResetEyeClearance();
     }
 
     internal void BindStorm(PatrolStorm storm, WatchStation station)
@@ -265,6 +267,7 @@ public partial class PatrolPlayer : SurveyWalker
         ResetLensPresentation();
         ResetPhysicsInterpolation();
         ResetEyeHistory();
+        RefreshResetEyeClearance();
         PresentNeutral();
     }
 
@@ -370,6 +373,7 @@ public partial class PatrolPlayer : SurveyWalker
 
     private void StepOnFoot(float delta)
     {
+        if (_eyeClearancePending) RefreshResetEyeClearance();
         // The lens consumes look immediately; only the physics tick turns the collision body.
         if (_pendingYaw != 0f)
         {
@@ -463,20 +467,46 @@ public partial class PatrolPlayer : SurveyWalker
         return input.Fast ? Movement.Sprinting : Movement.Walking;
     }
 
-    private float EyeCeiling(float eyeHeight)
+    private float CapsuleEyeCeiling()
     {
         float dome = _collider.Position.Y + _capsule.Height * 0.5f;
-        float safe = dome - OrbitClearance.LensRadius(Lens) - ViewProfile.UphillLean;
+        return dome - OrbitClearance.LensRadius(Lens) - ViewProfile.UphillLean;
+    }
+
+    private float EyeCeiling(float eyeHeight)
+    {
+        float safe = CapsuleEyeCeiling();
         float wanted = eyeHeight + Mathf.Max(ViewProfile.WalkBob, ViewProfile.RunBob);
         if (wanted <= safe) return safe;
+        if (!CanProbeEyeClearance())
+        {
+            _eyeClearancePending = true;
+            return safe;
+        }
         // On open stairs the view can settle above the descending capsule. A low lintel takes precedence.
         return TestMove(GlobalTransform, Vector3.Up * (wanted - safe)) ? safe : wanted;
+    }
+
+    private bool CanProbeEyeClearance()
+    {
+        if (!_controlsEnabled || !IsInsideTree() || !CanProcess()) return false;
+        var body = GetRid();
+        return body.IsValid && PhysicsServer3D.BodyGetSpace(body).IsValid;
     }
 
     private void ResetEyeHistory()
     {
         var eye = Vector3.Up * CurrentEyeHeight;
-        _lastEye = _currentEye = new(GlobalPosition.Y, eye, EyeCeiling(eye.Y));
+        // A control handoff can run while the body is detached from Jolt.
+        _lastEye = _currentEye = new(GlobalPosition.Y, eye, CapsuleEyeCeiling());
+        _eyeClearancePending = true;
+    }
+
+    private void RefreshResetEyeClearance()
+    {
+        _eyeClearancePending = false;
+        float ceiling = EyeCeiling(_currentEye.Offset.Y);
+        _lastEye = _currentEye = _currentEye with { Ceiling = ceiling };
     }
 
     private void PresentNeutral()

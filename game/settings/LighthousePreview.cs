@@ -12,7 +12,8 @@ public partial class LighthousePreview : SubViewport
     private WatchStation _station;
     private ObservationPoint _point;
     private Camera3D _source, _lens;
-    private bool _open;
+    private bool _open, _drawing;
+    private bool _resizePending, _refreshPending;
     private int _framesRemaining;
 
     public override void _Ready()
@@ -20,9 +21,8 @@ public partial class LighthousePreview : SubViewport
         _lens = GetNode<Camera3D>("Lens");
         _surface = GetNode<TextureRect>("%PreviewImage");
         _surface.Texture = GetTexture();
-        _surface.Resized += ResizePreview;
+        _surface.Resized += RequestResize;
         _window = GetWindow();
-        _window.SizeChanged += ResizePreview;
         _window.OutputMaxLinearValueChanged += OutputChanged;
         SetProcess(false);
     }
@@ -32,10 +32,9 @@ public partial class LighthousePreview : SubViewport
         StopPreview();
         if (IsInstanceValid(_window))
         {
-            _window.SizeChanged -= ResizePreview;
             _window.OutputMaxLinearValueChanged -= OutputChanged;
         }
-        if (IsInstanceValid(_surface)) _surface.Resized -= ResizePreview;
+        if (IsInstanceValid(_surface)) _surface.Resized -= RequestResize;
     }
 
     internal void Bind(ObservationPoint point, Camera3D source, Compositor compositor, WatchStation station)
@@ -60,23 +59,24 @@ public partial class LighthousePreview : SubViewport
         _point.Frame(_lens);
         SyncQuality();
         _open = true;
-        ResizePreview();
-        Refresh();
+        RequestResize();
+        RequestRefresh();
         SetProcess(!_station.SummitPreviewReady);
     }
 
     internal void RefreshQuality(bool sceneQualityChanged)
     {
         if (!_open) return;
-        if (SyncQuality() || sceneQualityChanged) Refresh();
+        if (SyncQuality() || sceneQualityChanged) RequestRefresh();
     }
 
     internal void StopPreview()
     {
         _open = false;
         SetProcess(false);
+        ClearPendingUpdate();
         if (IsInstanceValid(_station)) _station.EndSummitPreview();
-        if (_framesRemaining > 0) FinishRefresh();
+        FinishRefresh();
         if (Size != InactiveSize) Size = InactiveSize;
     }
 
@@ -86,7 +86,7 @@ public partial class LighthousePreview : SubViewport
         _station.AdvanceSummitPreview(_lens.GlobalPosition);
         if (!_station.SummitPreviewReady) return;
         SetProcess(false);
-        Refresh();
+        RequestRefresh();
     }
 
     private bool SyncQuality()
@@ -102,44 +102,78 @@ public partial class LighthousePreview : SubViewport
         return true;
     }
 
-    private void ResizePreview()
+    private bool ResizePreview()
     {
-        if (!_open) return;
         var pixels = (_surface.Size * _surface.GetGlobalTransformWithCanvas().Scale
             * _window.GetFinalTransform().Scale).Max(InactiveSize);
         float scale = Mathf.Min(1f, Mathf.Min(MaxRenderSize.X / pixels.X, MaxRenderSize.Y / pixels.Y));
         var size = ((Vector2I)(pixels * scale).Round()).Max(InactiveSize);
-        if (Size == size) return;
+        if (Size == size) return false;
         Size = size;
-        Refresh();
+        return true;
     }
 
     private void OutputChanged(double _)
     {
         if (!_open) return;
         SyncQuality();
-        Refresh();
+        RequestRefresh();
     }
 
-    private void Refresh()
+    internal void RequestResize()
     {
-        if (_framesRemaining == 0)
-        {
-            RenderingServer.FramePostDraw += CountDraw;
-            RenderTargetUpdateMode = UpdateMode.Always;
-        }
+        if (!_open) return;
+        ScheduleUpdate();
+        _resizePending = true;
+    }
+
+    private void RequestRefresh()
+    {
+        ScheduleUpdate();
+        _refreshPending = true;
+        EnableDrawing();
+    }
+
+    private void ScheduleUpdate()
+    {
+        if (!_resizePending && !_refreshPending) RenderingServer.FramePreDraw += ApplyPendingUpdate;
+    }
+
+    private void ApplyPendingUpdate()
+    {
+        bool resize = _resizePending, refresh = _refreshPending;
+        ClearPendingUpdate();
+        if (resize) refresh |= ResizePreview();
+        if (!refresh) return;
+        EnableDrawing();
         _framesRemaining = FramesPerRefresh;
+    }
+
+    private void ClearPendingUpdate()
+    {
+        if (_resizePending || _refreshPending) RenderingServer.FramePreDraw -= ApplyPendingUpdate;
+        _resizePending = _refreshPending = false;
     }
 
     private void CountDraw()
     {
-        if (_framesRemaining == 1) FinishRefresh();
-        else _framesRemaining--;
+        if (_framesRemaining > 0) _framesRemaining--;
+        if (_framesRemaining == 0 && !_refreshPending) FinishRefresh();
+    }
+
+    private void EnableDrawing()
+    {
+        if (_drawing) return;
+        RenderingServer.FramePostDraw += CountDraw;
+        _drawing = true;
+        RenderTargetUpdateMode = UpdateMode.Always;
     }
 
     private void FinishRefresh()
     {
+        if (!_drawing) return;
         RenderingServer.FramePostDraw -= CountDraw;
+        _drawing = false;
         RenderTargetUpdateMode = UpdateMode.Disabled;
         _framesRemaining = 0;
     }

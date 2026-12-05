@@ -10,6 +10,8 @@ internal partial class KeeperArmModifier : SkeletonModifier3D
 {
     internal const float LanternWristLimit = .90f;
     internal KeeperHands Hands { private get; init; }
+    private Skeleton3D _rig;
+    private int _chest;
     private KeeperArmSolver _left, _right;
     private KeeperPalmPose _leftTarget, _rightTarget;
     private float _fingerBlend;
@@ -17,9 +19,10 @@ internal partial class KeeperArmModifier : SkeletonModifier3D
 
     public override void _Ready()
     {
-        var rig = GetSkeleton();
-        _left = new(rig, KeeperHand.Left);
-        _right = new(rig, KeeperHand.Right);
+        _rig = GetSkeleton();
+        _chest = KeeperBody.RequireBone(_rig, "Chest");
+        _left = new(_rig, KeeperHand.Left);
+        _right = new(_rig, KeeperHand.Right);
     }
 
     internal Transform3D RestPalm(KeeperHand hand) => (hand == KeeperHand.Left ? _left : _right).RestPalm;
@@ -53,13 +56,14 @@ internal partial class KeeperArmModifier : SkeletonModifier3D
     public override void _ProcessModificationWithDelta(double delta)
     {
         if (!_sampled) return;
-        Solve(_left, KeeperHand.Left, _leftTarget);
-        Solve(_right, KeeperHand.Right, _rightTarget);
+        var toChest = _rig.GetBoneGlobalPose(_chest).AffineInverse();
+        Solve(_left, KeeperHand.Left, _leftTarget, toChest);
+        Solve(_right, KeeperHand.Right, _rightTarget, toChest);
     }
 
-    private void Solve(KeeperArmSolver arm, KeeperHand hand, KeeperPalmPose pose)
+    private void Solve(KeeperArmSolver arm, KeeperHand hand, KeeperPalmPose pose, Transform3D toChest)
     {
-        arm.Solve(pose.Palm, pose.Grip, pose.Radius, pose.Press, _fingerBlend, pose.UsePad, pose.SwimCup,
+        arm.SolveInChest(toChest * pose.Palm, pose.Grip, pose.Radius, pose.Press, _fingerBlend, pose.UsePad, pose.SwimCup,
             pose.ShapeWeight, followForearm: pose.Source == KeeperHandPoseSource.Relaxed,
             wristLimit: pose.FollowHeldSwing ? LanternWristLimit : Mathf.Pi);
         Hands.SetGripOffset(hand, arm.GripOffset);

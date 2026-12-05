@@ -173,6 +173,7 @@ public partial class SettingsPanel : CanvasLayer
         float height = Mathf.Max(0f, width / PreviewAspectRatio);
         _aperture.CustomMinimumSize = new Vector2(0, narrow ? Mathf.Min(height, MaxNarrowPreviewHeight) : height);
         foreach (var etching in _etchings) etching.Measure();
+        _preview?.RequestResize();
     }
 
     private void OnPresentationPreferences(UiPreferences preferences)

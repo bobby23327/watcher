@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Buffers.Binary;
+using System.Threading;
 
 internal sealed class PauseFrameCapture : IDisposable
 {
@@ -13,10 +14,12 @@ internal sealed class PauseFrameCapture : IDisposable
     private enum Pass { Capture, Downsample, Upsample }
     private RDShaderSpirV _program;
     private readonly bool _measurePasses;
+    private readonly object _captureGate = new();
     private Viewport _source;
     private Action<Result> _complete;
     private bool _waitingForDraw, _disposed;
     private int _generation;
+    private PauseFrame _unpublished;
     private ComputeResources _pipeline;
 
     internal abstract record Result
@@ -25,8 +28,6 @@ internal sealed class PauseFrameCapture : IDisposable
         internal sealed record Captured(PauseFrame Frame) : Result;
         internal sealed record Failed(string Detail) : Result;
     }
-
-    private readonly record struct FrameTargets(Rid Sharp, Rid Mist);
 
     private readonly record struct ComputeResources(Rid Shader, Rid Pipeline, Rid Sampler)
     {
@@ -54,6 +55,7 @@ internal sealed class PauseFrameCapture : IDisposable
             complete(new Result.Failed(unavailable));
             return;
         }
+        Interlocked.Increment(ref _generation);
         _source = source;
         _complete = complete;
         _waitingForDraw = true;
@@ -72,11 +74,20 @@ internal sealed class PauseFrameCapture : IDisposable
 
     internal void Cancel()
     {
-        _generation++;
+        PauseFrame abandoned;
+        lock (_captureGate)
+        {
+            Interlocked.Increment(ref _generation);
+            abandoned = _unpublished;
+            _unpublished = null;
+        }
         StopWaitingForDraw();
         _source = null;
         _complete = null;
+        abandoned?.Dispose();
     }
+
+    private bool IsCurrent(int generation) => generation == Volatile.Read(ref _generation);
 
     private void StopWaitingForDraw()
     {
@@ -102,17 +113,30 @@ internal sealed class PauseFrameCapture : IDisposable
 
     private void LockFrame(Rid source, RDShaderSpirV program, int generation)
     {
-        FrameTargets frame;
-        try { frame = CaptureOnRenderThread(source, program); }
+        if (!IsCurrent(generation)) return;
+        PauseFrame frame;
+        try { frame = CaptureOnRenderThread(source, program, generation); }
         catch (Exception failure) when (failure is InvalidOperationException or OverflowException)
         {
-            Callable.From(() => PublishFailure(generation, failure.Message)).CallDeferred();
+            if (IsCurrent(generation)) Callable.From(() => PublishFailure(generation, failure.Message)).CallDeferred();
             return;
         }
-        Callable.From(() => PublishFrame(generation, frame)).CallDeferred();
+        if (frame == null) return;
+        if (StageFrame(generation, frame)) Callable.From(() => PublishFrame(generation)).CallDeferred();
+        else frame.Dispose();
     }
 
-    private FrameTargets CaptureOnRenderThread(Rid source, RDShaderSpirV program)
+    private bool StageFrame(int generation, PauseFrame frame)
+    {
+        lock (_captureGate)
+        {
+            if (!IsCurrent(generation)) return false;
+            _unpublished = frame;
+            return true;
+        }
+    }
+
+    private PauseFrame CaptureOnRenderThread(Rid source, RDShaderSpirV program, int generation)
     {
         var device = RenderingServer.GetRenderingDevice() ?? throw new InvalidOperationException("The rendering device was lost.");
         Rid texture = Require(RenderingServer.TextureGetRdTexture(source), "source color");
@@ -121,30 +145,40 @@ internal sealed class PauseFrameCapture : IDisposable
         var pixels = new Vector2I(checked((int)format.Width), checked((int)format.Height));
         if (pixels.X <= 0 || pixels.Y <= 0) throw new InvalidOperationException("The pause color texture has no pixels.");
 
-        var pipeline = _pipeline.Ready ? _pipeline : AllocatePipeline(device, program);
+        if (!IsCurrent(generation)) return null;
+        bool retained = _pipeline.Ready;
+        var pipeline = retained ? _pipeline : AllocatePipeline(device, program);
         try
         {
-            var frame = CaptureTargets(device, pipeline, texture, pixels);
-            _pipeline = pipeline;
+            var frame = CaptureTargets(device, pipeline, texture, pixels, generation);
+            if (!retained && frame != null && IsCurrent(generation))
+            {
+                _pipeline = pipeline;
+                retained = true;
+            }
             return frame;
         }
         finally
         {
-            if (!_pipeline.Ready) pipeline.Release(device);
+            if (!retained) pipeline.Release(device);
         }
     }
 
-    private FrameTargets CaptureTargets(RenderingDevice device, ComputeResources pipeline, Rid source, Vector2I pixels)
+    private PauseFrame CaptureTargets(RenderingDevice device, ComputeResources pipeline, Rid source, Vector2I pixels, int generation)
     {
         Rid sharp = default, half = default, mist = default;
         try
         {
             var reduced = (pixels + Vector2I.One) / 2;
-            sharp = CreateTarget(device, pixels);
-            half = CreateTarget(device, reduced);
-            mist = CreateTarget(device, pixels);
+            sharp = CreateTargetIfCurrent(device, pixels, generation);
+            if (!sharp.IsValid) return null;
+            half = CreateTargetIfCurrent(device, reduced, generation);
+            if (!half.IsValid) return null;
+            mist = CreateTargetIfCurrent(device, pixels, generation);
+            if (!mist.IsValid || !IsCurrent(generation)) return null;
             RenderPasses(device, pipeline, source, sharp, half, mist, pixels, reduced);
-            var frame = new FrameTargets(sharp, mist);
+            if (!IsCurrent(generation)) return null;
+            var frame = new PauseFrame(device, sharp, mist);
             sharp = mist = default;
             return frame;
         }
@@ -154,6 +188,13 @@ internal sealed class PauseFrameCapture : IDisposable
             Free(device, half);
             Free(device, sharp);
         }
+    }
+
+    private Rid CreateTargetIfCurrent(RenderingDevice device, Vector2I size, int generation)
+    {
+        // Cancellation and each texture allocation share one boundary.
+        lock (_captureGate)
+            return IsCurrent(generation) ? CreateTarget(device, size) : default;
     }
 
     private void RenderPasses(RenderingDevice device, ComputeResources pipeline, Rid source, Rid sharp, Rid half, Rid mist,
@@ -172,27 +213,23 @@ internal sealed class PauseFrameCapture : IDisposable
         if (TryTakeCompletion(generation, out var complete)) complete(new Result.Failed(detail));
     }
 
-    private void PublishFrame(int generation, FrameTargets frame)
+    private void PublishFrame(int generation)
     {
-        if (!TryTakeCompletion(generation, out var complete))
+        PauseFrame frame;
+        Action<Result> complete;
+        lock (_captureGate)
         {
-            PauseFrame.Release(frame.Sharp, frame.Mist);
-            return;
+            if (!TryTakeCompletion(generation, out complete)) return;
+            frame = _unpublished ?? throw new InvalidOperationException("The pause texture was not staged.");
+            _unpublished = null;
         }
-        Result result;
-        try { result = new Result.Captured(new PauseFrame(frame.Sharp, frame.Mist)); }
-        catch (InvalidOperationException failure)
-        {
-            PauseFrame.Release(frame.Sharp, frame.Mist);
-            result = new Result.Failed(failure.Message);
-        }
-        complete(result);
+        complete(new Result.Captured(frame));
     }
 
     private bool TryTakeCompletion(int generation, out Action<Result> complete)
     {
         complete = null;
-        if (generation != _generation || _complete == null) return false;
+        if (!IsCurrent(generation) || _complete == null) return false;
         complete = _complete;
         _complete = null;
         _source = null;
@@ -276,6 +313,7 @@ internal sealed class PauseFrameCapture : IDisposable
         if (_disposed) return;
         _disposed = true;
         Cancel();
+        _program = null;
         RenderingServer.CallOnRenderThread(Callable.From(() =>
         {
             var device = RenderingServer.GetRenderingDevice();

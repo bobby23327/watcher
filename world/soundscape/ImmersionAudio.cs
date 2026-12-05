@@ -26,6 +26,7 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
     internal double ListenerUpdateMilliseconds { get; private set; }
     internal float WaterMix { get; private set; }
     internal bool ListenerUnderwater => _listener.IsSubmerged;
+    private readonly record struct ListenerSample(Vector3? Position, float Depth, bool Submerged);
     private readonly AudioEffectLowPassFilter _waterFilter = new();
     private readonly AudioEffectLowPassFilter _exteriorFilter = new();
     private readonly AudioEffectLowPassFilter _offshoreFogFilter = new();
@@ -128,14 +129,15 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
 
     private void UpdateListener(double delta)
     {
-        Voices.Update(GetViewport().GetCamera3D()?.GetCameraTransform().Origin);
-        float depth = 1.0f - Mathf.Exp(-_listener.DepthBelowSurface / DepthScaleMeters);
-        float target = _listener.IsSubmerged ? Mathf.Lerp(0.72f, 1.0f, depth) : 0.0f;
+        var listener = new ListenerSample(ListenerPosition(), _listener.DepthBelowSurface, _listener.IsSubmerged);
+        Voices.Update(listener.Position);
+        float depth = 1.0f - Mathf.Exp(-listener.Depth / DepthScaleMeters);
+        float target = listener.Submerged ? Mathf.Lerp(0.72f, 1.0f, depth) : 0.0f;
         float elapsed = (float)delta;
         UpdateThunderFocus(elapsed);
         UpdateDialogue(elapsed);
         float water = Approach(WaterMix, target, elapsed, WaterAttackSeconds, WaterReleaseSeconds);
-        float shelterTarget = SampleSpace(elapsed);
+        float shelterTarget = SampleSpace(listener.Position, elapsed);
         float inside = Approach(_shelterMix, shelterTarget, elapsed, ShelterSeconds, ShelterSeconds);
         if (water != WaterMix || inside != _shelterMix)
         {
@@ -144,6 +146,8 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
         }
         ApplyWaterBed();
     }
+
+    private Vector3? ListenerPosition() => GetViewport().GetCamera3D()?.GetCameraTransform().Origin;
 
     private static float Approach(float current, float target, float delta, float attack, float release)
     {
