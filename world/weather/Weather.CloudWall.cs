@@ -20,10 +20,34 @@ public partial class Weather
         float speedMetersPerSecond = DefaultCloudWallSpeedMetersPerSecond, int? seed = null)
     {
         if (_wall != null) throw new InvalidOperationException("A cloud wall is already advancing across this station.");
+        StartCloudWallFrom(RegionalAir.WindFromDegrees, distanceMeters, speedMetersPerSecond, seed: seed);
+    }
+
+    /// <summary>Starts a front from the specified bearing and takes over the station's cloud-wall slot.</summary>
+    public void StartCloudWallFrom(float fromDegrees, float distanceMeters, float speedMetersPerSecond,
+        bool mature = false, int? seed = null)
+    {
+        var (east, south) = CloudWallAnchor();
+        InstallCloudWall(SquallFront.Approaching(east, south, fromDegrees, distanceMeters, speedMetersPerSecond,
+            seed ?? WeatherSeed, mature));
+    }
+
+    public void AdjustCloudWallApproach(float maxRemainingDistanceMeters, float speedMetersPerSecond)
+    {
+        var wall = _wall ?? throw new InvalidOperationException("This station has no cloud wall.");
+        var (east, south) = CloudWallAnchor();
+        var adjusted = wall.WithAdjustedApproach(east, south, maxRemainingDistanceMeters, speedMetersPerSecond);
+        if (adjusted == wall) return;
+        // Preserve the existing discharge schedule when only the approach changes.
+        if (ReferenceEquals(_lightningWall, wall)) _lightningWall = adjusted;
+        InstallCloudWall(adjusted);
+    }
+
+    private (double East, double South) CloudWallAnchor()
+    {
+        if (_skyReflection == null) throw new InvalidOperationException("Cloud-wall playback requires an initialized weather station.");
         var position = GlobalPosition;
-        var wall = SquallFront.Approaching((double)position.X + _voyageOrigin.X, (double)position.Z + _voyageOrigin.Y,
-            RegionalAir.WindFromDegrees, distanceMeters, speedMetersPerSecond, seed ?? WeatherSeed);
-        InstallCloudWall(wall);
+        return ((double)position.X + _voyageOrigin.X, (double)position.Z + _voyageOrigin.Y);
     }
 
     public void ClearCloudWall()

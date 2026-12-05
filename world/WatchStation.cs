@@ -26,6 +26,7 @@ public partial class WatchStation : Node3D
     [Export] public WeatherProcess InitialProcess { get; set; }
     private WeatherPreset? _initialPreset;
     private WeatherPreset? _pendingPreset;
+    private bool? _pendingBeaconPower;
     [Export]
     public WeatherPreset InitialPreset
     {
@@ -58,6 +59,7 @@ public partial class WatchStation : Node3D
     private Quarters _quarters;
     private Instruments _instruments;
     internal LighthouseBeacon Beacon { get; private set; }
+    internal (float BasePower, float OverloadJitter) TowerGridPower { get; private set; } = (1f, 0f);
     internal LighthouseSignal BeaconSignal => Beacon?.Signal ?? ResidentBeacon?.Signal
         ?? throw new InvalidOperationException("The station requires a lighthouse signal.");
     internal bool BeaconPowered
@@ -73,6 +75,19 @@ public partial class WatchStation : Node3D
     internal event Action<float> FixtureVoltageSagChanged;
     internal void PublishFixtureVoltageSag(float sag) => FixtureVoltageSagChanged?.Invoke(sag);
     internal event Action<Node3D> RegionActorAdded;
+
+    public void SetTowerGridPower(float basePower, float overloadJitter = 0f)
+    {
+        FixtureCircuit.ValidateGridPower(basePower, overloadJitter);
+        TowerGridPower = (basePower, overloadJitter);
+        GetNodeOrNull<StormFixtures>("StormFixtures")?.ApplyTowerGridPower(basePower, overloadJitter);
+    }
+
+    public void SetBeaconPowered(bool powered)
+    {
+        if (_initialized) BeaconPowered = powered;
+        else _pendingBeaconPower = powered;
+    }
 
     internal bool StreamsRegions => _details != null;
 
@@ -91,6 +106,11 @@ public partial class WatchStation : Node3D
     {
         SetProcess(false);
         if (!_initialized) InitializeStation();
+        if (_pendingBeaconPower is { } powered)
+        {
+            _pendingBeaconPower = null;
+            SetBeaconPowered(powered);
+        }
         if (_pendingPreset is { } pending)
         {
             Ocean.ReplayPreview(pending);

@@ -16,7 +16,7 @@ public partial class IslandClock : Node
 
     public const float HoursPerDay = IslandTime.HoursPerDay;
     public const int MinutesPerHour = 60;
-    public const float DaySeconds = 20.0f * 60.0f;
+    public const float DaySeconds = 12.0f * 60.0f;
     public const double StandardRate = 1.0;
     public const double MaxRate = 20.0;
     private const float SolarNoon = 12f;

@@ -1,0 +1,56 @@
+[gd_resource type="Resource" script_class="WeatherProcess" format=3]
+
+[ext_resource type="Script" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
+[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
+[ext_resource type="Script" path="res://world/weather/WeatherProfile.cs" id="profile"]
+[ext_resource type="Resource" path="res://world/weather/processes/swell/prefrontal.tres" id="swell"]
+
+[sub_resource type="Resource" id="Breeze"]
+script = ExtResource("profile")
+WindSpeed = 5.5
+RainRate = 0.0
+
+[sub_resource type="Resource" id="Rain"]
+script = ExtResource("profile")
+WindSpeed = 6.0
+RainRate = 40.0
+
+[sub_resource type="Resource" id="Arrival"]
+script = ExtResource("stage")
+DisplayName = "乳状云压境"
+DurationSeconds = 180.0
+Air = SubResource("Breeze")
+Swell = ExtResource("swell")
+Mammatus = 1
+MammatusStrength = 0.85
+CoverageTransitionSeconds = 60.0
+
+[sub_resource type="Resource" id="Rainfall"]
+script = ExtResource("stage")
+DisplayName = "乳状云降雨"
+DurationSeconds = 60.0
+Air = SubResource("Rain")
+Swell = ExtResource("swell")
+Mammatus = 1
+MammatusStrength = 0.95
+
+[sub_resource type="Resource" id="Midnight"]
+script = ExtResource("stage")
+DisplayName = "午夜云开"
+DurationSeconds = 40.0
+Air = SubResource("Breeze")
+Mammatus = 1
+MammatusStrength = 0.0
+CoverageTransitionSeconds = 35.0
+
+[sub_resource type="Resource" id="Clear"]
+script = ExtResource("stage")
+DisplayName = "晴空待风"
+DurationSeconds = 1200.0
+Air = SubResource("Breeze")
+
+[resource]
+script = ExtResource("process")
+Completion = 1
+DisplayName = "撤离风暴"
+Stages = Array[ExtResource("stage")]([SubResource("Arrival"), SubResource("Rainfall"), SubResource("Midnight"), SubResource("Clear")])

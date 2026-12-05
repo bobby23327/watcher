@@ -1,4 +1,5 @@
 using Godot;
+using System;
 
 public partial class StormFixtures : Node3D, IEnvironmentPlayback
 {
@@ -15,6 +16,15 @@ public partial class StormFixtures : Node3D, IEnvironmentPlayback
         set { _rate = value; _sound?.Pause(value == 0); }
     }
 
+    public void SetTowerGridPower(float basePower, float overloadJitter = 0f)
+    {
+        var station = GetParent() as WatchStation ?? throw new InvalidOperationException("Tower power requires a watch station.");
+        station.SetTowerGridPower(basePower, overloadJitter);
+    }
+
+    internal void ApplyTowerGridPower(float basePower, float overloadJitter) =>
+        _circuit?.SetGridPower(basePower, overloadJitter);
+
     public override void _Ready()
     {
         var station = _station = GetParent<WatchStation>();
@@ -30,6 +40,8 @@ public partial class StormFixtures : Node3D, IEnvironmentPlayback
         }
         _weather.LightningDischarged += Discharged;
         _thunder.PressureArrived += Pressure;
+        var (basePower, overloadJitter) = station.TowerGridPower;
+        ApplyTowerGridPower(basePower, overloadJitter);
     }
 
     private void Discharged(Vector3 source, int sequence)
@@ -61,8 +73,10 @@ public partial class StormFixtures : Node3D, IEnvironmentPlayback
     {
         _weather.LightningDischarged -= Discharged;
         _thunder.PressureArrived -= Pressure;
-        _circuit.Dispose();
-        _circuit.VoltageSagChanged -= _station.PublishFixtureVoltageSag;
+        var circuit = _circuit;
+        _circuit = null;
+        circuit.Dispose();
+        circuit.VoltageSagChanged -= _station.PublishFixtureVoltageSag;
         _sound?.Dispose();
         _rigging?.Dispose();
         RequestReady();

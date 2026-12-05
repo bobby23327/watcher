@@ -44,6 +44,60 @@ public sealed class SquallFrontTests
     }
 
     [TestMethod]
+    public void ADirectedOffshoreFrontCanStartAtFullStrength()
+    {
+        const double east = 8321d, south = -309d;
+        var wall = SquallFront.Approaching(east, south, 217, 15_000, 8, 47, mature: true);
+
+        Assert.AreEqual(0d, wall.FormationSeconds);
+        Assert.AreEqual(1f, wall.Strength);
+        Assert.AreEqual(-15_000d, wall.DepthMetres(east, south), 1e-8);
+        Assert.AreEqual(1f, wall.CoverAt(east - 17_000d * wall.East, south - 17_000d * wall.South));
+    }
+
+    [TestMethod]
+    public void AdjustingApproachCapsTheDistanceAndPreservesTheFrontPhases()
+    {
+        const double east = 8321d, south = -309d;
+        var wall = SquallFront.Approaching(east, south, 217, 15_000, 8, 47);
+        wall.Advance(30.25d);
+        var adjusted = wall.WithAdjustedApproach(east, south, 3000, 12);
+
+        Assert.AreEqual(wall.FromDegrees, adjusted.FromDegrees);
+        Assert.AreEqual(wall.Seed, adjusted.Seed);
+        Assert.AreEqual(wall.Phase, adjusted.Phase);
+        Assert.AreEqual(wall.AnimationSeconds, adjusted.AnimationSeconds);
+        Assert.AreEqual(wall.Strength, adjusted.Strength);
+        Assert.AreEqual(wall.FormationSeconds, adjusted.FormationSeconds);
+        Assert.AreEqual(12f, adjusted.SpeedMetresPerSecond);
+        Assert.AreEqual(-3000d, adjusted.DepthMetres(east, south), 1e-8);
+        Assert.AreEqual(wall.DepthMetres(750d, 400d) - wall.DepthMetres(east, south),
+            adjusted.DepthMetres(750d, 400d) - adjusted.DepthMetres(east, south), 1e-8);
+
+        adjusted.Advance(250d);
+        Assert.AreEqual(0d, adjusted.DepthMetres(east, south), 1e-8);
+        Assert.AreEqual(280.25f, adjusted.AnimationSeconds);
+        Assert.AreEqual(1f, adjusted.Strength);
+    }
+
+    [DataTestMethod]
+    [DataRow(120f, 2f)]
+    [DataRow(-120f, 14.1f)]
+    public void ChangingSpeedDoesNotRecedeFromANearbyOrCoveredAnchor(float remainingMetres, float newSpeed)
+    {
+        var wall = SquallFront.Approaching(0, 0, 217, 4016f + remainingMetres, 8, 47, mature: true);
+        wall.Advance(502d);
+        var adjusted = wall.WithAdjustedApproach(0, 0, 150, newSpeed);
+
+        Assert.AreEqual(wall.DepthMetres(0, 0), adjusted.DepthMetres(0, 0), 1e-8);
+        Assert.IsTrue(adjusted.PlaneMetres >= wall.PlaneMetres);
+        Assert.AreEqual(wall.AgeSeconds, adjusted.AgeSeconds);
+        Assert.AreEqual(wall.AnimationSeconds, adjusted.AnimationSeconds);
+        adjusted.Advance(10d);
+        Assert.AreEqual(-remainingMetres + 10d * newSpeed, adjusted.DepthMetres(0, 0), 1e-8);
+    }
+
+    [TestMethod]
     public void APassingBandModulatesRainAndWindInThePersistentInterior()
     {
         var wall = SquallFront.Approaching(0, 0, 270, -3500, 8, 73);
