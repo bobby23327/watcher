@@ -9,12 +9,12 @@ internal enum StructureBuild
     Collision,
 }
 
+internal readonly record struct StructureCollisionPiece(Shape3D Shape, Transform3D Transform);
+
 internal sealed class StructureAssembly(StructureBuild build)
 {
     private readonly Dictionary<string, StructureMesh> _sectors = [];
-    private readonly StaticBody3D _body = build == StructureBuild.Collision
-        ? new StaticBody3D { Name = "Collision", CollisionLayer = 1, CollisionMask = 0 }
-        : null;
+    private readonly List<StructureCollisionPiece> _collision = build == StructureBuild.Collision ? [] : null;
 
     internal bool Detailed => build == StructureBuild.Near;
     internal bool Proxy => build == StructureBuild.Proxy;
@@ -30,7 +30,7 @@ internal sealed class StructureAssembly(StructureBuild build)
 
     internal StructurePart Part(string name, Vector3 origin = default, Basis? basis = null)
     {
-        if (_body != null) return new StructurePart(null, _body, new(basis ?? Basis.Identity, origin));
+        if (_collision != null) return new StructurePart(null, _collision, new(basis ?? Basis.Identity, origin));
         string sector = Proxy ? "Silhouette" : name;
         if (!_sectors.TryGetValue(sector, out StructureMesh mesh))
             _sectors.Add(sector, mesh = new StructureMesh());
@@ -51,6 +51,6 @@ internal sealed class StructureAssembly(StructureBuild build)
         return root;
     }
 
-    internal Node3D Collision() => _body
-        ?? throw new InvalidOperationException("Collision was not built for this structure.");
+    internal StructureCollisionPiece[] CollisionPieces() => _collision?.ToArray() ??
+        throw new InvalidOperationException("Collision was not built for this structure.");
 }

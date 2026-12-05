@@ -96,7 +96,8 @@ public partial class WatchStation
             case { Name: var name } when name == "CoastalHabitat":
                 Coast.LitterSources = [instance.GetNode<Node3D>("PineSites/LeePine"), instance.GetNode<Node3D>("PineSites/HeadlandPine")];
                 BindWindActors();
-                break;
+                RegionActorAdded?.Invoke(instance);
+                return;
             default:
                 throw new InvalidOperationException($"Unrecognized WATCH area {instance.GetPath()}.");
         }

@@ -7,6 +7,7 @@ internal sealed class SupplyInventory
 {
     private readonly object _gate = new();
     private VoyageSupplyState _state;
+    private bool _saveCardReserved;
 
     internal SupplyInventory(VoyageSupplyState? state, int? legacySeed)
     {
@@ -32,7 +33,11 @@ internal sealed class SupplyInventory
     {
         ArgumentNullException.ThrowIfNull(state);
         state.Validate();
-        lock (_gate) _state = state;
+        lock (_gate)
+        {
+            if (_saveCardReserved) throw new InvalidOperationException("Settle the pending punch before restoring supplies.");
+            _state = state;
+        }
     }
 
     internal SupplyBoxState ReadBox(string sourceId)
@@ -75,22 +80,44 @@ internal sealed class SupplyInventory
     internal bool TrySaveWithCard(Action<VoyageSupplyState> write)
     {
         ArgumentNullException.ThrowIfNull(write);
+        var snapshot = ReserveSaveCard();
+        if (snapshot == null) return false;
+        bool committed = false;
+        try
+        {
+            write(snapshot);
+            committed = true;
+            return true;
+        }
+        finally { SettleSaveCard(committed); }
+    }
+
+    internal VoyageSupplyState? ReserveSaveCard()
+    {
         lock (_gate)
         {
-            const string card = VoyageSupplyState.SaveCardId;
-            int count = _state.Count(card);
-            if (count == 0) return false;
-            var next = _state with { Items = count == 1 ? _state.Items.Remove(card) : _state.Items.SetItem(card, count - 1) };
-            write(next);
-            _state = next;
-            return true;
+            if (_saveCardReserved) throw new InvalidOperationException("A save card is already reserved.");
+            if (_state.Count(VoyageSupplyState.SaveCardId) == 0) return null;
+            _saveCardReserved = true;
+            return SpendSaveCard(_state);
         }
     }
 
-    internal void SaveWithoutCard(Action<VoyageSupplyState> write)
+    internal void SettleSaveCard(bool committed)
     {
-        ArgumentNullException.ThrowIfNull(write);
-        lock (_gate) write(_state);
+        lock (_gate)
+        {
+            if (!_saveCardReserved) throw new InvalidOperationException("There is no reserved save card to settle.");
+            if (committed) _state = SpendSaveCard(_state);
+            _saveCardReserved = false;
+        }
+    }
+
+    private static VoyageSupplyState SpendSaveCard(VoyageSupplyState state)
+    {
+        const string card = VoyageSupplyState.SaveCardId;
+        int count = state.Count(card);
+        return state with { Items = count == 1 ? state.Items.Remove(card) : state.Items.SetItem(card, count - 1) };
     }
 
     private static void RequireValidSource(string sourceId)

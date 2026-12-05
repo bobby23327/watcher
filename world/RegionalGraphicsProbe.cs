@@ -96,14 +96,14 @@ internal sealed class RegionalGraphicsProbe
         _batch = null;
     }
 
-    internal void AddMesh(RegionalGraphicsSources.MeshSource source)
+    internal void AddMesh(RegionalGraphicsSources.MeshSource source, int start, int count)
     {
         if (_batch == null)
         {
             _batch = new Node3D { Name = "Meshes" };
             View.AddChild(_batch);
         }
-        _batch.AddChild(source.CreateProbe());
+        _batch.AddChild(source.CreateProbe(start, count));
     }
 
     internal void AddVolume(RegionalGraphicsSources.Volume source)

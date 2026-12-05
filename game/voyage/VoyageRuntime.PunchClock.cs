@@ -49,7 +49,7 @@ internal sealed partial class VoyageRuntime
     private PatrolInteractionChoice PunchClockChoice()
     {
         if (!IsInstanceValid(_saveClock) || !_saveClock.IsInsideTree() || _saveClock.IsQueuedForDeletion() ||
-            _saveClock.Stamping || _player.Piloting || _player.PresentingBoatTransfer) return default;
+            _saveClock.Stamping || _saveWrite != null || _player.Piloting || _player.PresentingBoatTransfer) return default;
         var point = _saveClock.Aim.GlobalPosition;
         var choice = AimAt(Kind.PunchSaveClock, _saveClock, point, "watch_duty_punch_clock");
         if (choice.DistanceSquared > PunchReachMeters * PunchReachMeters || choice.Facing < PunchFacingCosine)
@@ -60,8 +60,14 @@ internal sealed partial class VoyageRuntime
     private void PunchSaveClock(Node3D target)
     {
         if (!ReferenceEquals(PunchClockChoice().Target, target) || target is not SavePunchClock clock) return;
-        var result = SaveVoyage(SavePayment.Card);
-        if (result == SaveOutcome.Saved) clock.PresentStamp(_station.Clock.StoryMinuteOfDay);
+        int minute = _station.Clock.StoryMinuteOfDay;
+        var rejected = BeginSave(SavePayment.Card, result => PresentPunchReceipt(clock, minute, result));
+        if (rejected is { } outcome) PresentPunchReceipt(clock, minute, outcome);
+    }
+
+    private void PresentPunchReceipt(SavePunchClock clock, int minute, SaveOutcome result)
+    {
+        if (result == SaveOutcome.Saved && IsInstanceValid(clock) && clock.IsInsideTree()) clock.PresentStamp(minute);
         NotifyPlayer(result == SaveOutcome.Saved
             ? UiText.Format("UI_SAVE_CARD_PUNCHED", Supplies.SaveCards) : SaveNotice(result));
     }

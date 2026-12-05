@@ -53,7 +53,16 @@ public partial class LegacyWatchCoast : Node3D, IVoyageBatchedScene
     VoyageSceneAssembly IVoyageBatchedScene.BeginAssembly()
     {
         _assembling = true;
-        return new(this, InstallBranches, InitializeMaterials, BakedSectionGroups, PrepareBranch, retireInBatches: true);
+        return new(this, InstallBranches, InitializeMaterials, BakedSectionGroups, PrepareBranch, SplitRetiringBridge);
+    }
+
+    private static bool SplitRetiringBridge(Node root)
+    {
+        if (root is not CoastalRopeBridge bridge) return false;
+        bridge.SetProcess(false);
+        bridge.SetPhysicsProcess(false);
+        bridge.GetNode<RopeStrain>("RopeStrain").SetPhysicsProcess(false);
+        return true;
     }
 
     private static IEnumerable<Action> PrepareBranch(Node branch)

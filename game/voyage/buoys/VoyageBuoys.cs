@@ -48,7 +48,9 @@ internal sealed partial class VoyageBuoys : Node3D
     internal void Step(float delta, Vector3 view, SurveyBoat boat)
     {
         if (!_enabled) return;
-        foreach (var mark in _marks) mark.Step(delta, _origin, view, boat, _weather);
+        var boatPosition = boat.GlobalPosition;
+        var boatPoint = new Vector2(boatPosition.X, boatPosition.Z);
+        foreach (var mark in _marks) mark.Step(delta, _origin, view, boat, boatPoint, _weather);
     }
 
     public override void _Process(double delta)

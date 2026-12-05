@@ -12,6 +12,7 @@ internal sealed class BoatHullWetness
     private const float RainFullRate = 24f;
     private const float BowRunupMeters = 0.36f;
     private const float MinimumVerticalProjection = 0.35f;
+    private const int WaterlineStations = 4;
     private static readonly Vector4 DryLine = new(DryHeight, DryHeight, DryHeight, DryHeight);
     private static readonly Vector4 StationZ = new(-3.5f, -1.6f, 0.45f, 3.25f);
     private static readonly Vector4 StationX = new(0.44f, 1.01f, 1.11f, 0.94f);
@@ -20,7 +21,7 @@ internal sealed class BoatHullWetness
     private static readonly StringName WeatherState = "launch_wet_weather";
 
     private readonly MeshInstance3D _plating;
-    private readonly Func<Vector2, float> _waterHeight;
+    private readonly RenderedWaterDepthSampler _sampleDepths;
     private readonly Func<Vector3, AirConditions> _atmosphere;
     private Vector4 _port = DryLine;
     private Vector4 _starboard = DryLine;
@@ -29,15 +30,28 @@ internal sealed class BoatHullWetness
     private float _wash;
     private float _deckSplash;
     private float _time;
+    private Vector4? _publishedPort, _publishedStarboard, _publishedWeather;
 
     internal BoatHullWetness(MeshInstance3D plating, Func<Vector2, float> waterHeight, Func<Vector3, AirConditions> atmosphere)
+        : this(plating, AsBatchSampler(waterHeight), atmosphere) { }
+
+    internal BoatHullWetness(MeshInstance3D plating, RenderedWaterDepthSampler sampleDepths, Func<Vector3, AirConditions> atmosphere)
     {
         ArgumentNullException.ThrowIfNull(plating);
-        ArgumentNullException.ThrowIfNull(waterHeight);
+        ArgumentNullException.ThrowIfNull(sampleDepths);
         ArgumentNullException.ThrowIfNull(atmosphere);
         _plating = plating;
-        _waterHeight = waterHeight;
+        _sampleDepths = sampleDepths;
         _atmosphere = atmosphere;
+    }
+
+    private static RenderedWaterDepthSampler AsBatchSampler(Func<Vector2, float> height)
+    {
+        ArgumentNullException.ThrowIfNull(height);
+        return (points, depths) =>
+        {
+            for (int i = 0; i < points.Length; i++) depths[i] = height(new(points[i].X, points[i].Z)) - points[i].Y;
+        };
     }
 
     internal void Advance(float seconds, bool nearby, Transform3D hull)
@@ -53,22 +67,33 @@ internal sealed class BoatHullWetness
         float desiredRain = Mathf.SmoothStep(0f, RainFullRate, air.RainRate);
         float rainTime = _rain > desiredRain ? DryingSeconds / drying : FreshWashSeconds;
         _rain = Mathf.MoveToward(_rain, desiredRain, duration / rainTime);
-        _port = WetLine(hull, -1f, _port, recession);
-        _starboard = WetLine(hull, 1f, _starboard, recession);
+        SampleWetLines(hull, recession);
         _wash = Mathf.MoveToward(_wash, 0f, duration / FreshWashSeconds);
         _deckSplash = Mathf.MoveToward(_deckSplash, 0f, duration * drying / DryingSeconds);
         Publish();
     }
 
-    private Vector4 WetLine(Transform3D pose, float side, Vector4 memory, float recession)
+    private void SampleWetLines(Transform3D pose, float recession)
     {
-        float verticalScale = Mathf.Max(MinimumVerticalProjection, pose.Basis.Y.Y);
-        for (int i = 0; i < 4; i++)
+        Span<Vector3> points = stackalloc Vector3[2 * WaterlineStations];
+        Span<float> depths = stackalloc float[2 * WaterlineStations];
+        for (int i = 0; i < WaterlineStations; i++)
         {
-            var point = pose * new Vector3(side * StationX[i], 0f, StationZ[i]);
-            float surface = _waterHeight(new(point.X, point.Z));
-            if (!float.IsFinite(surface)) throw new InvalidOperationException("Hull wetness needs a finite water level.");
-            float height = (surface - point.Y) / verticalScale;
+            points[i] = pose * new Vector3(-StationX[i], 0f, StationZ[i]);
+            points[WaterlineStations + i] = pose * new Vector3(StationX[i], 0f, StationZ[i]);
+        }
+        _sampleDepths(points, depths);
+        float verticalScale = Mathf.Max(MinimumVerticalProjection, pose.Basis.Y.Y);
+        _port = WetLine(depths[..WaterlineStations], _port, recession, verticalScale);
+        _starboard = WetLine(depths[WaterlineStations..], _starboard, recession, verticalScale);
+    }
+
+    private Vector4 WetLine(ReadOnlySpan<float> depths, Vector4 memory, float recession, float verticalScale)
+    {
+        for (int i = 0; i < WaterlineStations; i++)
+        {
+            if (!float.IsFinite(depths[i])) throw new InvalidOperationException("Hull wetness needs a finite water level.");
+            float height = depths[i] / verticalScale;
             if (i == 0) height += _wash * BowRunupMeters;
             memory[i] = Mathf.Clamp(Mathf.Max(height, memory[i] - recession), DryHeight, HighestWetHeight);
         }
@@ -91,8 +116,15 @@ internal sealed class BoatHullWetness
 
     private void Publish()
     {
-        _plating.SetInstanceShaderParameter(PortLine, _port);
-        _plating.SetInstanceShaderParameter(StarboardLine, _starboard);
-        _plating.SetInstanceShaderParameter(WeatherState, new Vector4(_rain, _time, _deckSplash, 0f));
+        PublishChanged(PortLine, _port, ref _publishedPort);
+        PublishChanged(StarboardLine, _starboard, ref _publishedStarboard);
+        PublishChanged(WeatherState, new Vector4(_rain, _time, _deckSplash, 0f), ref _publishedWeather);
+    }
+
+    private void PublishChanged(StringName name, Vector4 value, ref Vector4? published)
+    {
+        if (published == value) return;
+        _plating.SetInstanceShaderParameter(name, value);
+        published = value;
     }
 }

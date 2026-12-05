@@ -231,6 +231,9 @@ public partial class VoyagePatrol : AsyncSceneTest
                 "The receiver did not distinguish port and starboard when crossing the island bearing.");
         }
         await TuneBearing(Voyage.Chart.Coasts[2], pointer);
+        await TuneBearing(Voyage.Chart.Coasts[3], pointer);
+        await TuneBearing(Voyage.Chart.Coasts[4], pointer);
+        await TuneBearing(Voyage.Chart.Coasts[5], pointer);
         await TuneBearing(Voyage.Chart.Coasts[0], pointer);
         await TuneBearing(Voyage.Chart.Coasts[1], pointer);
     }

@@ -15,9 +15,12 @@ internal sealed class RegionalStreamFrameBudget
 {
     private readonly record struct Request(ulong Owner, RegionalStreamLane Lane);
     private readonly record struct Waiting(Request Request, ulong LastFrame);
+    private readonly record struct Retirement(Node Owner, RegionalStreamLane Lane, VoyageSceneRetirement Work);
 
     private static readonly ConditionalWeakTable<SceneTree, RegionalStreamFrameBudget> Budgets = new();
     private readonly List<Waiting> _waiting = [];
+    private readonly Queue<Retirement> _retirements = new();
+    private SceneTree _retirementTree;
     private ulong _frame = ulong.MaxValue;
     private bool _claimed;
 
@@ -28,6 +31,43 @@ internal sealed class RegionalStreamFrameBudget
             throw new InvalidOperationException("Regional streaming requires an active scene tree.");
         var budget = Budgets.GetValue(owner.GetTree(), static _ => new());
         return budget.Claim(new(owner.GetInstanceId(), lane), Engine.GetProcessFrames());
+    }
+
+    internal static void Retire(SceneTree tree, Node owner, RegionalStreamLane lane, Node root)
+    {
+        var budget = Budgets.GetValue(tree, static _ => new());
+        budget.EnqueueRetirement(tree, new(owner, lane, new(root)));
+    }
+
+    private void EnqueueRetirement(SceneTree tree, Retirement retirement)
+    {
+        _retirements.Enqueue(retirement);
+        if (_retirementTree != null) return;
+        _retirementTree = tree;
+        tree.ProcessFrame += AdvanceRetirement;
+        tree.Root.TreeExiting += CloseRetirements;
+    }
+
+    private void AdvanceRetirement()
+    {
+        var next = _retirements.Peek();
+        var active = GodotObject.IsInstanceValid(next.Owner) && next.Owner.IsInsideTree() ? next.Owner : _retirementTree.Root;
+        if (!TryClaim(active, next.Lane) || !next.Work.Advance()) return;
+        _retirements.Dequeue();
+        if (_retirements.Count == 0) StopRetirements();
+    }
+
+    private void CloseRetirements()
+    {
+        StopRetirements();
+        while (_retirements.TryDequeue(out var retired)) retired.Work.FreeRemaining();
+    }
+
+    private void StopRetirements()
+    {
+        _retirementTree.ProcessFrame -= AdvanceRetirement;
+        _retirementTree.Root.TreeExiting -= CloseRetirements;
+        _retirementTree = null;
     }
 
     private bool Claim(Request request, ulong frame)

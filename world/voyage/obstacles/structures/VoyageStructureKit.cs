@@ -1,9 +1,11 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 internal static class VoyageStructureKit
 {
     internal const string Directory = "res://world/voyage/obstacles/structures";
+    private static readonly Dictionary<(VoyageObstacleKind Kind, int Variant), StructureCollisionPiece[]> Collisions = [];
 
     internal static string VisualScenePath(VoyageObstacle obstacle, bool proxy)
     {
@@ -30,7 +32,19 @@ internal static class VoyageStructureKit
     }
 
     internal static Node3D CreateCollision(VoyageObstacle obstacle)
-        => Assemble(obstacle, StructureBuild.Collision).Collision();
+    {
+        // The structure builders use only kind and variant; the chart seed drives exterior effects.
+        var key = (obstacle.Kind, obstacle.Variant);
+        if (!Collisions.TryGetValue(key, out var pieces))
+        {
+            pieces = Assemble(obstacle, StructureBuild.Collision).CollisionPieces();
+            Collisions.Add(key, pieces);
+        }
+        var body = new StaticBody3D { Name = "Collision", CollisionLayer = 1, CollisionMask = 0 };
+        foreach (var (shape, transform) in pieces)
+            body.AddChild(new CollisionShape3D { Shape = shape, Transform = transform });
+        return body;
+    }
 
     internal static ReadOnlySpan<Vector2> FortressColumnCenters(int variant)
         => StructureFortress.Centres(Alternate(variant));
