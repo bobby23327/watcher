@@ -186,6 +186,13 @@ public readonly record struct InkModalConfig
         ContentOffsetY = 3.0f,
     };
 
+    public static InkModalConfig HudPrompt { get; } = HudCard with
+    {
+        Turbulence = 0.95f,
+        BleedRadius = 10.0f,
+        Splatter = 0.15f,
+    };
+
     public void Validate()
     {
         RequirePositive(OpenDuration, nameof(OpenDuration));

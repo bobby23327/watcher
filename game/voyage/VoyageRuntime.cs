@@ -173,7 +173,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _promptLayer.AddChild(_hintInk);
         _promptLayer.AddChild(_hintBacking);
         _promptLayer.AddChild(_hint);
-        _hintInk.Configure(InkModalConfig.HudCard, null, animateContentOffset: false);
+        _hintInk.Configure(InkModalConfig.HudPrompt, null, animateContentOffset: false);
         _hint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
         const float PromptInsetPixels = 26f;
         _hint.OffsetLeft = PromptInsetPixels;
@@ -200,7 +200,8 @@ internal sealed partial class VoyageRuntime : Node3D
         var font = _hint.GetThemeFont("font");
         int fontSize = _hint.GetThemeFontSize("font_size");
         Vector2 textSize = font.GetMultilineStringSize(normalized, fontSize: fontSize);
-        Vector2 boxSize = new(Mathf.Min(textSize.X + 36f, _hint.Size.X), Mathf.Max(textSize.Y + 16f, 34f));
+        float maxWidth = _hint.Size.X > 0f ? _hint.Size.X : textSize.X + 8f;
+        Vector2 boxSize = new(Mathf.Clamp(textSize.X + 8f, 28f, Mathf.Max(28f, maxWidth)), Mathf.Max(textSize.Y - 4f, 16f));
         float x = _hint.HorizontalAlignment == HorizontalAlignment.Right
             ? _hint.Position.X + _hint.Size.X - boxSize.X
             : _hint.Position.X + (_hint.Size.X - boxSize.X) * 0.5f;
