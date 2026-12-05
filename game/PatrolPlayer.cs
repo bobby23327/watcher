@@ -268,7 +268,7 @@ public partial class PatrolPlayer : SurveyWalker
         PresentNeutral();
     }
 
-    public void SetControlled(bool active)
+    public void SetControlled(bool active, bool preserveStormOptics = false)
     {
         if (active && !_controlsEnabled)
         {
@@ -285,7 +285,7 @@ public partial class PatrolPlayer : SurveyWalker
         _view.Reset(CurrentMovement == Movement.Airborne);
         _controls.Reset();
         bool ragdollOwnsLens = _defeatRagdoll?.Active == true;
-        if (!IsDebugFlying && !ragdollOwnsLens) _storm?.SetControlled(active);
+        if (!IsDebugFlying && !ragdollOwnsLens) _storm?.SetControlled(active, resetOptics: !preserveStormOptics);
         if (!Piloting && !IsDebugFlying && !ragdollOwnsLens)
         {
             ResetEyeHistory();

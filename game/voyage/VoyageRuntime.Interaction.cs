@@ -29,6 +29,8 @@ internal sealed partial class VoyageRuntime
         _helmExitButton = new Button
         {
             Name = "LeaveHelmButton",
+            Theme = InkUiTheme.BaseTheme,
+            ThemeTypeVariation = "SeaInkOption",
             FocusMode = Control.FocusModeEnum.None,
             MouseDefaultCursorShape = Control.CursorShape.PointingHand,
             GrowHorizontal = Control.GrowDirection.Begin,
@@ -85,7 +87,7 @@ internal sealed partial class VoyageRuntime
     {
         _helmExitRequested = false;
         _player.CancelInteractions();
-        if (IsInstanceValid(_hint)) _hint.Text = _noticeTime > 0f ? _notice : "";
+        SetHintText(_noticeTime > 0f ? _notice : "");
     }
 
     internal (PatrolInteractionChoice Use, PatrolInteractionChoice Bearing) InteractionChoices() =>

@@ -16,21 +16,25 @@ public partial class AcousticCaptions : CanvasLayer
         "UI_CAPTION_BACK", "UI_CAPTION_BACK_LEFT", "UI_CAPTION_LEFT", "UI_CAPTION_FORWARD_LEFT",
     ];
 
+    private InkModalController _ink;
     private CenterContainer _placement;
     private PanelContainer _background;
     private StyleBoxFlat _backing;
-    private ShaderMaterial _ink;
-    private ColorRect _surface;
     private Label _cue;
     private string _cueText, _directionKey;
     private double _remaining;
     private AcousticCaptionPriority _priority;
     private CaptionPreferences _appearance = CaptionPreferences.Defaults;
-    private bool _presenting = true, _motion;
+    private InkQualityTier _inkQuality = InkQualityTier.Balanced;
+    private float _inkOpacity = 1f;
+    private bool _presenting = true, _motion = true, _reduceFlashes;
 
     public override void _Ready()
     {
         Layer = CaptionLayer;
+        _ink = new InkModalController { Name = "CaptionInk" };
+        AddChild(_ink);
+
         _placement = new CenterContainer { Name = "Placement", MouseFilter = Control.MouseFilterEnum.Ignore };
         AddChild(_placement);
         _placement.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
@@ -38,6 +42,7 @@ public partial class AcousticCaptions : CanvasLayer
         _placement.OffsetTop = -BottomInsetPixels;
         _placement.OffsetBottom = -BottomInsetPixels;
         BuildCue();
+        _ink.Configure(InkModalConfig.HudCaption, _background, animateContentOffset: false);
         ResizeCue();
         GetViewport().SizeChanged += ResizeCue;
         AudioPreferences.Changed += UpdatePreferences;
@@ -59,8 +64,8 @@ public partial class AcousticCaptions : CanvasLayer
         _cue = new Label { Name = "Cue", HorizontalAlignment = HorizontalAlignment.Center,
             AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = Control.MouseFilterEnum.Ignore };
         _cue.AddThemeFontSizeOverride("font_size", CaptionFontSize);
-        _cue.AddThemeColorOverride("font_color", Colors.White);
-        _cue.AddThemeColorOverride("font_outline_color", new Color("#111b20"));
+        _cue.AddThemeColorOverride("font_color", InkThemePalette.Abyssal.TextPrimary);
+        _cue.AddThemeColorOverride("font_outline_color", new Color(0.02f, 0.05f, 0.08f, 0.92f));
         _cue.AddThemeConstantOverride("outline_size", 3);
         _background.AddChild(_cue);
     }
@@ -69,14 +74,14 @@ public partial class AcousticCaptions : CanvasLayer
     {
         AudioPreferences.Changed -= UpdatePreferences;
         UiText.LanguageChanged -= HideCue;
-        if (IsInstanceValid(_cue)) GetViewport().SizeChanged -= ResizeCue;
+        var viewport = GetViewport();
+        if (IsInstanceValid(_cue) && IsInstanceValid(viewport)) viewport.SizeChanged -= ResizeCue;
     }
 
     public override void _Process(double delta)
     {
         _remaining -= delta;
         if (_remaining <= 0) HideCue();
-        else if (_motion && _ink != null) _ink.SetShaderParameter("reveal_progress", (float)Math.Min(1, _remaining / 0.25));
     }
 
     internal void ShowCue(string text, Camera3D listener = null, Vector3? source = null, float seconds = 2.5f,
@@ -96,9 +101,23 @@ public partial class AcousticCaptions : CanvasLayer
         _priority = priority;
         _remaining = seconds;
         RefreshCue();
-        _ink?.SetShaderParameter("reveal_progress", 1f);
         _placement.Show();
+        PresentInk();
         SetProcess(true);
+    }
+
+    private void PresentInk()
+    {
+        if (_appearance.BackgroundOpacity <= 0f)
+        {
+            _ink.ResetImmediate();
+            _background.Modulate = Colors.White;
+            return;
+        }
+        float effectiveOpacity = Mathf.Clamp(_inkOpacity * (0.45f + 0.55f * _appearance.BackgroundOpacity), 0f, 1.5f);
+        _ink.SetQuality(_inkQuality);
+        _ink.SetAppearance(effectiveOpacity, !_motion, _reduceFlashes);
+        _ink.OpenModal(_background, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
     }
 
     private bool CanShow(AcousticCaptionPriority priority) =>
@@ -132,35 +151,41 @@ public partial class AcousticCaptions : CanvasLayer
         _cue.CustomMinimumSize = new(Mathf.Ceil(Mathf.Min(textWidth, widthLimit)), 0f);
     }
 
-    internal void UseSeaInk(Theme theme, ShaderMaterial template)
+    internal void UseSeaInk(Theme theme) => _placement.Theme = theme;
+
+    internal void SetInkQuality(InkQualityTier quality)
     {
-        _placement.Theme = theme;
-        _ink = (ShaderMaterial)template.Duplicate();
-        _surface = SeaInkAssets.Surface(_ink);
-        _surface.ZIndex = -1;
-        _background.AddChild(_surface);
-        _surface.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        _inkQuality = quality;
+        _ink?.SetQuality(quality);
     }
+
+    internal void SetWind(Vector2 wind, float gale) => _ink?.SetWind(wind, gale);
 
     internal void ApplyAppearance(UiPreferences preferences)
     {
         _motion = preferences.AnimateInterface;
-        _ink?.SetShaderParameter("ink_opacity", preferences.InkOpacity);
-        if (!_motion) _ink?.SetShaderParameter("reveal_progress", 1f);
-        if (_appearance == preferences.Captions) return;
-        _appearance = preferences.Captions;
-        _cue.AddThemeFontSizeOverride("font_size", _appearance.ScaleFontSize(CaptionFontSize));
-        _backing.BgColor = _appearance.BackgroundColor;
-        if (_surface != null) _surface.Visible = _appearance.BackgroundOpacity > 0f;
-        if (_remaining <= 0) return;
-        if (_appearance.EssentialOnly && _priority < AcousticCaptionPriority.Essential) HideCue();
-        else RefreshCue();
+        _inkOpacity = preferences.InkOpacity;
+        _reduceFlashes = preferences.ReduceFlashes;
+        if (_appearance != preferences.Captions)
+        {
+            _appearance = preferences.Captions;
+            _cue.AddThemeFontSizeOverride("font_size", _appearance.ScaleFontSize(CaptionFontSize));
+            _backing.BgColor = _appearance.BackgroundColor;
+            if (_remaining > 0)
+            {
+                if (_appearance.EssentialOnly && _priority < AcousticCaptionPriority.Essential) HideCue();
+                else RefreshCue();
+            }
+        }
+        if (_remaining > 0) PresentInk();
+        else _ink?.SetAppearance(_inkOpacity, !_motion, _reduceFlashes);
     }
 
     internal void SetPresenting(bool presenting)
     {
         _presenting = presenting;
         Visible = presenting;
+        if (!presenting) _ink?.ResetImmediate();
         SetProcess(presenting && _remaining > 0);
     }
 
@@ -174,6 +199,8 @@ public partial class AcousticCaptions : CanvasLayer
         _remaining = 0;
         _cueText = _directionKey = null;
         _placement.Hide();
+        if (_ink != null && _ink.IsOpenOrOpening && _motion && _presenting) _ink.CloseModal();
+        else _ink?.ResetImmediate();
         SetProcess(false);
     }
 }

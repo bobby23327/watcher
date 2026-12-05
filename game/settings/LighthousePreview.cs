@@ -6,17 +6,25 @@ public partial class LighthousePreview : SubViewport
     private const int FramesPerRefresh = 8;
     private static readonly Vector2I MaxRenderSize = new(960, 540);
     private static readonly Vector2I InactiveSize = new(2, 2);
+    private static readonly StringName ProgressUniform = "u_progress";
+    private static readonly StringName TimeUniform = "u_time";
+    private static readonly StringName ReduceMotionUniform = "u_reduce_motion";
+    private static readonly StringName WindOffsetUniform = "u_wind_offset";
 
     private TextureRect _surface;
+    private ShaderMaterial _apertureMaterial;
     private Window _window;
     private WatchStation _station;
     private ObservationPoint _point;
     private Camera3D _source, _lens;
-    private bool _open;
+    private Vector2 _windDir, _windOffset;
+    private float _gale, _apertureTime, _apertureProgress = 1f;
+    private bool _open, _motion = true;
     private int _framesRemaining;
 
     public override void _Ready()
     {
+        ProcessMode = ProcessModeEnum.Always;
         _lens = GetNode<Camera3D>("Lens");
         _surface = GetNode<TextureRect>("%PreviewImage");
         _surface.Texture = GetTexture();
@@ -49,7 +57,32 @@ public partial class LighthousePreview : SubViewport
         _lens.Compositor = compositor;
     }
 
-    internal void ApplyMask(Shader shader) => _surface.Material = new ShaderMaterial { Shader = shader };
+    internal void ApplyMask(Shader shader)
+    {
+        _apertureMaterial = new ShaderMaterial { Shader = shader };
+        _apertureMaterial.SetShaderParameter(ProgressUniform, _apertureProgress);
+        _apertureMaterial.SetShaderParameter(ReduceMotionUniform, _motion ? 0f : 1f);
+        _surface.Material = _apertureMaterial;
+    }
+
+    internal void SetMotion(bool enabled)
+    {
+        _motion = enabled;
+        _apertureMaterial?.SetShaderParameter(ReduceMotionUniform, enabled ? 0f : 1f);
+        UpdateProcessing();
+    }
+
+    internal void SetWind(Vector2 direction, float gale)
+    {
+        _windDir = direction;
+        _gale = gale;
+    }
+
+    internal void SetApertureProgress(float progress)
+    {
+        _apertureProgress = Mathf.Clamp(progress, 0f, 1f);
+        _apertureMaterial?.SetShaderParameter(ProgressUniform, _apertureProgress);
+    }
 
     internal void StartPreview()
     {
@@ -62,7 +95,7 @@ public partial class LighthousePreview : SubViewport
         _open = true;
         ResizePreview();
         Refresh();
-        SetProcess(!_station.SummitPreviewReady);
+        UpdateProcessing();
     }
 
     internal void RefreshQuality(bool sceneQualityChanged)
@@ -80,13 +113,31 @@ public partial class LighthousePreview : SubViewport
         if (Size != InactiveSize) Size = InactiveSize;
     }
 
-    // The player simulation stays paused while the observation view requests its own landmark.
+    private void UpdateProcessing()
+    {
+        bool needsSummit = _open && IsInstanceValid(_station) && !_station.SummitPreviewReady;
+        bool needsEdgeFlow = _open && _motion && _apertureMaterial != null;
+        SetProcess(needsSummit || needsEdgeFlow);
+    }
+
+    // The player simulation stays paused while the observation view requests its own landmark
+    // and the torn-ink aperture border continues flowing smoothly on the 2D canvas.
     public override void _Process(double delta)
     {
-        _station.AdvanceSummitPreview(_lens.GlobalPosition);
-        if (!_station.SummitPreviewReady) return;
-        SetProcess(false);
-        Refresh();
+        float dt = (float)delta;
+        if (_open && IsInstanceValid(_station) && !_station.SummitPreviewReady)
+        {
+            _station.AdvanceSummitPreview(_lens.GlobalPosition);
+            if (_station.SummitPreviewReady) Refresh();
+        }
+        if (_motion && _apertureMaterial != null)
+        {
+            _apertureTime += dt;
+            _windOffset += _windDir * (dt * (0.2f + _gale) * 0.08f);
+            _apertureMaterial.SetShaderParameter(TimeUniform, _apertureTime);
+            _apertureMaterial.SetShaderParameter(WindOffsetUniform, _windOffset);
+        }
+        UpdateProcessing();
     }
 
     private bool SyncQuality()

@@ -31,7 +31,10 @@ internal sealed partial class VoyageRuntime : Node3D
     private CoastalSubmersion _submersion;
     private Window _window;
     private CanvasLayer _promptLayer;
+    private InkModalController _hintInk;
+    private Control _hintBacking;
     private Label _hint;
+    private bool _hintVisible;
     private bool? _promptVisibilityBeforeCapture;
     private bool _savedOcclusionCulling;
     private bool _harbourFirst;
@@ -155,18 +158,59 @@ internal sealed partial class VoyageRuntime : Node3D
         _savedOcclusionCulling = _window.UseOcclusionCulling;
         _window.UseOcclusionCulling = true;
         _promptLayer = new CanvasLayer { Name = "VoyagePrompts", Layer = 3 };
-        _hint = new Label { HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
-        _hint.AddThemeColorOverride("font_outline_color", new Color(0.024f, 0.04f, 0.055f));
-        _hint.AddThemeConstantOverride("outline_size", 5);
+        _hintInk = new InkModalController { Name = "VoyageHintInk" };
+        _hintBacking = new Control { Name = "VoyageHintBacking", MouseFilter = Control.MouseFilterEnum.Ignore };
+        _hint = new Label
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Theme = InkUiTheme.BaseTheme,
+        };
+        _hint.AddThemeColorOverride("font_color", InkThemePalette.Abyssal.TextPrimary);
+        _hint.AddThemeColorOverride("font_outline_color", new Color(0.02f, 0.055f, 0.085f, 0.92f));
+        _hint.AddThemeConstantOverride("outline_size", 3);
         AddChild(_promptLayer);
+        _promptLayer.AddChild(_hintInk);
+        _promptLayer.AddChild(_hintBacking);
         _promptLayer.AddChild(_hint);
+        _hintInk.Configure(InkModalConfig.HudCard, null, animateContentOffset: false);
         _hint.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomWide);
-        const float PromptInsetPixels = 22f;
+        const float PromptInsetPixels = 26f;
         _hint.OffsetLeft = PromptInsetPixels;
         _hint.OffsetRight = -PromptInsetPixels;
-        _hint.OffsetTop = -62f;
+        _hint.OffsetTop = -66f;
         _hint.OffsetBottom = -PromptInsetPixels;
         PrepareHelmExitButton();
+    }
+
+    internal void SetInkQuality(InkQualityTier quality) => _hintInk?.SetQuality(quality);
+
+    private void SetHintText(string text)
+    {
+        if (!IsInstanceValid(_hint)) return;
+        string normalized = text ?? string.Empty;
+        if (_hint.Text != normalized) _hint.Text = normalized;
+        bool hasText = !string.IsNullOrWhiteSpace(normalized);
+        if (!hasText)
+        {
+            if (!_hintVisible) return;
+            _hintVisible = false;
+            _hintInk?.CloseModal();
+            return;
+        }
+        var font = _hint.GetThemeFont("font");
+        int fontSize = _hint.GetThemeFontSize("font_size");
+        Vector2 textSize = font.GetMultilineStringSize(normalized, fontSize: fontSize);
+        Vector2 boxSize = new(Mathf.Min(textSize.X + 36f, _hint.Size.X), Mathf.Max(textSize.Y + 16f, 34f));
+        float x = _hint.HorizontalAlignment == HorizontalAlignment.Right
+            ? _hint.Position.X + _hint.Size.X - boxSize.X
+            : _hint.Position.X + (_hint.Size.X - boxSize.X) * 0.5f;
+        float y = _hint.Position.Y + (_hint.Size.Y - boxSize.Y) * 0.5f;
+        _hintBacking.Position = new(x, y);
+        _hintBacking.Size = boxSize;
+        if (_hintVisible) return;
+        _hintVisible = true;
+        _hintInk?.OpenModal(_hintBacking, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
     }
 
     internal void SetCaptureSuppressed(bool suppressed)
@@ -206,7 +250,7 @@ internal sealed partial class VoyageRuntime : Node3D
         if (IsInstanceValid(_window)) _window.UseOcclusionCulling = _savedOcclusionCulling;
     }
 
-    internal void SetPlayerActive(bool active)
+    internal void SetPlayerActive(bool active, bool preserveStormOptics = false)
     {
         _playerActive = active;
         if (!active)
@@ -215,11 +259,12 @@ internal sealed partial class VoyageRuntime : Node3D
             _stationDetail.SetNear(true);
             _stationDetail.SetHelm(false);
         }
-        ApplyPlayerControl();
+        ApplyPlayerControl(preserveStormOptics);
         PresentHelmExitButton();
     }
 
-    private void ApplyPlayerControl() => _player.SetControlled(_playerActive && _pending == null && !_approachBlock.IsBlocked);
+    private void ApplyPlayerControl(bool preserveStormOptics = false) =>
+        _player.SetControlled(_playerActive && _pending == null && !_approachBlock.IsBlocked, preserveStormOptics);
 
     public override void _Process(double seconds)
     {
@@ -506,7 +551,7 @@ internal sealed partial class VoyageRuntime : Node3D
         else if (!_playerActive && _pending != null)
             prompt = _player.ShowButtonHints ? "正在准备 WATCH 起点…  ·  Esc / Start 返回菜单" : "正在准备 WATCH 起点…  ·  可返回菜单";
         if (_noticeTime > 0f && !_player.DebugInputBlocked) prompt = prompt.Length == 0 ? _notice : _notice + "\n" + prompt;
-        if (_hint.Text != prompt) _hint.Text = prompt;
+        SetHintText(prompt);
     }
 
     private string PatrolStatus()
@@ -536,7 +581,7 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         _notice = notice;
         _noticeTime = TelemetryTimeout;
-        _hint.Text = notice;
+        SetHintText(notice);
     }
 
     private static Vector2 Xz(Vector3 position) => new(position.X, position.Z);

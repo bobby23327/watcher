@@ -11,48 +11,67 @@
 [sub_resource type="SystemFont" id="Font"]
 font_names = PackedStringArray("Microsoft YaHei UI", "Noto Sans CJK SC", "PingFang SC", "Arial")
 
-[sub_resource type="StyleBoxEmpty" id="TextButton"]
-content_margin_left = 8.0
-content_margin_right = 8.0
+[sub_resource type="StyleBoxEmpty" id="TransparentIsland"]
 
-[sub_resource type="StyleBoxFlat" id="ActiveUnderline"]
-content_margin_left = 8.0
-content_margin_right = 8.0
-bg_color = Color(0, 0, 0, 0)
+[sub_resource type="StyleBoxFlat" id="FallbackButton"]
+content_margin_left = 12.0
+content_margin_top = 8.0
+content_margin_right = 12.0
+content_margin_bottom = 8.0
+bg_color = Color(0.045, 0.105, 0.145, 0.86)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.75, 0.59, 0.36, 0.85)
+border_color = Color(0.36, 0.6, 0.71, 0.56)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
-[sub_resource type="StyleBoxFlat" id="FocusUnderline"]
-bg_color = Color(0, 0, 0, 0)
-border_width_bottom = 3
-border_color = Color(0.94, 0.77, 0.5, 1)
+[sub_resource type="StyleBoxFlat" id="FallbackActive"]
+content_margin_left = 12.0
+content_margin_top = 8.0
+content_margin_right = 12.0
+content_margin_bottom = 8.0
+bg_color = Color(0.11, 0.25, 0.33, 0.94)
+border_width_left = 3
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 2
+border_color = Color(0.5, 0.86, 0.96, 0.96)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [sub_resource type="StyleBoxLine" id="Divider"]
-color = Color(0.6, 0.69, 0.65, 0.36)
+color = Color(0.41, 0.7, 0.8, 0.36)
 thickness = 1
 
 [sub_resource type="Theme" id="FallbackTheme"]
 default_font = SubResource("Font")
-default_font_size = 20
-Button/colors/font_pressed_color = Color(0.94, 0.77, 0.5, 1)
-Button/styles/disabled = SubResource("TextButton")
-Button/styles/focus = SubResource("FocusUnderline")
-Button/styles/hover = SubResource("ActiveUnderline")
-Button/styles/normal = SubResource("TextButton")
-Button/styles/pressed = SubResource("ActiveUnderline")
+default_font_size = 19
+Button/colors/font_color = Color(0.93, 0.96, 0.97, 1)
+Button/colors/font_pressed_color = Color(1, 1, 1, 1)
+Button/styles/disabled = SubResource("FallbackButton")
+Button/styles/focus = SubResource("FallbackActive")
+Button/styles/hover = SubResource("FallbackActive")
+Button/styles/normal = SubResource("FallbackButton")
+Button/styles/pressed = SubResource("FallbackActive")
 HSeparator/styles/separator = SubResource("Divider")
-Label/colors/font_color = Color(0.88, 0.93, 0.9, 1)
+Label/colors/font_color = Color(0.93, 0.96, 0.97, 1)
 SeaInkTitle/base_type = &"Label"
-SeaInkTitle/font_sizes/font_size = 48
+SeaInkTitle/font_sizes/font_size = 40
 SeaInkHeading/base_type = &"Label"
-SeaInkHeading/font_sizes/font_size = 28
+SeaInkHeading/font_sizes/font_size = 24
 SeaInkTelemetry/base_type = &"Label"
-SeaInkTelemetry/font_sizes/font_size = 16
+SeaInkTelemetry/font_sizes/font_size = 14
 
 [sub_resource type="ButtonGroup" id="SettingsTabs"]
 
 [node name="SettingsPanel" type="CanvasLayer"]
-layer = 8
+layer = 9
 visible = false
 script = ExtResource("panel")
 
@@ -72,7 +91,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.036, 0.071, 0.078, 1)
+color = Color(0.11, 0.19, 0.24, 1)
 
 [node name="Margins" type="MarginContainer" parent="Interface"]
 unique_name_in_owner = true
@@ -82,174 +101,202 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/margin_left = 64
-theme_override_constants/margin_top = 42
-theme_override_constants/margin_right = 64
-theme_override_constants/margin_bottom = 36
+mouse_filter = 2
+theme_override_constants/margin_left = 76
+theme_override_constants/margin_top = 56
+theme_override_constants/margin_right = 76
+theme_override_constants/margin_bottom = 52
 
-[node name="Layout" type="VBoxContainer" parent="Interface/Margins"]
-theme_override_constants/separation = 18
+[node name="Body" type="BoxContainer" parent="Interface/Margins"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+theme_override_constants/separation = 56
 
-[node name="Title" type="Label" parent="Interface/Margins/Layout"]
+[node name="ControlsIsland" type="PanelContainer" parent="Interface/Margins/Body"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+size_flags_vertical = 3
+size_flags_stretch_ratio = 0.50
+theme_override_styles/panel = SubResource("TransparentIsland")
+
+[node name="ControlsPadding" type="MarginContainer" parent="Interface/Margins/Body/ControlsIsland"]
+unique_name_in_owner = true
+theme_override_constants/margin_left = 30
+theme_override_constants/margin_top = 26
+theme_override_constants/margin_right = 30
+theme_override_constants/margin_bottom = 26
+
+[node name="ControlsLayout" type="VBoxContainer" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding"]
+theme_override_constants/separation = 14
+
+[node name="Title" type="Label" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout"]
 theme_type_variation = &"SeaInkTitle"
 text = "UI_SETTINGS"
 
-[node name="Scroll" type="ScrollContainer" parent="Interface/Margins/Layout"]
+[node name="Tabs" type="HBoxContainer" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout"]
 unique_name_in_owner = true
-size_flags_vertical = 3
-follow_focus = true
-horizontal_scroll_mode = 0
+theme_override_constants/separation = 8
 
-[node name="Body" type="BoxContainer" parent="Interface/Margins/Layout/Scroll"]
-unique_name_in_owner = true
-size_flags_horizontal = 3
-size_flags_vertical = 3
-theme_override_constants/separation = 40
-
-[node name="Options" type="VBoxContainer" parent="Interface/Margins/Layout/Scroll/Body"]
-size_flags_horizontal = 3
-size_flags_stretch_ratio = 0.42
-theme_override_constants/separation = 16
-
-[node name="Tabs" type="HBoxContainer" parent="Interface/Margins/Layout/Scroll/Body/Options"]
-unique_name_in_owner = true
-theme_override_constants/separation = 12
-
-[node name="Display" type="Button" parent="Interface/Margins/Layout/Scroll/Body/Options/Tabs"]
-custom_minimum_size = Vector2(0, 44)
+[node name="Display" type="Button" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Tabs"]
+custom_minimum_size = Vector2(0, 42)
 size_flags_horizontal = 3
 theme_type_variation = &"SeaInkTab"
 toggle_mode = true
 button_group = SubResource("SettingsTabs")
 text = "UI_SETTINGS_TAB_DISPLAY"
 
-[node name="Quality" type="Button" parent="Interface/Margins/Layout/Scroll/Body/Options/Tabs"]
-custom_minimum_size = Vector2(0, 44)
+[node name="Quality" type="Button" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Tabs"]
+custom_minimum_size = Vector2(0, 42)
 size_flags_horizontal = 3
 theme_type_variation = &"SeaInkTab"
 toggle_mode = true
 button_group = SubResource("SettingsTabs")
 text = "UI_SETTINGS_TAB_QUALITY"
 
-[node name="Audio" type="Button" parent="Interface/Margins/Layout/Scroll/Body/Options/Tabs"]
-custom_minimum_size = Vector2(0, 44)
+[node name="Audio" type="Button" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Tabs"]
+custom_minimum_size = Vector2(0, 42)
 size_flags_horizontal = 3
 theme_type_variation = &"SeaInkTab"
 toggle_mode = true
 button_group = SubResource("SettingsTabs")
 text = "UI_SETTINGS_TAB_AUDIO"
 
-[node name="Accessibility" type="Button" parent="Interface/Margins/Layout/Scroll/Body/Options/Tabs"]
-custom_minimum_size = Vector2(0, 44)
+[node name="Accessibility" type="Button" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Tabs"]
+custom_minimum_size = Vector2(0, 42)
 size_flags_horizontal = 3
 theme_type_variation = &"SeaInkTab"
 toggle_mode = true
 button_group = SubResource("SettingsTabs")
 text = "UI_SETTINGS_TAB_ACCESSIBILITY"
 
-[node name="Controls" type="Button" parent="Interface/Margins/Layout/Scroll/Body/Options/Tabs"]
-custom_minimum_size = Vector2(0, 44)
+[node name="Controls" type="Button" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Tabs"]
+custom_minimum_size = Vector2(0, 42)
 size_flags_horizontal = 3
 theme_type_variation = &"SeaInkTab"
 toggle_mode = true
 button_group = SubResource("SettingsTabs")
 text = "操作"
 
-[node name="PageRule" type="HSeparator" parent="Interface/Margins/Layout/Scroll/Body/Options"]
+[node name="PageRule" type="HSeparator" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout"]
 
-[node name="Pages" type="VBoxContainer" parent="Interface/Margins/Layout/Scroll/Body/Options"]
+[node name="Scroll" type="ScrollContainer" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout"]
 unique_name_in_owner = true
+size_flags_vertical = 3
+follow_focus = true
+horizontal_scroll_mode = 0
 
-[node name="DisplayPage" parent="Interface/Margins/Layout/Scroll/Body/Options/Pages" instance=ExtResource("display")]
+[node name="Pages" type="VBoxContainer" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Scroll"]
 unique_name_in_owner = true
-
-[node name="QualityPage" parent="Interface/Margins/Layout/Scroll/Body/Options/Pages" instance=ExtResource("quality")]
-unique_name_in_owner = true
-visible = false
-
-[node name="AudioPage" parent="Interface/Margins/Layout/Scroll/Body/Options/Pages" instance=ExtResource("audio")]
-unique_name_in_owner = true
-visible = false
-
-[node name="AccessibilityPage" parent="Interface/Margins/Layout/Scroll/Body/Options/Pages" instance=ExtResource("accessibility")]
-unique_name_in_owner = true
-visible = false
-
-[node name="ControlsPage" parent="Interface/Margins/Layout/Scroll/Body/Options/Pages" instance=ExtResource("controls")]
-unique_name_in_owner = true
-visible = false
-
-[node name="Preview" type="VBoxContainer" parent="Interface/Margins/Layout/Scroll/Body"]
 size_flags_horizontal = 3
-size_flags_stretch_ratio = 0.58
+
+[node name="DisplayPage" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Scroll/Pages" instance=ExtResource("display")]
+unique_name_in_owner = true
+
+[node name="QualityPage" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Scroll/Pages" instance=ExtResource("quality")]
+unique_name_in_owner = true
+visible = false
+
+[node name="AudioPage" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Scroll/Pages" instance=ExtResource("audio")]
+unique_name_in_owner = true
+visible = false
+
+[node name="AccessibilityPage" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Scroll/Pages" instance=ExtResource("accessibility")]
+unique_name_in_owner = true
+visible = false
+
+[node name="ControlsPage" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Scroll/Pages" instance=ExtResource("controls")]
+unique_name_in_owner = true
+visible = false
+
+[node name="FooterRule" type="HSeparator" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout"]
+
+[node name="Status" type="Label" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout"]
+unique_name_in_owner = true
+visible = false
+autowrap_mode = 2
+
+[node name="ResetControls" type="HBoxContainer" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout"]
+theme_override_constants/separation = 10
+
+[node name="ResetPage" type="Button" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/ResetControls"]
+unique_name_in_owner = true
+theme_type_variation = &"SeaInkTab"
+
+[node name="ResetAll" type="Button" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/ResetControls"]
+unique_name_in_owner = true
+theme_type_variation = &"SeaInkTab"
+
+[node name="Footer" type="HBoxContainer" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout"]
+theme_override_constants/separation = 14
+
+[node name="ShortcutHint" type="Label" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Footer"]
+unique_name_in_owner = true
+theme_type_variation = &"SeaInkTelemetry"
+text = "UI_SETTINGS_SHORTCUT"
+
+[node name="Spacer" type="Control" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Footer"]
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Cancel" type="Button" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(104, 42)
+theme_type_variation = &"SeaInkTab"
+size_flags_horizontal = 8
+text = "UI_CANCEL"
+
+[node name="Done" type="Button" parent="Interface/Margins/Body/ControlsIsland/ControlsPadding/ControlsLayout/Footer"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(104, 42)
+theme_type_variation = &"SeaInkTab"
+text = "UI_SETTINGS_DONE"
+
+[node name="PreviewIsland" type="PanelContainer" parent="Interface/Margins/Body"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+size_flags_vertical = 4
+size_flags_stretch_ratio = 0.50
+mouse_filter = 2
+theme_override_styles/panel = SubResource("TransparentIsland")
+
+[node name="PreviewPadding" type="MarginContainer" parent="Interface/Margins/Body/PreviewIsland"]
+unique_name_in_owner = true
+mouse_filter = 2
+theme_override_constants/margin_left = 28
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 28
+theme_override_constants/margin_bottom = 24
+
+[node name="Preview" type="VBoxContainer" parent="Interface/Margins/Body/PreviewIsland/PreviewPadding"]
 theme_override_constants/separation = 12
 mouse_filter = 2
 
-[node name="Heading" type="Label" parent="Interface/Margins/Layout/Scroll/Body/Preview"]
-custom_minimum_size = Vector2(0, 44)
+[node name="Heading" type="Label" parent="Interface/Margins/Body/PreviewIsland/PreviewPadding/Preview"]
+custom_minimum_size = Vector2(0, 36)
 theme_type_variation = &"SeaInkHeading"
 text = "UI_SETTINGS_PREVIEW"
 vertical_alignment = 1
 
-[node name="Aperture" type="AspectRatioContainer" parent="Interface/Margins/Layout/Scroll/Body/Preview"]
+[node name="PreviewRule" type="HSeparator" parent="Interface/Margins/Body/PreviewIsland/PreviewPadding/Preview"]
+
+[node name="Aperture" type="AspectRatioContainer" parent="Interface/Margins/Body/PreviewIsland/PreviewPadding/Preview"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 260)
 ratio = 1.777778
 alignment_vertical = 0
 mouse_filter = 2
 
-[node name="PreviewImage" type="TextureRect" parent="Interface/Margins/Layout/Scroll/Body/Preview/Aperture"]
+[node name="PreviewImage" type="TextureRect" parent="Interface/Margins/Body/PreviewIsland/PreviewPadding/Preview/Aperture"]
 unique_name_in_owner = true
 expand_mode = 1
 mouse_filter = 2
 
-[node name="PreviewTitle" type="Label" parent="Interface/Margins/Layout/Scroll/Body/Preview"]
+[node name="PreviewTitle" type="Label" parent="Interface/Margins/Body/PreviewIsland/PreviewPadding/Preview"]
 unique_name_in_owner = true
 theme_type_variation = &"SeaInkTelemetry"
 horizontal_alignment = 1
-
-[node name="FooterRule" type="HSeparator" parent="Interface/Margins/Layout"]
-
-[node name="Status" type="Label" parent="Interface/Margins/Layout"]
-unique_name_in_owner = true
-visible = false
-autowrap_mode = 2
-
-[node name="ResetControls" type="HBoxContainer" parent="Interface/Margins/Layout"]
-theme_override_constants/separation = 12
-
-[node name="ResetPage" type="Button" parent="Interface/Margins/Layout/ResetControls"]
-unique_name_in_owner = true
-theme_type_variation = &"SeaInkTab"
-
-[node name="ResetAll" type="Button" parent="Interface/Margins/Layout/ResetControls"]
-unique_name_in_owner = true
-theme_type_variation = &"SeaInkTab"
-
-[node name="Footer" type="HBoxContainer" parent="Interface/Margins/Layout"]
-theme_override_constants/separation = 16
-
-[node name="ShortcutHint" type="Label" parent="Interface/Margins/Layout/Footer"]
-unique_name_in_owner = true
-theme_type_variation = &"SeaInkTelemetry"
-text = "UI_SETTINGS_SHORTCUT"
-
-[node name="Spacer" type="Control" parent="Interface/Margins/Layout/Footer"]
-size_flags_horizontal = 3
-mouse_filter = 2
-
-[node name="Cancel" type="Button" parent="Interface/Margins/Layout/Footer"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(100, 44)
-theme_type_variation = &"SeaInkTab"
-size_flags_horizontal = 8
-text = "UI_CANCEL"
-
-[node name="Done" type="Button" parent="Interface/Margins/Layout/Footer"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(100, 44)
-theme_type_variation = &"SeaInkTab"
-text = "UI_SETTINGS_DONE"
 
 [node name="PreviewViewport" type="SubViewport" parent="."]
 unique_name_in_owner = true

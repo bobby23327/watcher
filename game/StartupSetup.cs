@@ -18,10 +18,13 @@ public partial class StartupSetup : MarginContainer
 
     public string ConfigPath { get; set; } = "user://settings.cfg";
     private bool _showNativeStatus;
+    private InkModalController _ink;
+    private Control _card, _padding;
     private OptionButton _language;
     private CheckButton _captions, _motion;
     private HSlider _textScale;
     private Label _scaleValue, _saveFailure;
+    private Button _continueButton;
     private Theme _theme;
     private int _baseSize, _titleSize;
     private Options _initial;
@@ -30,15 +33,17 @@ public partial class StartupSetup : MarginContainer
 
     public override void _Ready()
     {
-        _theme = GetParent<Control>().Theme;
-        _baseSize = _theme.DefaultFontSize;
-        _titleSize = _theme.GetFontSize(FontSize, TitleType);
+        _card = GetNode<Control>("%Card");
+        _padding = GetNode<Control>("%Padding");
+        ApplyUnifiedTheme();
+
         _language = GetNode<OptionButton>("%Language");
         _language.AddItem(UiText.Label("UI_LANGUAGE_CHINESE"), (int)UiLanguage.Chinese);
         _language.AddItem(UiText.Label("UI_LANGUAGE_ENGLISH"), (int)UiLanguage.English);
         _language.ItemSelected += _ => PreviewSelections();
         _captions = GetNode<CheckButton>("%SoundCaptions");
         _motion = GetNode<CheckButton>("%ReducedMotion");
+        _motion.Toggled += _ => PreviewSelections();
         _textScale = GetNode<HSlider>("%TextScale");
         _textScale.MinValue = DefaultTextScale;
         _textScale.MaxValue = MaxTextScale;
@@ -46,8 +51,25 @@ public partial class StartupSetup : MarginContainer
         _textScale.ValueChanged += PreviewTextScale;
         _scaleValue = GetNode<Label>("%TextScaleValue");
         _saveFailure = GetNode<Label>("%SaveFailure");
-        GetNode<Button>("%Continue").Pressed += Continue;
+        _continueButton = GetNode<Button>("%Continue");
+        InkUiTheme.ApplyButtonPalette(_continueButton, InkThemePreset.Abyssal, primary: true);
+        _continueButton.Pressed += Continue;
         GetNode<Button>("%Skip").Pressed += Skip;
+
+        _ink = GetNode<InkModalController>("%StartupCardInk");
+        _ink.Configure(InkModalConfig.FloatingPanel, _padding, animateContentOffset: false);
+    }
+
+    private void ApplyUnifiedTheme()
+    {
+        var backdrop = GetParent<Control>();
+        _theme = (Theme)InkUiTheme.BaseTheme.Duplicate();
+        _theme.SetTypeVariation(TitleType, "Label");
+        _theme.SetFontSize(FontSize, TitleType, 34);
+        _theme.SetColor("font_color", TitleType, Colors.White);
+        backdrop.Theme = _theme;
+        _baseSize = _theme.DefaultFontSize;
+        _titleSize = _theme.GetFontSize(FontSize, TitleType);
     }
 
     public bool Begin(bool bypass)
@@ -63,6 +85,8 @@ public partial class StartupSetup : MarginContainer
         _textScale.SetValueNoSignal(options.TextScale);
         _selectedTextScale = options.TextScale;
         Show();
+        _ink.SetAppearance(1f, options.ReducedMotion, false);
+        _ink.OpenModal(_card, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
         _language.GrabFocus();
         return true;
     }
@@ -147,19 +171,20 @@ public partial class StartupSetup : MarginContainer
         _scaleValue.Text = UiText.Format("UI_SETTINGS_PERCENT", Mathf.RoundToInt(options.TextScale * 100f));
         _language.AccessibilityName = UiText.Label("UI_SETTINGS_UI_LANGUAGE");
         _textScale.AccessibilityName = UiText.Label("UI_SETTINGS_TEXT_SIZE");
+        _ink?.SetAppearance(1f, options.ReducedMotion, false);
     }
 
     private void Continue()
     {
         var options = CurrentOptions();
-        if (Save(options)) End(options);
+        if (Save(options)) End(options, burst: true);
         else _saveFailure.Show();
     }
 
     private void Skip()
     {
         Save(_initial);
-        End(_initial);
+        End(_initial, burst: false);
     }
 
     private bool Save(Options options)
@@ -184,10 +209,23 @@ public partial class StartupSetup : MarginContainer
         }
     }
 
-    private void End(Options options)
+    private void End(Options options, bool burst)
     {
         ApplyAppearance(options);
         Hide();
+        if (burst && !options.ReducedMotion)
+        {
+            _ink?.TriggerBurst();
+            _ink?.CloseModal(waitForBurstBloom: true);
+        }
+        else if (!options.ReducedMotion)
+        {
+            _ink?.CloseModal();
+        }
+        else
+        {
+            _ink?.ResetImmediate();
+        }
         EmitSignal(SignalName.Completed);
     }
 }

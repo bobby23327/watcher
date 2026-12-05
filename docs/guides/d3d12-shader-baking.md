@@ -2,7 +2,7 @@
 
 Windows Voyage 图形导出用 Shader Baker 将中间着色器写入 PCK。正式运行还可能生成导出时未遇到的材质变体。按受影响的玩家路线查找新写入的 D3D12 ShaderRD 缓存，并把需要的变体补进同一构建。最终图形与计算管线在玩家机器上由驱动创建，首绘耗时单独验收。 [发行开场与计时](performance.md#release-正式开场)
 
-D3D12 开场加载阶段预绘接触高度、外海泡沫输运、带状泡膜、接触膜和海面天空 GGX，各使用一个临时视口并在绘制后释放。根视口在不透明开场遮罩下预绘 `sea_ink` 和 `etched_brass`。调整这些阶段时，复测港湾首次走动与登船，并用原生追踪核对正式视口是否绑定预绘创建的管线。 [港湾 Canvas 验收](../tasks/opening-canvas-warmup-2026-12-02.md)
+D3D12 开场加载阶段预绘接触高度、外海泡沫输运、带状泡膜、接触膜和海面天空 GGX，各使用一个临时视口并在绘制后释放。根视口在不透明开场遮罩下预绘 `frost_ink_modal`、`frost_ink_aperture`、`pause_scene` 及正式液态墨弹窗。调整这些阶段时，复测港湾首次走动与登船，并用原生追踪核对正式视口是否绑定预绘创建的管线。 [港湾 Canvas 验收](../tasks/opening-canvas-warmup-2026-12-02.md)
 
 自然礁石、岛岸和巨构中的刚性表面使用 ModelPaint 在运行时组合的代码。`voyage_shader_programs.scn` 保存这些组合及巨构倒影、飞沫的材质供导出器编译。改动列出的着色器、包含文件或组合器后，编译 Debug，再运行 `& .\tools\godot.ps1 --headless --script res://world/voyage/pipeline_preparation/authoring/BakeVoyageShaderPrograms.cs` 重建该资源。按实际模型接近路线核对发布包的缓存哈希。 [导出样本生成器](../../world/voyage/pipeline_preparation/authoring/BakeVoyageShaderPrograms.cs)
 

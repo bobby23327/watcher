@@ -77,16 +77,16 @@ public partial class PatrolStorm : Node
         player.Hands.BindAudio(station.Audio);
     }
 
-    internal void SetControlled(bool active)
+    internal void SetControlled(bool active, bool resetOptics = true)
     {
         _controlled = active;
-        Reset();
+        Reset(resetOptics);
     }
 
-    internal void Reset()
+    internal void Reset(bool resetOptics = true)
     {
         _head.Reset();
-        _optics.Reset();
+        if (resetOptics) _optics.Reset();
         _wetLens.SetDrivingRain(0);
         _breath.Reset();
         _pad.Stop();
