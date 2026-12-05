@@ -133,28 +133,34 @@ internal partial class UiPresentationHub : CanvasLayer
 
     private string HintFor(PatrolFocus focus)
     {
-        string action = UiText.Label(focus.Kind switch
+        string action = focus.Kind switch
         {
-            PatrolInteractionKind.TakeHelm => "UI_HELM",
-            PatrolInteractionKind.LowerAnchor => "UI_WINDLASS_LOWER",
-            PatrolInteractionKind.RaiseAnchor => "UI_WINDLASS_RAISE",
-            PatrolInteractionKind.PushDoor => "UI_PUSH_DOOR",
-            PatrolInteractionKind.OperateBench => "UI_OPERATE_BENCH",
-            PatrolInteractionKind.TakeBoatHook => "UI_TAKE_BOAT_HOOK",
-            PatrolInteractionKind.ReturnBoatHook => "UI_RETURN_BOAT_HOOK",
-            PatrolInteractionKind.OpenOffshoreCanister => "UI_OPEN_OFFSHORE_CANISTER",
-            PatrolInteractionKind.RepairOffshoreHull => "UI_REPAIR_OFFSHORE_HULL",
-            PatrolInteractionKind.ListenRadio => "UI_LISTEN_RADIO",
-            PatrolInteractionKind.RecordRadio => "UI_RECORD_RADIO",
-            PatrolInteractionKind.PryRustedBox => "UI_PRY_RUSTED_BOX",
-            PatrolInteractionKind.TakeBoxItem => "UI_TAKE_BOX_ITEM",
-            PatrolInteractionKind.TakeLooseItem => "UI_TAKE_SALVAGE",
-            PatrolInteractionKind.PunchSaveClock => "UI_PUNCH_SAVE_CLOCK",
-            PatrolInteractionKind.RestAtCot => "UI_KEEPER_REST_AT_COT",
-            PatrolInteractionKind.TakeSupplyDrop => "UI_TAKE_SUPPLY_DROP",
-            PatrolInteractionKind.TakeStrandedFlotsam => "UI_TAKE_SALVAGE",
-            _ => throw new System.InvalidOperationException($"Unhandled UI focus kind {focus.Kind}."),
-        });
+            PatrolInteractionKind.PullLanternLever or PatrolInteractionKind.CollectRelayCore or
+                PatrolInteractionKind.ToggleEmergencyBreaker or PatrolInteractionKind.HoldEvacTelegraph =>
+                PatrolInteractionLabel.For(focus.Kind, null),
+            _ => UiText.Label(focus.Kind switch
+            {
+                PatrolInteractionKind.TakeHelm => "UI_HELM",
+                PatrolInteractionKind.LowerAnchor => "UI_WINDLASS_LOWER",
+                PatrolInteractionKind.RaiseAnchor => "UI_WINDLASS_RAISE",
+                PatrolInteractionKind.PushDoor => "UI_PUSH_DOOR",
+                PatrolInteractionKind.OperateBench => "UI_OPERATE_BENCH",
+                PatrolInteractionKind.TakeBoatHook => "UI_TAKE_BOAT_HOOK",
+                PatrolInteractionKind.ReturnBoatHook => "UI_RETURN_BOAT_HOOK",
+                PatrolInteractionKind.OpenOffshoreCanister => "UI_OPEN_OFFSHORE_CANISTER",
+                PatrolInteractionKind.RepairOffshoreHull => "UI_REPAIR_OFFSHORE_HULL",
+                PatrolInteractionKind.ListenRadio => "UI_LISTEN_RADIO",
+                PatrolInteractionKind.RecordRadio => "UI_RECORD_RADIO",
+                PatrolInteractionKind.PryRustedBox => "UI_PRY_RUSTED_BOX",
+                PatrolInteractionKind.TakeBoxItem => "UI_TAKE_BOX_ITEM",
+                PatrolInteractionKind.TakeLooseItem => "UI_TAKE_SALVAGE",
+                PatrolInteractionKind.PunchSaveClock => "UI_PUNCH_SAVE_CLOCK",
+                PatrolInteractionKind.RestAtCot => "UI_KEEPER_REST_AT_COT",
+                PatrolInteractionKind.TakeSupplyDrop => "UI_TAKE_SUPPLY_DROP",
+                PatrolInteractionKind.TakeStrandedFlotsam => "UI_TAKE_SALVAGE",
+                _ => throw new System.InvalidOperationException($"Unhandled UI focus kind {focus.Kind}."),
+            }),
+        };
         string binding = ControlPrompt.For(focus.Action, _hintDevice);
         return binding == null ? action : $"{binding}  {action}";
     }

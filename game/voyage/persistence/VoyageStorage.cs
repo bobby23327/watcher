@@ -117,6 +117,18 @@ public sealed partial class VoyageStorage
 
     public void Save(VoyageSnapshot snapshot) => Save(snapshot, checkpoint: null, punch: false);
 
+    internal void DeleteFiles()
+    {
+        using var gate = new Mutex(false, _fileGateName);
+        EnterFileGate(gate);
+        try
+        {
+            if (File.Exists(_primaryPath)) File.Delete(_primaryPath);
+            if (File.Exists(BackupPath)) File.Delete(BackupPath);
+        }
+        finally { gate.ReleaseMutex(); }
+    }
+
     private VoyageKeeperCheckpoint? Save(VoyageSnapshot snapshot, VoyageKeeperCheckpoint? checkpoint, bool punch)
     {
         VoyageSnapshotValidation.ValidateStructure(snapshot);

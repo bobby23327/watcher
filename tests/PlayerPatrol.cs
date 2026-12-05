@@ -136,6 +136,7 @@ public partial class PlayerPatrol : AsyncSceneTest
     {
         if (node is StartupSetup setup) setup.GetParent().SetMeta(StartupSetup.BypassMetadata, true);
         if (node is not Main patrol) return;
+        patrol.EnableEvacuationCampaign = false;
         patrol.VoyageSavePath = _savePath;
         patrol.SuspendOnFocusLoss = false;
     }

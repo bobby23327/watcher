@@ -187,6 +187,12 @@ public partial class PatrolPlayer : SurveyWalker
         (_interaction ?? throw new InvalidOperationException("The patrol interaction must be bound before attaching a radio."))
             .AttachRadio(choose, execute);
 
+    internal void AttachEvacuation(EvacuationDirector evacuation) =>
+        (_interaction ?? throw new InvalidOperationException("The patrol interaction must be bound before attaching evacuation."))
+            .AttachEvacuation(evacuation);
+
+    internal void DetachEvacuation(EvacuationDirector evacuation) => _interaction?.DetachEvacuation(evacuation);
+
     internal void PresentInteractionFocus(PatrolInteractionChoice choice, StringName action = null, bool engaged = false)
     {
         PatrolFocus focus = choice.Offered ? new(choice.Kind, choice.Target.GetInstanceId(), action, engaged) : default;

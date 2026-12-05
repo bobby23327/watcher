@@ -259,6 +259,7 @@ func open_patrol(scene: PackedScene) -> Error:
 	patrol.add_child(voyage_plan)
 	voyage_plan = null
 	patrol.set("StreamStationRegions", true)
+	patrol.set("EnableEvacuationCampaign", true)
 	if opening_audit:
 		patrol.set("SuspendOnFocusLoss", false)
 	status_label.text = "UI_STARTUP_DRAWING"

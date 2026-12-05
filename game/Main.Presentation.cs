@@ -41,7 +41,10 @@ public partial class Main
     private readonly Viewport3DSuspension _pauseDraw = new();
     private PatrolStorm _stormPresentation;
     private StationReceiverInteraction _receiver;
+    private EvacuationDirector _evacuation;
+    private ShiftEpilogueOverlay _epilogue;
     private WatchLogbook _logbook;
+    private bool _logbookReturnsToEpilogue;
     private readonly InvestigationJournal _investigation = new();
 
     private void BindPresentation()
@@ -95,7 +98,7 @@ public partial class Main
         var observation = GetNode<ObservationPoint>("SettingsView");
         observation.Title = UiText.Label("UI_SETTINGS_PREVIEW_SITE");
         _settings.GetNode<Label>("%PreviewTitle").Text = observation.Title;
-        if (_receiver != null) OnRadioCaption(_receiver.Caption);
+        if (_receiver != null || _evacuation != null) RefreshActiveRadioCaption();
     }
 
     private void ApplyInterfacePreferences(UiPreferences preferences)
@@ -116,6 +119,7 @@ public partial class Main
     {
         _presentation.SetVoltageSag(sag);
         _receiver?.SetPowerSag(sag);
+        _evacuation?.SetPowerSag(sag);
     }
 
     private void BeginPauseCapture()
@@ -235,8 +239,9 @@ public partial class Main
         _presentation.SetPresenting(patrol);
         _keeperHealthOverlay?.SetPresenting(patrol || _session == Session.KeeperDefeat);
         _presentation.SetReading(_session == Session.Logbook);
-        _environmentCaptions.SetPresenting(patrol && !(_receiver?.IsListening ?? false));
+        _environmentCaptions.SetPresenting(patrol && !IsAnyRadioActive());
         _receiver?.SetPaused(!patrol && _session != Session.ReturningToBerth);
+        _evacuation?.SetPaused(!patrol && _session != Session.ReturningToBerth && _session != Session.Epilogue);
         if (_session == Session.ReturningToBerth) _receiver?.CancelListening();
     }
 
@@ -251,6 +256,7 @@ public partial class Main
         _stormPresentation.InterfaceWindSampled -= _presentation.SetWind;
         Station.FixtureVoltageSagChanged -= OnInterfaceVoltageSag;
         ReleaseStationReceiver();
+        ReleaseEvacuation();
         EndPauseCapture();
         _pauseCapture?.Dispose();
         _pauseCapture = null;

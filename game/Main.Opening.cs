@@ -31,8 +31,8 @@ public partial class Main
     {
         if (!EnableVoyage) return null;
         var plan = GetNodeOrNull<VoyageOpeningPlan>("OpeningVoyage");
-        var departure = plan != null ? plan.Resolve(VoyageSavePath) :
-            VoyageOpeningPlan.Read(VoyageSavePath, VoyageChart.Load(), StreamStationRegions);
+        var departure = plan != null ? plan.Resolve(VoyageSavePath, EnableEvacuationCampaign) :
+            VoyageOpeningPlan.Read(VoyageSavePath, VoyageChart.Load(), StreamStationRegions, EnableEvacuationCampaign);
         plan?.QueueFree();
         OpeningLanding = departure.Route;
         if (!OpeningComplete)
@@ -201,6 +201,7 @@ public partial class Main
         _openingCover = null;
         Station.FinishOpening();
         SetSession(_mouseCaptureSuspended ? Session.WindowUnfocused : Session.Patrol);
+        _evacuation?.OnGameplayStarted();
         StartupNativeStatus.Finish();
         if (placed && Player.HasControlInput) MarkOpeningPhase("control_released");
     }

@@ -13,9 +13,11 @@ public partial class Main : IslandVisit
         ReturningToBerth,
         Opening,
         KeeperDefeat,
+        Epilogue,
     }
 
     [Export] public bool EnableVoyage { get; set; }
+    [Export] public bool EnableEvacuationCampaign { get; set; }
     [Export] public bool StreamStationRegions { get; set; }
     [Export] public string VoyageSavePath { get; set; } = VoyageStorage.DefaultPath;
     internal bool SuspendOnFocusLoss { get; set; } = true;
@@ -30,6 +32,8 @@ public partial class Main : IslandVisit
     private CoastalSubmersion _submersion;
     private VoyageRuntime _voyage;
     internal VoyageRuntime Voyage => _voyage;
+    internal EvacuationDirector Evacuation => _evacuation;
+    internal ShiftEpilogueOverlay EpilogueOverlay => _epilogue;
     private Session _session = Session.Patrol;
 
     public override void _EnterTree()
@@ -58,8 +62,13 @@ public partial class Main : IslandVisit
         SpawnPlayer();
         if (!OpeningComplete) SetSession(Session.Opening);
         if (EnableVoyage) PrepareVoyage(departure, assets);
+        if (EnableVoyage && EnableEvacuationCampaign) PrepareEvacuation(departure);
         assets?.QueueFree();
-        if (OpeningComplete) SetSession(Session.Patrol);
+        if (OpeningComplete)
+        {
+            SetSession(Session.Patrol);
+            _evacuation?.OnGameplayStarted();
+        }
         else BeginOpening();
     }
 
@@ -331,7 +340,7 @@ public partial class Main : IslandVisit
 
     private bool HandleSessionKey(Key key, InputEventKey keyboard = null)
     {
-        if (_session == Session.KeeperDefeat) return true;
+        if (_session == Session.KeeperDefeat || _session == Session.Epilogue) return true;
         if (_session == Session.CapturingPause)
         {
             if (key != Key.Escape) return false;
