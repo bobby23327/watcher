@@ -24,7 +24,7 @@ Godot 和 Windows 导出包直接启动。不同 worktree 的功能验证可以�
 
 ### 多 worktree 复用引擎
 
-在主 worktree 通过 [build_status_template.ps1](../tools/native_startup/build_status_template.ps1) 登记自定义 MSVC 编辑器和发行模板后，[tools/godot.ps1](../tools/godot.ps1) 会在所有 linked worktree 自动继承该编辑器、按需硬链接/复制 `watcher-windows-release.exe` 模板，并设置按编辑器摘要隔离的 `WATCHER_SHADER_BAKER_CACHE`。使用自定义 MSVC 模板的预设默认禁止回退到官方 MinGW 编辑器（如需显式放行，可设置 `WATCHER_ALLOW_OFFICIAL_EDITOR_EXPORT=1`）。
+在主 worktree 通过 [build_status_template.ps1](../tools/native_startup/build_status_template.ps1) 登记补丁版自定义 MSVC 编辑器和发行模板后，[tools/godot.ps1](../tools/godot.ps1) 会在所有 linked worktree 自动继承该编辑器、按需硬链接/复制 `watcher-windows-release.exe` 模板，并自动将 `WATCHER_SHADER_BAKER_CACHE` 指向按编辑器摘要隔离的主仓共享缓存（`.godot/shared-shader-baker-cache/<sha16>/`）。使用自定义 MSVC 模板的预设默认禁止回退到官方 MinGW 编辑器（如需显式放行，可设置 `WATCHER_ALLOW_OFFICIAL_EDITOR_EXPORT=1`）。切勿手工删除 `.godot/shared-shader-baker-cache` 或 `.godot/exported`，需要洁净导出时使用 `export_voyage_release.ps1 -Mode Clean`。
 
 在本轮 PowerShell 会话中，将 `WATCHER_GODOT_ENGINE_CACHE` 指向所有任务可访问且可写的缓存根目录。可以直接用主 worktree 下已有的 `.godot/windows-godot/`，同一 Godot SDK 版本的多个 worktree 共用一份引擎文件。首次安装按版本加锁，工作区导入结果、编译产物、编辑器配置、`user://` 和 NuGet 包缓存仍各自在本 worktree 下。用完可用 `Remove-Item Env:WATCHER_GODOT_ENGINE_CACHE` 恢复默认模式。
 
@@ -72,6 +72,14 @@ $env:WATCHER_GODOT_ENGINE_CACHE = Join-Path (Get-Location).Path '.godot/windows-
 
 # 纯 .NET 领域规则测试
 dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
+
+# Windows Voyage 增量导出（自动复用多线程共享缓存；零着色器改动传入 -BaselineReleaseDirectory 与 -BaseRef 自动走无头 PCK 迁移）
+& .\tools\export_voyage_release.ps1 -OutputDirectory .godot/voyage-export
+
+# 导出缓存、增量分流与排除闭包工具自检
+& .\tests\tools_export_cache_test.ps1
+& .\tests\tools_incremental_export_test.ps1
+& .\tests\verify_export_excludes.ps1
 
 # 文档链接、锚点与索引完整性校验
 & .\tools\check_docs.ps1

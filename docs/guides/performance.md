@@ -91,13 +91,13 @@ Forward+ 用隔离视口预绘普通巡视区块、站点细节和航行近景�
 
 比较 Windows D3D12 热启动时，分别记录应用 ShaderRD 缓存、进程权限和驱动缓存。启动器可隔离游戏配置目录。要确定驱动缓存的实际位置，在同一个可执行文件上采集 ETW 文件 I/O 与 CPU 栈，核对普通进程与沙箱进程访问的系统缓存。对照 Vulkan 时另记其应用 PSO 缓存以及 D3D12 专属预绘阶段。
 
-Windows Voyage 的正式发布包用 D3D12 图形导出。Shader Baker 把着色器编译到 DXIL 并写入 PCK。`--headless` 导出可用于打包检查，只有图形导出会执行 Shader Baker。驱动仍在玩家机器上创建实际绘制管线。[Godot Shader Baker](https://docs.godotengine.org/en/4.7/tutorials/performance/pipeline_compilations.html#shader-baker)
+Windows Voyage 的正式发布包优先通过 [export_voyage_release.ps1](../../tools/export_voyage_release.ps1) 生成：涉及着色器/材质/场景改动时自动执行 D3D12 图形增量烘焙（复用补丁版 MSVC 编辑器的多线程 `ShaderBaker` 与主仓共享缓存）；零着色器/场景/材质改动且提供 `-BaselineReleaseDirectory` 与 `-BaseRef` 时自动走 `--headless` 导出 + PCK v4 `ShaderRD` 迁移以大幅缩短出包时间。驱动仍在玩家机器上创建实际绘制管线。[增量导出与缓存复用](d3d12-shader-baking.md#增量导出与缓存复用) · [Godot Shader Baker](https://docs.godotengine.org/en/4.7/tutorials/performance/pipeline_compilations.html#shader-baker)
 
 正式 Windows Release 使用带原生开局状态栏的 Godot .NET 模板。状态栏每 100 ms 检查实际编译和管线创建调用，单独显示这两种活动，空闲时显示当前无编译。它使用独立的 Win32 消息循环，前台游戏首绘阻塞时仍可更新。创建管线期间，驱动可能直接命中缓存。构建一次模板后再图形导出。[模板构建](../../tools/native_startup/README.md#正式发行模板)
 
 ```powershell
-New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
-& .\tools\godot.ps1 --rendering-driver d3d12 --export-release 'Windows Voyage' .godot/voyage-export/watcher.exe
+# 增量图形导出（新目录；若零着色器改动可追加 -BaselineReleaseDirectory <基线目录> -BaseRef HEAD 走无头 PCK 迁移）
+& .\tools\export_voyage_release.ps1 -OutputDirectory .godot/voyage-export
 ```
 
 从发行包目录运行以下命令。每个版本第一次使用独立的 `APPDATA` 和 `LOCALAPPDATA`，重启时复用同一目录。保留系统驱动缓存并记录显卡、驱动版本及同时运行的图形工作负载。`player_draw_ms` 记录首张玩家画面的绘制耗时，`playable_ms` 记录输入实际使角色在地面移动的时刻。`playable_longest_draw_gap_ms` 覆盖输入响应及随后的灯塔和门廊地面机位。门廊机位在实体灯塔流送后采集原水洼所在的地面，并检查塔区无水洼节点。[Release 计时探针](../../tests/StartupTimingProbe.gd)

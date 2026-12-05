@@ -24,7 +24,7 @@ D3D12 开场加载阶段预绘接触高度、外海泡沫输运、带状泡膜�
 
 ## 图形导出和捕获
 
-以下以 1080p 港湾为例，从要验证的 worktree 根目录执行。每个构建选用新的输出目录，按正式预设生成发行包。首次使用自定义模板时，先按发行模板流程准备。Shader Baker 需要图形导出。 [模板构建](../../tools/native_startup/README.md#正式发行模板) · [导出预设](../../export_presets.cfg)
+以下以 1080p 港湾为例，从要验证的 worktree 根目录执行。每个构建选用新的输出目录，优先通过统一导出入口 [export_voyage_release.ps1](../../tools/export_voyage_release.ps1) 生成 `Windows Voyage` 发行包：它会自动调用已登记的补丁版 MSVC 编辑器，启用多线程 `ShaderBaker`、项目盘共享缓存与 `.gdshader` / `.gdshaderinc` 传递依赖失效，并在零着色器改动时支持无头导出 + PCK 迁移。首次使用自定义模板时，先按发行模板流程准备；请勿手工清空 `.godot/exported` 或 `.godot/shared-shader-baker-cache`。 [模板构建](../../tools/native_startup/README.md#正式发行模板) · [导出预设](../../export_presets.cfg)
 
 ```powershell
 $review = '.godot/shader-bake-review'
@@ -33,10 +33,11 @@ $capture = Join-Path $review 'harbour-capture'
 $bundled = Join-Path $review 'bundled-release'
 $case = 'release-boot-harbour-1080p'
 
-New-Item -ItemType Directory -Path $release -ErrorAction Stop | Out-Null
-& .\tools\godot.ps1 --rendering-driver d3d12 --export-release 'Windows Voyage' "$release/watcher.exe"
+# 改动着色器/材质/场景时走增量图形烘焙（自动预填、传递失效并复用共享缓存）
+& .\tools\export_voyage_release.ps1 -OutputDirectory $release
 if ($LASTEXITCODE -ne 0) { throw 'Windows Voyage export failed.' }
 
+# 捕获脚本要求 PowerShell 7.2+（pwsh）
 $captureOptions = @{ ReleaseDirectory = $release; Id = $case; OutputDirectory = $capture; ObserveHost = $true }
 & .\tools\capture_opening_shader_cache.ps1 @captureOptions
 $record = Get-Content -Encoding UTF8 -Raw "$capture/shader-cache-capture.json" | ConvertFrom-Json
@@ -61,11 +62,28 @@ if ($record.containers.Count -gt 0) {
 
 ## 增量导出与缓存复用
 
-- **统一导出入口**：优先用 [export_voyage_release.ps1](../../tools/export_voyage_release.ps1) 执行 `Windows Voyage` 导出。`Auto` 模式在提供 `-BaselineReleaseDirectory` 与 `-BaseRef` 且着色器/场景/材质面零改动时自动走 `--headless` 导出 + PCK v4 `ShaderRD` 迁移；涉及着色器或渲染改动时走图形导出、自动按需预填缓存并做传递失效；支持 `-DryRun`、`-Mode HeadlessTransfer`、`-Mode Clean`、`-ShaderBakerThreads` 与 `-VerifyBaked`。
+按改动类型选择对应命令（均从待验证 worktree 根目录运行；`-DryRun` 可先预检路由与受影响文件，不执行实际导出）：
+
+```powershell
+# 1. 仅改 C#/GDScript/文案/数据（零着色器、场景、材质改动）：自动无头导出 + 流式迁入基线 PCK 的 D3D12 ShaderRD 缓存
+& .\tools\export_voyage_release.ps1 -OutputDirectory .godot/fast-release -BaselineReleaseDirectory <已有基线发行目录> -BaseRef HEAD
+
+# 2. 改 .gdshader/.gdshaderinc/.glsl、材质或场景：增量图形导出（自动预填、按传递依赖重建受影响清单、多线程共享缓存复用）
+& .\tools\export_voyage_release.ps1 -OutputDirectory .godot/shader-release
+
+# 3. 导出并直接执行 -RuntimeCatalog -RequireBaked 零缺项验包（需 pwsh 7.2+ 在 PATH 中）
+& .\tools\export_voyage_release.ps1 -OutputDirectory .godot/verified-release -VerifyBaked
+
+# 4. 最终发版需剔除历史残留着色器组：清理本地 file_cache 但仍复用共享缓存加速（仅在需要彻底冷烘时再加 -NoSharedCache）
+& .\tools\export_voyage_release.ps1 -OutputDirectory .godot/clean-release -Mode Clean
+```
+
+- **统一导出入口**：优先用 [export_voyage_release.ps1](../../tools/export_voyage_release.ps1) 执行 `Windows Voyage` 导出。`Auto` 模式在提供 `-BaselineReleaseDirectory` 与 `-BaseRef` 且着色器/场景/材质面零改动时自动走 `--headless` 导出 + PCK v4 `ShaderRD` 迁移；涉及着色器或渲染改动时走图形导出、自动按需预填缓存并做传递失效；支持 `-DryRun`、`-Mode HeadlessTransfer`、`-Mode Clean`、`-ShaderBakerThreads` 与 `-VerifyBaked`。图形导出结束时会打印 `ShaderBaker: groups=... cache_hits=... compiled=... variants=... threads=... elapsed_ms=...` 供确认命中率与线程数。
 - **跨 worktree 缓存预填**：新建 worktree 首次图形导出前，可用 [seed_export_cache.ps1](../../tools/seed_export_cache.ps1) 从主 worktree 或共享目录复用已校验的 `.d3d12.cache`（同卷硬链接）、`shader_baker/.../file_cache` 与未改动资源导出缓存，并通过 `.watcher-editor-sha256` 阻止跨编译器/跨编辑器污染。
-- **传递精准失效**：修改 `.gdshader` / `.gdshaderinc` / `.glsl` 后，用 [invalidate_export_shader_cache.ps1](../../tools/invalidate_export_shader_cache.ps1) 仅从 `.godot/exported/<hash>/file_cache` 剔除受影响资源并保留未受影响资源的已烘焙缓存；加 `-RebuildCatalogs` 可一并重建受影响的清单场景。
+- **传递精准失效**：修改 `.gdshader` / `.gdshaderinc` / `.glsl` 后，用 [invalidate_export_shader_cache.ps1](../../tools/invalidate_export_shader_cache.ps1) 仅从 `.godot/exported/<hash>/file_cache` 剔除受影响资源并保留未受影响资源的已烘焙缓存；加 `-RebuildCatalogs` 可一并重建受影响的清单场景。使用已安装补丁版 MSVC 编辑器时，导出器自身也会自动把 `.gdshader` / `.gdshaderinc` 传递摘要纳入 `file_cache` 校验。
 - **零着色器改动快速打包**：[transfer_pck_shader_cache.ps1](../../tools/transfer_pck_shader_cache.ps1) 在校验同源 `watcher.exe` SHA-256 后，直接将基线 `watcher.pck` 中校验通过的 D3D12 ShaderRD 容器流式迁入无头导出的新 `watcher.pck`。
-- **共享缓存与线程控制**：[godot.ps1](../../tools/godot.ps1) 会自动继承主 worktree 登记的 Watcher MSVC 编辑器与模板，禁止自定义模板预设静默回退到官方 MinGW 编辑器，并默认把 `WATCHER_SHADER_BAKER_CACHE` 指向按编辑器摘要隔离的主仓共享目录；可通过 `WATCHER_SHADER_BAKER_THREADS` 覆盖补丁编辑器的 `ShaderBaker` 线程数（默认 `clamp(CPU*3/4, 4, 12)`）。长时间卡死的自动化 Godot 进程可用 [cleanup_stale_godot.ps1](../../tools/cleanup_stale_godot.ps1) 检查（默认仅预览，加 `-Kill` 才终止）。
+- **共享缓存与线程控制**：[godot.ps1](../../tools/godot.ps1) 会自动继承主 worktree 登记的补丁版 Watcher MSVC 编辑器与模板，禁止自定义模板预设静默回退到官方 MinGW 编辑器，并默认把 `WATCHER_SHADER_BAKER_CACHE` 指向按编辑器摘要隔离的主仓共享目录（`.godot/shared-shader-baker-cache/<sha16>/`）；可通过 `WATCHER_SHADER_BAKER_THREADS` 覆盖补丁编辑器的 `ShaderBaker` 线程数（默认 `clamp(CPU*3/4, 4, 12)`）。不要手动删除 `.godot/exported` 或 `.godot/shared-shader-baker-cache`。长时间卡死的自动化 Godot 进程可用 [cleanup_stale_godot.ps1](../../tools/cleanup_stale_godot.ps1) 检查（默认仅预览，加 `-Kill` 才终止）。
+- **PowerShell 7 要求**：`export_voyage_release.ps1`、`seed_export_cache.ps1`、`invalidate_export_shader_cache.ps1`、`transfer_pck_shader_cache.ps1` 支持 Windows PowerShell 5.1 与 PowerShell 7.2+；`-VerifyBaked`、`capture_opening_shader_cache.ps1`、`bundle_opening_shader_cache.ps1` 与 `build_status_template.ps1` 需要 PowerShell 7.2+（`pwsh`）。
 
 ## 回归
 

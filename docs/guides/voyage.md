@@ -244,8 +244,8 @@ Release 隐藏 Godot 启动画面，使用 `project.godot` 中的版本号和游
 
 ```powershell
 node world/voyage/authoring/bake_kittiwake.mjs
-New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null
-& .\tools\godot.ps1 --rendering-driver d3d12 --export-release 'Windows Voyage' .godot/voyage-export/watcher.exe
+# 优先用统一增量导出入口（零着色器改动可追加 -BaselineReleaseDirectory <基线目录> -BaseRef HEAD 走无头 PCK 迁移）
+& .\tools\export_voyage_release.ps1 -OutputDirectory .godot/voyage-export
 ```
 
 发放 Windows 包时，用同一构建采集旧岛接近航段并补齐 D3D12 着色器。图形导出、缓存补齐、空用户目录复查的命令见[发布版性能复测](performance.md#旧岛接近的发行缓存)。
