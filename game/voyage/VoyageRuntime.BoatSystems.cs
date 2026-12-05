@@ -149,6 +149,7 @@ internal sealed partial class VoyageRuntime
         _lastVoltage = voltage;
         _instrumentLight.LightEnergy = _instrumentEnergy * voltage;
         _cabinLight.LightEnergy = _cabinEnergy * voltage;
+        _boat.Panel.SetBacklight(voltage);
     }
 
     private void OnWiperReversed() => _electrical.Trigger(BoatElectricalLoad.Wiper);

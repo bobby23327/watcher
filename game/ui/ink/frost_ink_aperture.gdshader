@@ -5,8 +5,8 @@ global uniform float u_ui_paper_white;
 
 uniform float u_progress : hint_range(0.0, 1.0) = 1.0;
 uniform float u_time = 0.0;
-uniform float u_turbulence = 1.65;
-uniform float u_flow_speed = 1.15;
+uniform float u_turbulence = 1.25;
+uniform float u_flow_speed = 0.575;
 uniform float u_reduce_motion : hint_range(0.0, 1.0) = 0.0;
 uniform vec2 u_wind_offset = vec2(0.0);
 uniform vec4 u_rim_color : source_color = vec4(0.135, 0.295, 0.395, 1.0);
@@ -73,7 +73,7 @@ void fragment() {
 		vec2 np = p * 2.4 + vec2(t * 0.22, -t * 0.16) + u_wind_offset * 0.6;
 		vec2 q = vec2(fbm3(np), fbm3(np + vec2(4.1, 2.7)));
 		float f = fbm3(np * 1.4 + q * (0.45 + 0.18 * u_turbulence));
-		float offset = (f - 0.48) * 0.105 * u_turbulence;
+		float offset = (f - 0.48) * 0.085 * u_turbulence;
 		float edge = dist - offset;
 		float alpha = (1.0 - smoothstep(-0.025, 0.045, edge)) * smoothstep(0.0, 0.18, u_progress);
 		vec2 guard = min(UV, 1.0 - UV);

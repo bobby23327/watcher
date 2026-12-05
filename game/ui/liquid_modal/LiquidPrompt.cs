@@ -17,8 +17,8 @@ internal readonly record struct LiquidPromptContent(string Title, string Message
 
 /// <summary>
 /// Production modal dialog presenter backed by the Frostpunk procedural ink engine.
-/// Uses full locked modal parameters (1.35s easeOutQuart open, 0.65s easeInQuart close,
-/// turbulence=2.20, flowSpeed=1.20, bleedRadius=120, splatter=1.50), staggered content reveal
+/// Uses locked modal parameters (1.35s easeOutQuart open, 0.65s easeInQuart close,
+/// turbulence=1.70, flowSpeed=0.60, bleedRadius=76, splatter=0.85), staggered content reveal
 /// at progress >= 0.45 / t >= 0.14, 0.55s radial TriggerBurst on confirmation, and semantic themes.
 /// </summary>
 internal sealed partial class LiquidPrompt : CanvasLayer

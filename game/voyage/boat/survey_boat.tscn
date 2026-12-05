@@ -10,6 +10,10 @@
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/island_bearing_receiver.tscn" id="receiver"]
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/helm_push_button.tscn" id="helm_key"]
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/helm_aux_button.tscn" id="aux_key"]
+[ext_resource type="PackedScene" path="res://game/voyage/instruments/helm_exit_button.tscn" id="exit_key"]
+[ext_resource type="ArrayMesh" path="res://game/voyage/instruments/helm_panel_housing.res" id="panel_housing"]
+[ext_resource type="ArrayMesh" path="res://game/voyage/instruments/helm_panel_extension.res" id="panel_extension"]
+[ext_resource type="ArrayMesh" path="res://game/voyage/instruments/helm_panel_mount.res" id="panel_mount"]
 [ext_resource type="PackedScene" path="res://game/voyage/boat/windscreen/boat_windscreen.tscn" id="windscreen"]
 [ext_resource type="PackedScene" path="res://game/voyage/boat/equipment/boat_bilge_view.tscn" id="bilge"]
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/cabin/boat_cabin_readouts.tscn" id="gauges"]
@@ -170,23 +174,6 @@ fill_to = Vector2(1, 0.5)
 
 [sub_resource type="PhysicsMaterial" id="HullContact"]
 friction = 0.23
-
-[sub_resource type="StandardMaterial3D" id="PanelFinish"]
-albedo_color = Color(0.12, 0.16, 0.15, 1)
-metallic = 0.30
-roughness = 0.62
-
-[sub_resource type="BoxMesh" id="PanelHousing"]
-material = SubResource("PanelFinish")
-size = Vector3(0.169, 0.258, 0.108)
-
-[sub_resource type="BoxMesh" id="PanelHousingExtension"]
-material = SubResource("PanelFinish")
-size = Vector3(0.093, 0.065, 0.108)
-
-[sub_resource type="BoxMesh" id="PanelFoot"]
-material = SubResource("PanelFinish")
-size = Vector3(0.11, 0.159, 0.075)
 
 [sub_resource type="BoxMesh" id="CanisterTray"]
 material = ExtResource("hook_rack_metal")
@@ -463,16 +450,13 @@ RecoveredNavigation = NodePath("../RecoveredNavigation")
 ChartLight = NodePath("../NightLights/ChartLight")
 
 [node name="Housing" type="MeshInstance3D" parent="Deck/HelmPanel"]
-position = Vector3(0.038, 0, -0.060)
-mesh = SubResource("PanelHousing")
+mesh = ExtResource("panel_housing")
 
 [node name="HousingExtension" type="MeshInstance3D" parent="Deck/HelmPanel"]
-position = Vector3(0, -0.1295, -0.060)
-mesh = SubResource("PanelHousingExtension")
+mesh = ExtResource("panel_extension")
 
 [node name="Mount" type="MeshInstance3D" parent="Deck/HelmPanel"]
-position = Vector3(-0.069, -0.102, -0.090)
-mesh = SubResource("PanelFoot")
+mesh = ExtResource("panel_mount")
 
 [node name="Searchlight" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
 position = Vector3(0, 0.065, 0)
@@ -496,6 +480,9 @@ position = Vector3(0.076, -0.096, 0)
 
 [node name="Hydrophone" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
 position = Vector3(0, -0.130, 0)
+
+[node name="LeaveHelm" parent="Deck/HelmPanel" instance=ExtResource("exit_key")]
+position = Vector3(0.038, 0.156, 0)
 
 [node name="Throttle" parent="Deck" instance=ExtResource("throttle")]
 position = Vector3(0.128, 0.40, 0.145)

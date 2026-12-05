@@ -182,7 +182,6 @@ internal sealed partial class VoyageRuntime : Node3D
         _hint.OffsetRight = -PromptInsetPixels;
         _hint.OffsetTop = -66f;
         _hint.OffsetBottom = -PromptInsetPixels;
-        PrepareHelmExitButton();
     }
 
     internal void SetInkQuality(InkQualityTier quality) => _hintInk?.SetQuality(quality);
@@ -234,12 +233,8 @@ internal sealed partial class VoyageRuntime : Node3D
         if (_saveWrite != null) FinishSave(present: false);
         _collisions?.Dispose();
         DiscardKeeperRestore();
-        UiText.LanguageChanged -= RefreshHelmExitLabel;
         if (IsInstanceValid(_player))
-        {
-            _player.HelmPanelModeChanged -= PresentHelmExitButton;
             _player.DetachVoyage(this);
-        }
         ReleaseOffshorePresentation();
         ReleaseWhirlpools();
         ReleaseObstacles();
@@ -264,7 +259,6 @@ internal sealed partial class VoyageRuntime : Node3D
             _stationDetail.SetHelm(false);
         }
         ApplyPlayerControl(preserveStormOptics);
-        PresentHelmExitButton();
     }
 
     private void ApplyPlayerControl(bool preserveStormOptics = false) =>
@@ -310,7 +304,6 @@ internal sealed partial class VoyageRuntime : Node3D
         _buoys.Step(delta, _player.Lens.GlobalPosition, _boat);
         StepOffshore(delta);
         StepWhirlpools(delta);
-        StepHelmExitButton();
         _player.StepInteractions();
         StepWindlass(delta);
         StepBoatHook(delta);
@@ -523,7 +516,6 @@ internal sealed partial class VoyageRuntime : Node3D
         if (_playerActive) _stationDetail.Update(playerGlobal, _player.Piloting);
         PresentIslandBearing();
         _noticeTime = Mathf.Max(0f, _noticeTime - delta);
-        PresentHelmExitButton();
         SetPrompt();
     }
 

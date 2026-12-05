@@ -20,7 +20,6 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
     private SurveyBoat Boat => Game.Voyage.Boat;
     private CanvasLayer VoyagePrompts => Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts");
     private Label VoyageHint => VoyagePrompts.GetChildren().OfType<Label>().Single();
-    private Button HelmExitButton => VoyagePrompts.GetNode<Button>("LeaveHelmButton");
 
     protected override async Task RunTest()
     {
@@ -84,7 +83,7 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         float distance = Boat.GlobalPosition.DistanceTo(departure);
         Require(distance > 3f, $"The launch moved only {distance:F2} m during the helm exit.");
         RequireMovingDeckContact();
-        Require(!HelmExitButton.Visible, "The helm exit button remained visible on deck.");
+        Require(VoyagePrompts.GetNodeOrNull("LeaveHelmButton") == null, "Helm exit must not create a floating screen button.");
         for (int i = 0; i < Engine.PhysicsTicksPerSecond; i++)
         {
             await Ticks(1);
@@ -123,14 +122,19 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
     private async Task ClickHelmExitButton()
     {
         await Ticks(1);
-        Require(HelmExitButton.Visible && HelmExitButton.Disabled, "The helm exit must show the pointer hint while steering.");
+        Require(VoyagePrompts.GetNodeOrNull("LeaveHelmButton") == null, "Helm exit must use the physical panel key, not a screen button.");
         SendKey(Key.Tab, true);
         try
         {
+            await Ticks(24);
+            Require(Player.UsingHelmPanel, "Holding Tab must open the helm panel.");
+            var cap = Boat.Panel.GetNode<MeshInstance3D>("LeaveHelm/Cap");
+            var point = Player.Lens.UnprojectPosition(cap.GetGlobalTransformInterpolated() * new Vector3(0f, 0f, .010f));
+            Require(Root.GetVisibleRect().HasPoint(point), $"The physical leave-helm button is outside the viewport at {point}.");
+            using (var motion = new InputEventMouseMotion { Position = point, GlobalPosition = point })
+                Root.PushInput(motion, inLocalCoords: true);
             await Ticks(2);
-            Require(Player.UsingHelmPanel && !HelmExitButton.Disabled, "Opening the helm pointer must activate the exit button.");
-            var point = HelmExitButton.GetGlobalRect().GetCenter();
-            Require(Root.GetVisibleRect().HasPoint(point), $"The helm exit button is outside the viewport at {point}.");
+            Require(Boat.Panel.KeyAt(Player.Lens, point) == HelmButton.LeaveHelm, "The pointer did not hit the physical leave-helm key.");
             foreach (bool pressed in new[] { true, false })
             {
                 using var click = new InputEventMouseButton
@@ -139,6 +143,7 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
                 };
                 Root.PushInput(click, inLocalCoords: true);
             }
+            for (int tick = 0; tick < 110 && !Player.PresentingBoatTransfer; tick++) await Ticks(1);
         }
         finally { SendKey(Key.Tab, false); }
     }
@@ -185,8 +190,13 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         RequireFocus(PatrolInteractionKind.TakeHelm, Boat.Seat, "patrol_interact");
         await TapBoatTransfer(KeeperBoatAction.SitAtHelm);
         Require(Player.Piloting, "The controller must take the helm once.");
-        Require(Player.InteractionFocus.Kind == PatrolInteractionKind.None && VoyageHint.Text.Length == 0,
-            "The seated helm must have no persistent prompt.");
+        Require(Player.InteractionFocus.Kind == PatrolInteractionKind.None && Player.InteractionStack.Count == 0 && VoyageHint.Text.Length == 0,
+            "The seated helm must have no persistent prompt or F interaction stack.");
+        string initialCallsign = Boat.BearingReceiver.GetNode<Label3D>("Callsign").Text;
+        TapKey(Key.F);
+        await Ticks(SettleTicks);
+        Require(Player.Piloting && !Player.PresentingBoatTransfer && Boat.BearingReceiver.GetNode<Label3D>("Callsign").Text == initialCallsign,
+            "Pressing F while piloting must neither leave the helm nor switch navigation.");
         await CheckHelmEquipment();
         await CheckHeldHelmKey(expectedPiloting: false);
         await AimAt(Boat.Seat.GlobalPosition);

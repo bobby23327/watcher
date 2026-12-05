@@ -22,6 +22,7 @@ const FIXED_CASTERS: Array[NodePath] = [
 	^"HelmPanel/Housing", ^"HelmPanel/Mount",
 	^"HelmPanel/Searchlight", ^"HelmPanel/Sounding", ^"HelmPanel/Bearing",
 	^"HelmPanel/Engine", ^"HelmPanel/Wiper", ^"HelmPanel/Defrost", ^"HelmPanel/Bilge",
+	^"HelmPanel/LeaveHelm",
 ]
 
 const MOVING_CASTERS := {
