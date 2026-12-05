@@ -10,6 +10,8 @@ internal partial class PrecipitationDepthEffect : CompositorEffect
     private PrecipitationDepthEffect _shared;
     private RenderingDevice _device;
     private Rid _shader, _pipeline, _sampler, _depth, _staticLayer, _movingLayer;
+    private readonly record struct DepthBinding(Rid Source, Rid Set);
+    private DepthBinding _stationaryBinding, _movingBinding;
     private bool _released;
 
     internal void Initialize()
@@ -35,17 +37,23 @@ internal partial class PrecipitationDepthEffect : CompositorEffect
 
     private void Create(RDShaderFile program)
     {
-        _device = RenderingServer.GetRenderingDevice();
-        using var spirv = program.GetSpirV();
-        if (spirv.CompileErrorCompute.Length != 0) throw new InvalidOperationException(spirv.CompileErrorCompute);
-        _shader = Require(_device.ShaderCreateFromSpirV(spirv));
-        _pipeline = Require(_device.ComputePipelineCreate(_shader));
-        using var sampler = new RDSamplerState();
-        _sampler = Require(_device.SamplerCreate(sampler));
-        _staticLayer = NewLayer();
-        _movingLayer = NewLayer();
-        _depth = NewLayer();
-        Depth.TextureRdRid = _depth;
+        _device = RenderingServer.GetRenderingDevice() ?? throw new NotSupportedException("Rain depth requires a rendering device.");
+        bool initialized = false;
+        try
+        {
+            using var spirv = program.GetSpirV();
+            if (spirv.CompileErrorCompute.Length != 0) throw new InvalidOperationException(spirv.CompileErrorCompute);
+            _shader = Require(_device.ShaderCreateFromSpirV(spirv));
+            _pipeline = Require(_device.ComputePipelineCreate(_shader));
+            using var sampler = new RDSamplerState();
+            _sampler = Require(_device.SamplerCreate(sampler));
+            _staticLayer = NewLayer();
+            _movingLayer = NewLayer();
+            _depth = NewLayer();
+            Depth.TextureRdRid = _depth;
+            initialized = true;
+        }
+        finally { if (!initialized) ReleaseResources(); }
     }
 
     private Rid NewLayer()
@@ -55,20 +63,40 @@ internal partial class PrecipitationDepthEffect : CompositorEffect
                 RenderingDevice.TextureUsageBits.CanCopyToBit | RenderingDevice.TextureUsageBits.CanCopyFromBit };
         using var view = new RDTextureView();
         var layer = Require(_device.TextureCreate(layout, view));
-        if (_device.TextureClear(layer, new Color(0, 0, 0, 0), 0, 1, 0, 1) != Error.Ok)
-            throw new InvalidOperationException("Could not initialize a rain depth layer.");
-        return layer;
+        bool initialized = false;
+        try
+        {
+            if (_device.TextureClear(layer, default, 0, 1, 0, 1) != Error.Ok)
+                throw new InvalidOperationException("Could not initialize a rain depth layer.");
+            initialized = true;
+            return layer;
+        }
+        finally { if (!initialized) _device.FreeRid(layer); }
     }
 
     public override void _RenderCallback(int stage, RenderData data)
     {
         var owner = _shared ?? this;
-        if (owner._released) return;
-        using var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
-        owner.PublishLayer(buffers.GetDepthLayer(0), _shared != null);
+        if (owner._released || !owner._depth.IsValid) return;
+        using var buffers = data.GetRenderSceneBuffers() as RenderSceneBuffersRD;
+        if (buffers == null || buffers.GetViewCount() == 0 || buffers.GetInternalSize() != Vector2I.One * Side) return;
+        var source = buffers.GetDepthLayer(0);
+        if (source.IsValid) owner.PublishLayer(source, _shared != null);
     }
 
     private void PublishLayer(Rid source, bool moving)
+    {
+        ref var binding = ref (moving ? ref _movingBinding : ref _stationaryBinding);
+        if (source != binding.Source || !_device.UniformSetIsValid(binding.Set))
+            binding = new(source, CreateBinding(source, moving));
+        long list = _device.ComputeListBegin();
+        _device.ComputeListBindComputePipeline(list, _pipeline);
+        _device.ComputeListBindUniformSet(list, binding.Set, 0);
+        _device.ComputeListDispatch(list, Side / 8, Side / 8, 1);
+        _device.ComputeListEnd();
+    }
+
+    private Rid CreateBinding(Rid source, bool moving)
     {
         using var input = new RDUniform { UniformType = RenderingDevice.UniformType.SamplerWithTexture, Binding = 0 };
         input.AddId(_sampler);
@@ -78,12 +106,7 @@ internal partial class PrecipitationDepthEffect : CompositorEffect
         using var output = BindImage(3, _depth);
         var items = new Godot.Collections.Array<RDUniform> { input, layer, other, output };
         using var storage = (Godot.Collections.Array)items;
-        var bindings = UniformSetCacheRD.GetCache(_shader, 0, items);
-        long list = _device.ComputeListBegin();
-        _device.ComputeListBindComputePipeline(list, _pipeline);
-        _device.ComputeListBindUniformSet(list, bindings, 0);
-        _device.ComputeListDispatch(list, Side / 8, Side / 8, 1);
-        _device.ComputeListEnd();
+        return Require(UniformSetCacheRD.GetCache(_shader, 0, items));
     }
 
     private static RDUniform BindImage(int binding, Rid texture)
@@ -95,15 +118,28 @@ internal partial class PrecipitationDepthEffect : CompositorEffect
 
     internal void Release() => RenderingServer.CallOnRenderThread(Callable.From(() =>
     {
+        if (_released) return;
         _released = true;
-        Depth.TextureRdRid = default;
-        _device.FreeRid(_depth);
-        _device.FreeRid(_staticLayer);
-        _device.FreeRid(_movingLayer);
-        _device.FreeRid(_pipeline);
-        _device.FreeRid(_shader);
-        _device.FreeRid(_sampler);
+        ReleaseResources();
     }));
+
+    private void ReleaseResources()
+    {
+        if (_output != null) Depth.TextureRdRid = default;
+        _stationaryBinding = _movingBinding = default;
+        Free(ref _pipeline);
+        Free(ref _shader);
+        Free(ref _sampler);
+        Free(ref _depth);
+        Free(ref _staticLayer);
+        Free(ref _movingLayer);
+    }
+
+    private void Free(ref Rid resource)
+    {
+        if (resource.IsValid) _device.FreeRid(resource);
+        resource = default;
+    }
 
     private static Rid Require(Rid handle) => handle.IsValid ? handle :
         throw new InvalidOperationException("Could not create a precipitation depth GPU resource.");

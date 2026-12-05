@@ -119,7 +119,8 @@ public partial class RunoffCurtain : MeshInstance3D
 
         using var tool = new SurfaceTool();
         tool.Begin(Mesh.PrimitiveType.Triangles);
-        foreach (var spout in spouts) AddStreamTube(tool, spout, verticalSegments);
+        int verticesPerTube = (verticalSegments + 1) * (RadialSides + 1);
+        for (int i = 0; i < spouts.Count; i++) AddStreamTube(tool, spouts[i], verticalSegments, i * verticesPerTube);
         return tool.Commit();
     }
 
@@ -256,7 +257,7 @@ public partial class RunoffCurtain : MeshInstance3D
         tangent = new(-outward.Z, 0f, outward.X);
     }
 
-    private void AddStreamTube(SurfaceTool tool, in StreamPlacement spout, int verticalSegments)
+    private void AddStreamTube(SurfaceTool tool, in StreamPlacement spout, int verticalSegments, int first)
     {
         var color = new Color(
             0.5f + 0.5f * spout.Outward.X,
@@ -264,22 +265,21 @@ public partial class RunoffCurtain : MeshInstance3D
             spout.WidthNorm,
             spout.ReachScale);
         var meta = new Vector2(spout.Seed, spout.Tier);
+        const int RingVertices = RadialSides + 1; // Keep both UVs at the wrap seam.
+        for (int row = 0; row <= verticalSegments; row++)
+        for (int side = 0; side <= RadialSides; side++)
+            EmitTubeVertex(tool, spout, (float)side / RadialSides, (float)row / verticalSegments, meta, color);
         for (int row = 0; row < verticalSegments; row++)
+        for (int side = 0; side < RadialSides; side++)
         {
-            float top = (float)row / verticalSegments;
-            float bottom = (float)(row + 1) / verticalSegments;
-            for (int side = 0; side < RadialSides; side++)
-            {
-                float u0 = (float)side / RadialSides;
-                float u1 = (float)(side + 1) / RadialSides;
-                // Clockwise front-face winding for cull_back.
-                EmitTubeVertex(tool, spout, u0, top, meta, color);
-                EmitTubeVertex(tool, spout, u1, top, meta, color);
-                EmitTubeVertex(tool, spout, u0, bottom, meta, color);
-                EmitTubeVertex(tool, spout, u0, bottom, meta, color);
-                EmitTubeVertex(tool, spout, u1, top, meta, color);
-                EmitTubeVertex(tool, spout, u1, bottom, meta, color);
-            }
+            int top = first + row * RingVertices + side;
+            int bottom = top + RingVertices;
+            tool.AddIndex(top);
+            tool.AddIndex(top + 1);
+            tool.AddIndex(bottom);
+            tool.AddIndex(bottom);
+            tool.AddIndex(top + 1);
+            tool.AddIndex(bottom + 1);
         }
     }
 

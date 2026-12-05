@@ -21,6 +21,14 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     // Keep a representable directional-light carrier for sunlit texels next to a fully shaded island.
     private const float MinimumSolarGain = 1f / 1024f;
     private const float StormMoonMinimum = 0.22f;
+    private const float StormProjectionRangeKm = 112f;
+    private const float ProjectionPaddingKm = 0.005f;
+    private const float RayAxisFloor = 0.00001f;
+    private const float HpRainCenterYKm = 1.40f;
+    private const float HpRainTopKm = 4.6f;
+    private const float HpRainCenterZKm = -2f;
+    private static readonly Vector4 EmptyBounds = new(1, 1, 0, 0);
+    private static readonly Vector4 OpenBounds = new(float.MinValue, float.MinValue, float.MaxValue, float.MaxValue);
     private const string ProjectionShader = "res://world/weather/sea_cloud_projection.gdshader";
     private static class Uniform
     {
@@ -45,6 +53,18 @@ public partial class SeaCloudShadows : Node, ISerializationListener
         internal static readonly StringName Squall = "squall";
         internal static readonly StringName Calm = "anomaly";
         internal static readonly StringName Clock = "cloud_clock";
+        internal static readonly StringName BoundedProjection = "bounded_storm_projection";
+        internal static readonly StringName RainProjectionEnabled = "rain_projection_enabled";
+        internal static readonly StringName LightBounds = "storm_light_bounds";
+        internal static readonly StringName RainBounds = "storm_rain_bounds";
+        internal static readonly StringName StormCell = "storm_cell";
+        internal static readonly StringName CellAxis = "cell_axis";
+        internal static readonly StringName CompactCell = "compact_cell";
+        internal static readonly StringName StormEvolution = "storm_evolution";
+        internal static readonly StringName RainSlope = "rain_slope";
+        internal static readonly StringName HpForward = "hp_forward";
+        internal static readonly StringName HpRear = "hp_rear";
+        internal static readonly StringName HpHook = "hp_hook";
     }
     public enum SolarCarrierMode { IslandSample, Unoccluded }
 
@@ -55,6 +75,14 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private readonly record struct ProjectionFrame(Vector3 Light, Vector2 Weather, float Clock, Vector2 NearCenter,
         Vector2 FarCenter, float BackgroundRain);
     private readonly record struct LightReadback(Rid Texture, bool Reset, bool Moon, bool Crop);
+    private readonly record struct ProjectionCell(Vector4 Location, Vector2 Axis, bool Compact, Vector4 Evolution,
+        Vector4 Forward, Vector4 Rear, Vector4 Hook)
+    {
+        internal Vector2 Center => new(Location.X, Location.Y);
+        internal Vector2 Across => new(-Axis.Y, Axis.X);
+        internal float Precipitation => Location.Z * Evolution.Z;
+        internal Vector2 Tilt(Vector2 slope) => new(slope.Dot(Axis) + 0.55f, slope.Dot(Across) - 0.16f);
+    }
 
     private sealed class Cascade(float domain, int side, string prefix)
     {
@@ -82,6 +110,8 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private readonly record struct ProjectionTarget(SubViewport View, ShaderMaterial Pass);
     private readonly Cascade _near = new(NearDomainMeters, MapSide, "sea_cloud_near");
     private readonly Cascade _far = new(DomainMeters, FarMapSide, "sea_cloud");
+    private readonly Vector4[] _projectionBounds = new Vector4[Weather.MaxEventStorms + 1];
+    private readonly Vector4[] _rainBounds = new Vector4[Weather.MaxEventStorms + 1];
     private ProjectionTarget _islandProjection;
     private ShaderMaterial _sky;
     private readonly IslandSunlight _island = new();
@@ -127,6 +157,8 @@ public partial class SeaCloudShadows : Node, ISerializationListener
 
     internal void SetCloudWall(Vector4 front, Vector4 motion)
     {
+        CloudShaderSource.Record(_sky, Uniform.WallFront, front);
+        CloudShaderSource.Record(_sky, Uniform.WallMotion, motion);
         if (front.W == 0f && _lastWallFront.W == 0f) return;
         // The receiver field bends with chart position and seed, independently of the billow clock.
         motion.Z = 0f;
@@ -581,7 +613,129 @@ public partial class SeaCloudShadows : Node, ISerializationListener
         using var count = _sky.GetShaderParameter(Uniform.NeighborCount);
         target.Pass.SetShaderParameter(Uniform.NeighborCount, count);
         if (count.VariantType == Variant.Type.Int && count.AsInt32() > 0) CopyTransport(target.Pass, NeighborParameters);
+        if (_canReadLight) PrepareBounds(target, frame, height, count.AsInt32());
         target.View.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+    }
+
+    private void PrepareBounds(ProjectionTarget target, ProjectionFrame frame, float height, int neighbors)
+    {
+        bool bounded = target.View.Size.X == FarMapSide;
+        var pass = target.Pass;
+        Span<ProjectionCell> cells = stackalloc ProjectionCell[Weather.MaxEventStorms + 1];
+        int count = ReadCells(pass, cells, neighbors);
+        bool rain = frame.BackgroundRain > 0.001f || frame.Weather.X > 0.15f || Parameter<Vector4>(pass, Uniform.WallFront).W > 0f;
+        var slope = Parameter<Vector2>(pass, Uniform.RainSlope);
+        for (int i = 0; i < count; i++)
+        {
+            var cell = cells[i];
+            rain |= cell.Precipitation > 0.001f;
+            if (!bounded) continue;
+            _projectionBounds[i] = LightBounds(cell, slope, frame.Light, height * 0.001f);
+            _rainBounds[i] = RainBounds(cell, slope);
+        }
+        pass.SetShaderParameter(Uniform.RainProjectionEnabled, rain && frame.Weather.Y < 1f);
+        if (!bounded) return;
+        pass.SetShaderParameter(Uniform.BoundedProjection, true);
+        pass.SetShaderParameter(Uniform.LightBounds, _projectionBounds);
+        pass.SetShaderParameter(Uniform.RainBounds, _rainBounds);
+    }
+
+    private static int ReadCells(ShaderMaterial material, Span<ProjectionCell> cells, int neighbors)
+    {
+        cells[0] = new(Parameter<Vector4>(material, Uniform.StormCell), Parameter<Vector2>(material, Uniform.CellAxis),
+            Parameter<bool>(material, Uniform.CompactCell), Parameter<Vector4>(material, Uniform.StormEvolution),
+            Parameter<Vector4>(material, Uniform.HpForward), Parameter<Vector4>(material, Uniform.HpRear), Parameter<Vector4>(material, Uniform.HpHook));
+        if (neighbors == 0) return 1;
+        var locations = Parameter<Vector4[]>(material, NeighborParameters[0]);
+        var frames = Parameter<Vector4[]>(material, NeighborParameters[1]);
+        var stages = Parameter<Vector4[]>(material, NeighborParameters[2]);
+        var forwards = Parameter<Vector4[]>(material, NeighborParameters[3]);
+        var rears = Parameter<Vector4[]>(material, NeighborParameters[4]);
+        var hooks = Parameter<Vector4[]>(material, NeighborParameters[5]);
+        for (int i = 0; i < neighbors; i++)
+            cells[i + 1] = new(locations[i], new(frames[i].X, frames[i].Y), forwards[i].Z == 0f, stages[i], forwards[i], rears[i], hooks[i]);
+        return neighbors + 1;
+    }
+
+    private static T Parameter<[MustBeVariant] T>(ShaderMaterial material, StringName name)
+    {
+        using var value = material.GetShaderParameter(name);
+        if (value.VariantType != Variant.Type.Nil) return value.As<T>();
+        using var fallback = RenderingServer.ShaderGetParameterDefault(material.Shader.GetRid(), name);
+        return fallback.As<T>();
+    }
+
+    private static Vector4 LightBounds(ProjectionCell cell, Vector2 slope, Vector3 light, float height)
+    {
+        if (cell.Location.Z <= 0.001f || light.Y <= 0f) return EmptyBounds;
+        if (!cell.Axis.IsNormalized()) return OpenBounds;
+        // Match cell_bounds in supercell.gdshaderinc. The march cannot sample outside this box.
+        var low = cell.Compact ? new Vector3(-5.8f, 0.01f, -5.8f) : new Vector3(-31f, 0.12f, -26f);
+        var high = cell.Compact ? new Vector3(6f, 6.7f, 5.8f) : new Vector3(38f, 17.8f, 27f);
+        var bounds = ProjectBox(cell, low, high, light, height, Math.Max(light.Y, RayAxisFloor));
+        if (cell.Compact || cell.Precipitation < 0.001f) return bounds;
+        // The HP chord uses a sheared ellipsoid, clipped to nonzero rain between sea level and 4.6 km.
+        var tilt = cell.Tilt(slope);
+        var first = tilt * HpRainCenterYKm;
+        var last = tilt * (HpRainCenterYKm - HpRainTopKm);
+        var rainLow = first.Min(last) + new Vector2(-22f, HpRainCenterZKm - 19f);
+        var rainHigh = first.Max(last) + new Vector2(22f, HpRainCenterZKm + 19f);
+        var rain = ProjectBox(cell, new(rainLow.X, 0f, rainLow.Y), new(rainHigh.X, HpRainTopKm, rainHigh.Y), light, height, light.Y);
+        return Union(bounds, rain);
+    }
+
+    private static Vector4 ProjectBox(ProjectionCell cell, Vector3 low, Vector3 high, Vector3 light, float height, float slope)
+    {
+        float start = Math.Max(0f, (low.Y - height) / slope);
+        float end = Math.Min(StormProjectionRangeKm, (high.Y - height) / slope);
+        if (end < start) return EmptyBounds;
+        var a = new Vector2(light.X, light.Z) * start;
+        var b = new Vector2(light.X, light.Z) * end;
+        var bounds = WorldBox(cell, new(low.X, low.Z), new(high.X, high.Z));
+        var min = new Vector2(bounds.X, bounds.Y) - a.Max(b);
+        var max = new Vector2(bounds.Z, bounds.W) - a.Min(b);
+        return Box(min, max);
+    }
+
+    private static Vector4 RainBounds(ProjectionCell cell, Vector2 slope)
+    {
+        if (cell.Precipitation <= 0.001f) return EmptyBounds;
+        if (cell.Compact)
+        {
+            var center = cell.Center + slope * 1.2f;
+            var radius = Vector2.One * CloudWind.ShowerEdgeKm;
+            return Box(center - radius, center + radius);
+        }
+        if (!cell.Axis.IsNormalized()) return OpenBounds;
+        var tilt = cell.Tilt(slope) * HpRainCenterYKm;
+        return Union(LobeBounds(cell, cell.Forward, tilt), Union(LobeBounds(cell, cell.Rear, tilt), LobeBounds(cell, cell.Hook, tilt)));
+    }
+
+    private static Vector4 LobeBounds(ProjectionCell cell, Vector4 lobe, Vector2 tilt)
+    {
+        var center = new Vector2(lobe.X, lobe.Y) + tilt;
+        var radius = new Vector2(Math.Abs(lobe.Z), Math.Abs(lobe.W));
+        return WorldBox(cell, center - radius, center + radius);
+    }
+
+    private static Vector4 WorldBox(ProjectionCell cell, Vector2 low, Vector2 high)
+    {
+        float inverse = 1f / cell.Axis.LengthSquared();
+        var mid = (low + high) * 0.5f;
+        var radius = (high - low) * 0.5f;
+        var center = cell.Center + (cell.Axis * mid.X + cell.Across * mid.Y) * inverse;
+        var extent = (cell.Axis.Abs() * radius.X + cell.Across.Abs() * radius.Y) * inverse;
+        return Box(center - extent, center + extent);
+    }
+
+    private static Vector4 Box(Vector2 low, Vector2 high) => new(low.X - ProjectionPaddingKm, low.Y - ProjectionPaddingKm,
+        high.X + ProjectionPaddingKm, high.Y + ProjectionPaddingKm);
+
+    private static Vector4 Union(Vector4 a, Vector4 b)
+    {
+        if (a == EmptyBounds) return b;
+        if (b == EmptyBounds) return a;
+        return new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.Z, b.Z), Math.Max(a.W, b.W));
     }
 
     private void CopyTransport(ShaderMaterial target, StringName[] parameters)

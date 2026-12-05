@@ -3,6 +3,11 @@ using System;
 
 public partial class MarineFog : FogVolume, IEnvironmentPlayback, IWindReceiver
 {
+    private static readonly StringName MarineAirUniform = "marine_air";
+    private static readonly StringName NoiseScalePerMetreUniform = "noise_scale_per_metre";
+    private static readonly StringName WaterVaporUniform = "water_vapor";
+    private static readonly StringName WindPhaseUniform = "wind_phase";
+
     public float EnvironmentRate { private get; set; } = 1;
     [Export] public Texture3D WaterVapor { get; set; }
     private const float FairWindMetresPerSecond = 0.85f;
@@ -15,6 +20,7 @@ public partial class MarineFog : FogVolume, IEnvironmentPlayback, IWindReceiver
     private Vector3 _windPhase;
     private float _windSpeed = FairWindMetresPerSecond;
     private HorizontalWind? _measuredWind;
+    private Vector2? _weatherBlend;
 
     public void SetWind(HorizontalWind wind) => _measuredWind = wind;
 
@@ -24,26 +30,28 @@ public partial class MarineFog : FogVolume, IEnvironmentPlayback, IWindReceiver
             ?? throw new InvalidOperationException("Marine fog requires its spatial density material.");
         if (WaterVapor == null)
             throw new InvalidOperationException("Marine fog requires a three-dimensional vapor texture.");
-        _mist.SetShaderParameter("water_vapor", WaterVapor);
-        _mist.SetShaderParameter("noise_scale_per_metre", NoiseScalePerMetre);
+        _mist.SetShaderParameter(WaterVaporUniform, WaterVapor);
+        _mist.SetShaderParameter(NoiseScalePerMetreUniform, NoiseScalePerMetre);
     }
 
     public void SetWeatherBlend(Vector2 blend)
     {
         if (!blend.IsFinite() || blend != blend.Clamp(Vector2.Zero, Vector2.One))
             throw new ArgumentOutOfRangeException(nameof(blend));
+        if (_weatherBlend == blend) return;
+        _weatherBlend = blend;
         _windSpeed = Mathf.Lerp(Mathf.Lerp(FairWindMetresPerSecond, SquallWindMetresPerSecond, blend.X),
             CalmWindMetresPerSecond, blend.Y);
-        _mist.SetShaderParameter("marine_air", blend);
+        _mist.SetShaderParameter(MarineAirUniform, blend);
     }
 
     public void BindBeam(ShaderMaterial beam)
     {
         ArgumentNullException.ThrowIfNull(beam);
         _beam = beam;
-        _beam.SetShaderParameter("water_vapor", WaterVapor);
-        _beam.SetShaderParameter("noise_scale_per_metre", NoiseScalePerMetre);
-        _beam.SetShaderParameter("wind_phase", _windPhase);
+        _beam.SetShaderParameter(WaterVaporUniform, WaterVapor);
+        _beam.SetShaderParameter(NoiseScalePerMetreUniform, NoiseScalePerMetre);
+        _beam.SetShaderParameter(WindPhaseUniform, _windPhase);
     }
 
     public override void _Process(double delta)
@@ -53,9 +61,11 @@ public partial class MarineFog : FogVolume, IEnvironmentPlayback, IWindReceiver
         float speed = _measuredWind.HasValue ? FogDriftSpeed(wind.Speed) : _windSpeed;
         if (speed == 0 || EnvironmentRate == 0 || delta == 0) return;
         var velocity = new Vector3(wind.Heading.X, VerticalDriftFraction, wind.Heading.Y) * speed;
-        _windPhase = (_windPhase + velocity * NoiseScalePerMetre * ((float)delta * EnvironmentRate)).PosMod(1.0f);
-        _mist.SetShaderParameter("wind_phase", _windPhase);
-        _beam?.SetShaderParameter("wind_phase", _windPhase);
+        var phase = (_windPhase + velocity * NoiseScalePerMetre * ((float)delta * EnvironmentRate)).PosMod(1.0f);
+        if (phase == _windPhase) return;
+        _windPhase = phase;
+        _mist.SetShaderParameter(WindPhaseUniform, _windPhase);
+        _beam?.SetShaderParameter(WindPhaseUniform, _windPhase);
     }
 
     private static float FogDriftSpeed(float speed)

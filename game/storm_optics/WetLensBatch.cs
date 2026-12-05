@@ -4,6 +4,7 @@ using System;
 // Fixed draw slots. The vertex shaders fetch all live transforms and shapes from GPU storage images.
 internal sealed class WetLensBatch
 {
+    private static readonly StringName LensSize = "lens_size";
     private readonly MultiMeshInstance2D _node;
     internal ShaderMaterial Material { get; }
 
@@ -21,7 +22,7 @@ internal sealed class WetLensBatch
 
     internal void Resize(Vector2 size)
     {
-        Material.SetShaderParameter("lens_size", size);
+        Material.SetShaderParameter(LensSize, size);
         RenderingServer.CanvasItemSetCustomRect(_node.GetCanvasItem(), true, new Rect2(Vector2.Zero, size));
     }
 }

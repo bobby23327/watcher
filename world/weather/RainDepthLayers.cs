@@ -24,12 +24,14 @@ internal sealed class RainDepthLayers : IDisposable
         private uint _owned;
         private Transform3D _pose;
         private bool _visible;
+        internal Transform3D Pose => _pose;
+        internal bool Visible => _visible;
 
         internal bool PollMotion()
         {
             bool visible = source.IsVisibleInTree();
-            var pose = source.GlobalTransform;
-            bool changed = visible != _visible || (visible && pose != _pose);
+            var pose = visible ? source.GlobalTransform : _pose;
+            bool changed = visible != _visible || pose != _pose;
             (_visible, _pose) = (visible, pose);
             return changed;
         }
@@ -206,9 +208,9 @@ internal sealed class RainDepthLayers : IDisposable
         bool inView = false;
         foreach (var (source, member) in _moving)
         {
-            if (!member.Mark(MovingLayer, Eligible(source)) || !source.IsVisibleInTree()) continue;
+            if (!member.Mark(MovingLayer, Eligible(source)) || !member.Visible) continue;
             var bounds = source.CustomAabb == default ? source.GetAabb() : source.CustomAabb;
-            inView |= volume.Intersects((view * source.GlobalTransform) * bounds.Grow(source.ExtraCullMargin + 0.25f));
+            inView |= volume.Intersects((view * member.Pose) * bounds.Grow(source.ExtraCullMargin + 0.25f));
         }
         return inView;
     }

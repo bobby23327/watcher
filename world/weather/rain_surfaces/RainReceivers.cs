@@ -5,6 +5,13 @@ using System.Runtime.CompilerServices;
 
 internal sealed class RainReceivers
 {
+    private static readonly StringName AbsorbencyUniform = "absorbency";
+    private static readonly StringName BaseMapUniform = "base_map";
+    private static readonly StringName DryRoughnessUniform = "dry_roughness";
+    private static readonly StringName MetallicUniform = "metallic";
+    private static readonly StringName SaltSubstrateUniform = "salt_substrate";
+    private static readonly StringName TintUniform = "tint";
+
     private readonly record struct Replacement(int Slot, Material Previous, ShaderMaterial Installed);
     private static readonly StringName Ground = "rain_ground";
     private static readonly StringName Walls = "rain_walls";
@@ -29,9 +36,11 @@ internal sealed class RainReceivers
 
         private void RestoreTarget(GeometryInstance3D target)
         {
-            if (target.GetInstanceShaderParameter(Ground).AsVector2() == _presentedGround)
+            using var ground = target.GetInstanceShaderParameter(Ground);
+            using var walls = target.GetInstanceShaderParameter(Walls);
+            if (ground.AsVector2() == _presentedGround)
                 target.SetInstanceShaderParameter(Ground, _originalGround);
-            if (target.GetInstanceShaderParameter(Walls).AsVector4() == _presentedWalls)
+            if (walls.AsVector4() == _presentedWalls)
                 target.SetInstanceShaderParameter(Walls, _originalWalls);
         }
 
@@ -66,10 +75,10 @@ internal sealed class RainReceivers
             _presentedWalls = water.Walls;
         }
 
-        private static void PresentTarget(GeometryInstance3D target, Vector2 ground, Vector4 walls)
+        private void PresentTarget(GeometryInstance3D target, Vector2 ground, Vector4 walls)
         {
-            target.SetInstanceShaderParameter(Ground, ground);
-            target.SetInstanceShaderParameter(Walls, walls);
+            if (_presentedGround != ground) target.SetInstanceShaderParameter(Ground, ground);
+            if (!_presentedGround.HasValue || _presentedWalls != walls) target.SetInstanceShaderParameter(Walls, walls);
         }
     }
 
@@ -137,13 +146,13 @@ internal sealed class RainReceivers
     {
         if (_finishes.TryGetValue(source, out var finish)) return finish;
         finish = new ShaderMaterial { Shader = _conversionShader, ResourceName = source.ResourceName };
-        finish.SetShaderParameter("base_map", source.AlbedoTexture ??
+        finish.SetShaderParameter(BaseMapUniform, source.AlbedoTexture ??
             throw new InvalidOperationException($"Missing rain finish pigment on {source.ResourceName}."));
-        finish.SetShaderParameter("salt_substrate", (int)HarbourPatina.Finish(source.AlbedoTexture));
-        finish.SetShaderParameter("tint", source.AlbedoColor);
-        finish.SetShaderParameter("dry_roughness", source.Roughness);
-        finish.SetShaderParameter("metallic", source.Metallic);
-        finish.SetShaderParameter("absorbency", absorption);
+        finish.SetShaderParameter(SaltSubstrateUniform, (int)HarbourPatina.Finish(source.AlbedoTexture));
+        finish.SetShaderParameter(TintUniform, source.AlbedoColor);
+        finish.SetShaderParameter(DryRoughnessUniform, source.Roughness);
+        finish.SetShaderParameter(MetallicUniform, source.Metallic);
+        finish.SetShaderParameter(AbsorbencyUniform, absorption);
         _finishes.Add(source, finish);
         return finish;
     }

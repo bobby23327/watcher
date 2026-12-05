@@ -10,7 +10,8 @@ public partial class PatrolStormOptics : CanvasLayer
     {
         if (RenderingServer.GetRenderingDevice() == null) { Hide(); return; }
         _water = new WetGlass(GetNode<MultiMeshInstance2D>("Drops"), GetNode<MultiMeshInstance2D>("Runoff"),
-            GetNode<MultiMeshInstance2D>("LightScatter"), GetNode<ColorRect>("ThinFilm"), GetNode<MultiMeshInstance2D>("ImpactBlur"));
+            GetNode<MultiMeshInstance2D>("LightScatter"), GetNode<ColorRect>("ThinFilm"), GetNode<MultiMeshInstance2D>("ImpactBlur"),
+            GetNode<BackBufferCopy>("WetGlassCopy"));
         // Canvas items queue their draw commands before FramePreDraw. Keep the cleared layer visible through that first draw.
         _preparingDryDraw = true;
         Reset();
@@ -19,6 +20,14 @@ public partial class PatrolStormOptics : CanvasLayer
 
     private void FinishFirstDraw()
     {
+        var size = GetViewport().GetVisibleRect().Size;
+        if (!WetGlass.CanDraw(size)) return;
+        if (!Visible)
+        {
+            if (_water.HasWater) Visible = true;
+            else Reset();
+            return;
+        }
         RenderingServer.FramePostDraw -= FinishFirstDraw;
         _preparingDryDraw = false;
         if (!_water.HasWater) Reset();
@@ -27,8 +36,10 @@ public partial class PatrolStormOptics : CanvasLayer
     internal void Reset()
     {
         _water?.Clear();
-        if (_preparingDryDraw) _water.PrepareDryDraw(GetViewport().GetVisibleRect().Size);
-        Visible = _preparingDryDraw;
+        var size = GetViewport().GetVisibleRect().Size;
+        bool prepare = _preparingDryDraw && WetGlass.CanDraw(size);
+        if (prepare) _water.PrepareDryDraw(size);
+        Visible = prepare;
     }
 
     public override void _ExitTree()
@@ -49,7 +60,8 @@ public partial class PatrolStormOptics : CanvasLayer
         if (!float.IsFinite(rain) || rain < 0 || rain > 1)
             throw new ArgumentOutOfRangeException(nameof(rain));
         if (_water == null) return;
-        _water.Advance(delta, rain, screenWind, GetViewport().GetVisibleRect().Size);
-        Visible = _preparingDryDraw || _water.HasWater;
+        var size = GetViewport().GetVisibleRect().Size;
+        _water.Advance(delta, rain, screenWind, size);
+        Visible = WetGlass.CanDraw(size) && (_preparingDryDraw || _water.HasWater);
     }
 }

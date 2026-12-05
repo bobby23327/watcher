@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using Watcher.Domain.Weather;
 
 internal sealed class RainFieldMaterials
 {
@@ -24,14 +25,14 @@ internal sealed class RainFieldMaterials
     {
         ArgumentNullException.ThrowIfNull(material);
         if (!_receivers.Add(material) || _published is null) return;
-        Write(material, _published);
+        Write(material, _published, previous: null, cellsChanged: true);
     }
 
     internal void Unbind(ShaderMaterial material)
     {
         if (!_receivers.Remove(material) || !GodotObject.IsInstanceValid(material)) return;
-        material.SetShaderParameter(Enabled, false);
-        material.SetShaderParameter(Influences, default(Variant));
+        CloudShaderSource.Set(material, Enabled, false);
+        CloudShaderSource.Set(material, Influences, default(Variant));
     }
 
     internal void Clear()
@@ -44,10 +45,12 @@ internal sealed class RainFieldMaterials
     internal void Publish(WeatherRainField field)
     {
         if (_published == field) return;
-        PackCells(field.Cells);
+        var previous = _published;
+        bool cellsChanged = previous == null || !field.Cells.SequenceEqual(previous.Cells);
+        if (cellsChanged) PackCells(field.Cells);
         _influences.Publish(field.Influences);
         _published = field;
-        foreach (var material in _receivers) Write(material, field);
+        foreach (var material in _receivers) Write(material, field, previous, cellsChanged);
     }
 
     private void PackCells(ReadOnlySpan<RainFieldCell> cells)
@@ -64,18 +67,29 @@ internal sealed class RainFieldMaterials
         }
     }
 
-    private void Write(ShaderMaterial material, WeatherRainField field)
+    private void Write(ShaderMaterial material, WeatherRainField field, WeatherRainField previous, bool cellsChanged)
     {
-        var front = field.Front;
-        material.SetShaderParameter(Enabled, true);
-        material.SetShaderParameter(Background, field.BackgroundRate);
-        material.SetShaderParameter(CellCount, field.Cells.Length);
-        if (!field.Cells.IsEmpty) material.SetShaderParameter(Cells, _cells);
-        material.SetShaderParameter(Front, new Vector4(front.East, front.South, front.PlaneMetres, front.Strength));
-        material.SetShaderParameter(FrontPhase, new Vector4(front.BroadPhase, front.FinePhase, front.SlowPhase, front.GustPhase));
-        material.SetShaderParameter(Whiteout, field.Whiteout);
-        material.SetShaderParameter(InfluenceCount, field.Influences.Length);
-        if (!field.Influences.IsEmpty) material.SetShaderParameter(Influences, _influences.Texture);
+        if (previous == null) CloudShaderSource.Set(material, Enabled, true);
+        if (previous?.BackgroundRate != field.BackgroundRate) CloudShaderSource.Set(material, Background, field.BackgroundRate);
+        if (previous == null || previous.Cells.Length != field.Cells.Length)
+            CloudShaderSource.Set(material, CellCount, field.Cells.Length);
+        if (cellsChanged && !field.Cells.IsEmpty) CloudShaderSource.Set(material, Cells, _cells);
+        WriteFront(material, field.Front, previous?.Front);
+        if (previous?.Whiteout != field.Whiteout) CloudShaderSource.Set(material, Whiteout, field.Whiteout);
+        if (previous == null || previous.Influences.Length != field.Influences.Length)
+            CloudShaderSource.Set(material, InfluenceCount, field.Influences.Length);
+        if (!field.Influences.IsEmpty && (previous == null || previous.Influences.IsEmpty))
+            CloudShaderSource.Set(material, Influences, _influences.Texture);
+    }
+
+    private static void WriteFront(ShaderMaterial material, RainFrontSnapshot front, RainFrontSnapshot? previous)
+    {
+        var plane = new Vector4(front.East, front.South, front.PlaneMetres, front.Strength);
+        var phase = new Vector4(front.BroadPhase, front.FinePhase, front.SlowPhase, front.GustPhase);
+        if (previous is not { } old || plane != new Vector4(old.East, old.South, old.PlaneMetres, old.Strength))
+            CloudShaderSource.Set(material, Front, plane);
+        if (previous is not { } earlier || phase != new Vector4(earlier.BroadPhase, earlier.FinePhase, earlier.SlowPhase, earlier.GustPhase))
+            CloudShaderSource.Set(material, FrontPhase, phase);
     }
 
     private sealed class RainInfluenceTexture
