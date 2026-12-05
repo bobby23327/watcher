@@ -7,6 +7,8 @@ internal sealed class InstrumentAssetCache
     private readonly Dictionary<string, PackedScene> _scenes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AudioStream> _audio = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Material> _materials = new(StringComparer.Ordinal);
+    private ShaderMaterial _beaconOpticMaterial;
+    private ShaderMaterial _beaconHaloMaterial;
 
     internal PackedScene Scene(string path)
     {
@@ -35,11 +37,31 @@ internal sealed class InstrumentAssetCache
         return loaded;
     }
 
+    internal ShaderMaterial BeaconOpticMaterial(string shaderPath)
+    {
+        if (_beaconOpticMaterial != null) return _beaconOpticMaterial;
+        var shader = GD.Load<Shader>(shaderPath)
+            ?? throw new InvalidOperationException($"Missing climate instrument shader '{shaderPath}'.");
+        _beaconOpticMaterial = new ShaderMaterial { Shader = shader };
+        return _beaconOpticMaterial;
+    }
+
+    internal ShaderMaterial BeaconHaloMaterial(string shaderPath)
+    {
+        if (_beaconHaloMaterial != null) return _beaconHaloMaterial;
+        var shader = GD.Load<Shader>(shaderPath)
+            ?? throw new InvalidOperationException($"Missing climate instrument shader '{shaderPath}'.");
+        _beaconHaloMaterial = new ShaderMaterial { Shader = shader, RenderPriority = 2 };
+        return _beaconHaloMaterial;
+    }
+
     internal void Clear()
     {
         _scenes.Clear();
         _audio.Clear();
         _materials.Clear();
+        _beaconOpticMaterial = null;
+        _beaconHaloMaterial = null;
     }
 }
 
@@ -54,6 +76,14 @@ internal sealed partial class EvacuationClimateInstrument
     private const string HeadphonesPath = "res://world/quarters/models/HydrophoneHeadphones.glb";
     private const string HydrophoneWinchPath = "res://world/harbour/models/hydrophone_winch.gltf";
     private const string DataCanisterPath = "res://game/voyage/instruments/drift_canister.tscn";
+    private const string BeaconOpticShaderPath = "res://game/voyage/buoys/buoy_optic.gdshader";
+    private const string BeaconSignalShaderPath = "res://game/voyage/buoys/buoy_signal.gdshader";
+    private static readonly Vector3 SpitBeaconMastOffset = new(0.42f, 0f, -0.34f);
+    private const float SpitBeaconLensCenterY = 2.68f;
+    private const float SpitBeaconLensHeight = 0.24f;
+    private const float SpitBeaconLensRadius = 0.115f;
+    private const float SpitBeaconHaloOpticRadius = 0.26f;
+    private const float SpitBeaconHaloCandela = 0.80f;
 
     private void BuildVisuals(InstrumentAssetCache assets)
     {
@@ -107,6 +137,52 @@ internal sealed partial class EvacuationClimateInstrument
             Vector3.Zero, Vector3.One * 0.68f);
         _canister = MountPart(assets.Scene(DataCanisterPath), "DataCanister", new(-0.50f, 0.62f, 0.50f),
             new(-Mathf.Pi * 0.5f, 0.2f, 0f), Vector3.One * 1.1f);
+        BuildSpitBeaconMast(assets);
+    }
+
+    private void BuildSpitBeaconMast(InstrumentAssetCache assets)
+    {
+        Material steel = assets.SurfaceMaterial(HardwareMaterialPath);
+        _beaconOpticMaterial = assets.BeaconOpticMaterial(BeaconOpticShaderPath);
+        _beaconHaloMaterial = assets.BeaconHaloMaterial(BeaconSignalShaderPath);
+        AddBeaconCylinder("BeaconMast", SpitBeaconMastOffset + Vector3.Up * 1.075f, 0.036f, 0.044f, 2.85f, 12, steel);
+        AddBeaconCylinder("BeaconCollar", SpitBeaconMastOffset + Vector3.Up * 2.53f, 0.095f, 0.105f, 0.06f, 12, steel);
+        _beaconOptic = AddBeaconCylinder("BeaconLens", SpitBeaconMastOffset + Vector3.Up * SpitBeaconLensCenterY,
+            SpitBeaconLensRadius, SpitBeaconLensRadius, SpitBeaconLensHeight, 14, _beaconOpticMaterial);
+        _beaconOptic.SetInstanceShaderParameter(OpticGeometry, new Vector4(SpitBeaconLensHeight * 0.5f, 6.0f, 0.37f, 0f));
+        _beaconHalo = new MeshInstance3D
+        {
+            Name = "BeaconHalo",
+            Position = SpitBeaconMastOffset + Vector3.Up * SpitBeaconLensCenterY,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            ExtraCullMargin = 4.0f,
+            MaterialOverride = _beaconHaloMaterial,
+            Mesh = new QuadMesh { Size = new(2f, 2f) },
+            Visible = false,
+        };
+        _beaconHalo.SetInstanceShaderParameter(SingleOpticParams,
+            new Vector4(SpitBeaconHaloOpticRadius, SpitBeaconHaloCandela, 0.37f, 0f));
+        AddChild(_beaconHalo);
+        AddBeaconCylinder("BeaconCap", SpitBeaconMastOffset + Vector3.Up * 2.828f, 0.132f, 0.132f, 0.055f, 12, steel);
+    }
+
+    private MeshInstance3D AddBeaconCylinder(string name, Vector3 position, float topRadius, float bottomRadius,
+        float height, int radialSegments, Material material)
+    {
+        var part = new MeshInstance3D
+        {
+            Name = name,
+            Position = position,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = material,
+            Mesh = new CylinderMesh
+            {
+                TopRadius = topRadius, BottomRadius = bottomRadius, Height = height,
+                RadialSegments = radialSegments, Rings = 1,
+            },
+        };
+        AddChild(part);
+        return part;
     }
 
     private void BuildIndicatorAndAudio(InstrumentAssetCache assets, ImmersionAudio audio)

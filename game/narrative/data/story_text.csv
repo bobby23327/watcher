@@ -163,7 +163,7 @@ TX_EVAC_BROADCAST_04,重复，立刻撤离。,"Repeat, evacuate open water."
 EVAC_HINT_RETURN_HARBOUR,气压降得太快，我得赶在风暴压境前驶回守望台内港。,Pressure is dropping too fast. I need to get back into WATCH harbour before this storm closes in.
 EVAC_HINT_LANTERN_CLUTCH,整座塔都黑着。我得先上三层灯室，合上主灯的离合拉杆。,The whole tower is dark. I need to climb to the third-floor lantern room and engage the main beacon clutch.
 EVAC_HINT_START_DIESEL,离合已经合上。我得回到码头机房启动柴油机，让主灯恢复供电。,The clutch is engaged. I need to head back to the harbour shed and start the diesel to restore power to the main light.
-EVAC_HINT_RELAY_CORES,外岛自动上传全断了。我得出海去旧双岛、基蒂韦克和浅滩取回三份气候数据，再带回灯塔上传。,"Offshore auto-uploads are down. I need to head out to Legacy, Kittiwake, and Spit to retrieve the three climate logs, then bring them back to the tower to upload."
+EVAC_HINT_RELAY_CORES,外岛自动上传全断了。我得出海去旧双岛（LEGACY）、基蒂韦克（KITTIWAKE）和浅潮沙嘴（SPIT）取回三份气候数据，再带回灯塔上传。,"Offshore auto-uploads are down. I need to head out to Legacy (LEGACY), Kittiwake (KITTIWAKE), and Spit Shoal (SPIT) to retrieve the three climate logs, then bring them back to the tower to upload."
 EVAC_HINT_RACE_HOME,三份气候数据全收齐了。测向已经切回守望台，我得立刻返航，把数据汇总上传给第七台。,I have all three climate logs. The bearing is back on WATCH—I need to head straight home and upload them together to Station Seven.
 EVAC_HINT_EMERGENCY_BYPASS,主断路器跳了，塔里全黑。我得先进一层楼梯口，合上那根红色应急旁路拉杆。,The main breaker tripped and the tower's dead dark. I need to reach the ground-floor stairwell first and close that red emergency bypass lever.
 EVAC_HINT_HOLD_TELEGRAPH,备用电源撑不了多久。我得立刻上二层值班室，长按 {interact} 把三份气候数据上传。,Backup power won't hold long. I need to get up to the second-floor watch room right away and hold {interact} to upload all three climate logs.
@@ -286,13 +286,13 @@ KEEPER_REMARK_DUTY_TENSE_02,稳住手，Lucas。一件事一件事做完。,"Ste
 EVAC_TIP_BOAT_STEER,用 {forward}/{back} 控制油门，{left}/{right} 操舵。我得避开航道里的浮木残骸。,"{forward}/{back} for throttle, {left}/{right} to steer. I need to stay clear of the drifting wreckage."
 EVAC_TIP_HELM_DOCK,进港减速后，按住 {inspect} 看驾驶台面板，用 {helm_press} 放锚并离开驾驶位。,"Once I slow in the basin, hold {inspect} for the helm panel and use {helm_press} to drop anchor and leave the helm."
 EVAC_TIP_ONFOOT_INTERACT,按住 {fast} 可以加快脚步，靠近门、梯子和拉杆时按 {interact} 操作。,"Hold {fast} to move faster, and press {interact} at doors, ladders, and levers."
-EVAC_TIP_RDF_BEACON,按 {beacon} 或按住 {inspect} 操作驾驶台「切换测向」，我就能锁定三座离岛的信标。,"Press {beacon}, or hold {inspect} to cycle Bearing on the helm panel, so I can lock onto the three islands' beacons."
+EVAC_TIP_RDF_BEACON,按 {beacon} 或按住 {inspect} 操作驾驶台「切换测向」，我就能在主岛与三座离岛（LEGACY / KITTIWAKE / SPIT）间切换信标。,"Press {beacon}, or hold {inspect} to cycle Bearing on the helm panel, to switch between WATCH and the three offshore stations (LEGACY / KITTIWAKE / SPIT)."
 EVAC_TIP_LOGBOOK_OPEN,按 Esc / Start 打开菜单，可以在「值班簿」里复核我记下的气候读数。,Press Esc / Start to open the menu and review my logged weather readings in the Logbook.
 EVAC_TIP_STORM_HELM_GEAR,天色渐暗，雨也大了。按住 {inspect} 在驾驶台打开「远光灯」「雨刮」和「除雾」会稳妥些。,"Light is fading and the rain's getting heavier. Holding {inspect} to switch on the Searchlight, Wiper, and Defogger at the helm would be safer."
 EVAC_TIP_BEARING_LOST,干扰太强，测向仪暂时指不准了。我得靠岛影和岸灯目视导航，步行时也可按住 {inspect} 取出胸前望远镜。,"Interference is too heavy—the direction finder can't hold a true bearing for now. I'll have to steer by silhouettes and shore lights, or hold {inspect} on foot to pull out my telescope."
 EVAC_TIP_LEGACY_SITE,旧双岛的测风桩在副岛高处。靠岸后我得走过悬索桥，按 {interact} 取出风场数据筒。,"Legacy's anemometer post sits high on the outer islet. Once ashore, I'll cross the rope bridge and press {interact} to pull the wind canister."
 EVAC_TIP_KITTIWAKE_SITE,基蒂韦克的气压台在北岸红顶信号屋里。,Kittiwake's barograph is inside the red-roofed signal house on the north shore.
-EVAC_TIP_SPIT_SOUNDING,浅滩一带水浅。靠岸前按住 {inspect} 点「测深」避开搁浅,"The water runs shallow around Spit. Before landing, hold {inspect} and trigger Sounding to keep from running aground."
+EVAC_TIP_SPIT_SOUNDING,浅潮沙嘴（SPIT）一带水浅。靠岸前按住 {inspect} 点「测深」避开搁浅，再循沙脊上的脉冲琥珀灯登滩。,"The water runs shallow around Spit Shoal (SPIT). Before landing, hold {inspect} and trigger Sounding to keep from running aground, then follow the pulsing amber beacon onto the bar."
 EVAC_HINT_EXTRACTION_PROGRESS,我已收好{dataset}（{reading}）· {collected}/3 · 还差：{remaining},I've secured {dataset} ({reading}) · {collected}/3 · Still need: {remaining}
 EVAC_TIP_RACE_RETURN,推满油门 {forward} 往回赶；视线被雨糊住时，按住 {inspect} 打开雨刮和远光灯。,"Hold full throttle ({forward}) on the run back. When the rain blurs the glass, hold {inspect} for the wiper and searchlight."
 EVAC_TIP_USE_LANTERN,里面太黑了。按住 {inspect} 低头看胸前挂钩，用 {use_left}/{use_right} 取下防风灯，再按对应手按键点亮。,"It's pitch black in here. Hold {inspect} to look down at my chest hooks, use {use_left}/{use_right} to take the storm lantern, then press that same hand key to light it."

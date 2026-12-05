@@ -252,6 +252,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     public override void _ExitTree()
     {
+        ClearBeaconFilter();
         if (_saveWrite != null) FinishSave(present: false);
         _collisions?.Dispose();
         if (IsInstanceValid(_player))

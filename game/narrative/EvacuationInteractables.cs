@@ -32,7 +32,7 @@ internal sealed class EvacuationInteractables : IDisposable
     private static readonly ClimateInstrumentSpec SpitSpec = new(
         EvacuationDirector.FactCoreSpit, "spit.relay-core", "SPIT",
         ClimateInstrumentKind.CoastalHydrographWinch,
-        AimHeight: 0.62f, LightOffset: new(-0.50f, 0.84f, 0.56f), RotationY: -0.45f,
+        AimHeight: 0.62f, LightOffset: new(0.42f, 2.68f, -0.34f), RotationY: -0.45f,
         ExtractAudioPath: "res://world/soundscape/rope_strain/hemp_draw.wav");
 
     private readonly WatchStation _station;

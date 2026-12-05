@@ -9,11 +9,16 @@ public readonly record struct VoyageBerth(string Id, Vector3 Land, Vector3 Boat,
     public Vector3 LandingFeet => Land + Vector3.Up * DockSpawnClearance;
 }
 
-internal readonly record struct VoyageBeacon(string Id, string Callsign, Vector2 Center)
+internal readonly record struct VoyageBeacon(string Id, string Callsign, string DisplayName, Vector2 Center)
 {
-    internal static VoyageBeacon ForCoast(VoyageCoastDefinition coast) =>
-        new(coast.Id, string.IsNullOrWhiteSpace(coast.BeaconCallsign) ? coast.Id.ToUpperInvariant() : coast.BeaconCallsign,
-            coast.Center);
+    internal static VoyageBeacon ForCoast(VoyageCoastDefinition coast)
+    {
+        string callsign = string.IsNullOrWhiteSpace(coast.BeaconCallsign)
+            ? coast.Id.ToUpperInvariant()
+            : coast.BeaconCallsign;
+        string displayName = string.IsNullOrWhiteSpace(coast.DisplayName) ? callsign : coast.DisplayName;
+        return new(coast.Id, callsign, displayName, coast.Center);
+    }
 }
 
 public sealed class VoyageChart
@@ -124,13 +129,33 @@ public sealed class VoyageChart
     internal VoyageBeacon BeaconFrom(string lastBerthId) =>
         lastBerthId == HomeBerth.Id ? _destinationBeacon : _homeBeacon;
 
-    internal VoyageBeacon NextBeacon(VoyageBeacon current, string lastBerthId)
+    internal bool TryGetBeacon(string coastId, out VoyageBeacon beacon)
+    {
+        foreach (var candidate in _beacons)
+        {
+            if (string.Equals(candidate.Id, coastId, StringComparison.Ordinal))
+            {
+                beacon = candidate;
+                return true;
+            }
+        }
+        beacon = default;
+        return false;
+    }
+
+    internal VoyageBeacon NextBeacon(VoyageBeacon current, string lastBerthId, Func<VoyageBeacon, bool> allowed = null)
     {
         int index = Array.IndexOf(_beacons, current);
         if (index < 0) throw new ArgumentException("The receiver target must belong to the chart.", nameof(current));
-        int next = (index + 1) % _beacons.Length;
-        if (_beacons[next].Id == lastBerthId) next = (next + 1) % _beacons.Length;
-        return _beacons[next];
+        for (int step = 1; step <= _beacons.Length; step++)
+        {
+            var candidate = _beacons[(index + step) % _beacons.Length];
+            if (candidate.Id == lastBerthId) continue;
+            if (allowed != null && !allowed(candidate)) continue;
+            return candidate;
+        }
+        if (allowed == null || allowed(current)) return current;
+        throw new InvalidOperationException("No charted beacon matches the active receiver filter.");
     }
 
     public Texture2D CreateDestinationDepthTexture() => _destinationDepth.CreateTexture();

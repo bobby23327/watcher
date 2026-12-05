@@ -51,6 +51,7 @@ internal sealed partial class EvacuationDirector : Node
     private const double AnomalyBeltZ = 1260d;
     private const float AnomalyCoreRadius = 170f;
     private const float AnomalyOuterRadius = 520f;
+    private static readonly string[] CampaignBeaconIds = ["watch_station", "kittiwake", "legacy_watch", "spit_shoal"];
 
     private WatchStation _station;
     private PatrolPlayer _player;
@@ -169,6 +170,7 @@ internal sealed partial class EvacuationDirector : Node
     internal void EnterFreeRoam()
     {
         Phase = EvacuationPhase.FreeRoam;
+        _voyage.ClearBeaconFilter();
         _station.Ocean.ClearCloudWall();
         _station.Ocean.ClearBaselineEscalation();
         _station.Ocean.ResumeAutomatic();
@@ -208,6 +210,7 @@ internal sealed partial class EvacuationDirector : Node
         _station.Ocean.SetBaselineEscalation(StormEscalationProfile.Evacuation);
         _station.SetTowerGridPower(0f, 0f);
         _station.SetBeaconPowered(false);
+        ApplyCampaignBeaconFilter();
         _voyage.TuneBeaconToHome();
         _voyage.ActivateOpeningDebris();
         ClearMagneticOverrides();
@@ -218,6 +221,7 @@ internal sealed partial class EvacuationDirector : Node
         if (_journal.Contains(FactWarningSent))
         {
             Phase = EvacuationPhase.FreeRoam;
+            _voyage.ClearBeaconFilter();
             _station.Ocean.ClearCloudWall();
             _station.Ocean.ClearBaselineEscalation();
             _station.Ocean.ResumeAutomatic();
@@ -225,6 +229,7 @@ internal sealed partial class EvacuationDirector : Node
             _interactables.SyncExtractedStates(Phase);
             return;
         }
+        ApplyCampaignBeaconFilter();
         _station.Ocean.SetBaselineEscalation(StormEscalationProfile.Evacuation);
         if (CountCollectedCores() == 3)
         {
@@ -363,7 +368,7 @@ internal sealed partial class EvacuationDirector : Node
         {
             FactCoreLegacy => zh ? "旧双岛风场数据" : "Legacy wind data",
             FactCoreKittiwake => zh ? "基蒂韦克气压数据" : "Kittiwake barograph data",
-            FactCoreSpit => zh ? "浅滩潮涌数据" : "Spit tide data",
+            FactCoreSpit => zh ? "浅潮沙嘴潮涌数据" : "Spit Shoal tide data",
             _ => factId,
         };
         string remaining = FormatRemainingStations(zh);
@@ -378,9 +383,9 @@ internal sealed partial class EvacuationDirector : Node
     private string FormatRemainingStations(bool zh)
     {
         var names = new List<string>(2);
-        if (!_journal.Contains(FactCoreLegacy)) names.Add(zh ? "旧双岛测风桩" : "Legacy");
-        if (!_journal.Contains(FactCoreKittiwake)) names.Add(zh ? "基蒂韦克气压台" : "Kittiwake");
-        if (!_journal.Contains(FactCoreSpit)) names.Add(zh ? "浅滩水文站" : "Spit Shoal");
+        if (!_journal.Contains(FactCoreLegacy)) names.Add(zh ? "旧双岛（LEGACY）" : "Legacy (LEGACY)");
+        if (!_journal.Contains(FactCoreKittiwake)) names.Add(zh ? "基蒂韦克（KITTIWAKE）" : "Kittiwake (KITTIWAKE)");
+        if (!_journal.Contains(FactCoreSpit)) names.Add(zh ? "浅潮沙嘴（SPIT）" : "Spit Shoal (SPIT)");
         return string.Join(zh ? "、" : ", ", names);
     }
 
@@ -504,6 +509,17 @@ internal sealed partial class EvacuationDirector : Node
             PersistInVoyage: true));
     }
 
+    private void ApplyCampaignBeaconFilter() =>
+        _voyage.SetBeaconFilter(CampaignBeaconIds, IsCampaignBeaconCollected);
+
+    private bool IsCampaignBeaconCollected(string coastId) => coastId switch
+    {
+        "legacy_watch" => _journal.Contains(FactCoreLegacy),
+        "kittiwake" => _journal.Contains(FactCoreKittiwake),
+        "spit_shoal" => _journal.Contains(FactCoreSpit),
+        _ => false,
+    };
+
     private void ClearMagneticOverrides()
     {
         _station.MagneticField.ClearStoryOverride(AnomalyBeltId);
@@ -545,7 +561,11 @@ internal sealed partial class EvacuationDirector : Node
         EpilogueTriggered = null;
         DisposeAudioAndHints();
         if (IsInstanceValid(_player)) _player.DetachEvacuation(this);
-        if (IsInstanceValid(_voyage)) _voyage.SavedStateRestored -= SyncFromSavedJournal;
+        if (IsInstanceValid(_voyage))
+        {
+            _voyage.ClearBeaconFilter();
+            _voyage.SavedStateRestored -= SyncFromSavedJournal;
+        }
         if (_interactables != null)
         {
             _interactables.DieselOperated -= OnDieselOperated;

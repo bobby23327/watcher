@@ -11,6 +11,8 @@ internal sealed partial class VoyageRuntime
     private const float InstrumentRange = 5f;
 
     private VoyageBeacon? _tunedBeacon;
+    private HashSet<string> _allowedBeaconIds;
+    private Func<string, bool> _isBeaconCompleted;
     private VoyageBeacon BearingTarget => _tunedBeacon ?? _chart.BeaconFrom(_chart.HomeBerth.Id);
     internal bool AllowsInteractionInput => HasPatrolInput &&
         (_pending == null ? _approachBlock.IsBlocked || _player.HasControlInput : _loadingSeconds >= RestoreWarningSeconds);
@@ -144,13 +146,64 @@ internal sealed partial class VoyageRuntime
 
     private void TuneBeacon()
     {
-        var next = _chart.NextBeacon(BearingTarget, null);
+        var next = _chart.NextBeacon(BearingTarget, null, IsBeaconAllowed);
         _tunedBeacon = next;
         BeaconCycled?.Invoke();
-        NotifyPlayer(UiText.Format("UI_VOYAGE_DESTINATION", next.Callsign));
+        NotifyPlayer(FormatBeaconDestination(next));
     }
 
     internal void TuneBeaconToHome() => _tunedBeacon = _chart.BeaconFrom("");
+
+    internal void SetBeaconFilter(IReadOnlyCollection<string> coastIds, Func<string, bool> isCompleted = null)
+    {
+        ArgumentNullException.ThrowIfNull(coastIds);
+        if (coastIds.Count == 0) throw new ArgumentException("At least one charted beacon must remain enabled.", nameof(coastIds));
+        var allowed = new HashSet<string>(coastIds.Count, StringComparer.Ordinal);
+        foreach (string id in coastIds)
+        {
+            if (string.IsNullOrWhiteSpace(id) || !_chart.TryGetBeacon(id, out _))
+                throw new ArgumentException($"Unknown voyage beacon coast '{id}'.", nameof(coastIds));
+            allowed.Add(id);
+        }
+        _allowedBeaconIds = allowed;
+        _isBeaconCompleted = isCompleted;
+        if (!IsBeaconAllowed(BearingTarget))
+        {
+            var home = _chart.BeaconFrom("");
+            _tunedBeacon = IsBeaconAllowed(home) ? home : _chart.NextBeacon(BearingTarget, null, IsBeaconAllowed);
+        }
+    }
+
+    internal void ClearBeaconFilter()
+    {
+        _allowedBeaconIds = null;
+        _isBeaconCompleted = null;
+    }
+
+    private bool IsBeaconAllowed(VoyageBeacon beacon) =>
+        _allowedBeaconIds == null || _allowedBeaconIds.Contains(beacon.Id);
+
+    private string FormatBeaconDestination(VoyageBeacon beacon)
+    {
+        string name = LocalCoastName(beacon);
+        string text = !string.IsNullOrWhiteSpace(name) && !string.Equals(name, beacon.Callsign, StringComparison.OrdinalIgnoreCase)
+            ? UiText.Format("UI_VOYAGE_DESTINATION_NAMED", beacon.Callsign, name)
+            : UiText.Format("UI_VOYAGE_DESTINATION", beacon.Callsign);
+        return _isBeaconCompleted?.Invoke(beacon.Id) == true
+            ? UiText.Format("UI_VOYAGE_DESTINATION_DONE", text)
+            : text;
+    }
+
+    private static string LocalCoastName(VoyageBeacon beacon) => beacon.Id switch
+    {
+        "watch_station" => UiText.Label("UI_COAST_WATCH"),
+        "kittiwake" => UiText.Label("UI_COAST_KITTIWAKE"),
+        "legacy_watch" => UiText.Label("UI_COAST_LEGACY"),
+        "spit_shoal" => UiText.Label("UI_COAST_SPIT"),
+        "wrack_cove" => UiText.Label("UI_COAST_WRACK"),
+        "shoal_atoll" => UiText.Label("UI_COAST_SHOAL"),
+        _ => beacon.DisplayName,
+    };
 
     private void OperatePanel(HelmButton key)
     {

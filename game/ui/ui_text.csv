@@ -197,6 +197,14 @@ UI_VOYAGE_ANCHOR_RAISED,已起锚,Anchor raised.
 UI_WINDLASS_LOWER,放锚,Lower anchor
 UI_WINDLASS_RAISE,收锚,Raise anchor
 UI_VOYAGE_DESTINATION,目标岛 {0},Destination {0}
+UI_VOYAGE_DESTINATION_NAMED,目标岛 {0} · {1},Destination {0} · {1}
+UI_VOYAGE_DESTINATION_DONE,{0}（已采集）,{0} (Logged)
+UI_COAST_WATCH,守望主岛,WATCH 04
+UI_COAST_KITTIWAKE,基蒂韦克,Kittiwake
+UI_COAST_LEGACY,旧双岛,Legacy
+UI_COAST_SPIT,浅潮沙嘴,Spit Shoal
+UI_COAST_WRACK,浮木礁湾,Wrack Cove
+UI_COAST_SHOAL,残标环礁,Shoal Atoll
 UI_VOYAGE_SOUNDING,回声测深  ·  水深 {0:F1} 米,Echo sounder  ·  Depth {0:F1} m
 UI_KEEPER_HEALTH,生命值 {0}%,Health {0}%
 UI_KEEPER_REST_AT_COT,在床铺休息,Rest on the cot

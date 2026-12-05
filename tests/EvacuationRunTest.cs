@@ -151,8 +151,10 @@ public partial class EvacuationRunTest : WatchStartupTest
             $"Expected strong electromagnetic anomaly belt interference >= 0.70, got {initialInterference:F2}.");
 
         // Extract climate datasets from all 3 distinct weather instruments in non-sequential order: SPIT -> LEGACY -> KITTIWAKE.
+        await CheckCampaignBeaconFilter(expectedLoggedCallsign: null);
         await ExtractIslandInstrument("spit_shoal", EvacuationDirector.FactCoreSpit,
             ClimateInstrumentKind.CoastalHydrographWinch, new(860f, 140f), verifyDrySpit: true);
+        await CheckCampaignBeaconFilter(expectedLoggedCallsign: "SPIT");
         float afterOne = Station.MagneticField.SampleAtWorld(Game.Voyage.LocalPosition(new(-560f, 2f, 1260f))).ElectromagneticInterference;
         Require(afterOne < initialInterference - 0.12f,
             $"Extracting 1st climate dataset must lower interference ({initialInterference:F2} -> {afterOne:F2}).");
@@ -186,7 +188,11 @@ public partial class EvacuationRunTest : WatchStartupTest
         Require(!instrument.IsExtracted && instrument.HasCanisterMounted,
             $"Instrument {factId} must start unextracted with its data canister mounted.");
         if (verifyDrySpit)
+        {
             Require(instrument.Position.Y >= 1.5f, $"SPIT instrument local height {instrument.Position.Y:F2} m is too low (tide risk).");
+            Require(instrument.HasOpticBeacon && instrument.PublishedOpticIntensity >= 0.20f,
+                $"SPIT climate instrument must show an active pulsing Fresnel beacon before extraction (optic={instrument.HasOpticBeacon}, intensity={instrument.PublishedOpticIntensity:F2}).");
+        }
 
         Vector3 approach = expectedKind == ClimateInstrumentKind.BarographConsole
             ? new(0f, 0f, -1f)
@@ -200,13 +206,19 @@ public partial class EvacuationRunTest : WatchStartupTest
         Require(!string.IsNullOrWhiteSpace(label) && label != PatrolInteractionLabel.For(PatrolInteractionKind.ExtractClimateData, null),
             $"Expected specific instrument action label at {coastId}, got '{label}'.");
         if (_capture && RenderingServer.GetRenderingDevice() != null)
+        {
+            if (verifyDrySpit) await CaptureSpitBeaconApproach(instrument);
             await CaptureViewport($"evac-inst-{coastId}-before.png");
+        }
         await Tap("patrol_interact");
         await Ticks(4);
         Require(Evac.Interactables.TryGetInstrument(factId, out var retained) && ReferenceEquals(retained, instrument),
             $"Climate instrument {factId} must remain mounted on {coastId} after data extraction.");
         Require(instrument.IsExtracted && !instrument.HasCanisterMounted,
             $"Climate instrument {factId} did not transition to extracted state with its canister removed.");
+        if (verifyDrySpit)
+            Require(instrument.PublishedOpticIntensity <= 0.001f,
+                $"SPIT Fresnel beacon must extinguish after extraction (intensity={instrument.PublishedOpticIntensity:F2}).");
         Require(Player.InteractionFocus.Kind != PatrolInteractionKind.ExtractClimateData,
             $"Extracted climate instrument {factId} must not remain interactable.");
         if (_capture && RenderingServer.GetRenderingDevice() != null)
@@ -291,6 +303,56 @@ public partial class EvacuationRunTest : WatchStartupTest
             Station.Ocean.BaselineEscalation == null && Station.Ocean.ControlMode == WeatherControlMode.Automatic,
             "Free Roam did not restore tower power, clear the Cloud Wall/escalation, and resume automatic weather.");
         Require(Player.HasControlInput, "Free Roam did not return player control.");
+        await CheckFreeRoamBeaconsUnlocked();
+    }
+
+    private async Task CheckCampaignBeaconFilter(string expectedLoggedCallsign)
+    {
+        if (!Player.Piloting) Player.TakeHelm(Game.Voyage.Boat.Seat, Game.Voyage.Boat.GlobalRotation.Y, 0f);
+        await Ticks(3);
+        var seen = new System.Collections.Generic.List<string>(4);
+        var prompt = Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts").GetChildren().OfType<Label>().Single();
+        var callsign = Game.Voyage.Boat.BearingReceiver.GetNode<Label3D>("Callsign");
+        for (int i = 0; i < 4; i++)
+        {
+            await Tap("voyage_beacon");
+            await Ticks(2);
+            seen.Add(callsign.Text);
+            Require(callsign.Text is "WATCH" or "KITTIWAKE" or "LEGACY" or "SPIT",
+                $"Evacuation RDF cycled unexpected non-campaign callsign '{callsign.Text}'.");
+            Require(prompt.Text.Contains(callsign.Text, StringComparison.Ordinal) && prompt.Text.Contains('·'),
+                $"Expected bilingual island name alongside callsign '{callsign.Text}', got '{prompt.Text}'.");
+            if (callsign.Text == "SPIT")
+            {
+                bool hasSpitName = prompt.Text.Contains("浅潮沙嘴", StringComparison.Ordinal) ||
+                    prompt.Text.Contains("Spit Shoal", StringComparison.Ordinal);
+                Require(hasSpitName, $"SPIT destination notice must name Spit Shoal explicitly, got '{prompt.Text}'.");
+            }
+            if (expectedLoggedCallsign != null && callsign.Text == expectedLoggedCallsign)
+            {
+                bool markedDone = prompt.Text.Contains("已采集", StringComparison.Ordinal) ||
+                    prompt.Text.Contains("Logged", StringComparison.Ordinal);
+                Require(markedDone, $"Collected station '{callsign.Text}' must show logged status, got '{prompt.Text}'.");
+            }
+        }
+        Require(seen.Distinct().Count() == 4,
+            $"Expected 4 distinct campaign RDF beacons (WATCH/KITTIWAKE/LEGACY/SPIT), got [{string.Join(", ", seen)}].");
+    }
+
+    private async Task CheckFreeRoamBeaconsUnlocked()
+    {
+        if (!Player.Piloting) Player.TakeHelm(Game.Voyage.Boat.Seat, Game.Voyage.Boat.GlobalRotation.Y, 0f);
+        await Ticks(3);
+        var seen = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+        var callsign = Game.Voyage.Boat.BearingReceiver.GetNode<Label3D>("Callsign");
+        for (int i = 0; i < 6; i++)
+        {
+            await Tap("voyage_beacon");
+            await Ticks(2);
+            seen.Add(callsign.Text);
+        }
+        Require(seen.Count == 6 && seen.Contains("WRACK") && seen.Contains("SHOAL"),
+            $"Free Roam must unlock all 6 chart beacons including WRACK and SHOAL, got [{string.Join(", ", seen)}].");
     }
 
     private async Task TeleportBoatToChart(Vector2 chartXz, float yaw)
@@ -397,6 +459,20 @@ public partial class EvacuationRunTest : WatchStartupTest
         System.IO.Directory.CreateDirectory(dir);
         using var img = Root.GetTexture().GetImage();
         img.SavePng(System.IO.Path.Combine(dir, fileName));
+    }
+
+    private async Task CaptureSpitBeaconApproach(EvacuationClimateInstrument instrument)
+    {
+        var eye = Player.Lens;
+        var cam = new Camera3D { Fov = eye.Fov, Far = eye.Far, Near = eye.Near, Environment = eye.Environment, Compositor = eye.Compositor };
+        Game.AddChild(cam);
+        Vector3 beaconTop = instrument.GlobalPosition + Vector3.Up * 2.68f;
+        Vector3 stand = instrument.GlobalPosition + new Vector3(-28f, 3.2f, 22f);
+        cam.LookAtFromPosition(stand, beaconTop - Vector3.Up * 0.4f, Vector3.Up);
+        cam.MakeCurrent();
+        await CaptureViewport("evac-inst-spit_shoal-beacon-approach.png");
+        eye.MakeCurrent();
+        cam.QueueFree();
     }
 
     private async Task CaptureTowerWakeFrame(string fileName, Vector3 dieselWorld)
