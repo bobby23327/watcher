@@ -14,7 +14,7 @@ def read_html():
     web = ROOT / 'web'
     base = (web / 'base.html').read_text(encoding='utf-8')
     production = (web / 'production.js').read_text(encoding='utf-8')
-    scripts = ('director_core.js', 'director_studio.js', 'scheduler.js', 'backend.js')
+    scripts = ('director_core.js', 'director_studio.js', 'scheduler.js', 'backend.js', 'recording_sheet.js')
     styles = ('production.css', 'director_studio.css', 'scheduler.css', 'backend.css')
     studio = '\n'.join((web / name).read_text(encoding='utf-8') for name in scripts)
     css = '\n'.join((web / name).read_text(encoding='utf-8') for name in styles)
