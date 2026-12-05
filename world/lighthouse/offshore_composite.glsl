@@ -45,6 +45,7 @@ void main() {
 	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy) + start * divisor;
 	if (any(greaterThanEqual(pixel, min(end * divisor, imageSize(scene_color))))) return;
 	vec2 scatter = upsample_scatter(pixel, divisor, start, end);
+	if (all(equal(scatter, vec2(0.0)))) return;
 	vec4 color = imageLoad(scene_color, pixel);
 	imageStore(scene_color, pixel, color + vec4(shaft_color(scatter, beam.radiance.rgb), 0.0));
 }

@@ -75,5 +75,7 @@ void main() {
 	vec3 surface = view_at(gl_FragCoord.xy / extent, depth);
 	if (-surface.z >= CONTACT_END_M) discard;
 	float fade = 1.0 - smoothstep(CONTACT_FADE_M, CONTACT_END_M, -surface.z);
-	contact_mask = vec4(0.0, 0.0, 0.0, fade * trace_contact(surface, extent) * sun_view_strength.w);
+	float occlusion = fade * trace_contact(surface, extent) * sun_view_strength.w;
+	if (occlusion == 0.0) discard;
+	contact_mask = vec4(0.0, 0.0, 0.0, occlusion);
 }

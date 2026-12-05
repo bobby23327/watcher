@@ -98,13 +98,14 @@ public partial class ModelPaint : Node
         if (!_enabled || _geometry.Count == 0) return;
         var current = GetTree().CurrentScene;
         foreach (var node in _dirty) Inspect(_geometry[_locations[node]], current);
-        _dirty.Clear();
         int count = System.Math.Min(MaterialChecksPerFrame, _geometry.Count);
         for (int i = 0; i < count; i++)
         {
             if (_cursor >= _geometry.Count) _cursor = 0;
-            Inspect(_geometry[_cursor++], current);
+            var shape = _geometry[_cursor++];
+            if (!_dirty.Contains(shape.Geometry)) Inspect(shape, current);
         }
+        _dirty.Clear();
         _materials.RefreshChanged();
     }
 

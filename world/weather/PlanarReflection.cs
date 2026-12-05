@@ -6,10 +6,18 @@ public partial class PlanarReflection : SubViewport
 {
     private const float MinimumReflection = 0.02f;
     private const float MinimumEyeHeight = 0.05f;
+    private const ulong OffscreenRetentionMilliseconds = 250;
     private const uint ReflectingSurfaces = 1u << 19;
     private static readonly Vector2I IdleTargetSize = new(2, 2);
+    private static readonly StringName MirrorViewParameter = "mirror_view", MirrorProjectionParameter = "mirror_projection";
+    private static readonly StringName MirrorEyeParameter = "mirror_eye", MirrorVisibilityParameter = "mirror_visibility";
     private readonly CaptureLighting _radiance = new();
     private bool _hasCapture;
+    private ulong _shrinkAt;
+    private ShaderMaterial _boundSurface;
+    private Projection? _publishedProjection;
+    private Vector3? _publishedEye;
+    private float? _publishedVisibility;
     private Camera3D _mirror;
     private CloudRenderEffect _cloudRenderer;
     private Rid _cloudEnvironment;
@@ -35,13 +43,18 @@ public partial class PlanarReflection : SubViewport
         Draw(observer, surface, weight, center, width, new Vector2I(pixels, pixels));
     }
 
-    public void Disable(ShaderMaterial surface)
+    public void Disable(ShaderMaterial surface, bool retainOffscreenTarget = false)
     {
-        if (!_hasCapture) return;
-        RenderTargetUpdateMode = UpdateMode.Disabled;
-        surface.SetShaderParameter("mirror_visibility", 0.0f);
+        if (_hasCapture)
+        {
+            RenderTargetUpdateMode = UpdateMode.Disabled;
+            SetVisibility(surface, 0f);
+            _hasCapture = false;
+            _shrinkAt = Time.GetTicksMsec() + OffscreenRetentionMilliseconds;
+        }
+        if (_shrinkAt == 0 || (retainOffscreenTarget && Time.GetTicksMsec() < _shrinkAt)) return;
         Size = IdleTargetSize;
-        _hasCapture = false;
+        _shrinkAt = 0;
     }
 
     private static bool CanCapture(Camera3D observer, float amount, float planeHeight)
@@ -58,6 +71,7 @@ public partial class PlanarReflection : SubViewport
         if (target.X < 1 || target.Y < 1) throw new ArgumentOutOfRangeException(nameof(target));
         var size = target.Max(IdleTargetSize);
         if (Size != size) Size = size;
+        _shrinkAt = 0;
         var world = observer.GetWorld3D();
         if (World3D != world)
             World3D = world;
@@ -68,13 +82,41 @@ public partial class PlanarReflection : SubViewport
         if (!_hasCapture)
         {
             RenderTargetUpdateMode = UpdateMode.Always;
-            surface.SetShaderParameter("mirror_view", GetTexture());
             _hasCapture = true;
         }
+        PublishMirror(surface, amount);
+    }
+
+    private void PublishMirror(ShaderMaterial surface, float amount)
+    {
+        if (_boundSurface != surface)
+        {
+            _boundSurface = surface;
+            _publishedProjection = null;
+            _publishedEye = null;
+            _publishedVisibility = null;
+            surface.SetShaderParameter(MirrorViewParameter, GetTexture());
+        }
         var projection = _mirror.GetCameraProjection() * new Projection(_mirror.GetCameraTransform().AffineInverse());
-        surface.SetShaderParameter("mirror_projection", projection);
-        surface.SetShaderParameter("mirror_eye", _mirror.GlobalPosition);
-        surface.SetShaderParameter("mirror_visibility", amount);
+        if (_publishedProjection != projection)
+        {
+            _publishedProjection = projection;
+            surface.SetShaderParameter(MirrorProjectionParameter, projection);
+        }
+        var eye = _mirror.GlobalPosition;
+        if (_publishedEye != eye)
+        {
+            _publishedEye = eye;
+            surface.SetShaderParameter(MirrorEyeParameter, eye);
+        }
+        SetVisibility(surface, amount);
+    }
+
+    private void SetVisibility(ShaderMaterial surface, float amount)
+    {
+        if (_publishedVisibility == amount) return;
+        _publishedVisibility = amount;
+        surface.SetShaderParameter(MirrorVisibilityParameter, amount);
     }
 
     private void ApplyCaptureEnvironment(Godot.Environment environment)
@@ -91,6 +133,8 @@ public partial class PlanarReflection : SubViewport
 
     public override void _ExitTree()
     {
+        if (GodotObject.IsInstanceValid(_boundSurface)) Disable(_boundSurface);
+        _boundSurface = null;
         _cloudRenderer?.SetReflection(_cloudEnvironment, default);
         _cloudEnvironment = default;
         _cloudRenderer = null;

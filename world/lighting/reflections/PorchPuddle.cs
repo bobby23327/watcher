@@ -8,6 +8,9 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
     private const float FadeStartMeters = 15.0f;
     private const float MaximumViewDistanceMeters = 18.0f;
     private const int CapturePixels = 256;
+    private static readonly StringName RainRateParameter = "rain_mm_h", FillParameter = "fill", BasinSizeParameter = "basin_size";
+    private static readonly StringName PressureStrengthParameter = "pressure_strength", PressureAgeParameter = "pressure_age";
+    private static readonly StringName StrikeCountParameter = "strike_count", StrikesParameter = "strikes";
     private ShaderMaterial _surface;
     private PlanarReflection _capture;
     private float _fill = 1f;
@@ -28,11 +31,11 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
         if (!float.IsFinite(fill) || !float.IsFinite(impacts) || fill < 0 || fill > 1 || impacts < 0 || impacts > 1)
             throw new System.ArgumentOutOfRangeException(nameof(fill), "Pool fill and rain impacts must be fractions.");
         _rainRate = impacts * impacts;
-        _surface.SetShaderParameter("rain_mm_h", 100 * _rainRate);
+        _surface.SetShaderParameter(RainRateParameter, 100 * _rainRate);
         if (fill == _fill) return;
         _fill = fill;
         if (fill == 0) ClearRings();
-        _surface.SetShaderParameter("fill", fill);
+        _surface.SetShaderParameter(FillParameter, fill);
     }
 
     private LayeredRain _cover;
@@ -57,16 +60,16 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
             throw new System.ArgumentOutOfRangeException(nameof(strength));
         if (_fill <= 0 || _rate == 0) return;
         _pressureAge = 0;
-        _surface.SetShaderParameter("pressure_strength", strength);
-        _surface.SetShaderParameter("pressure_age", _pressureAge);
+        _surface.SetShaderParameter(PressureStrengthParameter, strength);
+        _surface.SetShaderParameter(PressureAgeParameter, _pressureAge);
     }
 
     public override void _Ready()
     {
         _surface = (ShaderMaterial)MaterialOverride;
         _size = ((PlaneMesh)Mesh).Size;
-        _surface.SetShaderParameter("basin_size", _size);
-        _surface.SetShaderParameter("fill", _fill);
+        _surface.SetShaderParameter(BasinSizeParameter, _size);
+        _surface.SetShaderParameter(FillParameter, _fill);
         _capture = GetNode<PlanarReflection>("PlanarReflection");
         RenderingServer.FramePreDraw += DrawReflection;
     }
@@ -76,7 +79,7 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
         if (_pressureAge < PressureSeconds && _rate > 0)
         {
             _pressureAge = Mathf.Min(PressureSeconds, _pressureAge + (float)delta);
-            _surface.SetShaderParameter("pressure_age", _pressureAge);
+            _surface.SetShaderParameter(PressureAgeParameter, _pressureAge);
         }
         var observer = GetViewport().GetCamera3D();
         if (ReflectionWeight(observer) > 0 && RingsInView(observer))
@@ -99,6 +102,8 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
                 _capture.UpdatePool(observer, _surface, pose.Origin, CaptureWidthMeters, CapturePixels, weight);
                 return;
             }
+            _capture.Disable(_surface, retainOffscreenTarget: true);
+            return;
         }
         _capture.Disable(_surface);
     }
@@ -142,8 +147,8 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
             if (IsWater(point))
                 _rings[ActiveRings++] = new Vector4(point.X, point.Y, _rain.Randf() * interval, _rain.RandfRange(0.78f, 1.22f));
         }
-        _surface.SetShaderParameter("strike_count", ActiveRings);
-        if (ActiveRings > 0) _surface.SetShaderParameter("strikes", _rings);
+        _surface.SetShaderParameter(StrikeCountParameter, ActiveRings);
+        if (ActiveRings > 0) _surface.SetShaderParameter(StrikesParameter, _rings);
     }
 
     private void ClearRings()
@@ -151,7 +156,7 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
         _credit = 0;
         if (ActiveRings == 0) return;
         ActiveRings = 0;
-        _surface.SetShaderParameter("strike_count", 0);
+        _surface.SetShaderParameter(StrikeCountParameter, 0);
     }
 
     private bool RingsInView(Camera3D observer)
