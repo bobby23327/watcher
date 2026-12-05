@@ -17,17 +17,20 @@ internal sealed class BoatBreakingSprayBatch
     private readonly int _capacity;
     private readonly float[] _buffer;
     private Projection _lastHullPose;
+    private float? _lastClock;
     private Vector3 _origin;
     private Vector3 _boundsCenter;
     private float _liveUntil;
     private int _nextSlot;
     private int _submitted;
+    private int _publishedCount, _publishedRootCount;
     private bool _dirty;
+    private bool _rootsDirty = true;
     private MultiMeshInstance3D _roots;
     private MultiMesh _rootMesh;
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct Slot
+    private record struct Slot
     {
         private Vector4 _rowX, _rowY, _rowZ;
         private readonly Color _custom;
@@ -86,7 +89,7 @@ internal sealed class BoatBreakingSprayBatch
     {
         _mesh.Mesh = upper;
         _rootMesh ??= new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            UseCustomData = true, InstanceCount = _capacity };
+            UseCustomData = true, InstanceCount = _capacity, VisibleInstanceCount = 0 };
         _rootMesh.Mesh = roots;
         if (_roots == null)
         {
@@ -121,11 +124,15 @@ internal sealed class BoatBreakingSprayBatch
         if (localAnchor.DistanceSquaredTo(_boundsCenter) > BoundsCenterToleranceMeters * BoundsCenterToleranceMeters)
             SetBounds(localAnchor);
         var slots = MemoryMarshal.Cast<float, Slot>(_buffer);
-        slots[_nextSlot] = new Slot(basis, point - _origin, new Color(birth, duration, seed, opacity));
+        var slot = new Slot(basis, point - _origin, new Color(birth, duration, seed, opacity));
+        if (slots[_nextSlot] != slot)
+        {
+            slots[_nextSlot] = slot;
+            _dirty = _rootsDirty = true;
+        }
         _nextSlot = (_nextSlot + 1) % _capacity;
         if (_submitted < _capacity) _submitted++;
         _liveUntil = Mathf.Max(_liveUntil, birth + duration);
-        _dirty = true;
     }
 
     private void Recenter(Vector3 anchor, Vector3 offset)
@@ -133,6 +140,7 @@ internal sealed class BoatBreakingSprayBatch
         // Visibility range is relative to the mesh origin. Move it with the boat and preserve existing spray.
         var slots = MemoryMarshal.Cast<float, Slot>(_buffer);
         for (int index = 0; index < _submitted; index++) slots[index].Shift(-offset);
+        _dirty = _rootsDirty = true;
         MoveBatch(anchor);
         SetBounds(Vector3.Zero);
     }
@@ -145,18 +153,25 @@ internal sealed class BoatBreakingSprayBatch
 
     internal void Upload()
     {
-        if (!_dirty) return;
-        _mesh.Buffer = _buffer;
-        if (_mesh.VisibleInstanceCount != _submitted) _mesh.VisibleInstanceCount = _submitted;
+        if (!Active) return;
+        if (_dirty)
+        {
+            _mesh.Buffer = _buffer;
+            _dirty = false;
+        }
+        if (_publishedCount != _submitted) _mesh.VisibleInstanceCount = _publishedCount = _submitted;
         UploadRoots();
-        _dirty = false;
     }
 
     private void UploadRoots()
     {
         if (_roots?.Visible != true) return;
-        _rootMesh.Buffer = _buffer;
-        if (_rootMesh.VisibleInstanceCount != _submitted) _rootMesh.VisibleInstanceCount = _submitted;
+        if (_rootsDirty)
+        {
+            _rootMesh.Buffer = _buffer;
+            _rootsDirty = false;
+        }
+        if (_publishedRootCount != _submitted) _rootMesh.VisibleInstanceCount = _publishedRootCount = _submitted;
     }
 
     private void SetBounds(Vector3 localCenter)
@@ -169,7 +184,11 @@ internal sealed class BoatBreakingSprayBatch
     internal void Advance(float time, Projection hullFromWorld)
     {
         if (!Active) return;
-        _material.SetShaderParameter(ClockParameter, time);
+        if (_lastClock != time)
+        {
+            _lastClock = time;
+            _material.SetShaderParameter(ClockParameter, time);
+        }
         if (_lastHullPose == hullFromWorld) return;
         _lastHullPose = hullFromWorld;
         _material.SetShaderParameter(HullPoseParameter, hullFromWorld);
@@ -186,9 +205,8 @@ internal sealed class BoatBreakingSprayBatch
         _nextSlot = 0;
         _submitted = 0;
         _liveUntil = 0f;
-        _dirty = false;
-        _mesh.VisibleInstanceCount = 0;
-        if (_rootMesh != null) _rootMesh.VisibleInstanceCount = 0;
+        if (_publishedCount != 0) _mesh.VisibleInstanceCount = _publishedCount = 0;
+        if (_publishedRootCount != 0) _rootMesh.VisibleInstanceCount = _publishedRootCount = 0;
     }
 
     internal void Rebase(Vector3 offset)

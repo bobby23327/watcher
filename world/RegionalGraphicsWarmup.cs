@@ -13,7 +13,7 @@ internal sealed class RegionalGraphicsWarmup : IDisposable
     private RegionalGraphicsSources _sources;
     private RegionalGraphicsProbe _probe;
     private State _state;
-    private int _nextMesh, _nextVolume;
+    private int _nextMesh, _nextSurface, _nextVolume;
 
     internal bool IsComplete => _state == State.Complete;
     internal bool CanAdvance => _state == State.Ready;
@@ -85,18 +85,23 @@ internal sealed class RegionalGraphicsWarmup : IDisposable
 
     private Aabb PrepareMeshBatch()
     {
-        var first = _sources.Meshes[_nextMesh++];
-        _probe.AddMesh(first);
-        int surfaces = first.SurfaceCount;
-        var bounds = first.Bounds;
-        for (int count = 1; count < MaxMeshInstancesPerDraw && _nextMesh < _sources.Meshes.Count; count++)
+        int passes = 0;
+        Aabb bounds = default;
+        for (int count = 0; count < MaxMeshInstancesPerDraw && _nextMesh < _sources.Meshes.Count; count++)
         {
             var next = _sources.Meshes[_nextMesh];
-            if (surfaces + next.SurfaceCount > MaxMeshSurfacesPerDraw) break;
-            _probe.AddMesh(next);
-            surfaces += next.SurfaceCount;
-            bounds = bounds.Merge(next.Bounds);
+            int fits = (MaxMeshSurfacesPerDraw - passes) / next.PassesPerSurface;
+            int remaining = next.SurfaceCount - _nextSurface;
+            if (fits == 0 || (count != 0 && _nextSurface == 0 &&
+                remaining * next.PassesPerSurface <= MaxMeshSurfacesPerDraw && fits < remaining)) break;
+            int take = Math.Min(fits, remaining);
+            _probe.AddMesh(next, _nextSurface, take);
+            bounds = count == 0 ? next.Bounds : bounds.Merge(next.Bounds);
+            passes += take * next.PassesPerSurface;
+            _nextSurface += take;
+            if (_nextSurface != next.SurfaceCount) continue;
             _nextMesh++;
+            _nextSurface = 0;
         }
         return bounds;
     }

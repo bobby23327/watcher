@@ -36,6 +36,10 @@ public partial class BoatCabinReadouts : Node3D
     private float _stopCooldown;
     private float _gimbalCooldown;
     private float _voltage = 1f;
+    private Vector4? _dials, _accessories;
+    private Vector2? _gimbal;
+    private float? _dip;
+    private bool _needlesPublished;
 
     internal float CompassNeedleYaw => _compass.NeedleYaw;
     internal float CompassNeedleDip => _compass.NeedleDip;
@@ -67,13 +71,31 @@ public partial class BoatCabinReadouts : Node3D
         _compass.Follow(reading, delta);
         PresentPendulum(reading.ApparentGravity, delta);
         PresentGimbalAudio(delta);
-        var gimbal = _compass.GimbalTilt;
-        _fittings.SetInstanceShaderParameter(DialsParam, new Vector4(_compass.NeedleYaw, _inclination.Angle, gimbal.X, gimbal.Y));
-        _fittings.SetInstanceShaderParameter(DipParam, _compass.NeedleDip);
-        _compassGlass.SetInstanceShaderParameter(GimbalParam, gimbal);
+        PublishCompass();
         PresentAccessories(reading.ApparentGravity, reading.RelativeWind, delta);
         PresentNeedles(reading, delta);
         PresentBacklight(reading.VoltageScale);
+    }
+
+    private void PublishCompass()
+    {
+        var gimbal = _compass.GimbalTilt;
+        var dials = new Vector4(_compass.NeedleYaw, _inclination.Angle, gimbal.X, gimbal.Y);
+        if (_dials != dials)
+        {
+            _dials = dials;
+            _fittings.SetInstanceShaderParameter(DialsParam, dials);
+        }
+        if (_dip != _compass.NeedleDip)
+        {
+            _dip = _compass.NeedleDip;
+            _fittings.SetInstanceShaderParameter(DipParam, _compass.NeedleDip);
+        }
+        if (_gimbal != gimbal)
+        {
+            _gimbal = gimbal;
+            _compassGlass.SetInstanceShaderParameter(GimbalParam, gimbal);
+        }
     }
 
     private void BindNeedles()
@@ -111,9 +133,12 @@ public partial class BoatCabinReadouts : Node3D
             var gauge = Gauges[i];
             float fraction = Mathf.Clamp(Mathf.InverseLerp(gauge.Minimum, gauge.Maximum, values[i]), 0f, 1f);
             float target = Mathf.Lerp(-GaugeHalfSweep, GaugeHalfSweep, fraction);
-            _needleAngles[i] = Mathf.Lerp(_needleAngles[i], target, follow);
+            float angle = Mathf.Lerp(_needleAngles[i], target, follow);
+            if (_needlesPublished && angle == _needleAngles[i]) continue;
+            _needleAngles[i] = angle;
             _needles.SetInstanceTransform(i, NeedlePose(i));
         }
+        _needlesPublished = true;
     }
 
     internal Transform3D NeedlePose(int index)
@@ -164,6 +189,9 @@ public partial class BoatCabinReadouts : Node3D
         _keyRoll.Follow(new(gravity.X, gravity.Y), delta);
         _keyPitch.Follow(new(gravity.Z, gravity.Y), delta);
         var chart = _chart.Follow(wind, delta);
-        _fittings.SetInstanceShaderParameter(AccessoriesParam, new Vector4(_keyRoll.Angle, _keyPitch.Angle, chart.X, chart.Y));
+        var accessories = new Vector4(_keyRoll.Angle, _keyPitch.Angle, chart.X, chart.Y);
+        if (_accessories == accessories) return;
+        _accessories = accessories;
+        _fittings.SetInstanceShaderParameter(AccessoriesParam, accessories);
     }
 }

@@ -152,6 +152,7 @@ tracks/1/keys = {"times": PackedFloat32Array(0, 0.35), "transitions": PackedFloa
 _data = {&"flash": SubResource("SternFlash")}
 
 [sub_resource type="ShaderMaterial" id="SearchlightScatter"]
+resource_local_to_scene = true
 shader = ExtResource("searchlight_scatter")
 
 [sub_resource type="Gradient" id="SearchlightBeamGradient"]

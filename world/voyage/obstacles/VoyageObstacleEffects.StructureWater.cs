@@ -43,9 +43,8 @@ internal sealed partial class VoyageObstacleEffects
         {
             _structureReflection ??= new VoyageStructureReflection { Name = "StructureReflection" };
             if (!_structureReflection.IsInsideTree()) AddChild(_structureReflection);
-            _structureReflection.Present(camera, _structureWaterMaterial, mean, _reflectionModels, delta);
         }
-        else _structureReflection?.Clear(_structureWaterMaterial);
+        _structureReflection?.Present(camera, _structureWaterMaterial, mean, _reflectionModels, delta);
         PresentWaterlineImpact(contact, camera, chart, mean, air, waveStep);
     }
 

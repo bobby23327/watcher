@@ -1,10 +1,11 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
-internal readonly struct StructurePart(StructureMesh mesh, StaticBody3D body, Transform3D frame)
+internal readonly struct StructurePart(StructureMesh mesh, List<StructureCollisionPiece> collision, Transform3D frame)
 {
     internal StructurePart At(Vector3 origin, Basis? basis = null)
-        => new(mesh, body, frame * new Transform3D(basis ?? Basis.Identity, origin));
+        => new(mesh, collision, frame * new Transform3D(basis ?? Basis.Identity, origin));
 
     internal void Box(Vector3 center, Vector3 size, StructureFinish finish, bool solid = true)
     {
@@ -16,7 +17,7 @@ internal readonly struct StructurePart(StructureMesh mesh, StaticBody3D body, Tr
             Loft(Rectangle(center - Vector3.Up * half.Y, half.X, half.Z, 0f),
                 Rectangle(center + Vector3.Up * half.Y, half.X, half.Z, 0f), finish, false);
         }
-        if (body != null && solid) Shape(new BoxShape3D { Size = size }, new(Basis.Identity, center));
+        if (collision != null && solid) Shape(new BoxShape3D { Size = size }, new(Basis.Identity, center));
     }
 
     internal void Beam(Vector3 a, Vector3 b, float width, float depth, StructureFinish finish, bool solid = true)
@@ -31,7 +32,7 @@ internal readonly struct StructurePart(StructureMesh mesh, StaticBody3D body, Tr
         var local = At(a, AlignY(b - a));
         float length = a.DistanceTo(b);
         if (mesh != null) local.Cylinder(length, radius, sides, finish);
-        if (body != null && solid)
+        if (collision != null && solid)
             local.Shape(new CylinderShape3D { Height = length, Radius = radius },
                 new(Basis.Identity, Vector3.Up * length / 2f));
     }
@@ -48,7 +49,7 @@ internal readonly struct StructurePart(StructureMesh mesh, StaticBody3D body, Tr
         if (first.Length != second.Length || first.Length < 3)
             throw new ArgumentException("Loft sections require matching closed polygons.");
         if (mesh != null) LoftFaces(first, second, finish, caps);
-        if (body != null && solid)
+        if (collision != null && solid)
         {
             var points = new Vector3[first.Length + second.Length];
             first.CopyTo(points, 0);
@@ -59,7 +60,7 @@ internal readonly struct StructurePart(StructureMesh mesh, StaticBody3D body, Tr
 
     internal void Hull(Vector3[] points)
     {
-        if (body != null) Shape(new ConvexPolygonShape3D { Points = points }, Transform3D.Identity);
+        if (collision != null) Shape(new ConvexPolygonShape3D { Points = points }, Transform3D.Identity);
     }
 
     internal void Face(ReadOnlySpan<Vector3> face, Vector3 outward, StructureFinish finish)
@@ -153,5 +154,5 @@ internal readonly struct StructurePart(StructureMesh mesh, StaticBody3D body, Tr
     }
 
     private void Shape(Shape3D shape, Transform3D local)
-        => body.AddChild(new CollisionShape3D { Shape = shape, Transform = frame * local });
+        => collision.Add(new(shape, frame * local));
 }

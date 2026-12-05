@@ -62,6 +62,7 @@ public partial class VoyageStreaming : Node3D
         var tree = GetTree();
         foreach (var slot in _working) slot.LeaveTree(tree);
         _lastHlodView = null;
+        _projectedHlodFrame = null;
         _needsHlodPublication = false;
     }
 

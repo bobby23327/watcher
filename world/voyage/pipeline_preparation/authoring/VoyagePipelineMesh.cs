@@ -1,4 +1,3 @@
-#if TOOLS
 using Godot;
 using System.IO;
 using MeshArrays = Godot.Collections.Array;
@@ -19,21 +18,61 @@ internal static class VoyagePipelineMesh
 
     internal static Layout ReadLayout(Mesh mesh, int surface)
     {
-        using var data = RenderingServer.MeshGetSurface(mesh.GetRid(), surface);
-        var format = (Mesh.ArrayFormat)data["format"].AsInt64() & VertexLayoutFlags;
-        var primitive = (Mesh.PrimitiveType)data["primitive"].AsInt32();
+        var layout = SurfaceLayout(mesh, surface);
+        var (primitive, format) = layout;
         if (primitive != Mesh.PrimitiveType.Triangles || !format.HasFlag(Mesh.ArrayFormat.FormatVertex) ||
             format.HasFlag(Mesh.ArrayFormat.FlagUse2DVertices) || mesh is ArrayMesh array && array.GetBlendShapeCount() > 0)
             throw new InvalidDataException($"Unsupported voyage vertex layout {primitive}/{format} in {mesh.ResourcePath}:{surface}.");
-        return new(primitive, format);
+        return layout;
     }
 
     internal static ArrayMesh Create(Layout layout)
     {
+        var sample = new ArrayMesh();
+        AddSampleSurface(sample, layout);
+        return sample;
+    }
+
+    internal static ArrayMesh CreateProbeSlice(Mesh original, int start, int count)
+    {
+        // The isolated viewport needs the same pipeline inputs. ArrayMesh exposes their format without geometry readback.
+        var sample = SliceGeometry(original, start, count);
+        if (original is ArrayMesh { ShadowMesh: { } shadow } && shadow.GetSurfaceCount() == original.GetSurfaceCount())
+            sample.ShadowMesh = SliceGeometry(shadow, start, count);
+        return sample;
+    }
+
+    private static ArrayMesh SliceGeometry(Mesh original, int start, int count)
+    {
+        var sample = new ArrayMesh { CustomAabb = original.GetAabb() };
+        if (original is ArrayMesh array)
+        {
+            sample.BlendShapeMode = array.BlendShapeMode;
+            for (int i = 0; i < array.GetBlendShapeCount(); i++) sample.AddBlendShape(array.GetBlendShapeName(i));
+        }
+        for (int i = 0; i < count; i++)
+        {
+            int surface = start + i;
+            AddSampleSurface(sample, SurfaceLayout(original, surface));
+            sample.SurfaceSetMaterial(i, original.SurfaceGetMaterial(surface));
+        }
+        return sample;
+    }
+
+    private static Layout SurfaceLayout(Mesh mesh, int surface)
+    {
+        if (mesh is ArrayMesh array)
+            return new(array.SurfaceGetPrimitiveType(surface), array.SurfaceGetFormat(surface) & VertexLayoutFlags);
+        using var data = RenderingServer.MeshGetSurface(mesh.GetRid(), surface);
+        return new((Mesh.PrimitiveType)data["primitive"].AsInt32(), (Mesh.ArrayFormat)data["format"].AsInt64() & VertexLayoutFlags);
+    }
+
+    private static void AddSampleSurface(ArrayMesh sample, Layout layout)
+    {
         var format = layout.Format;
         using var arrays = new MeshArrays();
         arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = Vertices;
+        arrays[(int)Mesh.ArrayType.Vertex] = format.HasFlag(Mesh.ArrayFormat.FlagUse2DVertices) ? Variant.From(UV) : Variant.From(Vertices);
         if (format.HasFlag(Mesh.ArrayFormat.FormatNormal))
             arrays[(int)Mesh.ArrayType.Normal] = new[] { Normal, Normal, Normal };
         if (format.HasFlag(Mesh.ArrayFormat.FormatTangent)) arrays[(int)Mesh.ArrayType.Tangent] = Tangents();
@@ -44,14 +83,19 @@ internal static class VoyagePipelineMesh
         if (format.HasFlag(Mesh.ArrayFormat.FormatIndex)) arrays[(int)Mesh.ArrayType.Index] = new[] { 0, 1, 2 };
         AddCustomData(arrays, format);
         AddSkin(arrays, format);
-        var sample = new ArrayMesh();
-        sample.AddSurfaceFromArrays(layout.Primitive, arrays, flags: format);
-        if (sample.GetSurfaceCount() != 1)
-            throw new InvalidDataException($"Cannot create a sample for voyage vertex layout {format}.");
-        var actual = ReadLayout(sample, 0);
+        using var shape = new MeshArrays();
+        shape.Resize((int)Mesh.ArrayType.Max);
+        for (int channel = (int)Mesh.ArrayType.Vertex; channel <= (int)Mesh.ArrayType.Tangent; channel++)
+            shape[channel] = arrays[channel];
+        var shapes = new Godot.Collections.Array<MeshArrays>();
+        using var nativeShapes = (MeshArrays)shapes;
+        for (int i = 0; i < sample.GetBlendShapeCount(); i++) shapes.Add(shape);
+        int index = sample.GetSurfaceCount();
+        sample.AddSurfaceFromArrays(layout.Primitive, arrays, shapes, flags: format);
+        if (sample.GetSurfaceCount() != index + 1) throw new InvalidDataException($"Cannot sample voyage vertex layout {format}.");
+        var actual = SurfaceLayout(sample, index);
         if (actual != layout)
             throw new InvalidDataException($"Cannot reproduce voyage vertex layout {format}, generated {actual.Format}.");
-        return sample;
     }
 
     private static float[] Tangents() =>
@@ -88,4 +132,3 @@ internal static class VoyagePipelineMesh
         arrays[(int)Mesh.ArrayType.Weights] = weights;
     }
 }
-#endif

@@ -21,6 +21,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private readonly VoyageFrame _frame = new();
     private VoyageChart _chart;
     private VoyageStreaming _stream;
+    private VoyageCollisionPublication _collisions;
     private VoyageBoundary _boundary;
     private StationVoyageDetail _stationDetail;
     private WatchIslandVisuals _watchVisuals;
@@ -49,7 +50,7 @@ internal sealed partial class VoyageRuntime : Node3D
     internal VoyageChart Chart => _chart;
     internal Vector2 Origin => _frame.Origin;
     internal VoyagePosition GlobalPlayerPosition => ChartPosition(_player.GlobalPosition);
-    internal bool IsPlacing => _pending != null;
+    internal bool IsPlacing => _pending != null || _keeperRestoreAfterSave;
     internal bool OpenedAtSea => _offshoreOpening != null;
     private bool HasPatrolInput => _playerActive && !_player.DebugInputBlocked;
     private PatrolPlayer OnFootPlayer => _player.Piloting || _player.IsDebugFlying ? null : _player;
@@ -64,6 +65,7 @@ internal sealed partial class VoyageRuntime : Node3D
         ArgumentNullException.ThrowIfNull(departure);
         _player = main.Player;
         _station = main.Station;
+        _collisions = new(GetTree(), _station, this, _player);
         _submersion = _station.GetNode<CoastalSubmersion>("Submersion");
         ProcessPhysicsPriority = BeforePlayerPhysics;
         ProcessPriority = AfterCameraAndOcean;
@@ -184,6 +186,8 @@ internal sealed partial class VoyageRuntime : Node3D
 
     public override void _ExitTree()
     {
+        if (_saveWrite != null) FinishSave(present: false);
+        _collisions?.Dispose();
         DiscardKeeperRestore();
         UiText.LanguageChanged -= RefreshHelmExitLabel;
         if (IsInstanceValid(_player))
@@ -222,6 +226,7 @@ internal sealed partial class VoyageRuntime : Node3D
 
     public override void _Process(double seconds)
     {
+        PollSave();
         PresentIslandHlod((float)seconds);
         PresentBoatEffects((float)seconds);
         PresentBoatHook();
@@ -317,6 +322,7 @@ internal sealed partial class VoyageRuntime : Node3D
         RebaseSupplyTimbers(shift);
         ResetBoatHookInterpolation();
         _voyageGulls.Rebase(shift);
+        _collisions.Flush();
     }
 
     private ApproachBlock FindApproachBlock(Vector2 velocity, float delta)

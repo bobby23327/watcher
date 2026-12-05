@@ -53,10 +53,11 @@ internal sealed class VoyageBuoy
         _sound.Stop();
     }
 
-    internal void Step(float delta, Vector2 origin, Vector3 view, SurveyBoat boat, Weather weather)
+    internal void Step(float delta, Vector2 origin, Vector3 view, SurveyBoat boat, Vector2 boatPoint, Weather weather)
     {
-        float viewDistance = Horizontal(view).DistanceTo(Horizontal(Body.GlobalPosition));
-        float boatDistance = Horizontal(boat.GlobalPosition).DistanceTo(Horizontal(Body.GlobalPosition));
+        var buoyPoint = Horizontal(Body.GlobalPosition);
+        float viewDistance = Horizontal(view).DistanceTo(buoyPoint);
+        float boatDistance = boatPoint.DistanceTo(buoyPoint);
         SetCollision(Mathf.Min(viewDistance, boatDistance) < (HasCollision ? CollisionLeaveMeters : CollisionEnterMeters));
         bool close = HasCollision || viewDistance <= VoyageBuoyVisuals.DetailFadeEnd;
         _sampleSeconds += delta;
@@ -105,7 +106,11 @@ internal sealed class VoyageBuoy
         return wind;
     }
 
-    private void SetFarPose() => Body.Transform = Scaled(RestPose(_placement.Anchor));
+    private void SetFarPose()
+    {
+        var pose = Scaled(RestPose(_placement.Anchor));
+        if (Body.Transform != pose) Body.Transform = pose;
+    }
 
     private Transform3D RestPose(Vector2 anchor) => new(new Basis(Vector3.Up, _placement.Heading),
         new Vector3(anchor.X, _sea.TideLevel, anchor.Y));

@@ -7,24 +7,41 @@ using System.Linq;
 internal static class VoyageReefKit
 {
     private const string ShaderPath = "res://world/voyage/obstacles/reefs/reef_stone.gdshader";
+    private const int MeshCapacity = 24;
+    private readonly record struct MeshKey(VoyageObstacleKind Kind, int Variant, int Seed, bool Proxy);
     private static readonly ConcurrentDictionary<(VoyageObstacleKind Kind, int Variant, int Seed), ReefLayout> Layouts = new();
     private static readonly Dictionary<(VoyageObstacleKind Kind, bool Proxy), ShaderMaterial> Finishes = new();
+    private static readonly Dictionary<MeshKey, (Mesh Mesh, LinkedListNode<MeshKey> Age)> Meshes = [];
+    private static readonly LinkedList<MeshKey> MeshAge = new();
 
-    internal static Node3D CreateVisual(VoyageObstacle obstacle, bool proxy)
+    internal static Node3D CreateVisual(VoyageObstacle obstacle, bool proxy) => new MeshInstance3D
     {
-        var layout = Layout(obstacle);
-        var surface = new DetailSurface();
-        foreach (var solid in layout.Rock.Solids)
+        Name = proxy ? "ReefSilhouette" : "ReefRelief",
+        Mesh = MeshFor(obstacle, proxy),
+        MaterialOverride = Finish(obstacle.Kind, proxy),
+        CastShadow = proxy ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On,
+    };
+
+    private static Mesh MeshFor(VoyageObstacle obstacle, bool proxy)
+    {
+        var key = new MeshKey(obstacle.Kind, obstacle.Variant, obstacle.Seed, proxy);
+        if (Meshes.TryGetValue(key, out var cached))
         {
-            if (!proxy || solid.Horizon) solid.DrawOn(surface);
+            MeshAge.Remove(cached.Age);
+            MeshAge.AddLast(cached.Age);
+            return cached.Mesh;
         }
-        return new MeshInstance3D
+        var surface = new DetailSurface();
+        foreach (var solid in Layout(obstacle).Rock.Solids)
+            if (!proxy || solid.Horizon) solid.DrawOn(surface);
+        var mesh = surface.Build();
+        Meshes.Add(key, (mesh, MeshAge.AddLast(key)));
+        if (Meshes.Count > MeshCapacity)
         {
-            Name = proxy ? "ReefSilhouette" : "ReefRelief",
-            Mesh = surface.Build(),
-            MaterialOverride = Finish(obstacle.Kind, proxy),
-            CastShadow = proxy ? GeometryInstance3D.ShadowCastingSetting.Off : GeometryInstance3D.ShadowCastingSetting.On,
-        };
+            Meshes.Remove(MeshAge.First.Value);
+            MeshAge.RemoveFirst();
+        }
+        return mesh;
     }
 
     internal static Node3D CreateCollision(VoyageObstacle obstacle)

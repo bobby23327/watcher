@@ -41,13 +41,13 @@ internal partial class VoyageSurfacePreparation : Node
     {
         _batch?.Free();
         _batch = new Node3D();
+        _view.AddChild(_batch);
         for (int i = 0; i < SamplesPerDraw && HasPending; i++)
         {
             // Instantiating a MeshInstance registers geometry even before it enters the scene tree.
             var sample = VoyageOpeningPlan.Require<PackedScene>(_catalog, _samples[_nextSample++]).Instantiate<Node3D>();
             _batch.AddChild(sample);
         }
-        _view.AddChild(_batch);
         _view.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 
