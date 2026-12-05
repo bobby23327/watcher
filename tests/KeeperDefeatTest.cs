@@ -84,6 +84,7 @@ public partial class KeeperDefeatTest : WatchStartupTest
         weather.RestoreFormalResume(automatic);
         Player.Vitals.ApplyDamage(30f);
         await Tap("patrol_interact");
+        await WaitFor(() => !Game.Voyage.IsSaveInFlight, "The duty clock save did not finish.");
         Require(clock.Stamping, "The duty clock did not save.");
         var position = Game.Voyage.GlobalPlayerPosition;
         Player.Vitals.TryHeal(KeeperVitals.FullHealth);
@@ -104,6 +105,7 @@ public partial class KeeperDefeatTest : WatchStartupTest
         await WaitFor(() => !clock.Stamping && Player.InteractionFocus.Kind == PatrolInteractionKind.PunchSaveClock,
             "The duty clock did not offer a second punch.");
         await Tap("patrol_interact");
+        await WaitFor(() => !Game.Voyage.IsSaveInFlight, "The preview checkpoint save did not finish.");
         Require(clock.Stamping, "The preview checkpoint did not save.");
         var position = Game.Voyage.GlobalPlayerPosition;
         weather.RestoreFormalResume(automatic);

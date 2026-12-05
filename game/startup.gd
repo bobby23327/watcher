@@ -137,7 +137,8 @@ func poll_warmup() -> Error:
 		return OK
 	var status: Error = cloud_warmup.GetStatus()
 	cloud_warmup_ready = status == OK
-	if not shows_native_status and status != shown_warmup_status +			and (status == OK or status == ERR_BUSY) and cloud_warmup.GetTotalCount() > 0:
+	if not shows_native_status and status != shown_warmup_status \
+			and (status == OK or status == ERR_BUSY) and cloud_warmup.GetTotalCount() > 0:
 		shown_warmup_status = status
 		opening_cover.show_project_warmup(status == ERR_BUSY)
 	return status

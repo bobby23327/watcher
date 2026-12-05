@@ -30,6 +30,7 @@ internal sealed partial class VoyageRuntime
     private float _loadingSeconds;
     private bool _openingAtDefaultQuay;
     internal SupplyInventory Supplies { get; private set; }
+    internal bool IsSaveInFlight => _saveWrite != null;
     internal bool IsSavePending => IsPlacing || _player.PresentingBoatTransfer ||
         _player.IsClimbing || _player.Vitals.Health <= 0f;
 

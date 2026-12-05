@@ -83,7 +83,6 @@ public partial class PatrolPlayer : SurveyWalker
         Landed += OnViewLanding;
         StrideTaken += OnViewStride;
         ResetEyeHistory();
-        RefreshResetEyeClearance();
     }
 
     internal void BindStorm(PatrolStorm storm, WatchStation station)
@@ -267,7 +266,6 @@ public partial class PatrolPlayer : SurveyWalker
         ResetLensPresentation();
         ResetPhysicsInterpolation();
         ResetEyeHistory();
-        RefreshResetEyeClearance();
         PresentNeutral();
     }
 
@@ -489,17 +487,17 @@ public partial class PatrolPlayer : SurveyWalker
 
     private bool CanProbeEyeClearance()
     {
-        if (!_controlsEnabled || !IsInsideTree() || !CanProcess()) return false;
+        if (!IsInsideTree()) return false;
         var body = GetRid();
         return body.IsValid && PhysicsServer3D.BodyGetSpace(body).IsValid;
     }
 
     private void ResetEyeHistory()
     {
+        _eyeClearancePending = false;
         var eye = Vector3.Up * CurrentEyeHeight;
-        // A control handoff can run while the body is detached from Jolt.
-        _lastEye = _currentEye = new(GlobalPosition.Y, eye, CapsuleEyeCeiling());
-        _eyeClearancePending = true;
+        // A control handoff can run while the body is detached from Jolt; EyeCeiling defers probing until reattached.
+        _lastEye = _currentEye = new(GlobalPosition.Y, eye, EyeCeiling(eye.Y));
     }
 
     private void RefreshResetEyeClearance()
