@@ -14,10 +14,10 @@ vec4 previous_band_films(vec2 parcel, vec2 point, mat2 mapping, vec2 margin) {
 		return vec4(0.0);
 	// The field is stored on water parcels. Carrier-wave orbits are implicit, and only the current crosses parcel addresses.
 	vec2 current = shoal_current(point) * step_seconds;
-	if (!offshore_history_connected(point, point - current)) return vec4(0.0);
 	vec2 drift = ocean_parcel_step(mapping, current);
 	vec2 uv = offshore_history_uv(parcel - drift, previous_domain);
-	return offshore_history_contains(uv, margin) ? textureLod(previous_foam, uv, 0.0) : vec4(0.0);
+	if (!offshore_history_contains(uv, margin) || !offshore_history_connected(point, point - current)) return vec4(0.0);
+	return textureLod(previous_foam, uv, 0.0);
 }
 
 void fragment() {

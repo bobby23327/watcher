@@ -14,7 +14,9 @@ const int WET_SLOTS = 64;
 const float WET_HEIGHT_BOUND_M = 6.25;
 ivec2 wet_record(int site, int slot) {
     int linear = site * WET_SLOTS + slot;
-    return ivec2(linear % SPRAY_FIELD_SIDE, SPRAY_FIELD_SIDE + linear / SPRAY_FIELD_SIDE);
+    int row = SPRAY_FIELD_SIDE + linear / SPRAY_FIELD_SIDE;
+    int page_rows = imageSize(wet_history).y;
+    return ivec2(linear % SPRAY_FIELD_SIDE + (row / page_rows) * SPRAY_FIELD_SIDE, row % page_rows);
 }
 
 bool spray_started(ivec2 pixel, vec4 hit) {

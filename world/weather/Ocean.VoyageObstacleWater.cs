@@ -60,16 +60,16 @@ public partial class Ocean
         if (RenderingServer.GetRenderingDevice() == null) return;
         if (obstacle is not { } structure)
         {
-            _water.SetShaderParameter(StructureSectionDomain, Vector4.Zero);
-            _water.SetShaderParameter(StructureSections, default(Variant));
+            WaterParameters.Set(StructureSectionDomain, Vector4.Zero);
+            WaterParameters.Set(StructureSections, (Texture2D)null);
             _structureContact = null;
             return;
         }
         var section = VoyageStructureSection(structure);
         Rect2 bounds = section.Bounds;
-        _water.SetShaderParameter(StructureSections, section.Texture);
-        _water.SetShaderParameter(StructureSectionDomain, new Vector4(bounds.Position.X, bounds.Position.Y, 1f / bounds.Size.X, 1f / bounds.Size.Y));
-        _water.SetShaderParameter(StructureSectionPose, new Vector4(structure.Center.X, structure.Center.Y, Mathf.Cos(structure.Yaw), Mathf.Sin(structure.Yaw)));
+        WaterParameters.Set(StructureSections, section.Texture);
+        WaterParameters.Set(StructureSectionDomain, new Vector4(bounds.Position.X, bounds.Position.Y, 1f / bounds.Size.X, 1f / bounds.Size.Y));
+        WaterParameters.Set(StructureSectionPose, new Vector4(structure.Center.X, structure.Center.Y, Mathf.Cos(structure.Yaw), Mathf.Sin(structure.Yaw)));
         _structureContact = structure;
     }
 

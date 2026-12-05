@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Threading;
 using BitOperations = System.Numerics.BitOperations;
 
 internal sealed class OceanHillSnapshot
@@ -14,8 +15,11 @@ internal sealed class OceanHillSnapshot
     private const float WarpX = Mathf.Tau * 11f / OceanHillSystem.DomainMeters;
     private const float WarpZ = Mathf.Tau * 7f / OceanHillSystem.DomainMeters;
     private const float ZAmplitude = 0.72f;
-    private readonly record struct NodeSample(int Address, Vector4 Value);
-    private readonly NodeSample[] _nodes = new NodeSample[CacheSize];
+    private readonly record struct NodeSample(long Snapshot, int Address, Vector4 Value);
+    private static long _nextSnapshot;
+    private readonly long _snapshot = Interlocked.Increment(ref _nextSnapshot);
+    // Consecutive snapshots occupy separate halves. Reader threads never share writable cache entries.
+    [ThreadStatic] private static NodeSample[] _nodes;
 
     internal int Tick { get; }
     internal float WaveSeconds => Tick / (float)OceanHillSystem.SnapshotHz;
@@ -100,15 +104,12 @@ internal sealed class OceanHillSnapshot
     {
         const int mask = OceanHillSystem.Resolution - 1;
         int x = column & mask, z = row & mask, address = x + OceanHillSystem.Resolution * z;
-        int slot = (x + CacheRowStride * z) & (CacheSize - 1);
-        // Shore readers can reach the same slot while resolving different water parcels.
-        lock (_nodes)
-        {
-            var cached = _nodes[slot];
-            if (cached.Address == address + 1) return cached.Value;
-        }
+        int slot = (Tick & 1) * CacheSize + ((x + CacheRowStride * z) & (CacheSize - 1));
+        var nodes = _nodes ??= new NodeSample[2 * CacheSize];
+        var cached = nodes[slot];
+        if (cached.Snapshot == _snapshot && cached.Address == address) return cached.Value;
         var value = EvaluateNode(x, z);
-        lock (_nodes) _nodes[slot] = new(address + 1, value);
+        nodes[slot] = new(_snapshot, address, value);
         return value;
     }
 

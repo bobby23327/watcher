@@ -7,6 +7,7 @@ public partial class OffshoreFoam
     private const float ContactTailSeconds = 8f;
     private static readonly StringName ContactHistory = "offshore_contact_history";
     private static readonly StringName ContactActive = "offshore_contact_active";
+    private static readonly StringName HasPreviousContact = "has_previous_foam";
     private static readonly StringName NearNow = "near_domain", NearOrbit = "near_orbits";
     private static readonly StringName FarNow = "far_domain", FarOrbit = "far_orbits";
     private static readonly StringName NearOld = "previous_near_domain", NearOldOrbit = "previous_near_orbits";
@@ -25,14 +26,14 @@ public partial class OffshoreFoam
         }
         _contactTargets ??= CreateContactTargets();
         var pass = _contactTargets.Begin();
-        pass.SetShaderParameter(Previous, _contactHistory);
+        pass.Set(Previous, _contactHistory);
+        pass.Set(HasPreviousContact, _contactHistory != null);
         (_near?.Current ?? default).Bind(pass, NearNow, NearOrbit);
         (_far?.Current ?? default).Bind(pass, FarNow, FarOrbit);
         nearBefore.Bind(pass, NearOld, NearOldOrbit);
         farBefore.Bind(pass, FarOld, FarOldOrbit);
-        pass.SetShaderParameter(Step, _elapsed);
-        BindWater(_water, pass);
-        _capture.Bind(pass, _contactTargets.Destination);
+        pass.Set(Step, _elapsed);
+        _capture.Bind(_contactTargets.Material, _contactTargets.Destination);
         if (_contactHistory == null) _water.SetShaderParameter(ContactActive, true);
         _contactHistory = _contactTargets.Publish();
         _water.SetShaderParameter(ContactHistory, _contactHistory);

@@ -41,16 +41,16 @@ public partial class WaveParticles : Node
     private bool _discardPending = false;
     private WaveParticlesSolver.Population _nextPopulation = WaveParticlesSolver.Population.Continue;
     private bool _settled = false;
-    private float _elapsed = 0.0f;
+    private double _elapsed;
     private float _visibleStep = WaveParticlesSolver.StepSeconds;
     private float _queuedStep = WaveParticlesSolver.StepSeconds;
-    private float _lastClock = 0.0f;
+    private double _lastClock;
     private float _fraction = 0.0f;
     private float _gain = 0.0f;
     private Vector2 _initialHeading;
     private Vector2? _airVelocity;
     private float _offshoreRiseMeters;
-    private Vector2 _times = new Vector2(0.0f, WaveParticlesSolver.StepSeconds);
+    private Vector2 _times = new Vector2(0.0f, -WaveParticlesSolver.StepSeconds);
 
     internal void Setup(Vector2 windDirection, CoastalBathymetry bed, float offshoreRiseMeters)
     {
@@ -69,7 +69,7 @@ public partial class WaveParticles : Node
         _settled = false;
         _discardPending = false;
         _nextPopulation = WaveParticlesSolver.Population.Continue;
-        _times = new Vector2(0.0f, WaveParticlesSolver.StepSeconds);
+        _times = new Vector2(0.0f, -WaveParticlesSolver.StepSeconds);
         _gain = Strength * FairGain;
         _hasPublishedSnapshot = true;
     }
@@ -91,11 +91,11 @@ public partial class WaveParticles : Node
         _offshoreRiseMeters = meters;
     }
 
-    public void UpdateField(float clock, Vector2 weather, float tideLevel = 0f)
+    public void UpdateField(double clock, Vector2 weather, float tideLevel = 0f)
     {
         RequirePublishedSnapshot();
         if (!float.IsFinite(tideLevel)) throw new ArgumentOutOfRangeException(nameof(tideLevel));
-        if (!(clock >= _lastClock && float.IsFinite(clock)))
+        if (!(clock >= _lastClock && double.IsFinite(clock)))
             throw new InvalidOperationException("Wave particle time must advance monotonically.");
         ShoreSamplingVersion++;
         var delta = clock - _lastClock;
@@ -113,18 +113,19 @@ public partial class WaveParticles : Node
         _settled = false;
         float seaGain = _airVelocity.HasValue ? FairGain : Mathf.Lerp(FairGain, StormGain, weather.X);
         _gain = Strength * seaGain * (1.0f - weather.Y);
-        if (delta > 0) AdvanceSnapshots(clock, delta, weather, tideLevel);
+        if (delta > 0) AdvanceSnapshots(delta, weather, tideLevel);
     }
 
-    private void AdvanceSnapshots(float clock, float delta, Vector2 weather, float tideLevel)
+    private void AdvanceSnapshots(double delta, Vector2 weather, float tideLevel)
     {
         // Keep only a bounded gap if rendering stalls while a worker owns the next field.
-        _elapsed = Mathf.Min(_elapsed + delta, _visibleStep + MaxStepsPerSnapshot * WaveParticlesSolver.StepSeconds);
+        _elapsed = Math.Min(_elapsed + delta, _visibleStep + MaxStepsPerSnapshot * WaveParticlesSolver.StepSeconds);
         PresentReadySnapshot();
         if (_pendingSnapshot == null)
-            QueueNext(weather, Mathf.Max(delta, _elapsed - _visibleStep), tideLevel);
-        _fraction = Mathf.Min(1.0f, _elapsed / _visibleStep);
-        _times = new Vector2(clock - _elapsed, clock - _elapsed + _visibleStep);
+            QueueNext(weather, Math.Max(delta, _elapsed - _visibleStep), tideLevel);
+        _fraction = (float)Math.Min(1d, _elapsed / _visibleStep);
+        // A negative interval tags the lower endpoint as relative to the current observation.
+        _times = new Vector2((float)-_elapsed, -_visibleStep);
     }
 
     private void PresentReadySnapshot()
@@ -147,7 +148,7 @@ public partial class WaveParticles : Node
         }
     }
 
-    private void QueueNext(Vector2 weather, float seconds, float tideLevel)
+    private void QueueNext(Vector2 weather, double seconds, float tideLevel)
     {
         // The worker owns the ray state and the third grid. Sampling and GPU uploads use only the two published grids.
         var population = _nextPopulation;
@@ -161,7 +162,7 @@ public partial class WaveParticles : Node
             windGain = Mathf.Min(speed / AirConditions.FairSpeed, 1) * Mathf.Lerp(1, StormGain / FairGain, weather.X);
         }
         // Integrate the skipped wave ticks in one worker and upload only the final snapshot.
-        int steps = Mathf.Clamp(Mathf.CeilToInt(seconds / WaveParticlesSolver.StepSeconds), 1, MaxStepsPerSnapshot);
+        int steps = (int)Math.Clamp(Math.Ceiling(seconds / WaveParticlesSolver.StepSeconds), 1, MaxStepsPerSnapshot);
         _queuedStep = steps * WaveParticlesSolver.StepSeconds;
         float rise = _offshoreRiseMeters;
         var barriers = _barriers;
@@ -169,12 +170,12 @@ public partial class WaveParticles : Node
         _nextPopulation = WaveParticlesSolver.Population.Continue;
     }
 
-    internal void SeekVoyageClock(float clock)
+    internal void SeekVoyageClock(double clock)
     {
         RequirePublishedSnapshot();
         Settle();
         _lastClock = clock;
-        _times = new Vector2(clock, clock + WaveParticlesSolver.StepSeconds);
+        _times = new Vector2(0f, -WaveParticlesSolver.StepSeconds);
     }
 
     private void Settle()
@@ -218,15 +219,13 @@ public partial class WaveParticles : Node
     public void BindTo(ShaderMaterial material)
     {
         RequirePublishedSnapshot();
-        if (material.GetShaderParameter(Uniform.CoastalBed).AsGodotObject() != _solver.Bed.Texture)
-        {
-            material.SetShaderParameter(Uniform.CoastalBed, Bed.Texture);
-            material.SetShaderParameter(Uniform.CoastalGrid, Bed.GridMapping);
-            material.SetShaderParameter(Uniform.ShoreDistance, Bed.ShoreDistance);
-        }
-        material.SetShaderParameter(Uniform.WaveField, _solver.Field.Texture);
-        material.SetShaderParameter(Uniform.WaveTimes, _times);
-        material.SetShaderParameter(Uniform.WaveGain, _gain);
+        var parameters = OceanShaderParameters.For(material);
+        parameters.Set(Uniform.CoastalBed, Bed.Texture);
+        parameters.Set(Uniform.CoastalGrid, Bed.GridMapping);
+        parameters.Set(Uniform.ShoreDistance, Bed.ShoreDistance);
+        parameters.Set(Uniform.WaveField, _solver.Field.Texture);
+        parameters.Set(Uniform.WaveTimes, _times);
+        parameters.Set(Uniform.WaveGain, _gain);
     }
 
     public float HeightAt(Vector2 coastXz)

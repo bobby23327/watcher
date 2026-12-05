@@ -8,7 +8,10 @@ public partial class WaterContactCapture : Node
     private static readonly StringName Layout = "contact_atlas_layout", Bounds = "contact_coast_bounds";
     private static readonly StringName Bodies = "contact_body_domains", Upper = "contact_upper", Lower = "contact_lower";
     private readonly HashSet<WaterContactVolume> _markers = [];
-    private readonly HashSet<ShaderMaterial> _receivers = [];
+    private readonly Dictionary<ShaderMaterial, CaptureBinding> _receivers = [];
+    private readonly record struct CaptureBinding(int Count, int Columns, Rect2 Bounds, Texture2D Domains);
+    private Texture2D _upper, _lower;
+    private SubViewport _parentView;
     private readonly List<ContactBody> _visible = [];
     private WaterContactAtlas _atlas;
     private Rect2 _occupied;
@@ -16,7 +19,8 @@ public partial class WaterContactCapture : Node
     private Transform3D? _lastSeaPose;
     private ulong _rebasePhysicsFrame = ulong.MaxValue;
 
-    internal readonly record struct ContactBody(WaterContactVolume.ContactSurface Surface, Transform3D Pose, Aabb Bounds);
+    internal readonly record struct ContactBody(WaterContactVolume Entity, WaterContactVolume.ContactSurface Surface,
+        Transform3D Pose, Aabb Bounds);
 
     public override void _EnterTree()
     {
@@ -34,8 +38,9 @@ public partial class WaterContactCapture : Node
         _visible.Clear();
         _lastSeaPose = null;
         _atlas?.Draw(_visible);
-        foreach (var pass in _receivers)
-            if (GodotObject.IsInstanceValid(pass)) ClearBinding(pass);
+        _parentView = null;
+        foreach (var (pass, binding) in _receivers)
+            if (binding.Count > 0 && GodotObject.IsInstanceValid(pass)) ClearBinding(pass);
         _receivers.Clear();
     }
 
@@ -86,27 +91,44 @@ public partial class WaterContactCapture : Node
         if (!footprint.Intersects(window)) return;
         if (!bounds.HasVolume() || !bounds.IsFinite()) throw new InvalidOperationException("Water contact geometry must enclose finite volume.");
         _occupied = _visible.Count == 0 ? footprint : _occupied.Merge(footprint);
-        _visible.Add(new(shape, pose, bounds));
+        _visible.Add(new(marker, shape, pose, bounds));
     }
 
     internal void Bind(ShaderMaterial pass, SubViewport destination)
     {
         ArgumentNullException.ThrowIfNull(pass);
         ArgumentNullException.ThrowIfNull(destination);
-        _receivers.Add(pass);
-        int count = _visible.Count;
-        if (count == 0)
+        var binding = _visible.Count == 0 ? default : new CaptureBinding(_visible.Count, _atlas.Columns, _occupied, _atlas.BodyDomains);
+        bool initialized = _receivers.TryGetValue(pass, out var previous);
+        if (binding.Count > 0) ParentTargets(destination);
+        if (initialized && previous == binding) return;
+        _receivers[pass] = binding;
+        if (binding.Count == 0) ClearBinding(pass);
+        else BindOccupied(pass, binding, previous);
+    }
+
+    private void ParentTargets(SubViewport destination)
+    {
+        if (_parentView == destination) return;
+        var parent = destination.GetViewportRid();
+        RenderingServer.ViewportSetParentViewport(_atlas.Upper.GetViewportRid(), parent);
+        RenderingServer.ViewportSetParentViewport(_atlas.Lower.GetViewportRid(), parent);
+        _parentView = destination;
+    }
+
+    private void BindOccupied(ShaderMaterial pass, CaptureBinding binding, CaptureBinding previous)
+    {
+        if (binding.Count != previous.Count || binding.Columns != previous.Columns)
+            pass.SetShaderParameter(Layout, new Vector2I(binding.Count, binding.Columns));
+        if (previous.Count == 0 || previous.Bounds != binding.Bounds)
         {
-            ClearBinding(pass);
-            return;
+            var rect = binding.Bounds;
+            pass.SetShaderParameter(Bounds, new Vector4(rect.Position.X, rect.Position.Y, rect.End.X, rect.End.Y));
         }
-        pass.SetShaderParameter(Layout, new Vector2I(count, _atlas.Columns));
-        RenderingServer.ViewportSetParentViewport(_atlas.Upper.GetViewportRid(), destination.GetViewportRid());
-        RenderingServer.ViewportSetParentViewport(_atlas.Lower.GetViewportRid(), destination.GetViewportRid());
-        pass.SetShaderParameter(Bounds, new Vector4(_occupied.Position.X, _occupied.Position.Y, _occupied.End.X, _occupied.End.Y));
-        pass.SetShaderParameter(Bodies, _atlas.BodyDomains);
-        pass.SetShaderParameter(Upper, _atlas.Upper.GetTexture());
-        pass.SetShaderParameter(Lower, _atlas.Lower.GetTexture());
+        if (previous.Domains != binding.Domains) pass.SetShaderParameter(Bodies, binding.Domains);
+        if (previous.Count > 0) return;
+        pass.SetShaderParameter(Upper, _upper ??= _atlas.Upper.GetTexture());
+        pass.SetShaderParameter(Lower, _lower ??= _atlas.Lower.GetTexture());
     }
 
     private static void ClearBinding(ShaderMaterial pass)

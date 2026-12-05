@@ -134,8 +134,9 @@ vec2 packet_surface(vec2 p) {
     if (any(lessThan(grid, vec2(1))) || any(greaterThan(grid, vec2(size.x - 1.0)))) return vec2(0);
     vec2 uv = grid / size;
     vec2 pair = vec2(textureLod(packets, uv, 0.0).r, textureLod(packets, uv + vec2(0, 0.5), 0.0).r);
-    float interval = max(sea.packet_times.y - sea.packet_times.x, 0.00001);
-    float blend = clamp((sea.clock - sea.packet_times.x) / interval, 0.0, 1.0);
+    bool relative = sea.packet_times.y < 0.0;
+    float interval = relative ? -sea.packet_times.y : max(sea.packet_times.y - sea.packet_times.x, 0.00001);
+    float blend = clamp(((relative ? 0.0 : sea.clock) - sea.packet_times.x) / interval, 0.0, 1.0);
     return height_and_rate(pair, vec2(blend, interval)) * sea.packet_gain;
 }
 

@@ -80,7 +80,7 @@ float packet_height(vec2 uv, float blend) {
 	return mix(earlier, later, blend);
 }
 
-vec3 particle_wave_surface(vec2 world_xz, float clock) {
+vec3 particle_wave_surface_at_offset(vec2 world_xz, float clock, float offset_s) {
 	if (particle_wave_gain <= 0.0) {
 		return vec3(0.0);
 	}
@@ -91,9 +91,17 @@ vec3 particle_wave_surface(vec2 world_xz, float clock) {
 	}
 	vec2 uv = grid / size;
 	vec2 texel = 1.0 / size;
-	float interval = max(particle_wave_times.y - particle_wave_times.x, 0.0001);
-	float blend = clamp((clock - particle_wave_times.x) / interval, 0.0, 1.0);
+	// Authored fixtures can provide absolute endpoint times. The live solver publishes
+	// a relative lower endpoint and the negated interval so long clocks retain sub-frame motion.
+	bool relative = particle_wave_times.y < 0.0;
+	float elapsed = (relative ? offset_s : clock) - particle_wave_times.x;
+	float interval = relative ? -particle_wave_times.y : max(particle_wave_times.y - particle_wave_times.x, 0.0001);
+	float blend = clamp(elapsed / interval, 0.0, 1.0);
 	float dx = packet_height(uv + vec2(texel.x, 0.0), blend) - packet_height(uv - vec2(texel.x, 0.0), blend);
 	float dz = packet_height(uv + vec2(0.0, texel.y), blend) - packet_height(uv - vec2(0.0, texel.y), blend);
 	return particle_wave_gain * vec3(packet_height(uv, blend), vec2(dx, dz) / (2.0 * PARTICLE_CELL_METERS));
+}
+
+vec3 particle_wave_surface(vec2 world_xz, float clock) {
+	return particle_wave_surface_at_offset(world_xz, clock, 0.0);
 }

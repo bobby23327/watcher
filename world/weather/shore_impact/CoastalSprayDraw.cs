@@ -3,6 +3,23 @@ using System;
 
 internal sealed class CoastalSprayDraw : IDisposable
 {
+    private static readonly StringName UseSprayHistoryUniform = "use_spray_history";
+    private static readonly StringName CoastalSprayHistoryUniform = "coastal_spray_history";
+    private static readonly StringName SurgeRimParameter = "surge_rim";
+    private static readonly StringName SprayFilamentsParameter = "spray_filaments";
+    private static readonly StringName SprayBillowsParameter = "spray_billows";
+    private static readonly StringName MistBlueNoiseParameter = "mist_blue_noise";
+    private static readonly StringName SurgeBodyParameter = "surge_body";
+    private static readonly StringName CrestLaceVariantsParameter = "crest_lace_variants";
+    private static readonly StringName CoastalGridParameter = "coastal_grid";
+    private static readonly StringName CoastalBedParameter = "coastal_bed";
+    private static readonly StringName OffshoreRiseMParameter = "offshore_rise_m";
+    private static readonly StringName ImpactClockParameter = "impact_clock";
+    private static readonly StringName SprayWindMpsParameter = "spray_wind_mps";
+    private static readonly StringName SprayActivityParameter = "spray_activity";
+    private static readonly StringName CoastFromWorldParameter = "coast_from_world";
+    private static readonly StringName CoastalWindFieldParameter = "coastal_wind_field";
+    private static readonly StringName HasCoastalWindParameter = "has_coastal_wind";
     private const string AssetRoot = "res://world/weather/shore_impact/";
     private const int AfterSeaPriority = 2;
     private const int SurgeForms = 8, FramesPerSurge = 48, FramePixels = 192;
@@ -18,8 +35,11 @@ internal sealed class CoastalSprayDraw : IDisposable
             FftSurfaceResolve.Field, FftSurfaceResolve.Blend,
             "voyage_grid_center", "swell_grid_half_intervals", "swell_grid_removed_intervals", "swell_grid_cell_m", "swell_grid_hill_rings"];
     private readonly Surf _owner;
+    private readonly Ocean _sea;
     private readonly ShaderMaterial _spray;
     private ShaderMaterial _offscreen, _mistContact;
+    private ulong _spraySurfaceRevision, _offscreenSurfaceRevision, _mistSurfaceRevision;
+    private Vector4 _bedMapping;
     private readonly CoastalSprayDrawIndirect _indirect;
     private readonly CoastalSprayDrawFixed _fixed;
     private readonly CoastalSurgeCrests _crests;
@@ -37,12 +57,13 @@ internal sealed class CoastalSprayDraw : IDisposable
     public CoastalSprayDraw(Surf owner, Texture2Drd history)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
+        _sea = owner.GetParent() as Ocean;
         ArgumentNullException.ThrowIfNull(history);
         _spray = LoadSpray();
         bool fixedSubmission = RenderingServer.GetCurrentRenderingDriverName().Equals("d3d12", StringComparison.OrdinalIgnoreCase);
         _cutout = Cutout(fixedSubmission);
-        _spray.SetShaderParameter("use_spray_history", true);
-        _spray.SetShaderParameter("coastal_spray_history", history);
+        _spray.SetShaderParameter(UseSprayHistoryUniform, true);
+        _spray.SetShaderParameter(CoastalSprayHistoryUniform, history);
         // D3D12 4.7.2 can lose its device when Forward+ submits an indexed indirect MultiMesh.
         if (!fixedSubmission)
             _indirect = new CoastalSprayDrawIndirect(history, owner, _cutout, FlightBounds);
@@ -64,15 +85,15 @@ internal sealed class CoastalSprayDraw : IDisposable
             ?? throw new InvalidOperationException("The coastal surge cutouts and launch rims are missing.");
         if (rim.GetSize() != new Vector2I(16, SurgeForms * FramesPerSurge))
             throw new InvalidOperationException($"Unexpected coastal surge rim size {rim.GetSize()}.");
-        material.SetShaderParameter("surge_rim", rim);
+        material.SetShaderParameter(SurgeRimParameter, rim);
         BindWaterBody(material);
         var filaments = ResourceLoader.Load<Texture2D>(AssetRoot + "art/spray_filaments.png")
             ?? throw new InvalidOperationException("The coastal spray filament field is missing.");
         var billows = ResourceLoader.Load<Texture3D>("res://world/weather/cloud_billows.res")
             ?? throw new InvalidOperationException("The coastal spray billow field is missing.");
-        material.SetShaderParameter("spray_filaments", filaments);
-        material.SetShaderParameter("spray_billows", billows);
-        material.SetShaderParameter("mist_blue_noise", GD.Load<Texture2D>("res://world/weather/cloud_rendering/cloud_blue_noise.png")
+        material.SetShaderParameter(SprayFilamentsParameter, filaments);
+        material.SetShaderParameter(SprayBillowsParameter, billows);
+        material.SetShaderParameter(MistBlueNoiseParameter, GD.Load<Texture2D>("res://world/weather/cloud_rendering/cloud_blue_noise.png")
             ?? throw new InvalidOperationException("The coastal mist sampling sequence is missing."));
         return material;
     }
@@ -96,11 +117,11 @@ internal sealed class CoastalSprayDraw : IDisposable
             ?? throw new InvalidOperationException("Missing reconstructed coastal water surfaces.");
         if (atlas.GetWidth() != 2 * CoastalSurgeCrests.BodyVertices || atlas.GetHeight() != SurgeForms * FramesPerSurge)
             throw new InvalidOperationException($"Unexpected coastal water surface atlas size {atlas.GetSize()}.");
-        material.SetShaderParameter("surge_body", atlas);
+        material.SetShaderParameter(SurgeBodyParameter, atlas);
         var lace = GD.Load<CompressedTexture2DArray>(AssetRoot + "art/crest_lace_variants.png")
             ?? throw new InvalidOperationException("Missing translucent crest spray textures.");
         if (lace.GetLayers() < 12) throw new InvalidOperationException("The coastal lip, jet and fan palettes require twelve spray shapes.");
-        material.SetShaderParameter("crest_lace_variants", lace);
+        material.SetShaderParameter(CrestLaceVariantsParameter, lace);
         BindSprayLayers(material, lace);
     }
 
@@ -196,41 +217,45 @@ internal sealed class CoastalSprayDraw : IDisposable
         _offscreen = new ShaderMaterial { RenderPriority = AfterSeaPriority,
             Shader = GD.Load<Shader>(AssetRoot + "coastal_spray_half.gdshader")
                 ?? throw new InvalidOperationException("The half-resolution coastal spray shader is missing.") };
-        BindSprayLayers(_offscreen, _spray.GetShaderParameter("crest_lace_variants").As<TextureLayered>());
+        BindSprayLayers(_offscreen, _spray.GetShaderParameter(CrestLaceVariantsParameter).As<TextureLayered>());
         return _offscreen;
     }
 
     internal void CopyOffscreenInputs()
     {
+        OceanShaderParameters.For(_offscreen).Invalidate();
+        _offscreenSurfaceRevision = 0;
         foreach (var input in _offscreen.Shader.GetShaderUniformList())
         {
             StringName name = input.AsGodotDictionary()["name"].AsStringName();
-            _offscreen.SetShaderParameter(name, _spray.GetShaderParameter(name));
+            using var value = _spray.GetShaderParameter(name);
+            _offscreen.SetShaderParameter(name, value);
         }
     }
 
-    private void SetInput(StringName name, Variant value)
+    private void SetInput<[MustBeVariant] T>(StringName name, T value)
     {
-        _spray.SetShaderParameter(name, value);
-        if (_owner.Resolution == Surf.SprayResolution.Half)
-            _offscreen?.SetShaderParameter(name, value);
+        OceanShaderParameters.For(_spray).Set(name, value);
+        if (_owner.Resolution == Surf.SprayResolution.Half && _offscreen != null)
+            OceanShaderParameters.For(_offscreen).Set(name, value);
     }
 
-    private void SetContact(StringName name, Variant value)
+    private void SetContact<[MustBeVariant] T>(StringName name, T value)
     {
         SetInput(name, value);
-        _mistContact?.SetShaderParameter(name, value);
+        if (_mistContact != null) OceanShaderParameters.For(_mistContact).Set(name, value);
     }
 
     internal void AttachMistContact(ShaderMaterial material)
     {
         _mistContact = material ?? throw new ArgumentNullException(nameof(material));
+        _mistSurfaceRevision = 0;
         if (_bed != null)
         {
-            using var mapping = _spray.GetShaderParameter("coastal_grid");
-            material.SetShaderParameter("coastal_bed", _bed);
-            material.SetShaderParameter("coastal_grid", mapping);
-            material.SetShaderParameter("offshore_rise_m", _seaRise);
+            var parameters = OceanShaderParameters.For(material);
+            parameters.Set(CoastalBedParameter, _bed);
+            parameters.Set(CoastalGridParameter, _bedMapping);
+            parameters.Set(OffshoreRiseMParameter, _seaRise);
         }
         _rock?.Bind(material);
     }
@@ -254,13 +279,13 @@ internal sealed class CoastalSprayDraw : IDisposable
         if (!float.IsFinite(clock) || !windMps.IsFinite() || !(activity >= 0 && activity <= 1))
             throw new ArgumentOutOfRangeException(nameof(clock), "Invalid coastal spray forcing.");
         _droplets.Advance(clock, windMps, tide);
-        SetContact("impact_clock", clock);
-        SetInput("spray_wind_mps", windMps);
-        SetInput("spray_activity", activity);
+        SetContact(ImpactClockParameter, clock);
+        SetInput(SprayWindMpsParameter, windMps);
+        SetInput(SprayActivityParameter, activity);
         var coast = _owner.GlobalTransform;
         if (coast != _coast)
         {
-            SetInput("coast_from_world", coast.AffineInverse());
+            SetInput(CoastFromWorldParameter, coast.AffineInverse());
             _coast = coast;
         }
         (_clock, _activity, _tide) = (clock, activity, tide);
@@ -296,8 +321,8 @@ internal sealed class CoastalSprayDraw : IDisposable
     {
         ArgumentNullException.ThrowIfNull(coastWind);
         _droplets.SetWindField(coastWind);
-        SetInput("coastal_wind_field", coastWind);
-        SetInput("has_coastal_wind", true);
+        SetInput(CoastalWindFieldParameter, coastWind);
+        SetInput(HasCoastalWindParameter, true);
     }
 
     internal void BindSurface(FftSea waves, CoastalBathymetry bed, ShaderMaterial water, float rise)
@@ -305,20 +330,39 @@ internal sealed class CoastalSprayDraw : IDisposable
         waves.BindTo(_spray);
         if (_owner.Resolution == Surf.SprayResolution.Half) waves.BindTo(_offscreen);
         if (_froxelMist) waves.BindTo(_mistContact);
-        foreach (var input in SurfaceInputs)
-        {
-            using var value = water.GetShaderParameter(input);
-            SetContact(input, value);
-        }
+        BindSurfaceInputs(water);
         if (_bed != bed.Texture)
         {
             _bed = bed.Texture;
-            SetContact("coastal_bed", _bed);
-            SetContact("coastal_grid", bed.GridMapping);
+            SetContact(CoastalBedParameter, _bed);
+            _bedMapping = bed.GridMapping;
+            SetContact(CoastalGridParameter, _bedMapping);
         }
         if (_seaRise == rise) return;
         _seaRise = rise;
-        SetContact("offshore_rise_m", rise);
+        SetContact(OffshoreRiseMParameter, rise);
+    }
+
+    private void BindSurfaceInputs(ShaderMaterial water)
+    {
+        var source = _sea?.WaterParameters;
+        if (source?.Owns(water) == true)
+        {
+            source.CopyTo(OceanShaderParameters.For(_spray), SurfaceInputs, ref _spraySurfaceRevision);
+            if (_owner.Resolution == Surf.SprayResolution.Half && _offscreen != null)
+                source.CopyTo(OceanShaderParameters.For(_offscreen), SurfaceInputs, ref _offscreenSurfaceRevision);
+            if (_mistContact != null)
+                source.CopyTo(OceanShaderParameters.For(_mistContact), SurfaceInputs, ref _mistSurfaceRevision);
+            return;
+        }
+        foreach (var input in SurfaceInputs)
+        {
+            using var value = water.GetShaderParameter(input);
+            OceanShaderParameters.For(_spray).SetVariant(input, value);
+            if (_owner.Resolution == Surf.SprayResolution.Half && _offscreen != null)
+                OceanShaderParameters.For(_offscreen).SetVariant(input, value);
+            if (_mistContact != null) OceanShaderParameters.For(_mistContact).SetVariant(input, value);
+        }
     }
 
     internal void BindRockWaterlines(RockWaterlineField rock)

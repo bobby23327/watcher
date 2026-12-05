@@ -1290,12 +1290,14 @@ void fragment() {
 	if (FRONT_FACING && column_m > OFFSHORE_OPTICS_DEPTH_M.x) {
 		OffshoreFftFootprint slope_footprint = offshore_fft_footprint(offshore_grad, offshore_pixel);
 		vec2 fft_parcel = parcel + wp_opt.fft_warp_m;
-		if (optical_weight < 1.0) offshore_face = offshore_fft_face(fft_parcel, slope_footprint, column_m, view_range, wind_gains * optical_band_scale.yzw);
+		FftOpticalSlopes slope_cache = unused_fft_slopes();
+		if (optical_weight < 1.0) offshore_face = offshore_fft_face(fft_parcel, slope_footprint, column_m, view_range,
+				wind_gains * optical_band_scale.yzw, slope_cache);
 		if (optical_weight > 0.0) {
 			WhirlpoolSurface wp_surf = sample_whirlpool_surface(parcel, swell_grid_span_at(parcel));
 			vec4 amplitude = fft_band_gains() * (wave_gains.x * wp_surf.ambient_gain) * vec4(1.0, wind_gains) * optical_band_scale;
 			if (amplitude.x > 0.0) amplitude.x *= offshore_swell_transmission(parcel);
-			vec3 optics = filtered_fft_optics(fft_parcel, slope_footprint, view_range, 1.0, amplitude);
+			vec3 optics = filtered_fft_optics_cached(fft_parcel, slope_footprint, view_range, 1.0, amplitude, slope_cache);
 			// Replace the interpolated spectral slope with the projected pixel's resolved slope.
 			optics.xy += hill_face.yz + wp_surf.gradient - surface_gradient;
 			if ((sea_surface_mask & SEA_SURFACE_FOOTPRINT) != 0)

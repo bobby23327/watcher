@@ -25,7 +25,9 @@ public partial class WaveParticlesField : RefCounted
     private readonly record struct BreakerFrame(double Seconds, float Tide, float Forcing, Vector2 Heading);
     private BreakerFrame _earlierBreak, _laterBreak, _preparedBreak;
     private ShoreBreakerChart _publishedChart;
-    internal float PublishedHeightBound { get; private set; }
+    internal float PublishedHeightBound => Mathf.Max(_previousBound, _nextBound);
+    private float _previousBound, _nextBound, _stagingBound;
+    private bool _stagingMeasured;
 
     public WaveParticlesField()
     {
@@ -58,6 +60,7 @@ public partial class WaveParticlesField : RefCounted
 
     internal void AddShoreBreakers(double seconds, float tideLevel, float forcing, Vector2 heading = default)
     {
+        _stagingMeasured = false;
         _preparedBreak = new(seconds, tideLevel, forcing, heading);
         _shoreBreakers.AddTo(_staging, seconds, tideLevel, forcing, heading);
     }
@@ -68,8 +71,20 @@ public partial class WaveParticlesField : RefCounted
             Mathf.Lerp(_earlierBreak.Forcing, _laterBreak.Forcing, fraction) * gain,
             _earlierBreak.Heading.Lerp(_laterBreak.Heading, fraction));
 
+    internal void MeasureStagingEnvelope()
+    {
+        float bound = 0;
+        foreach (float height in _staging) bound = Mathf.Max(bound, Mathf.Abs(height));
+        _stagingBound = bound;
+        _stagingMeasured = true;
+    }
+
     public void PublishSnapshot()
     {
+        if (!_stagingMeasured) MeasureStagingEnvelope();
+        _stagingMeasured = false;
+        _previousBound = _nextBound;
+        _nextBound = _stagingBound;
         _earlierBreak = _laterBreak;
         _laterBreak = _preparedBreak;
         _publishedChart = _shoreBreakers.Chart;
@@ -83,12 +98,14 @@ public partial class WaveParticlesField : RefCounted
     {
         _earlierBreak = _earlierBreak with { Forcing = 0 };
         _laterBreak = _laterBreak with { Forcing = 0 };
+        _previousBound = _nextBound = 0;
         Array.Clear(_previous);
         Array.Clear(_next);
     }
 
     public void Rasterize(Godot.Collections.Array<WaveParticlesRay> rays)
     {
+        _stagingMeasured = false;
         Array.Clear(_staging);
         int count = rays.Count;
         for (int index = 0; index < count; index++)
@@ -97,6 +114,7 @@ public partial class WaveParticlesField : RefCounted
 
     internal void RasterizePackets(WaveParticlesRay[] rays)
     {
+        _stagingMeasured = false;
         Array.Clear(_staging);
         foreach (var ray in rays)
             RasterizeRay(ray);
@@ -175,9 +193,6 @@ public partial class WaveParticlesField : RefCounted
 
     public void Upload()
     {
-        PublishedHeightBound = 0;
-        for (int i = 0; i < _previous.Length; i++)
-            PublishedHeightBound = Mathf.Max(PublishedHeightBound, Mathf.Max(Mathf.Abs(_previous[i]), Mathf.Abs(_next[i])));
         int layerBytes = _previous.Length * sizeof(float);
         _uploadPixels ??= new byte[2 * layerBytes];
         Buffer.BlockCopy(_previous, 0, _uploadPixels, 0, layerBytes);

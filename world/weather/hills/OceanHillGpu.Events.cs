@@ -4,6 +4,9 @@ using System.Collections.Generic;
 
 internal sealed partial class OceanHillGpu
 {
+    private static readonly StringName OceanHillEventCountParameter = "ocean_hill_event_count";
+    private static readonly StringName OceanHillEventsParameter = "ocean_hill_events";
+    private static readonly StringName OceanHillEventWarpParameter = "ocean_hill_event_warp";
     private const int EventSlots = OceanHillSystem.MaximumLocalEvents;
     private readonly Vector4[] _eventParameters = new Vector4[Layers * EventSlots * 3];
     private readonly Vector4[] _eventWarp = new Vector4[Layers];
@@ -34,9 +37,9 @@ internal sealed partial class OceanHillGpu
         if (_boundEventVersions.TryGetValue(id, out var last) && last == _eventVersion) return;
         _boundEventVersions[id] = _eventVersion;
         int count = Math.Max(_eventCounts[0], _eventCounts[1]);
-        material.SetShaderParameter("ocean_hill_event_count", count);
+        material.SetShaderParameter(OceanHillEventCountParameter, count);
         if (count == 0) return;
-        material.SetShaderParameter("ocean_hill_events", _eventParameters);
-        material.SetShaderParameter("ocean_hill_event_warp", _eventWarp);
+        material.SetShaderParameter(OceanHillEventsParameter, _eventParameters);
+        material.SetShaderParameter(OceanHillEventWarpParameter, _eventWarp);
     }
 }

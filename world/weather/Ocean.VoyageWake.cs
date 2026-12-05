@@ -27,17 +27,17 @@ public partial class Ocean
         RequireVoyage();
         if (field != _displayedWakeField)
         {
-            _water.SetShaderParameter(WakeTextureParameter, field == null ? default(Variant) : field);
+            WaterParameters.Set(WakeTextureParameter, field);
             _displayedWakeField = field;
         }
         if (bounds != _displayedWakeBounds)
         {
-            _water.SetShaderParameter(WakeBoundsParameter, bounds);
+            WaterParameters.Set(WakeBoundsParameter, bounds);
             _displayedWakeBounds = bounds;
         }
         if (offset != _displayedWakeOffset)
         {
-            _water.SetShaderParameter(WakeOffsetParameter, offset);
+            WaterParameters.Set(WakeOffsetParameter, offset);
             _displayedWakeOffset = offset;
         }
     }
@@ -47,12 +47,12 @@ public partial class Ocean
         RequireVoyage();
         if (bow != _displayedBow)
         {
-            _water.SetShaderParameter(BowStateParameter, bow);
+            WaterParameters.Set(BowStateParameter, bow);
             _displayedBow = bow;
         }
         if (direction != _displayedBowDirection)
         {
-            _water.SetShaderParameter(BowDirectionParameter, direction);
+            WaterParameters.Set(BowDirectionParameter, direction);
             _displayedBowDirection = direction;
         }
     }

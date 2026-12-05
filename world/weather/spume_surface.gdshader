@@ -29,9 +29,10 @@ void vertex() {
     size_m *= 1.0 - smoothstep(0.83, 1.0, life);
     vec2 quad = VERTEX.xy * vec2(mix(1.65, 2.6, kelp), mix(1.0, 0.48, kelp));
     quad.y *= mix(0.74, 1.0, cos(roll * 0.8) * 0.5 + 0.5);
-    vec2 patch = mat2(vec2(cos(roll), sin(roll)), vec2(-sin(roll), cos(roll))) * quad * size_m;
+    float sine = sin(roll), cosine = cos(roll);
+    vec2 patch = mat2(vec2(cosine, sine), vec2(-sine, cosine)) * quad * size_m;
     VERTEX = MODELVIEW_MATRIX[3].xyz + vec3(patch, 0.0);
-    NORMAL = normalize(vec3(0.25 * sin(roll), 0.35 * cos(roll), 1.0));
+    NORMAL = normalize(vec3(0.25 * sine, 0.35 * cosine, 1.0));
     fray = caught ? 0.0 : smoothstep(0.18, 0.90, life) * mix(0.08, 0.34, spin);
     vec2 fade_m = caught ? CONTACT_FADE_M : FLIGHT_FADE_M;
     foam_visibility = smoothstep(fade_m.x, fade_m.y, -MODELVIEW_MATRIX[3].z)
@@ -56,6 +57,7 @@ void fragment() {
         ALBEDO = mix(vec3(0.085, 0.091, 0.026), vec3(0.22, 0.19, 0.06), spin);
         ALPHA = 1.0;
     } else {
+        if (foam_visibility <= 0.0) discard;
         vec4 foam = foam_fragment(local);
         if (foam.a < 0.003) discard;
         ALBEDO = foam.rgb;

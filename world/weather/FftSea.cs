@@ -237,7 +237,6 @@ public partial class FftSea : Node
     private Frame _upper;
     private Frame _future;
     private bool _hasPublishedPair;
-    private bool _skippedForecastLastAdvance;
     internal ulong ShoreSamplingVersion { get; private set; }
     internal Vector2 PublishedTiming
     {
@@ -316,7 +315,6 @@ public partial class FftSea : Node
         SetForcing(0.0f, Vector2.Zero, 0.0f);
         _lower = Request(default);
         _upper = Request(_snapshotClock.Next(default));
-        _skippedForecastLastAdvance = false;
         Publish(SnapshotTiming.Eager, AtlasChange.ReplacePair);
         _mix = 0.0f;
         _gains = new(initialSwell.RmsMeters, FairRmsM.Y);
@@ -540,7 +538,7 @@ public partial class FftSea : Node
         if (resetFrames || tick != _lower.Tick)
             MoveTo(tick, resetFrames);
         else
-            _skippedForecastLastAdvance = false;
+            _future.StartPreparedBands();
         _mix = _snapshotClock.Blend(clock, tick);
     }
 
@@ -550,7 +548,8 @@ public partial class FftSea : Node
         _hasPublishedPair = false;
         try
         {
-            var timing = ForecastTiming(tick, resetFrames);
+            var timing = !resetFrames && tick.IsAfter(_future.Tick)
+                ? SnapshotTiming.OnPublication : SnapshotTiming.Eager;
             var change = SelectPair(tick, resetFrames);
             Publish(timing, change);
         }
@@ -558,15 +557,6 @@ public partial class FftSea : Node
         {
             if (!_hasPublishedPair) DrainSlots();
         }
-    }
-
-    private SnapshotTiming ForecastTiming(SnapshotTick tick, bool resetFrames)
-    {
-        bool skipped = !resetFrames && tick.IsAfter(_future.Tick);
-        // An isolated late frame should keep the next forecast ready for normal interpolation.
-        var timing = skipped && _skippedForecastLastAdvance ? SnapshotTiming.OnPublication : SnapshotTiming.Eager;
-        _skippedForecastLastAdvance = skipped;
-        return timing;
     }
 
     private AtlasChange SelectPair(SnapshotTick tick, bool resetFrames)
@@ -577,15 +567,13 @@ public partial class FftSea : Node
             _upper = _future;
             return AtlasChange.AdvanceEndpoint;
         }
-        if (!resetFrames && tick == _future.Tick)
-            _lower = _future;
-        else
-        {
-            // A seek or hitch goes directly to absolute spectral phase, without replaying missed transforms.
-            WaitForSnapshot(_future);
-            _lower = Request(tick);
-        }
+        bool consumeForecast = !resetFrames && tick == _future.Tick;
+        // An obsolete forecast owns the third slot. Queue the required pair in the other two
+        // before joining it, and still propagate a failed forecast before uploading the pair.
+        _lower = consumeForecast ? _future : Request(tick);
+        _lower.StartPreparedBands();
         _upper = Request(_snapshotClock.Next(tick));
+        if (!consumeForecast) WaitForSnapshot(_future);
         return AtlasChange.ReplacePair;
     }
 
@@ -663,37 +651,39 @@ public partial class FftSea : Node
 
     public void BindTo(ShaderMaterial material)
     {
-        BindLongSurface(material);
-        material.SetShaderParameter(Uniform.DetailScale, DetailScaleM);
-        material.SetShaderParameter(Uniform.DetailRms, new Vector2(_windBandRms.Y, _windBandRms.Z) * CrossSeaPreview.ShortWaveGain);
-        material.SetShaderParameter(Uniform.BandContributions, _bandContributions);
-        material.SetShaderParameter(Uniform.DisplacementBound, PublishedDisplacementBound());
-        BindSlopeVariation(material);
-        material.SetShaderParameter(Uniform.SwellPeak, SwellPeakM);
+        var parameters = OceanShaderParameters.For(material);
+        BindLongSurface(parameters);
+        parameters.Set(Uniform.DetailScale, DetailScaleM);
+        parameters.Set(Uniform.DetailRms, new Vector2(_windBandRms.Y, _windBandRms.Z) * CrossSeaPreview.ShortWaveGain);
+        parameters.Set(Uniform.BandContributions, _bandContributions);
+        parameters.Set(Uniform.DisplacementBound, PublishedDisplacementBound());
+        parameters.Set(SlopeVariationField, _slopeVariation);
+        parameters.Set(Uniform.SwellPeak, SwellPeakM);
     }
 
-    internal void BindLongSurface(ShaderMaterial material)
+    internal void BindLongSurface(ShaderMaterial material) => BindLongSurface(OceanShaderParameters.For(material));
+
+    private void BindLongSurface(OceanShaderParameters parameters)
     {
         RequirePublishedPair();
-        material.SetShaderParameter(Uniform.FftField, _atlas);
-        material.SetShaderParameter(Uniform.Domain, ActiveDomainM);
-        material.SetShaderParameter(Uniform.SnapshotInterpolation, PublishedTiming);
-        material.SetShaderParameter(Uniform.FftGains, CrossSeaPreview.Background(new(_gains.X, _windBandRms.X)));
-        material.SetShaderParameter(Uniform.CrossSeaPrimary, CrossSeaPreview.Primary);
-        material.SetShaderParameter(Uniform.CrossSeaSecondary, CrossSeaPreview.Crossing);
-        material.SetShaderParameter(Uniform.CrossShelterBlend, CrossingShelter?.Blend ?? 1f);
-        if (material.GetShaderParameter(Uniform.CrossShelterField).AsGodotObject() != CrossingShelter?.Texture)
-            material.SetShaderParameter(Uniform.CrossShelterField, CrossingShelter?.Texture);
-        material.SetShaderParameter(Uniform.SwellShelterDomain, _shelter?.Domain ?? Vector4.Zero);
-        material.SetShaderParameter(Uniform.SwellShelterBlend, _shelter?.Blend ?? 1f);
-        if (_shelter != null && material.GetShaderParameter(Uniform.SwellShelterField).AsGodotObject() != _shelter.Texture)
-            material.SetShaderParameter(Uniform.SwellShelterField, _shelter.Texture);
+        parameters.Set(Uniform.FftField, _atlas);
+        parameters.Set(Uniform.Domain, ActiveDomainM);
+        parameters.Set(Uniform.SnapshotInterpolation, PublishedTiming);
+        parameters.Set(Uniform.FftGains, CrossSeaPreview.Background(new(_gains.X, _windBandRms.X)));
+        parameters.Set(Uniform.CrossSeaPrimary, CrossSeaPreview.Primary);
+        parameters.Set(Uniform.CrossSeaSecondary, CrossSeaPreview.Crossing);
+        parameters.Set(Uniform.CrossShelterBlend, CrossingShelter?.Blend ?? 1f);
+        parameters.Set(Uniform.CrossShelterField, CrossingShelter?.Texture);
+        parameters.Set(Uniform.SwellShelterDomain, _shelter?.Domain ?? Vector4.Zero);
+        parameters.Set(Uniform.SwellShelterBlend, _shelter?.Blend ?? 1f);
+        if (_shelter != null) parameters.Set(Uniform.SwellShelterField, _shelter.Texture);
     }
 
     internal void BindSurfaceSlopeCovariance(ShaderMaterial material)
     {
-        material.SetShaderParameter(Uniform.WindSlopeCovariance, OpticalSlopeCovariance(FirstWindTile));
-        material.SetShaderParameter(Uniform.ChopSlopeCovariance, OpticalSlopeCovariance(FirstWindTile + 1));
+        var parameters = OceanShaderParameters.For(material);
+        parameters.Set(Uniform.WindSlopeCovariance, OpticalSlopeCovariance(FirstWindTile));
+        parameters.Set(Uniform.ChopSlopeCovariance, OpticalSlopeCovariance(FirstWindTile + 1));
     }
 
     private static Vector3 OpticalSlopeMoment(ReadOnlySpan<Vector4> samples)

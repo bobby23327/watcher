@@ -79,7 +79,30 @@ vec4 resolved_optical_slopes(vec4 phase_squared) {
 	return max(vec4(0.0), gain - FFT_OPTICAL_MIN_GAIN) / (1.0 - FFT_OPTICAL_MIN_GAIN);
 }
 
-vec3 filtered_fft_optics(vec2 parcel, OffshoreFftFootprint footprint, float view_range, float wind_frequency, vec4 amplitude) {
+struct FftOpticalSlopes {
+	vec2 swell;
+	vec2 wind;
+	vec2 chop;
+	vec2 ripple;
+	uint mask;
+};
+
+FftOpticalSlopes unused_fft_slopes() {
+	return FftOpticalSlopes(vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), 0u);
+}
+
+vec2 cached_fft_slope(vec2 parcel, float domain_m, float row, float blend,
+		bool shared, uint bit, inout uint mask, inout vec2 sample_value) {
+	if (!shared) return offshore_fft_slope(parcel, domain_m, row, blend);
+	if ((mask & bit) == 0u) {
+		sample_value = offshore_fft_slope(parcel, domain_m, row, blend);
+		mask |= bit;
+	}
+	return sample_value;
+}
+
+vec3 filtered_fft_optics_cached(vec2 parcel, OffshoreFftFootprint footprint, float view_range,
+		float wind_frequency, vec4 amplitude, inout FftOpticalSlopes cache) {
 	if (all(lessThanEqual(amplitude * fft_band_contributions, vec4(0.0)))) return vec3(0.0);
 	float wind_patch = smoothstep(0.0, FULL_RIPPLE_WIND_MPS, sea_wind_speed_mps);
 	if (wind_patch > 0.0 && any(greaterThan(fft_band_contributions.zw, vec2(0.0)))
@@ -93,36 +116,48 @@ vec3 filtered_fft_optics(vec2 parcel, OffshoreFftFootprint footprint, float view
 	vec4 weight = amplitude * resolved * sign(fft_band_contributions) * frequency;
 	float blend = fft_snapshot_timing.x;
 	vec2 slope = vec2(0.0);
-	if (weight.x > 0.0) slope += weight.x * offshore_fft_slope(parcel, FFT_DOMAIN_M.x, 0.0, blend);
+	if (weight.x > 0.0) slope += weight.x * cached_fft_slope(parcel, FFT_DOMAIN_M.x, 0.0, blend, true, 1u, cache.mask, cache.swell);
 	vec2 wind_parcel = parcel * frequency.y;
-	if (weight.y > 0.0) slope += weight.y * offshore_fft_slope(wind_parcel, FFT_DOMAIN_M.y, FFT_TILE_ROWS, blend);
-	if (weight.z > 0.0) slope += weight.z * offshore_fft_slope(wind_parcel, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, blend);
-	if (weight.w > 0.0) slope += weight.w * offshore_fft_slope(wind_parcel, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, blend);
+	bool nominal = wind_frequency == 1.0;
+	if (weight.y > 0.0) slope += weight.y * cached_fft_slope(wind_parcel, FFT_DOMAIN_M.y, FFT_TILE_ROWS, blend, nominal, 2u, cache.mask, cache.wind);
+	if (weight.z > 0.0) slope += weight.z * cached_fft_slope(wind_parcel, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, blend, nominal, 4u, cache.mask, cache.chop);
+	if (weight.w > 0.0) slope += weight.w * cached_fft_slope(wind_parcel, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, blend, nominal, 8u, cache.mask, cache.ripple);
 	vec4 rms_slope = amplitude * fft_band_contributions * slope_wavenumber;
 	float variance = dot(rms_slope * rms_slope, 1.0 - resolved * resolved);
 	return vec3(slope, variance);
 }
 
-vec3 offshore_fft_face_at_frequency(vec2 parcel, OffshoreFftFootprint footprint, float column_m, float view_range, float wind_frequency, vec3 wind_gains) {
+vec3 filtered_fft_optics(vec2 parcel, OffshoreFftFootprint footprint, float view_range, float wind_frequency, vec4 amplitude) {
+	FftOpticalSlopes cache = unused_fft_slopes();
+	return filtered_fft_optics_cached(parcel, footprint, view_range, wind_frequency, amplitude, cache);
+}
+
+vec3 offshore_fft_face_at_frequency(vec2 parcel, OffshoreFftFootprint footprint, float column_m, float view_range,
+		float wind_frequency, vec3 wind_gains, inout FftOpticalSlopes cache) {
 	float depth_gain = smoothstep(OFFSHORE_OPTICS_DEPTH_M.x, OFFSHORE_OPTICS_DEPTH_M.y, column_m);
-	vec3 filtered = filtered_fft_optics(parcel, footprint, view_range, wind_frequency, offshore_slope_amplitudes * vec4(1.0, wind_gains) * depth_gain);
+	vec3 filtered = filtered_fft_optics_cached(parcel, footprint, view_range, wind_frequency,
+			offshore_slope_amplitudes * vec4(1.0, wind_gains) * depth_gain, cache);
 	mat2 to_world = mat2(inverse_surface_map.xy, inverse_surface_map.zw);
 	vec2 mapped_slope = to_world * filtered.xy;
 	mapped_slope *= min(1.0, MAX_DETAIL_SLOPE_GAIN * length(filtered.xy) / max(length(mapped_slope), 0.0001));
 	return vec3(mapped_slope, filtered.z);
 }
 
-vec3 offshore_fft_face(vec2 parcel, OffshoreFftFootprint footprint, float column_m, float view_range, vec3 wind_gains) {
+vec3 offshore_fft_face(vec2 parcel, OffshoreFftFootprint footprint, float column_m, float view_range,
+		vec3 wind_gains, inout FftOpticalSlopes cache) {
 	float frequency = optical_wind_frequency();
 #ifdef OCEAN_HILL_COUPLING
 	if (frequency != 1.0) {
 		float coast = hill_wave_control_mask(parcel).x;
-		if (coast <= 0.0) return offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, 1.0, wind_gains);
-		if (coast < 1.0) return mix(offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, 1.0, wind_gains),
-				offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, frequency, wind_gains), coast);
+		if (coast <= 0.0) return offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, 1.0, wind_gains, cache);
+		if (coast < 1.0) {
+			vec3 open_water = offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, 1.0, wind_gains, cache);
+			vec3 coupled = offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, frequency, wind_gains, cache);
+			return mix(open_water, coupled, coast);
+		}
 	}
 #endif
-	return offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, frequency, wind_gains);
+	return offshore_fft_face_at_frequency(parcel, footprint, column_m, view_range, frequency, wind_gains, cache);
 }
 
 float residual_wind_train_gain(float column_m) {
