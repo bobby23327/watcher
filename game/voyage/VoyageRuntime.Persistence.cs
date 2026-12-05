@@ -69,7 +69,11 @@ internal sealed partial class VoyageRuntime
         Sea.SetVoyageHelm(true);
         _stationDetail.Update(Xz(position), atHelm: true);
         _station.Ocean.PrepareVoyageView(_player.Lens);
-        if (_boatVisuals) PresentBoatLighting(_boat.GlobalPosition.DistanceSquaredTo(_player.GlobalPosition));
+        if (_boatVisuals)
+        {
+            float distanceSquared = _boat.GlobalPosition.DistanceSquaredTo(_player.GlobalPosition);
+            PresentBoatLighting(0f, distanceSquared, distanceSquared, advancing: false);
+        }
     }
 
     internal void BindInvestigation(InvestigationJournal investigation)

@@ -31,7 +31,7 @@
       "titleKey": "EVAC_FACT_CORE_LEGACY_TITLE",
       "sourceKey": "EVAC_FACT_CORE_LEGACY_SOURCE",
       "bodyKey": "EVAC_FACT_CORE_LEGACY_BODY",
-      "artPath": "res://game/ui/story/station_no_7.webp",
+      "artPath": "res://game/ui/story/evac_core_legacy.webp",
       "requires": [
         "evac.tower-awake"
       ]
@@ -44,7 +44,7 @@
       "titleKey": "EVAC_FACT_CORE_KITTIWAKE_TITLE",
       "sourceKey": "EVAC_FACT_CORE_KITTIWAKE_SOURCE",
       "bodyKey": "EVAC_FACT_CORE_KITTIWAKE_BODY",
-      "artPath": "res://game/ui/story/station_no_7.webp",
+      "artPath": "res://game/ui/story/evac_core_kittiwake.webp",
       "requires": [
         "evac.tower-awake"
       ]
@@ -57,7 +57,7 @@
       "titleKey": "EVAC_FACT_CORE_SPIT_TITLE",
       "sourceKey": "EVAC_FACT_CORE_SPIT_SOURCE",
       "bodyKey": "EVAC_FACT_CORE_SPIT_BODY",
-      "artPath": "res://game/ui/story/station_no_7.webp",
+      "artPath": "res://game/ui/story/evac_core_spit.webp",
       "requires": [
         "evac.tower-awake"
       ]
@@ -70,7 +70,7 @@
       "titleKey": "EVAC_FACT_WARNING_SENT_TITLE",
       "sourceKey": "EVAC_FACT_WARNING_SENT_SOURCE",
       "bodyKey": "EVAC_FACT_WARNING_SENT_BODY",
-      "artPath": "res://game/ui/story/station_no_7.webp",
+      "artPath": "res://game/ui/story/evac_warning_sent.webp",
       "requires": [
         "evac.core-legacy",
         "evac.core-kittiwake",

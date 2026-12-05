@@ -834,11 +834,22 @@
       "voices": {
         "en": {
           "audioPath": "res://game/narrative/voice/en/evac_alert_wall_inbound.wav",
-          "status": "planned",
+          "status": "in_use",
           "cues": [
             {
               "startSeconds": 0.2,
-              "endSeconds": 4.9,
+              "endSeconds": 6.3,
+              "textKey": "EVAC_ALERT_WALL_INBOUND"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_wall_inbound.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.91,
               "textKey": "EVAC_ALERT_WALL_INBOUND"
             }
           ]
@@ -853,11 +864,22 @@
       "voices": {
         "en": {
           "audioPath": "res://game/narrative/voice/en/evac_alert_anomaly_detected.wav",
-          "status": "planned",
+          "status": "in_use",
           "cues": [
             {
               "startSeconds": 0.2,
-              "endSeconds": 3.9,
+              "endSeconds": 5.41,
+              "textKey": "EVAC_ALERT_ANOMALY_DETECTED"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_anomaly_detected.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.15,
               "textKey": "EVAC_ALERT_ANOMALY_DETECTED"
             }
           ]
@@ -872,11 +894,22 @@
       "voices": {
         "en": {
           "audioPath": "res://game/narrative/voice/en/evac_alert_bearing_lost.wav",
-          "status": "planned",
+          "status": "in_use",
           "cues": [
             {
               "startSeconds": 0.2,
-              "endSeconds": 3.6,
+              "endSeconds": 4.69,
+              "textKey": "EVAC_ALERT_BEARING_LOST"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_bearing_lost.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.28,
               "textKey": "EVAC_ALERT_BEARING_LOST"
             }
           ]
@@ -891,11 +924,22 @@
       "voices": {
         "en": {
           "audioPath": "res://game/narrative/voice/en/evac_alert_tower_offline.wav",
-          "status": "planned",
+          "status": "in_use",
           "cues": [
             {
               "startSeconds": 0.2,
-              "endSeconds": 5.7,
+              "endSeconds": 6.01,
+              "textKey": "EVAC_ALERT_TOWER_OFFLINE"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_tower_offline.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 6.24,
               "textKey": "EVAC_ALERT_TOWER_OFFLINE"
             }
           ]
@@ -910,11 +954,22 @@
       "voices": {
         "en": {
           "audioPath": "res://game/narrative/voice/en/evac_alert_clutch_engaged.wav",
-          "status": "planned",
+          "status": "in_use",
           "cues": [
             {
               "startSeconds": 0.2,
-              "endSeconds": 4.3,
+              "endSeconds": 4.7,
+              "textKey": "EVAC_ALERT_CLUTCH_ENGAGED"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_clutch_engaged.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.09,
               "textKey": "EVAC_ALERT_CLUTCH_ENGAGED"
             }
           ]
@@ -929,11 +984,22 @@
       "voices": {
         "en": {
           "audioPath": "res://game/narrative/voice/en/evac_alert_core_synced.wav",
-          "status": "planned",
+          "status": "in_use",
           "cues": [
             {
               "startSeconds": 0.2,
-              "endSeconds": 3.7,
+              "endSeconds": 4.51,
+              "textKey": "EVAC_ALERT_CORE_SYNCED"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_core_synced.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.96,
               "textKey": "EVAC_ALERT_CORE_SYNCED"
             }
           ]
@@ -948,11 +1014,22 @@
       "voices": {
         "en": {
           "audioPath": "res://game/narrative/voice/en/evac_alert_overload_trip.wav",
-          "status": "planned",
+          "status": "in_use",
           "cues": [
             {
               "startSeconds": 0.2,
-              "endSeconds": 4.8,
+              "endSeconds": 6.01,
+              "textKey": "EVAC_ALERT_OVERLOAD_TRIP"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_overload_trip.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.68,
               "textKey": "EVAC_ALERT_OVERLOAD_TRIP"
             }
           ]
@@ -967,11 +1044,22 @@
       "voices": {
         "en": {
           "audioPath": "res://game/narrative/voice/en/evac_alert_warning_sent.wav",
-          "status": "planned",
+          "status": "in_use",
           "cues": [
             {
               "startSeconds": 0.2,
-              "endSeconds": 3.1,
+              "endSeconds": 3.54,
+              "textKey": "EVAC_ALERT_WARNING_SENT"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_warning_sent.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.34,
               "textKey": "EVAC_ALERT_WARNING_SENT"
             }
           ]
@@ -986,7 +1074,33 @@
       "voices": {
         "en": {
           "audioPath": "res://game/narrative/voice/en/tx_evac_wake_brief.wav",
-          "status": "planned",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.9,
+              "textKey": "TX_EVAC_WAKE_BRIEF_01"
+            },
+            {
+              "startSeconds": 3.9,
+              "endSeconds": 6.1,
+              "textKey": "TX_EVAC_WAKE_BRIEF_02"
+            },
+            {
+              "startSeconds": 6.1,
+              "endSeconds": 10.6,
+              "textKey": "TX_EVAC_WAKE_BRIEF_03"
+            },
+            {
+              "startSeconds": 10.6,
+              "endSeconds": 13.78,
+              "textKey": "TX_EVAC_WAKE_BRIEF_04"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_evac_wake_brief.wav",
+          "status": "in_use",
           "cues": [
             {
               "startSeconds": 0.2,
@@ -994,18 +1108,18 @@
               "textKey": "TX_EVAC_WAKE_BRIEF_01"
             },
             {
-              "startSeconds": 3.9,
-              "endSeconds": 5.7,
+              "startSeconds": 3.8,
+              "endSeconds": 5.9,
               "textKey": "TX_EVAC_WAKE_BRIEF_02"
             },
             {
-              "startSeconds": 5.8,
-              "endSeconds": 10.2,
+              "startSeconds": 5.9,
+              "endSeconds": 10.4,
               "textKey": "TX_EVAC_WAKE_BRIEF_03"
             },
             {
-              "startSeconds": 10.3,
-              "endSeconds": 13.2,
+              "startSeconds": 10.4,
+              "endSeconds": 13.51,
               "textKey": "TX_EVAC_WAKE_BRIEF_04"
             }
           ]
@@ -1020,11 +1134,22 @@
       "voices": {
         "en": {
           "audioPath": "res://game/narrative/voice/en/tx_evac_core_locked.wav",
-          "status": "planned",
+          "status": "in_use",
           "cues": [
             {
               "startSeconds": 0.2,
-              "endSeconds": 4.1,
+              "endSeconds": 5.27,
+              "textKey": "TX_EVAC_CORE_LOCKED"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_evac_core_locked.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.16,
               "textKey": "TX_EVAC_CORE_LOCKED"
             }
           ]
@@ -1039,11 +1164,22 @@
       "voices": {
         "en": {
           "audioPath": "res://game/narrative/voice/en/tx_evac_race_home.wav",
-          "status": "planned",
+          "status": "in_use",
           "cues": [
             {
               "startSeconds": 0.2,
-              "endSeconds": 5.2,
+              "endSeconds": 5.68,
+              "textKey": "TX_EVAC_RACE_HOME"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_evac_race_home.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.8,
               "textKey": "TX_EVAC_RACE_HOME"
             }
           ]
@@ -1058,26 +1194,52 @@
       "voices": {
         "en": {
           "audioPath": "res://game/narrative/voice/en/tx_evac_broadcast.wav",
-          "status": "planned",
+          "status": "in_use",
           "cues": [
             {
               "startSeconds": 0.2,
-              "endSeconds": 2.65,
+              "endSeconds": 2.55,
               "textKey": "TX_EVAC_BROADCAST_01"
             },
             {
-              "startSeconds": 2.65,
-              "endSeconds": 4.15,
+              "startSeconds": 2.55,
+              "endSeconds": 4.05,
               "textKey": "TX_EVAC_BROADCAST_02"
             },
             {
-              "startSeconds": 4.15,
-              "endSeconds": 6.65,
+              "startSeconds": 4.05,
+              "endSeconds": 6.45,
               "textKey": "TX_EVAC_BROADCAST_03"
             },
             {
-              "startSeconds": 6.65,
-              "endSeconds": 8.0,
+              "startSeconds": 6.45,
+              "endSeconds": 7.84,
+              "textKey": "TX_EVAC_BROADCAST_04"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_evac_broadcast.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.55,
+              "textKey": "TX_EVAC_BROADCAST_01"
+            },
+            {
+              "startSeconds": 2.55,
+              "endSeconds": 4.05,
+              "textKey": "TX_EVAC_BROADCAST_02"
+            },
+            {
+              "startSeconds": 4.05,
+              "endSeconds": 6.45,
+              "textKey": "TX_EVAC_BROADCAST_03"
+            },
+            {
+              "startSeconds": 6.45,
+              "endSeconds": 7.84,
               "textKey": "TX_EVAC_BROADCAST_04"
             }
           ]
