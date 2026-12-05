@@ -8,6 +8,11 @@ internal sealed class CoastalMistVolume : IDisposable
     private const float GridShiftMeters = 12f;
     private const float BelowTideMeters = 4.8f;
     private const float MaxCloudReachMeters = 64f;
+    private static readonly StringName BillowsUniform = "spray_billows";
+    private static readonly StringName DensityUniform = "shore_mist_grid";
+    private static readonly StringName CornerUniform = "mist_grid_corner";
+    private static readonly StringName SkyFillUniform = "mist_sky_fill";
+    private static readonly StringName SunUniform = "mist_sun_direction";
     private readonly Node3D _coast;
     private readonly FogVolume _volume;
     private readonly CoastalMistGpu _gpu;
@@ -15,6 +20,7 @@ internal sealed class CoastalMistVolume : IDisposable
     private float _lastTide, _lastActivity;
     private Vector2 _lastWind;
     private Vector3 _corner, _skyFill;
+    private Vector3? _sunDirection;
     private Rect2 _shore;
     private double _elapsed = UpdatePeriod;
     private bool _hasEmitters, _hasField, _densityBound, _disposed;
@@ -35,17 +41,23 @@ internal sealed class CoastalMistVolume : IDisposable
         Material = new ShaderMaterial { Shader = shader };
         // Texture3DRD creates a 2D placeholder if its server RID is requested before the compute texture exists.
         RenderingServer.CallOnRenderThread(Callable.From(() => Callable.From(BindDensity).CallDeferred()));
-        Material.SetShaderParameter("spray_billows", billows);
+        Material.SetShaderParameter(BillowsUniform, billows);
         _volume = new FogVolume { Name = "CoastalMist", Shape = RenderingServer.FogVolumeShape.Box,
             Size = CoastalMistGpu.SizeMeters, Material = Material, Visible = false, Layers = (uint)CoastalSubmersion.AirborneMask,
             PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off };
         coast.AddChild(_volume);
+        coast.VisibilityChanged += CoastVisibilityChanged;
+    }
+
+    private void CoastVisibilityChanged()
+    {
+        if (!_coast.IsVisibleInTree()) Suspend();
     }
 
     private void BindDensity()
     {
         if (_disposed) return;
-        Material.SetShaderParameter("shore_mist_grid", Density);
+        Material.SetShaderParameter(DensityUniform, Density);
         _densityBound = true;
     }
 
@@ -71,7 +83,7 @@ internal sealed class CoastalMistVolume : IDisposable
         float fogLength, Texture2D localWind)
     {
         var view = _coast.ToLocal(eye.GetCameraTransform().Origin);
-        if (!_hasEmitters || activity <= 0 || !_shore.Grow(fogLength).HasPoint(new Vector2(view.X, view.Z)))
+        if (!_coast.IsVisibleInTree() || !_hasEmitters || activity <= 0 || !_shore.Grow(fogLength).HasPoint(new Vector2(view.X, view.Z)))
         {
             Suspend();
             return;
@@ -105,7 +117,7 @@ internal sealed class CoastalMistVolume : IDisposable
         {
             _corner = corner;
             _volume.Position = corner + CoastalMistGpu.SizeMeters * 0.5f;
-            Material.SetShaderParameter("mist_grid_corner", corner);
+            Material.SetShaderParameter(CornerUniform, corner);
         }
         _hasField = true;
         ShowField();
@@ -118,9 +130,12 @@ internal sealed class CoastalMistVolume : IDisposable
 
     internal void SetLighting(Vector3 skyFill, Vector3 worldDirection)
     {
+        var sun = _coast.GlobalBasis.Inverse() * worldDirection;
+        if (_sunDirection == sun && _skyFill == skyFill) return;
+        if (!_sunDirection.HasValue || _skyFill != skyFill) Material.SetShaderParameter(SkyFillUniform, skyFill);
+        if (_sunDirection != sun) Material.SetShaderParameter(SunUniform, sun);
         _skyFill = skyFill;
-        Material.SetShaderParameter("mist_sky_fill", skyFill);
-        Material.SetShaderParameter("mist_sun_direction", _coast.GlobalBasis.Inverse() * worldDirection);
+        _sunDirection = sun;
     }
 
     internal Capture ForHalfView(Camera3D eye)
@@ -132,11 +147,12 @@ internal sealed class CoastalMistVolume : IDisposable
             _skyFill, _volume.GlobalPosition.DistanceSquaredTo(eye.GetCameraTransform().Origin));
     }
 
-    internal void Hide() => _volume.Hide();
+    internal void Hide() => Suspend();
 
     internal void Suspend()
     {
-        Hide();
+        _volume.Hide();
+        if (_hasField) _gpu.Suspend();
         _hasField = false;
         _elapsed = UpdatePeriod;
     }
@@ -145,6 +161,7 @@ internal sealed class CoastalMistVolume : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _coast.VisibilityChanged -= CoastVisibilityChanged;
         _volume.Material = null;
         _volume.QueueFree();
         _gpu.Dispose();

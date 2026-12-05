@@ -2,6 +2,10 @@ using Godot;
 
 public partial class MaritimeLight
 {
+    private static readonly StringName UniformLunarBrightness = "lunar_brightness";
+    private static readonly StringName UniformLunarCycleActive = "lunar_cycle_active";
+    private static readonly StringName UniformLunarDirection = "lunar_direction";
+
     [ExportGroup("Daylight Appearance")]
     [Export] public MaritimeAtmosphereMode AtmosphereMode { get; set; } = MaritimeAtmosphereMode.Painted;
     [Export] public bool PhysicalOpaqueAerialPerspective { get; set; } = true;
@@ -67,9 +71,9 @@ public partial class MaritimeLight
         if (moon == _publishedMoon) return;
         if (moon.IsSynodic || _publishedMoon?.IsSynodic == true)
         {
-            Clouds.SetShaderParameter("lunar_cycle_active", moon.IsSynodic);
-            Clouds.SetShaderParameter("lunar_direction", moon.Direction);
-            Clouds.SetShaderParameter("lunar_brightness", moon.Brightness);
+            CloudShaderSource.Set(Clouds, UniformLunarCycleActive, moon.IsSynodic);
+            CloudShaderSource.Set(Clouds, UniformLunarDirection, moon.Direction);
+            CloudShaderSource.Set(Clouds, UniformLunarBrightness, moon.Brightness);
         }
         _publishedMoon = moon;
     }

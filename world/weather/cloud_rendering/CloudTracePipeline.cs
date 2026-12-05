@@ -4,36 +4,40 @@ using System.Threading;
 
 internal readonly record struct CloudTracePipeline(Rid Shader, Rid Pipeline)
 {
-    internal static CloudTracePipeline Create(RenderingDevice device, CloudShaderPrograms programs, bool msaa,
-        bool compact, CloudPipelinePhase phase, CancellationToken closing = default) =>
-        CreateCompute(device, programs.CreateShader(device, trace: true, msaa, compact, phase),
-            CloudShaderPrograms.Version(trace: true, msaa, compact), phase, closing);
-
-    internal static CloudTracePipeline CreateAurora(RenderingDevice device, CloudShaderPrograms programs, bool msaa,
-        CloudPipelinePhase phase, CancellationToken closing = default) =>
-        CreateCompute(device, programs.CreateAuroraShader(device, msaa, phase),
-            CloudShaderPrograms.AuroraVersion(msaa), phase, closing);
-
-    private static CloudTracePipeline CreateCompute(RenderingDevice device, Rid shader, StringName version,
-        CloudPipelinePhase phase, CancellationToken closing)
+    internal static CloudTracePipeline CreateCompute(RenderingDevice device, CloudShaderPrograms programs, StringName version,
+        CloudPipelinePhase phase, CancellationToken closing = default)
     {
-        closing.ThrowIfCancellationRequested();
-        Rid pipeline = default;
+        CloudTracePipeline resources = default;
+        bool transferred = false;
         try
         {
             closing.ThrowIfCancellationRequested();
+            resources = new(programs.CreateShader(device, version, phase), default);
+            closing.ThrowIfCancellationRequested();
             ulong start = CloudPipelineTiming.Start();
-            pipeline = device.ComputePipelineCreate(shader);
-            if (!pipeline.IsValid) throw new InvalidOperationException($"Cannot create cloud compute pipeline {version}.");
+            resources = resources with { Pipeline = device.ComputePipelineCreate(resources.Shader) };
+            if (!resources.Pipeline.IsValid) throw new InvalidOperationException($"Cannot create cloud compute pipeline {version}.");
             CloudPipelineTiming.End(version, phase, "compute_pipeline", start);
-            return new(shader, pipeline);
+            closing.ThrowIfCancellationRequested();
+            transferred = true;
+            return resources;
         }
         finally
         {
-            if (!pipeline.IsValid) ReleaseShader(device, shader);
+            if (!transferred) resources.ReleaseOnRenderThread(device);
         }
     }
 
-    internal static void ReleaseShader(RenderingDevice device, Rid shader) =>
-        RenderingServer.CallOnRenderThread(Callable.From(() => device.FreeRid(shader)));
+    internal void Release(RenderingDevice device)
+    {
+        if (Pipeline.IsValid) device.FreeRid(Pipeline);
+        if (Shader.IsValid) device.FreeRid(Shader);
+    }
+
+    internal void ReleaseOnRenderThread(RenderingDevice device)
+    {
+        if (!Shader.IsValid) return;
+        var resources = this;
+        RenderingServer.CallOnRenderThread(Callable.From(() => resources.Release(device)));
+    }
 }

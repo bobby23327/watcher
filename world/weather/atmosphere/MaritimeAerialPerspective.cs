@@ -121,11 +121,12 @@ internal partial class MaritimeAerialPerspective : CompositorEffect
         Frame frame;
         lock (_frameLock) frame = _frame;
         if (!frame.Environment.IsValid || frame.Environment != data.GetEnvironment()) return;
-        using var buffers = (RenderSceneBuffersRD)data.GetRenderSceneBuffers();
-        if (buffers.GetInternalSize() == Vector2I.Zero) return;
-        if (!buffers.HasTexture(SkyBuffers, FogBlack) || !buffers.HasTexture(SkyBuffers, FogWhite))
-            throw new InvalidOperationException("The sky did not produce both native fog probes.");
+        using var buffers = data.GetRenderSceneBuffers() as RenderSceneBuffersRD;
+        if (buffers == null || buffers.GetViewCount() == 0) return;
+        var size = buffers.GetInternalSize();
+        if (size.X <= 0 || size.Y <= 0 || !buffers.HasTexture(SkyBuffers, FogBlack) || !buffers.HasTexture(SkyBuffers, FogWhite)) return;
         using var scene = data.GetRenderSceneData();
+        if (scene == null) return;
         bool msaa = buffers.GetMsaa3D() != RenderingServer.ViewportMsaa.Disabled;
         int index = msaa ? 1 : 0;
         var renderer = _gpu[index] ??= new AerialPerspectiveGpu(_shader, msaa);

@@ -57,7 +57,7 @@ internal sealed class PatrolExposureProbe
         _windAccess = Mathf.MoveToward(_windAccess, _measuredWindAccess, delta / WindCoverTransitionSeconds);
         var heading = air.Heading;
         var downwind = new Vector3(heading.X, 0, heading.Y);
-        float gust = _windAccess > 0f ? weather.GustAt(eye) : 0f;
+        float gust = _windAccess > 0f ? weather.GustAt(eye, air.Wind) : 0f;
         var exposure = new PatrolExposure(downwind, air.WindSpeed * _windAccess, gale * _windAccess,
             gust, air.RainRate / 100f * _rainAccess, cold * cover.ColdBreathFactor, sheltered);
         return (exposure, air.WindSpeed * _measuredWindAccess, gale * _measuredWindAccess);

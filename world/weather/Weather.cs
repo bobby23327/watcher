@@ -6,8 +6,34 @@ using SeaState = WatchStation.SeaState;
 [Tool]
 public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListener
 {
+    private static readonly StringName UniformAnomaly = "anomaly";
+    private static readonly StringName UniformRainSlope = "rain_slope";
+    private static readonly StringName UniformSquall = "squall";
+    private static readonly StringName StormNeighborCount = "storm_neighbor_count";
+    private static readonly StringName StormNeighborCells = "storm_neighbor_cells";
+    private static readonly StringName StormNeighborFrames = "storm_neighbor_frames";
+    private static readonly StringName StormNeighborEvolution = "storm_neighbor_evolution";
+    private static readonly StringName StormNeighborForward = "storm_neighbor_forward";
+    private static readonly StringName StormNeighborRear = "storm_neighbor_rear";
+    private static readonly StringName StormNeighborHook = "storm_neighbor_hook";
+    private static readonly StringName StormFlashCount = "storm_flash_count";
+    private static readonly StringName StormFlashSources = "storm_flash_sources";
+    private static readonly StringName StormFlashEnergy = "storm_flash_energy";
+    private static readonly StringName MammatusChartOrigin = "mammatus_chart_origin_km";
+    private static readonly StringName MammatusCoverUniform = "mammatus_cover";
+    private static readonly StringName MammatusCountUniform = "mammatus_patch_count";
+    private static readonly StringName MammatusPatchesUniform = "mammatus_patches";
+    private static readonly StringName MammatusFeatherUniform = "mammatus_feather_km";
+
     private const float SquallCloudSpeedRatio = 2.2f;
     private const float DeadCalmCloudSpeedRatio = 0.12f;
+    private const int LocalAirSampleCapacity = 8;
+    private readonly record struct AirVersion(ulong Weather, ulong Influences, ulong Stage, SquallFront Wall, double WallAge,
+        Vector2 Origin, WeatherRainField Field);
+    private readonly record struct LocalAirSample(Vector3 Point, AirVersion Version, float Rain, AirConditions? Air);
+    private readonly LocalAirSample[] _localAirSamples = new LocalAirSample[LocalAirSampleCapacity];
+    private int _nextLocalAirSample;
+    private ulong _airVersion = 1;
     private static readonly StringName CloudClockUniform = "cloud_clock";
     [Export(PropertyHint.Range, "0.1,40.0,0.1,suffix:s")]
     public float TransitionSeconds
@@ -68,6 +94,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     public float OffshoreRiseMeters => _sea.OffshoreRiseMeters;
     public void SetOffshoreRise(float meters) => _sea.SetOffshoreRise(meters);
     private MaritimeLight _air;
+    private CloudShaderSource.State _cloudState;
     internal MaritimeLight Atmosphere => _air;
     private SeaCloudShadows _cloudShadows;
     private SeaSkyReflection _skyReflection;
@@ -141,6 +168,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         AddChild(_cloudShadows);
         _cloudShadows.Setup(_air.Clouds, water);
         _air.BindCloudShadows(_cloudShadows);
+        _cloudState = _air.TrackWeatherClouds(PublishWeatherCloudOverlay);
+        if (_cloudState != null) _influences.MammatusSampled += RecordMammatus;
         _skyReflection = new SeaSkyReflection { Name = "SeaSkyReflection", Quality = SkyReflectionQuality };
         AddChild(_skyReflection);
         _skyReflection.Bind(_air.Clouds, water);
@@ -226,18 +255,21 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     public void SetWindOverride(float fromDegrees, float speed)
     {
         _atmosphere.SetWind(new WindReading(fromDegrees, speed));
+        _airVersion++;
         PublishAir();
     }
 
     public void SetRainOverride(float rainRate)
     {
         _atmosphere.SetRain(rainRate);
+        _airVersion++;
         PublishAir();
     }
 
     public void SetConditions(AirConditions conditions)
     {
         _atmosphere.SetSnapshot(conditions.Reading);
+        _airVersion++;
         PublishAir();
     }
 
@@ -250,6 +282,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
 
     private float RefreshAir(float rainElapsed = 0f)
     {
+        _airVersion++;
         PublishRainField(rainElapsed);
         var measured = SampleAt(GlobalPosition);
         if (measured != Conditions)
@@ -263,7 +296,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         var wind = CloudWallActive ? ApplyCloudWallWind(regional.Wind, RainObserverPosition).Velocity : regional.Velocity;
         if (_columnWind != regional.Velocity)
         {
-            _air.Clouds.SetShaderParameter("rain_slope", regional.Velocity / RainFallSpeed);
+            CloudShaderSource.Set(_air.Clouds, UniformRainSlope, regional.Velocity / RainFallSpeed);
             if (_environmentRate == 0 && _columnWind.HasValue) InvalidateCloudMaps();
             _columnWind = regional.Velocity;
         }
@@ -278,7 +311,25 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     public AirConditions SampleAt(Vector3 worldPosition)
     {
         if (!worldPosition.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldPosition));
-        if (CurrentRainField is { } field) return SampleAirWithRainField(worldPosition, field);
+        var field = CurrentRainField;
+        var version = SampleVersion(field);
+        int slot = FindAirSample(worldPosition, version);
+        if (slot >= 0 && _localAirSamples[slot].Air is { } prior) return prior;
+        var air = ReadAirAt(worldPosition, field, slot);
+        StoreAirSample(slot, new(worldPosition, version, air.RainRate, air));
+        return air;
+    }
+
+    private AirConditions ReadAirAt(Vector3 position, WeatherRainField field, int slot)
+    {
+        if (field == null) return SampleLegacyAir(position);
+        if (slot < 0) return SampleAirWithRainField(position, field);
+        var wind = WindAt(position);
+        return new(wind.FromDegrees, wind.Speed, _localAirSamples[slot].Rain);
+    }
+
+    private AirConditions SampleLegacyAir(Vector3 worldPosition)
+    {
         var baseline = BackgroundAir;
         var wind = ApplyConvectiveWind(baseline.Wind, worldPosition);
         float rain = CellRain
@@ -290,11 +341,41 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     public float RainRateAt(Vector3 worldPosition)
     {
         if (!worldPosition.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldPosition));
-        return CurrentRainField is { } field ? field.RateAt(worldPosition) : SampleAt(worldPosition).RainRate;
+        if (CurrentRainField is not { } field) return SampleAt(worldPosition).RainRate;
+        var version = SampleVersion(field);
+        int slot = FindAirSample(worldPosition, version);
+        if (slot >= 0) return _localAirSamples[slot].Rain;
+        float rain = field.RateAt(worldPosition);
+        StoreAirSample(slot, new(worldPosition, version, rain, null));
+        return rain;
     }
 
-    internal float GustAt(Vector3 worldPosition) =>
-        SampleAt(worldPosition).Wind.GustAt(ToWeatherChartPoint(worldPosition), _weatherClock);
+    private AirVersion SampleVersion(WeatherRainField field) => new(_airVersion, _influences.SampleRevision,
+        _director?.StageRevision ?? 0, _wall, _wall?.AgeSeconds ?? 0d, _voyageOrigin, field);
+
+    private int FindAirSample(Vector3 point, AirVersion version)
+    {
+        if (_applyingProgram || _installingStage) return -1;
+        for (int i = 0; i < _localAirSamples.Length; i++)
+            if (_localAirSamples[i].Point == point && _localAirSamples[i].Version == version) return i;
+        return -1;
+    }
+
+    private void StoreAirSample(int slot, LocalAirSample sample)
+    {
+        if (_applyingProgram || _installingStage) return;
+        if (slot < 0)
+        {
+            slot = _nextLocalAirSample;
+            _nextLocalAirSample = (_nextLocalAirSample + 1) % LocalAirSampleCapacity;
+        }
+        _localAirSamples[slot] = sample;
+    }
+
+    internal float GustAt(Vector3 worldPosition) => GustAt(worldPosition, SampleAt(worldPosition).Wind);
+
+    internal float GustAt(Vector3 worldPosition, HorizontalWind wind) =>
+        wind.GustAt(ToWeatherChartPoint(worldPosition), _weatherClock);
 
     private float UpdateRainEmission()
     {
@@ -416,15 +497,76 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         UpdateCoverage((float)deltaSeconds);
         if (_coverage.Active) _air.UpdatePouches((float)_cloudClock);
         PublishCloudWind();
-        _air.Clouds.SetShaderParameter(CloudClockUniform, (float)_cloudClock);
+        CloudShaderSource.Set(_air.Clouds, CloudClockUniform, (float)_cloudClock);
     }
 
     private void PublishCloudWind()
     {
+        _airVersion++;
         PublishStormNeighbors();
+        RecordStormNeighbors();
         _backgroundWind.ApplyDrift(_air.Clouds);
         ActiveCell.ApplyCell(_air.Clouds);
         _publishedCloudWind = (_backgroundWind.LowDriftKm, ActiveCell.CellAxis);
+    }
+
+    private void RecordStormNeighbors()
+    {
+        if (_cloudState == null) return;
+        int slot = 0;
+        for (int i = 1; i < _stormEvents.Count; i++) RecordStormNeighbor(_stormEvents[i].Cloud, slot++);
+        if (_stormEvents.Count > 0 && _cloudWind.HasCell) RecordStormNeighbor(_cloudWind, slot++);
+        using Variant count = slot;
+        _cloudState.Record(StormNeighborCount, count);
+    }
+
+    private void RecordStormNeighbor(CloudWind cell, int slot)
+    {
+        _cloudState.RecordElement(StormNeighborCells, slot, cell.CellLocation);
+        _cloudState.RecordElement(StormNeighborFrames, slot, cell.CellFrame);
+        _cloudState.RecordElement(StormNeighborEvolution, slot, cell.CellEvolution);
+        _cloudState.RecordElement(StormNeighborForward, slot, cell.ForwardLobe);
+        _cloudState.RecordElement(StormNeighborRear, slot, cell.RearLobe);
+        _cloudState.RecordElement(StormNeighborHook, slot, cell.HookLobe);
+    }
+
+    private void PublishWeatherCloudOverlay(CloudShaderSource.State state)
+    {
+        using Variant flashCount = _publishedFlashCount;
+        state.Record(StormFlashCount, flashCount);
+        if (_publishedFlashCount > 0)
+        {
+            state.RecordVectors(StormFlashSources, _secondaryFlashes);
+            state.RecordScalars(StormFlashEnergy, _secondaryEnergy);
+        }
+        using Variant origin = _voyageOrigin * WeatherKilometresPerMetre;
+        state.Record(MammatusChartOrigin, origin);
+    }
+
+    private void RecordMammatus(int count, float eventCover)
+    {
+        // The influence sample is taken after both stage envelopes advance, just before the native sky is written.
+        float local = _localStageCover.Value * _patchCellVisibility;
+        int active = count + (local > 0f ? 1 : 0);
+        using Variant total = active;
+        using Variant global = Mathf.Max(eventCover, _stageCover.Value);
+        _cloudState.Record(MammatusCoverUniform, global);
+        _cloudState.Record(MammatusCountUniform, total);
+        if (active == 0) return;
+        Span<Vector4> patches = stackalloc Vector4[MammatusCoverage.MaxPatches];
+        Span<float> feather = stackalloc float[MammatusCoverage.MaxPatches];
+        patches.Clear();
+        feather.Clear();
+        for (int i = 0; i < count; i++) PackMammatus(_patches[i], patches, feather, i);
+        if (local > 0f) PackMammatus(new(_patchCenterMeters, _patchRadius.Value, local), patches, feather, count);
+        _cloudState.RecordVectors(MammatusPatchesUniform, patches);
+        _cloudState.RecordScalars(MammatusFeatherUniform, feather);
+    }
+
+    private static void PackMammatus(MammatusPatch patch, Span<Vector4> patches, Span<float> feather, int slot)
+    {
+        patches[slot] = patch.ShaderValue;
+        feather[slot] = patch.FeatherMeters * WeatherKilometresPerMetre;
     }
 
     internal void BindSunlight(WatchStation station) => _cloudShadows.BindIsland(station);
@@ -481,13 +623,13 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     {
         _weatherBlend = blend;
         _sea.SetSeaState(blend);
-        _air.Clouds.SetShaderParameter("squall", blend.X);
-        _air.Clouds.SetShaderParameter("anomaly", blend.Y);
+        CloudShaderSource.Set(_air.Clouds, UniformSquall, blend.X);
+        CloudShaderSource.Set(_air.Clouds, UniformAnomaly, blend.Y);
         _gulls.SetDeparture(blend);
         GetNode<Horizon>("Horizon").SetVisibilityBlend(blend);
         GetNode<GpuParticles3D>("SuspendedRain").Visible = blend.Y > 0.08f;
         GetNode<GpuParticles3D>("SuspendedRain").Emitting = GetNode<GpuParticles3D>("SuspendedRain").Visible;
-        ((ShaderMaterial)GetNode<GpuParticles3D>("SuspendedRain").MaterialOverride).SetShaderParameter("anomaly", blend.Y);
+        ((ShaderMaterial)GetNode<GpuParticles3D>("SuspendedRain").MaterialOverride).SetShaderParameter(UniformAnomaly, blend.Y);
     }
 
 }

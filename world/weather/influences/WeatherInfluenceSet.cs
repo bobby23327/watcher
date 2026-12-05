@@ -8,6 +8,10 @@ public sealed class WeatherInfluenceSet
     private readonly List<WeatherInfluenceHandle> _entries = new();
     // A weather process owns the remaining local cloud slot.
     private const int LocalCloudCapacity = MammatusCoverage.MaxPatches - 1;
+    private const int RegionalCacheSize = 4;
+    private readonly record struct RegionalSample(ulong Revision, AirConditions Baseline, AirConditions Result);
+    private readonly RegionalSample[] _regional = new RegionalSample[RegionalCacheSize];
+    private int _nextRegional;
     private int _localCloudCount;
     private int _localAirCount;
     private int _windCount;
@@ -16,6 +20,8 @@ public sealed class WeatherInfluenceSet
     public bool HasWind => _windCount > 0;
     public int Count => _entries.Count;
     internal ulong RainLayoutRevision { get; private set; }
+    internal ulong SampleRevision { get; private set; } = 1;
+    internal event Action<int, float> MammatusSampled;
 
     internal void ValidateReplacement(IEnumerable<WeatherInfluence> next, IEnumerable<WeatherInfluenceHandle> outgoing, bool keepFadeOut)
     {
@@ -45,6 +51,7 @@ public sealed class WeatherInfluenceSet
         if (HasLocalCloud(spec)) _localCloudCount++;
         if (spec.Wind.HasValue) _windCount++;
         if (spec.Rain.HasValue) RainLayoutRevision++;
+        SampleRevision++;
         return handle;
     }
 
@@ -55,13 +62,21 @@ public sealed class WeatherInfluenceSet
             if (!_entries[index].Advance(seconds)) RemoveAt(index);
     }
 
-    internal void SetVoyageOrigin(Vector2 origin) => _voyageOrigin = origin;
+    internal void SetVoyageOrigin(Vector2 origin)
+    {
+        if (origin == _voyageOrigin) return;
+        _voyageOrigin = origin;
+        SampleRevision++;
+    }
+
+    internal void StrengthChanged() => SampleRevision++;
 
     public void Clear()
     {
         foreach (var entry in _entries) entry.Detach();
         _entries.Clear();
         RainLayoutRevision++;
+        SampleRevision++;
         _localCloudCount = _localAirCount = _windCount = 0;
     }
 
@@ -74,6 +89,7 @@ public sealed class WeatherInfluenceSet
         if (HasLocalCloud(handle.Spec)) _localCloudCount--;
         if (handle.Spec.Wind.HasValue) _windCount--;
         if (handle.Spec.Rain.HasValue) RainLayoutRevision++;
+        SampleRevision++;
         handle.Detach();
         _entries.RemoveAt(index);
     }
@@ -97,6 +113,7 @@ public sealed class WeatherInfluenceSet
             if (area.IsGlobal) globalStrength = Mathf.Max(globalStrength, cover);
             else patches[count++] = new(area.Center + entry.PlacementOrigin - _voyageOrigin, area.Radius, cover, area.Feather);
         }
+        MammatusSampled?.Invoke(count, globalStrength);
         return count;
     }
 
@@ -106,7 +123,16 @@ public sealed class WeatherInfluenceSet
         return Sample(baseline, worldPosition, false);
     }
 
-    public AirConditions SampleGlobal(AirConditions baseline) => Sample(baseline, default, true);
+    public AirConditions SampleGlobal(AirConditions baseline)
+    {
+        if (_entries.Count == 0) return baseline;
+        foreach (var entry in _regional)
+            if (entry.Revision == SampleRevision && entry.Baseline == baseline) return entry.Result;
+        var result = Sample(baseline, default, true);
+        _regional[_nextRegional] = new(SampleRevision, baseline, result);
+        _nextRegional = (_nextRegional + 1) % RegionalCacheSize;
+        return result;
+    }
 
     internal void CaptureRain(WeatherRainField field)
     {
@@ -200,11 +226,15 @@ public sealed class WeatherInfluenceHandle : IDisposable
     {
         _age = Math.Min(_age + seconds, Spec.DurationSeconds);
         if (_age >= Spec.DurationSeconds) return false;
-        Strength = Mathf.Min(Ramp(_age, Spec.FadeInSeconds), Ramp(Spec.DurationSeconds - _age, Spec.FadeOutSeconds));
-        if (_cancelledAt is not double start) return true;
-        double elapsed = _age - start;
-        if (elapsed >= Spec.FadeOutSeconds) return false;
-        Strength = Mathf.Min(Strength, _cancelStrength * (1 - Ramp(elapsed, Spec.FadeOutSeconds)));
+        float strength = Mathf.Min(Ramp(_age, Spec.FadeInSeconds), Ramp(Spec.DurationSeconds - _age, Spec.FadeOutSeconds));
+        if (_cancelledAt is double start)
+        {
+            double elapsed = _age - start;
+            if (elapsed >= Spec.FadeOutSeconds) return false;
+            strength = Mathf.Min(strength, _cancelStrength * (1 - Ramp(elapsed, Spec.FadeOutSeconds)));
+        }
+        if (Strength != strength) _owner.StrengthChanged();
+        Strength = strength;
         return true;
     }
 

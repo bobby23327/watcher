@@ -10,6 +10,8 @@ layout(set = 0, binding = 1, std430) readonly buffer Cells { vec4 cells[]; };
 layout(set = 0, binding = 2, std430) buffer Accumulator { uint density[]; };
 layout(set = 0, binding = 3, std430) buffer Tiles { uint tiles[]; };
 layout(set = 0, binding = 4) uniform sampler2D coast_wind;
+layout(set = 0, binding = 5, std430) writeonly buffer ActiveTiles { uint active_tiles[]; };
+layout(set = 0, binding = 6, std430) buffer Dispatch { uint resolve_groups; };
 
 layout(push_constant, std430) uniform Window {
     vec4 corner_clock;
@@ -26,6 +28,7 @@ const vec2 IMPACT_DENSITY_PER_M = vec2(0.10, 0.30);
 const vec2 VEIL_DENSITY_PER_M = vec2(0.14, 0.43);
 const vec3 IMPACT_MIN_RADIUS_M = vec3(0.82, 0.66, 0.82);
 const vec2 ROLL_AMPLITUDE = vec2(0.22, 0.18);
+const int COMPACT_TILES = -1;
 
 struct Puff {
     vec3 center;
@@ -146,7 +149,19 @@ void splat(Puff puff, vec2 outward) {
     }
 }
 
+void compact_tiles() {
+    ivec3 count = field.grid_count.xyz / MIST_TILE_SIZE;
+    uint tile = gl_GlobalInvocationID.x;
+    if (tile < uint(count.x * count.y * count.z) && tiles[tile] != 0u) {
+        active_tiles[atomicAdd(resolve_groups, 1u)] = tile;
+    }
+}
+
 void main() {
+    if (field.grid_count.w == COMPACT_TILES) {
+        compact_tiles();
+        return;
+    }
     uint index = gl_WorkGroupID.x + gl_WorkGroupID.z * gl_NumWorkGroups.x;
     if (index >= uint(field.grid_count.w)) return;
     vec4 cell = cells[index];

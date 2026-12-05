@@ -70,6 +70,7 @@ internal sealed class CloudShadowReceivers
         var originals = binding.Originals;
         if (!originals.ContainsKey(name)) originals.Add(name, material.GetShaderParameter(name));
         material.SetShaderParameter(name, value);
+        CloudShaderSource.RecordShadowReceiver(material, name, value);
     }
 
     private void Restore(ShaderMaterial material)
@@ -78,7 +79,11 @@ internal sealed class CloudShadowReceivers
         foreach (var (name, original) in binding.Originals)
         {
             using var current = material.GetShaderParameter(name);
-            if (ShaderUniformValue.Same(current, _state[name].Value)) material.SetShaderParameter(name, original);
+            if (ShaderUniformValue.Same(current, _state[name].Value))
+            {
+                material.SetShaderParameter(name, original);
+                CloudShaderSource.RecordShadowReceiver(material, name, original);
+            }
             original.Dispose();
         }
     }

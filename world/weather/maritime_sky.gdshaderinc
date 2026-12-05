@@ -169,12 +169,12 @@ CloudLighting evaluate_cloud_lighting(vec3 ray) {
 #ifdef CLOUD_COMPUTE
 // Every layer along one ray shares its lighting, so a trace evaluates it once.
 CloudLighting traced_lighting;
-vec3 traced_lighting_ray = vec3(0.0);
+bool traced_lighting_ready = false;
 
 CloudLighting cloud_lighting(vec3 ray) {
-	if (ray != traced_lighting_ray) {
+	if (!traced_lighting_ready) {
 		traced_lighting = evaluate_cloud_lighting(ray);
-		traced_lighting_ray = ray;
+		traced_lighting_ready = true;
 	}
 	return traced_lighting;
 }
@@ -411,14 +411,20 @@ float cloud_march_jitter(vec2 pixel) {
 #endif
 }
 
-vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
+struct LowCloudRay {
+	CloudBand deck;
+	CloudBand fragments;
+	float offset;
+};
+
+#ifdef CLOUD_COMPUTE
+LowCloudRay traced_deck;
+#endif
+
+LowCloudRay prepare_low_clouds(vec3 eye_km, vec3 ray, vec2 pixel) {
 	bool joined_scud;
 	vec2 deck = deck_segment(eye_km, ray, joined_scud);
 	vec2 scud = joined_scud ? vec2(0.0) : cloud_ray_segment(eye_km, ray, scud_heights_km(), SCUD_RANGE_KM);
-	deck = vec2(max(deck.x, clip_km.x), min(deck.y, clip_km.y));
-	scud = vec2(max(scud.x, clip_km.x), min(scud.y, clip_km.y));
-	if (max(deck.y - deck.x, scud.y - scud.x) <= 0.0) { return vec4(0.0); }
-	CloudLighting light = cloud_lighting(ray);
 	float haze = mix(FAIR_HAZE_PER_KM, STORM_HAZE_PER_KM, squall);
 #ifdef CLOUD_COMPUTE
 	// Start with the full interval before the primary view tapers distant steps.
@@ -441,7 +447,21 @@ vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
 			deck_min_bank, cumulus_skin_limit, joined_scud);
 	CloudBand fragments = CloudBand(scud, SCUD_STEP_LIMITS * scud_scale, SCUD_STEP_KM / scud_scale,
 			haze + SCUD_HAZE_PER_KM, SCUD_RANGE_KM, SCUD_PARENT_COVERAGE.x, scud_skin_limit, false);
-	return composite_cloud_bands(eye_km, ray, light, cumulus, fragments, offset);
+	return LowCloudRay(cumulus, fragments, offset);
+}
+
+vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
+#ifdef CLOUD_COMPUTE
+	LowCloudRay bands = traced_deck;
+#else
+	LowCloudRay bands = prepare_low_clouds(eye_km, ray, pixel);
+#endif
+	CloudBand deck = bands.deck;
+	CloudBand scud = bands.fragments;
+	deck.distances = vec2(max(deck.distances.x, clip_km.x), min(deck.distances.y, clip_km.y));
+	scud.distances = vec2(max(scud.distances.x, clip_km.x), min(scud.distances.y, clip_km.y));
+	if (max(deck.distances.y - deck.distances.x, scud.distances.y - scud.distances.x) <= 0.0) { return vec4(0.0); }
+	return composite_cloud_bands(eye_km, ray, cloud_lighting(ray), deck, scud, bands.offset);
 }
 
 vec3 weather_air_path(vec3 radiance, vec3 ray, float distance_km, out float transmitted) {
@@ -587,6 +607,10 @@ vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km, bool sk
 	if (cloud_wall_front.w > 0.0) {
 		wall = cloud_wall_layer(eye_km, ray, limit_km, wall_km);
 	}
+#ifdef CLOUD_COMPUTE
+	// Every gap in the storm ordering clips these same two bands along the same ray.
+	traced_deck = prepare_low_clouds(eye_km, ray, pixel);
+#endif
 	vec4 clouds = maritime_clouds(eye_km, ray, pixel, limit_km, wall, wall_km);
 	if (rain_field_enabled) { return clouds; }
 	float rain_limit = wall.a >= 0.992 ? min(limit_km, wall_km) : limit_km;
