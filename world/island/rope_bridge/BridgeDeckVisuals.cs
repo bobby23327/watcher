@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using MeshArrays = Godot.Collections.Array;
 
 internal sealed class BridgeDeckVisuals
 {
@@ -24,15 +25,11 @@ internal sealed class BridgeDeckVisuals
         }
     }
 
-    internal void AddBoard(int bay, int plank, Vector3 rest, ArrayMesh timber, ArrayMesh lashings)
+    internal void AddBoard(int bay, int plank, Vector3 rest, MeshArrays timber, MeshArrays lashings)
     {
         var section = _sections[bay / BaysPerSection];
         var center = (_rest[bay] + _rest[bay + 1]) * 0.5f;
-        var bounds = timber.GetAabb().Merge(lashings.GetAabb());
-        // A bay can bank and pitch as well as translate. Bound any rotation about its center.
-        float reach = bounds.Position.Abs().Max(bounds.End.Abs()).Length() + rest.Length() + BridgeDeckBay.MaximumBoardDrop;
-        var extents = _swayBounds + Vector3.One * reach;
-        section.Append(bay, plank, timber, lashings, new Aabb(center - section.Origin - extents, 2f * extents));
+        section.Append(bay, plank, timber, lashings, center - section.Origin, _swayBounds, rest.Length());
     }
 
     internal void Build(Node3D root, BridgeJoinery joinery, float width)
@@ -85,11 +82,15 @@ internal sealed class BridgeDeckVisuals
             _presented = new Transform3D[boards];
         }
 
-        internal void Append(int bay, int plank, ArrayMesh timber, ArrayMesh lashings, Aabb bounds)
+        internal void Append(int bay, int plank, MeshArrays timber, MeshArrays lashings, Vector3 center,
+            Vector3 swayBounds, float boardOffset)
         {
             int bone = (bay - _firstBay) * BridgeJoinery.PlanksPerBay + plank;
-            _timber.Append(timber, bone);
-            _lashings.Append(lashings, bone);
+            var geometry = _timber.Append(timber, bone).Merge(_lashings.Append(lashings, bone));
+            // A bay can bank and pitch as well as translate. Bound any rotation about its center.
+            float reach = geometry.Position.Abs().Max(geometry.End.Abs()).Length() + boardOffset + BridgeDeckBay.MaximumBoardDrop;
+            var extents = swayBounds + Vector3.One * reach;
+            var bounds = new Aabb(center - extents, 2f * extents);
             _bounds = bone == 0 ? bounds : _bounds.Merge(bounds);
         }
 

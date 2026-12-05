@@ -2,38 +2,36 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using MeshArrays = Godot.Collections.Array;
 
 internal sealed class BridgeDeckMesh
 {
     private const Mesh.ArrayFormat SourceArrays = Mesh.ArrayFormat.FormatVertex | Mesh.ArrayFormat.FormatNormal |
-        Mesh.ArrayFormat.FormatTangent | Mesh.ArrayFormat.FormatColor | Mesh.ArrayFormat.FormatIndex;
-    private const int ArrayMask = (1 << (int)Mesh.ArrayType.Max) - 1;
+        Mesh.ArrayFormat.FormatColor | Mesh.ArrayFormat.FormatIndex;
     private const Mesh.ArrayFormat GrainFormat = (Mesh.ArrayFormat)((int)Mesh.ArrayCustomFormat.RgbFloat <<
         (int)Mesh.ArrayFormat.FormatCustom0Shift);
     private readonly List<Vector3> _vertices = [];
     private readonly List<Vector3> _normals = [];
-    private readonly List<float> _tangents = [];
     private readonly List<Color> _colors = [];
     private readonly List<int> _indices = [];
     private readonly List<int> _bones = [];
     private readonly List<float> _weights = [];
 
-    internal void Append(ArrayMesh part, int bone)
+    internal Aabb Append(MeshArrays arrays, int bone)
     {
-        if ((part.SurfaceGetFormat(0) & (Mesh.ArrayFormat)ArrayMask & ~SourceArrays) != 0)
-            throw new InvalidOperationException("Bridge deck batches need to preserve all source mesh channels.");
-        using var arrays = part.SurfaceGetArrays(0);
+        RequireSourceChannels(arrays);
         int offset = _vertices.Count;
         var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        if (points.Length == 0) throw new InvalidOperationException("A bridge deck part needs vertices.");
         _vertices.AddRange(points);
         _normals.AddRange(arrays[(int)Mesh.ArrayType.Normal].AsVector3Array());
-        var tangents = arrays[(int)Mesh.ArrayType.Tangent];
-        if (tangents.VariantType != Variant.Type.Nil) _tangents.AddRange(tangents.AsFloat32Array());
         _colors.AddRange(arrays[(int)Mesh.ArrayType.Color].AsColorArray());
         foreach (int index in arrays[(int)Mesh.ArrayType.Index].AsInt32Array())
             _indices.Add(offset + index);
-        for (int i = 0; i < points.Length; i++)
+        var bounds = new Aabb(points[0], Vector3.Zero);
+        foreach (var point in points)
         {
+            bounds = bounds.Expand(point);
             _bones.Add(bone);
             _bones.Add(0);
             _bones.Add(0);
@@ -43,6 +41,16 @@ internal sealed class BridgeDeckMesh
             _weights.Add(0f);
             _weights.Add(0f);
         }
+        return bounds;
+    }
+
+    private static void RequireSourceChannels(MeshArrays arrays)
+    {
+        Mesh.ArrayFormat format = 0;
+        for (int i = 0; i < arrays.Count; i++)
+            if (arrays[i].VariantType != Variant.Type.Nil) format |= (Mesh.ArrayFormat)(1L << i);
+        if (format != SourceArrays)
+            throw new InvalidOperationException($"Unexpected source channels for a bridge deck part: {format}.");
     }
 
     internal void Commit(ArrayMesh mesh, Material material, bool keepGrain)
@@ -52,7 +60,6 @@ internal sealed class BridgeDeckMesh
         var vertices = _vertices.ToArray();
         arrays[(int)Mesh.ArrayType.Vertex] = vertices;
         arrays[(int)Mesh.ArrayType.Normal] = _normals.ToArray();
-        if (_tangents.Count > 0) arrays[(int)Mesh.ArrayType.Tangent] = _tangents.ToArray();
         arrays[(int)Mesh.ArrayType.Color] = _colors.ToArray();
         arrays[(int)Mesh.ArrayType.Index] = _indices.ToArray();
         arrays[(int)Mesh.ArrayType.Bones] = _bones.ToArray();

@@ -98,4 +98,10 @@ public partial class MeshBuilder : RefCounted
             throw new InvalidOperationException("Committing the surface must produce a single-surface mesh.");
         return result;
     }
+
+    internal Godot.Collections.Array CommitToArrays()
+    {
+        _surface.Index();
+        return _surface.CommitToArrays();
+    }
 }
