@@ -5,32 +5,40 @@ using System.Collections.Generic;
 internal sealed class CoastPart
 {
     private const float FractureReach = 0.19f, MinLip = 0.048f, MaxLip = 0.58f;
-    public readonly DetailInput Input;
-    public readonly List<DetailFace> Faces, Coating;
-    public readonly CoastGround Caps;
-    public readonly ulong ShapeStamp;
-    public bool GeometryChanged { get; private set; }
+    public DetailInput Input { get; private set; }
+    public Aabb Bounds { get; private set; }
+    public readonly bool MeshModified;
+    public List<DetailFace> Faces => _faces ??= ReadFaces(joints: Input.Role == CoastRole.Steel);
+    public List<DetailFace> Coating => _coating ??= Input.Role == CoastRole.Steel ? ReadFaces(joints: false) : new();
+    public CoastGround Caps => Input.Role is CoastRole.Piles or CoastRole.Steel ? null : _caps ??= new(Faces);
+    public ulong ShapeStamp => _shapeStamp ??= Stamp(Faces, Stamp(Coating, DetailStamp.Offset));
+    private List<DetailFace> _faces, _coating;
+    private CoastGround _caps;
+    private ulong? _shapeStamp;
     public Node3D Output;
     public ulong OutputStamp;
 
-    public CoastPart(DetailInput input)
+    public CoastPart(DetailInput input, bool meshModified)
     {
         Input = input;
-        var geometry = input.Role == CoastRole.Steel ? input with { Pose = Transform3D.Identity } : input;
-        Faces = geometry.Faces(input.Role == CoastRole.Steel ? input.JointFinishes : input.Finish);
-        Coating = input.Role == CoastRole.Steel ? geometry.Faces(input.Finish) : new();
-        if (input.Role is not (CoastRole.Piles or CoastRole.Steel)) Caps = new(Faces);
-        ShapeStamp = Stamp(Faces, Stamp(Coating, DetailStamp.Offset));
-        input.Mesh.Changed += MarkChanged;
+        Bounds = input.Bounds;
+        MeshModified = meshModified;
     }
 
-    private void MarkChanged() => GeometryChanged = true;
-    public void Resume()
+    private List<DetailFace> ReadFaces(bool joints)
     {
-        MarkChanged();
-        Input.Mesh.Changed += MarkChanged;
+        var geometry = Input.Role == CoastRole.Steel ? Input with { Pose = Transform3D.Identity } : Input;
+        return geometry.Faces(joints ? Input.JointFinishes : Input.Finish);
     }
-    public void Unsubscribe() => Input.Mesh.Changed -= MarkChanged;
+
+    public bool MoveSteel(DetailInput input)
+    {
+        if (Input.Role != CoastRole.Steel || Input with { Pose = input.Pose } != input) return false;
+        Input = input;
+        Bounds = input.Bounds;
+        if (Output != null) Output.Transform = input.Pose;
+        return true;
+    }
 
     private static ulong Stamp(List<DetailFace> faces, ulong stamp)
     {

@@ -45,21 +45,29 @@ public partial class Station : Node3D, IEnvironmentPlayback
 
     internal void BindWind(Weather weather) => _weather = weather;
 
-    private void UpdateSteamSpeed() => _exhaust.SpeedScale = _exhaustRate * _environmentRate;
+    private void UpdateSteamSpeed()
+    {
+        float speed = _exhaustRate * _environmentRate;
+        if (_exhaust.SpeedScale != speed) _exhaust.SpeedScale = speed;
+    }
 
     public override void _Process(double deltaSeconds)
     {
         float delta = (float)deltaSeconds * _environmentRate;
+        if (delta == 0f && (_weather != null || _air.HasValue)) return;
         _phase = (_phase + delta * Mathf.Tau / GustPeriodSeconds) % Mathf.Tau;
         if (_weather != null) _air = _weather.SampleAt(GlobalPosition);
         if (_air is not AirConditions air)
         {
-            _coat.Rotation = _restAngles + Vector3.Right * Mathf.DegToRad(_twistDegrees) * Mathf.Sin(_phase);
+            var pose = _restAngles + Vector3.Right * Mathf.DegToRad(_twistDegrees) * Mathf.Sin(_phase);
+            if (_coat.Rotation != pose) _coat.Rotation = pose;
             return;
         }
         var wind = GlobalBasis.Inverse() * new Vector3(air.Velocity.X, 0, air.Velocity.Y);
         float flutter = 0.72f + 0.28f * Mathf.Sin(_phase);
         var lean = new Vector3(-wind.Z, 0, wind.X) * Mathf.DegToRad(OilskinStormTwistDegrees) / AirConditions.GaleSpeed;
-        _coat.Rotation = _coat.Rotation.Lerp(_restAngles + lean * flutter, 1f - Mathf.Exp(-3f * delta));
+        var rotation = _coat.Rotation;
+        var next = rotation.Lerp(_restAngles + lean * flutter, 1f - Mathf.Exp(-3f * delta));
+        if (rotation != next) _coat.Rotation = next;
     }
 }

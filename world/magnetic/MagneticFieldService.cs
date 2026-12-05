@@ -213,7 +213,8 @@ public sealed class MagneticFieldService
         for (int i = _emitters.Count - 1; i >= 0; i--)
         {
             var emitter = _emitters[i];
-            if (emitter is GodotObject obj && !GodotObject.IsInstanceValid(obj))
+            if (!(emitter is MagneticAnomalyNode node && node.IsBoundTo(this)) &&
+                emitter is GodotObject obj && !GodotObject.IsInstanceValid(obj))
             {
                 _emitters.RemoveAt(i);
                 continue;

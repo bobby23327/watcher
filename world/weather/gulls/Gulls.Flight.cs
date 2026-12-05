@@ -130,11 +130,15 @@ public partial class Gulls
         RankCourses(courses, offsets, heading, desiredGround);
         float bestScore = float.NegativeInfinity;
         Course best = default;
+        var start = wings.Transform.Origin;
         foreach (var course in courses)
         {
             if (course.MaximumScore < bestScore) break;
             if (course.MaximumScore == bestScore && course.AuthoredOrder >= best.AuthoredOrder) continue;
-            float safe = CastWingMotion(space, wings, course.Direction * look);
+            var motion = course.Direction * look;
+            bool clear = _inFlightStep && _habitat?.OverlapsEmptyFlightCells(space, start, motion) == true;
+            float safe = clear ? 1f : CastWingMotion(space, wings, motion);
+            if (clear) _broadPhaseSweeps++;
             float score = safe * Course.ClearanceWeight + course.Alignment;
             if (score > bestScore || score == bestScore && course.AuthoredOrder < best.AuthoredOrder)
                 (best, bestScore) = (course, score);
