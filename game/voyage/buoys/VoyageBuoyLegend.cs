@@ -25,8 +25,9 @@ internal static class VoyageBuoyLegend
         parent.AddChild(board);
         float height = 0.34f + species.Length * 0.19f;
         AddPanel(board, height);
-        AddText(board, "WATCH  航标", Ivory, height * 0.5f - 0.14f, 36);
-        for (int index = 0; index < species.Length; index++) AddRoute(board, chart, species[index], height * 0.5f - 0.38f - index * 0.19f);
+        var font = InkUiTheme.CreateWorldReadoutFont();
+        AddText(board, "WATCH  航标", Ivory, height * 0.5f - 0.14f, 36, font);
+        for (int index = 0; index < species.Length; index++) AddRoute(board, chart, species[index], height * 0.5f - 0.38f - index * 0.19f, font);
     }
 
     private static void AddPanel(Node3D board, float height)
@@ -41,19 +42,19 @@ internal static class VoyageBuoyLegend
             board.AddChild(new MeshInstance3D { Mesh = post, MaterialOverride = metal, Position = new Vector3(0.66f * side, -0.52f, -0.08f) });
     }
 
-    private static void AddRoute(Node3D board, VoyageChart chart, VoyageBuoyPlacement mark, float y)
+    private static void AddRoute(Node3D board, VoyageChart chart, VoyageBuoyPlacement mark, float y, Font font)
     {
         var record = chart.BuoyLayout.Routes.SingleOrDefault(route => route.Id == mark.RouteId);
         string route = record == null ? "共用航段" :
             VoyageBeacon.ForCoast(chart.Coasts.Single(coast => coast.Id == record.DestinationId)).Callsign;
-        AddText(board, route + (mark.FlashCount == 2 ? "  ● ●" : "  ●"), mark.SignalColor.Lightened(0.44f), y, 32);
+        AddText(board, route + (mark.FlashCount == 2 ? "  ● ●" : "  ●"), mark.SignalColor.Lightened(0.44f), y, 32, font);
     }
 
-    private static void AddText(Node3D board, string text, Color color, float y, int size)
+    private static void AddText(Node3D board, string text, Color color, float y, int size, Font font)
     {
         board.AddChild(new Label3D
         {
-            Text = text, Position = new(0f, y, 0.038f), Modulate = color, FontSize = size,
+            Text = text, Position = new(0f, y, 0.038f), Modulate = color, Font = font, FontSize = size,
             PixelSize = 0.0054f, OutlineSize = 0, Shaded = true, VisibilityRangeEnd = 24f
         });
     }

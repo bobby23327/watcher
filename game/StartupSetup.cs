@@ -65,8 +65,9 @@ public partial class StartupSetup : MarginContainer
         var backdrop = GetParent<Control>();
         _theme = (Theme)InkUiTheme.BaseTheme.Duplicate();
         _theme.SetTypeVariation(TitleType, "Label");
+        _theme.SetFont("font", TitleType, InkUiTheme.CreateDisplayFont(glyphSpacing: 3));
         _theme.SetFontSize(FontSize, TitleType, 34);
-        _theme.SetColor("font_color", TitleType, Colors.White);
+        _theme.SetColor("font_color", TitleType, InkUiTheme.EnamelWhite);
         backdrop.Theme = _theme;
         _baseSize = _theme.DefaultFontSize;
         _titleSize = _theme.GetFontSize(FontSize, TitleType);

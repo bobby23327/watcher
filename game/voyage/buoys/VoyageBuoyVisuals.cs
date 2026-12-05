@@ -236,6 +236,7 @@ internal sealed partial class VoyageBuoyVisuals
         var plate = new BoxMesh { Size = size };
         var enamel = new StandardMaterial3D { AlbedoColor = Steel.Darkened(0.30f), Roughness = 0.84f, Metallic = 0.25f };
         string text = placement.Kind == VoyageBuoyKind.WhistleSpar ? placement.Label.Replace(' ', '\n') : placement.Label;
+        var font = InkUiTheme.IndustrialCondensedFont;
         for (int side = -1; side <= 1; side += 2)
         {
             var panel = new MeshInstance3D
@@ -247,7 +248,7 @@ internal sealed partial class VoyageBuoyVisuals
             body.AddChild(panel);
             var label = new Label3D
             {
-                Text = text, Position = new(0, 0, size.Z * 0.5f + 0.002f), PixelSize = scale, FontSize = 38, OutlineSize = 0,
+                Text = text, Position = new(0, 0, size.Z * 0.5f + 0.002f), Font = font, PixelSize = scale, FontSize = 38, OutlineSize = 0,
                 Modulate = new Color(0.87f, 0.83f, 0.70f), Shaded = true
             };
             FadeSmallDetail(label);

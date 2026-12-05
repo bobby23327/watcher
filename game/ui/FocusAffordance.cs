@@ -37,7 +37,7 @@ internal partial class FocusAffordance : Control
         _hint.AddThemeFontSizeOverride("font_size", HintFontSize);
         _hint.AddThemeColorOverride("font_color", FoamWhite);
         _hint.AddThemeColorOverride("font_outline_color", AbyssalOutline);
-        _hint.AddThemeConstantOverride("outline_size", 3);
+        _hint.AddThemeConstantOverride("outline_size", 2);
         AddChild(_hint);
         _hint.SetAnchorsAndOffsetsPreset(LayoutPreset.Center);
         _hint.OffsetLeft = -180;

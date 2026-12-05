@@ -8,8 +8,18 @@ using System;
 /// </summary>
 public static class InkUiTheme
 {
-    private const string SerifFontPath = "res://game/ui/skin/fonts/SourceHanSerifSC-Regular.otf";
-    private const string MonoFontPath = "res://game/ui/skin/fonts/JetBrainsMono-Regular.ttf";
+    public const string BodyCjkFontPath = "res://game/ui/skin/fonts/LXGWWenKaiGBLite-Regular.ttf";
+    public const string MediumCjkFontPath = "res://game/ui/skin/fonts/LXGWWenKaiGBLite-Medium.ttf";
+    public const string DisplayCjkFontPath = "res://game/ui/skin/fonts/ZhuqueFangsong-Regular.ttf";
+    public const string BodyLatinFontPath = "res://game/ui/skin/fonts/Vollkorn-Regular.ttf";
+    public const string DisplayLatinFontPath = "res://game/ui/skin/fonts/Vollkorn-SemiBold.ttf";
+    public const string TelemetryFontPath = "res://game/ui/skin/fonts/B612Mono-Regular.ttf";
+    public const string TelemetryBoldFontPath = "res://game/ui/skin/fonts/B612Mono-Bold.ttf";
+    public const string IndustrialFontPath = "res://game/ui/skin/fonts/DINish-Bold.ttf";
+    public const string IndustrialCondensedFontPath = "res://game/ui/skin/fonts/DINishCondensed-Bold.ttf";
+
+    public static readonly Color EnamelWhite = new(0.95f, 0.93f, 0.88f, 1f);
+    private static readonly Color SubtleShadowColor = new(0.01f, 0.03f, 0.05f, 0.56f);
     private const int ToggleWidth = 44, ToggleHeight = 24;
     private const int GrabberWidth = 16, GrabberHeight = 22;
 
@@ -22,13 +32,67 @@ public static class InkUiTheme
     private static byte[] _sliderGrabberHighlightBytes;
     private static byte[] _sliderGrabberDisabledBytes;
 
-    public static FontFile SerifFont => LoadFont(SerifFontPath);
-    public static FontFile MonoFont => LoadFont(MonoFontPath);
+    public static FontFile BodyCjkFont => LoadFont(BodyCjkFontPath);
+    public static FontFile MediumCjkFont => LoadFont(MediumCjkFontPath);
+    public static FontFile DisplayCjkFont => LoadFont(DisplayCjkFontPath);
+    public static FontFile BodyLatinFont => LoadFont(BodyLatinFontPath);
+    public static FontFile DisplayLatinFont => LoadFont(DisplayLatinFontPath);
+    public static FontFile TelemetryFont => LoadFont(TelemetryFontPath);
+    public static FontFile TelemetryBoldFont => LoadFont(TelemetryBoldFontPath);
+    public static FontFile IndustrialFont => LoadFont(IndustrialFontPath);
+    public static FontFile IndustrialCondensedFont => LoadFont(IndustrialCondensedFontPath);
+    public static FontFile SerifFont => BodyCjkFont;
+    public static FontFile MonoFont => TelemetryFont;
 
-    public static FontVariation CreateTelemetryFont() => new()
+    public static FontVariation CreateBodyFont(int glyphSpacing = 0) => new()
     {
-        BaseFont = MonoFont,
-        Fallbacks = [SerifFont],
+        BaseFont = BodyLatinFont,
+        Fallbacks = [BodyCjkFont],
+        SpacingGlyph = glyphSpacing,
+    };
+
+    public static FontVariation CreateEmphasisFont(int glyphSpacing = 0) => new()
+    {
+        BaseFont = DisplayLatinFont,
+        Fallbacks = [MediumCjkFont],
+        SpacingGlyph = glyphSpacing,
+    };
+
+    public static FontVariation CreateDisplayFont(int glyphSpacing = 2) => new()
+    {
+        BaseFont = DisplayLatinFont,
+        Fallbacks = [DisplayCjkFont, MediumCjkFont],
+        SpacingGlyph = glyphSpacing,
+    };
+
+    public static FontVariation CreateTelemetryFont() => CreateTelemetryFont(glyphSpacing: 1, bold: false);
+
+    public static FontVariation CreateTelemetryFont(int glyphSpacing, bool bold = false) => new()
+    {
+        BaseFont = bold ? TelemetryBoldFont : TelemetryFont,
+        Fallbacks = [MediumCjkFont],
+        SpacingGlyph = glyphSpacing,
+        OpentypeFeatures = CreateTabularFeatures(),
+    };
+
+    public static FontVariation CreateWorldReadoutFont() => new()
+    {
+        BaseFont = TelemetryBoldFont,
+        Fallbacks = [MediumCjkFont],
+        OpentypeFeatures = CreateTabularFeatures(),
+    };
+
+    public static FontVariation CreateWorldPlaqueFont() => new()
+    {
+        BaseFont = DisplayLatinFont,
+        Fallbacks = [DisplayCjkFont, MediumCjkFont],
+        SpacingGlyph = 1,
+    };
+
+    private static Godot.Collections.Dictionary CreateTabularFeatures() => new()
+    {
+        ["tnum"] = 1,
+        ["zero"] = 1,
     };
 
     public static Theme BaseTheme => BuildTheme(InkThemePreset.Abyssal);
@@ -69,10 +133,10 @@ public static class InkUiTheme
         button.AddThemeStyleboxOverride("pressed", pressed);
         button.AddThemeStyleboxOverride("hover_pressed", pressed);
         button.AddThemeStyleboxOverride("disabled", disabled);
-        button.AddThemeColorOverride("font_color", primary ? Colors.White : p.TextPrimary);
-        button.AddThemeColorOverride("font_hover_color", Colors.White);
-        button.AddThemeColorOverride("font_focus_color", Colors.White);
-        button.AddThemeColorOverride("font_pressed_color", Colors.White);
+        button.AddThemeColorOverride("font_color", primary ? EnamelWhite : p.TextPrimary);
+        button.AddThemeColorOverride("font_hover_color", EnamelWhite);
+        button.AddThemeColorOverride("font_focus_color", EnamelWhite);
+        button.AddThemeColorOverride("font_pressed_color", EnamelWhite);
         button.AddThemeColorOverride("font_disabled_color", p.TextMuted with { A = 0.56f });
     }
 
@@ -82,7 +146,7 @@ public static class InkUiTheme
         var p = InkThemePalette.For(preset);
         var theme = new Theme
         {
-            DefaultFont = SerifFont,
+            DefaultFont = CreateBodyFont(),
             DefaultFontSize = 19,
         };
 
@@ -103,9 +167,10 @@ public static class InkUiTheme
         var normal = MakeBox(p.SurfaceFill, p.Border, border: 1, radius: 4, padX: 14, padY: 8);
         var hover = MakeBox(p.SurfaceHover, p.BorderFocused, border: 2, radius: 4, padX: 14, padY: 8, leftAccent: 3, leftColor: p.AccentBright);
         var focus = MakeBox(p.SurfaceHover.Lightened(0.08f), p.BorderFocused, border: 2, radius: 4, padX: 14, padY: 8, leftAccent: 4, leftColor: p.AccentBright);
-        var pressed = MakeBox(p.Accent.Darkened(0.28f), p.AccentBright, border: 2, radius: 4, padX: 14, padY: 8, leftAccent: 4, leftColor: Colors.White);
+        var pressed = MakeBox(p.Accent.Darkened(0.28f), p.AccentBright, border: 2, radius: 4, padX: 14, padY: 8, leftAccent: 4, leftColor: EnamelWhite);
         var disabled = MakeBox(p.SurfaceFill with { A = 0.42f }, p.Border with { A = 0.24f }, border: 1, radius: 4, padX: 14, padY: 8);
 
+        theme.SetFont("font", "Button", CreateEmphasisFont());
         theme.SetStylebox("normal", "Button", normal);
         theme.SetStylebox("hover", "Button", hover);
         theme.SetStylebox("focus", "Button", focus);
@@ -114,13 +179,12 @@ public static class InkUiTheme
         theme.SetStylebox("disabled", "Button", disabled);
 
         theme.SetColor("font_color", "Button", p.TextPrimary);
-        theme.SetColor("font_hover_color", "Button", Colors.White);
-        theme.SetColor("font_focus_color", "Button", Colors.White);
-        theme.SetColor("font_pressed_color", "Button", Colors.White);
-        theme.SetColor("font_hover_pressed_color", "Button", Colors.White);
+        theme.SetColor("font_hover_color", "Button", EnamelWhite);
+        theme.SetColor("font_focus_color", "Button", EnamelWhite);
+        theme.SetColor("font_pressed_color", "Button", EnamelWhite);
+        theme.SetColor("font_hover_pressed_color", "Button", EnamelWhite);
         theme.SetColor("font_disabled_color", "Button", p.TextMuted with { A = 0.54f });
-        theme.SetColor("font_outline_color", "Button", new Color(0.02f, 0.05f, 0.08f, 0.85f));
-        theme.SetConstant("outline_size", "Button", 1);
+        theme.SetConstant("outline_size", "Button", 0);
     }
 
     private static void StyleTabs(Theme theme, InkThemePalette p)
@@ -131,6 +195,7 @@ public static class InkUiTheme
         var tabSelected = MakeBox(p.Accent.Darkened(0.32f), p.AccentBright, border: 1, radius: 4, padX: 12, padY: 8, bottomAccent: 3, bottomColor: p.AccentBright);
 
         theme.SetTypeVariation("SeaInkTab", "Button");
+        theme.SetFont("font", "SeaInkTab", CreateEmphasisFont(glyphSpacing: 1));
         theme.SetFontSize("font_size", "SeaInkTab", 18);
         theme.SetStylebox("normal", "SeaInkTab", tabNormal);
         theme.SetStylebox("hover", "SeaInkTab", tabHover);
@@ -138,16 +203,18 @@ public static class InkUiTheme
         theme.SetStylebox("pressed", "SeaInkTab", tabSelected);
         theme.SetStylebox("hover_pressed", "SeaInkTab", tabSelected);
         theme.SetColor("font_color", "SeaInkTab", p.TextPrimary);
-        theme.SetColor("font_pressed_color", "SeaInkTab", Colors.White);
-        theme.SetColor("font_hover_color", "SeaInkTab", Colors.White);
-        theme.SetColor("font_focus_color", "SeaInkTab", Colors.White);
+        theme.SetColor("font_pressed_color", "SeaInkTab", EnamelWhite);
+        theme.SetColor("font_hover_color", "SeaInkTab", EnamelWhite);
+        theme.SetColor("font_focus_color", "SeaInkTab", EnamelWhite);
     }
 
     private static void StyleLabels(Theme theme, InkThemePalette p)
     {
         theme.SetColor("font_color", "Label", p.TextPrimary);
-        theme.SetColor("font_outline_color", "Label", new Color(0.02f, 0.05f, 0.08f, 0.82f));
-        theme.SetConstant("outline_size", "Label", 1);
+        theme.SetConstant("outline_size", "Label", 0);
+        theme.SetColor("font_shadow_color", "Label", SubtleShadowColor);
+        theme.SetConstant("shadow_offset_x", "Label", 0);
+        theme.SetConstant("shadow_offset_y", "Label", 1);
     }
 
     private static void StyleSliders(Theme theme, InkThemePalette p)
@@ -213,10 +280,10 @@ public static class InkUiTheme
         theme.SetIcon("unchecked_disabled_mirrored", "CheckButton", toggleOffDis);
 
         theme.SetColor("font_color", "CheckButton", p.TextPrimary);
-        theme.SetColor("font_pressed_color", "CheckButton", Colors.White);
-        theme.SetColor("font_hover_color", "CheckButton", Colors.White);
-        theme.SetColor("font_hover_pressed_color", "CheckButton", Colors.White);
-        theme.SetColor("font_focus_color", "CheckButton", Colors.White);
+        theme.SetColor("font_pressed_color", "CheckButton", EnamelWhite);
+        theme.SetColor("font_hover_color", "CheckButton", EnamelWhite);
+        theme.SetColor("font_hover_pressed_color", "CheckButton", EnamelWhite);
+        theme.SetColor("font_focus_color", "CheckButton", EnamelWhite);
         theme.SetConstant("h_separation", "CheckButton", 10);
     }
 
@@ -256,17 +323,18 @@ public static class InkUiTheme
         theme.SetStylebox("panel", "PopupMenu", popupPanel);
         theme.SetStylebox("hover", "PopupMenu", popupHover);
         theme.SetColor("font_color", "PopupMenu", p.TextPrimary);
-        theme.SetColor("font_hover_color", "PopupMenu", Colors.White);
+        theme.SetColor("font_hover_color", "PopupMenu", EnamelWhite);
 
         var optionNormal = MakeBox(p.SurfaceFill, p.Border, border: 1, radius: 4, padX: 12, padY: 8);
         var optionHover = MakeBox(p.SurfaceHover, p.BorderFocused, border: 2, radius: 4, padX: 12, padY: 8);
+        theme.SetFont("font", "OptionButton", CreateEmphasisFont());
         theme.SetStylebox("normal", "OptionButton", optionNormal);
         theme.SetStylebox("hover", "OptionButton", optionHover);
         theme.SetStylebox("pressed", "OptionButton", optionHover);
         theme.SetStylebox("focus", "OptionButton", optionHover);
         theme.SetColor("font_color", "OptionButton", p.TextPrimary);
-        theme.SetColor("font_hover_color", "OptionButton", Colors.White);
-        theme.SetColor("font_focus_color", "OptionButton", Colors.White);
+        theme.SetColor("font_hover_color", "OptionButton", EnamelWhite);
+        theme.SetColor("font_focus_color", "OptionButton", EnamelWhite);
     }
 
     private static void StyleProgressBars(Theme theme, InkThemePalette p)
@@ -286,49 +354,61 @@ public static class InkUiTheme
 
     private static void StyleVariations(Theme theme, InkThemePalette p)
     {
-        var telemetryFont = CreateTelemetryFont();
+        var displayTitleFont = CreateDisplayFont(glyphSpacing: 3);
+        var displayEntryFont = CreateDisplayFont(glyphSpacing: 1);
+        var headingFont = CreateEmphasisFont(glyphSpacing: 1);
+        var bodyFont = CreateBodyFont();
+        var telemetryFont = CreateTelemetryFont(glyphSpacing: 1);
+        var settingValueFont = CreateTelemetryFont(glyphSpacing: 0);
+
         theme.SetTypeVariation("SeaInkTitle", "Label");
+        theme.SetFont("font", "SeaInkTitle", displayTitleFont);
         theme.SetFontSize("font_size", "SeaInkTitle", 40);
-        theme.SetColor("font_color", "SeaInkTitle", Colors.White);
+        theme.SetColor("font_color", "SeaInkTitle", EnamelWhite);
 
         theme.SetTypeVariation("SeaInkHeading", "Label");
+        theme.SetFont("font", "SeaInkHeading", headingFont);
         theme.SetFontSize("font_size", "SeaInkHeading", 24);
-        theme.SetColor("font_color", "SeaInkHeading", p.AccentBright.Lerp(Colors.White, 0.45f));
+        theme.SetColor("font_color", "SeaInkHeading", p.AccentBright.Lerp(EnamelWhite, 0.50f));
 
         theme.SetTypeVariation("SeaInkTelemetry", "Label");
         theme.SetFontSize("font_size", "SeaInkTelemetry", 14);
         theme.SetFont("font", "SeaInkTelemetry", telemetryFont);
         theme.SetColor("font_color", "SeaInkTelemetry", p.TextMuted.Lerp(p.TextPrimary, 0.35f));
-        theme.SetColor("font_outline_color", "SeaInkTelemetry", new Color(0.02f, 0.05f, 0.08f, 0.90f));
-        theme.SetConstant("outline_size", "SeaInkTelemetry", 2);
+        theme.SetColor("font_outline_color", "SeaInkTelemetry", new Color(0.02f, 0.05f, 0.08f, 0.85f));
+        theme.SetConstant("outline_size", "SeaInkTelemetry", 1);
 
         theme.SetTypeVariation("SeaInkSettingValue", "Label");
         theme.SetFontSize("font_size", "SeaInkSettingValue", 17);
-        theme.SetFont("font", "SeaInkSettingValue", telemetryFont);
+        theme.SetFont("font", "SeaInkSettingValue", settingValueFont);
         theme.SetColor("font_color", "SeaInkSettingValue", p.TextPrimary);
 
         theme.SetTypeVariation("SeaInkOption", "Button");
         theme.SetFontSize("font_size", "SeaInkOption", 18);
 
         theme.SetTypeVariation("SeaInkLogbookTitle", "Label");
+        theme.SetFont("font", "SeaInkLogbookTitle", displayTitleFont);
         theme.SetFontSize("font_size", "SeaInkLogbookTitle", 34);
-        theme.SetColor("font_color", "SeaInkLogbookTitle", Colors.White);
+        theme.SetColor("font_color", "SeaInkLogbookTitle", EnamelWhite);
 
         theme.SetTypeVariation("SeaInkLogbookEntry", "Label");
+        theme.SetFont("font", "SeaInkLogbookEntry", displayEntryFont);
         theme.SetFontSize("font_size", "SeaInkLogbookEntry", 28);
-        theme.SetColor("font_color", "SeaInkLogbookEntry", Colors.White);
+        theme.SetColor("font_color", "SeaInkLogbookEntry", EnamelWhite);
 
         theme.SetTypeVariation("SeaInkLogbookBody", "Label");
+        theme.SetFont("font", "SeaInkLogbookBody", bodyFont);
         theme.SetFontSize("font_size", "SeaInkLogbookBody", 22);
         theme.SetColor("font_color", "SeaInkLogbookBody", p.TextPrimary);
 
         theme.SetTypeVariation("SeaInkLogbookMetadata", "Label");
+        theme.SetFont("font", "SeaInkLogbookMetadata", headingFont);
         theme.SetFontSize("font_size", "SeaInkLogbookMetadata", 17);
         theme.SetColor("font_color", "SeaInkLogbookMetadata", p.AccentBright);
 
         theme.SetTypeVariation("SeaInkLogbookTime", "Label");
         theme.SetFontSize("font_size", "SeaInkLogbookTime", 17);
-        theme.SetFont("font", "SeaInkLogbookTime", telemetryFont);
+        theme.SetFont("font", "SeaInkLogbookTime", settingValueFont);
         theme.SetColor("font_color", "SeaInkLogbookTime", p.TextMuted);
     }
 

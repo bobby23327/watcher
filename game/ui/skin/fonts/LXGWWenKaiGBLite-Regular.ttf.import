@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://cjilae4n68dut"
-path="res://.godot/imported/SourceHanSerifSC-Regular.otf-27662725934b127dd6065425900cae0b.fontdata"
+uid="uid://7w0mqw18knmq"
+path="res://.godot/imported/LXGWWenKaiGBLite-Regular.ttf-57d27eb93fa6a778c8af0f1b13238d36.fontdata"
 
 [deps]
 
-source_file="res://game/ui/skin/fonts/SourceHanSerifSC-Regular.otf"
-dest_files=["res://.godot/imported/SourceHanSerifSC-Regular.otf-27662725934b127dd6065425900cae0b.fontdata"]
+source_file="res://game/ui/skin/fonts/LXGWWenKaiGBLite-Regular.ttf"
+dest_files=["res://.godot/imported/LXGWWenKaiGBLite-Regular.ttf-57d27eb93fa6a778c8af0f1b13238d36.fontdata"]
 
 [params]
 
@@ -22,7 +22,7 @@ msdf_size=48
 allow_system_fallback=false
 force_autohinter=false
 modulate_color_glyphs=false
-hinting=3
+hinting=2
 subpixel_positioning=4
 keep_rounding_remainders=true
 oversampling=0.0

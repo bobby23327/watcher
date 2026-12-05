@@ -320,7 +320,8 @@ internal sealed class EvacuationInteractables : IDisposable
         if (telegraph.GetNodeOrNull<Label3D>(name) is { } existing) return existing;
         var label = new Label3D
         {
-            Name = name, Position = Vector3.Up * 0.28f, FontSize = 30, PixelSize = 0.0036f, OutlineSize = 5,
+            Name = name, Position = Vector3.Up * 0.28f, Font = InkUiTheme.CreateWorldReadoutFont(),
+            FontSize = 30, PixelSize = 0.0036f, OutlineSize = 5,
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Modulate = new Color(0.98f, 0.86f, 0.64f),
             VisibilityRangeEnd = 5f, Visible = false,
         };

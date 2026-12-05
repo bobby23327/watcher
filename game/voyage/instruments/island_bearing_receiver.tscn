@@ -2,10 +2,7 @@
 
 [ext_resource type="Script" path="res://game/voyage/instruments/IslandBearingReceiver.cs" id="receiver"]
 [ext_resource type="PackedScene" path="res://world/harbour/models/island_bearing_receiver.gltf" id="housing"]
-
-[sub_resource type="SystemFont" id="TubeFont"]
-font_names = PackedStringArray("Consolas", "DejaVu Sans Mono", "monospace")
-font_weight = 700
+[ext_resource type="FontFile" path="res://game/ui/skin/fonts/B612Mono-Bold.ttf" id="tube_font"]
 
 [node name="IslandBearingReceiver" type="Node3D"]
 script = ExtResource("receiver")
@@ -17,7 +14,7 @@ position = Vector3(0.039, 0.0115, 0.0048)
 pixel_size = 0.00044
 cast_shadow = 0
 double_sided = false
-font = SubResource("TubeFont")
+font = ExtResource("tube_font")
 font_size = 48
 outline_size = 0
 modulate = Color(1, 0.795, 0.469, 1)
@@ -27,7 +24,7 @@ position = Vector3(0.039, -0.0115, 0.0048)
 pixel_size = 0.00043
 cast_shadow = 0
 double_sided = false
-font = SubResource("TubeFont")
+font = ExtResource("tube_font")
 font_size = 46
 outline_size = 0
 modulate = Color(1, 0.656, 0.278, 1)
@@ -38,7 +35,7 @@ position = Vector3(0.039, -0.0345, 0.0048)
 pixel_size = 0.00031
 cast_shadow = 0
 double_sided = false
-font = SubResource("TubeFont")
+font = ExtResource("tube_font")
 font_size = 38
 outline_size = 0
 modulate = Color(1, 0.675, 0.352, 1)

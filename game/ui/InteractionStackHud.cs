@@ -24,7 +24,7 @@ internal partial class InteractionStackHud : Control
     private const float CountTop = 13f, CountWidth = 88f, CountTravel = 9f;
     private const float OptionWidth = 360f, OptionGap = 4f, LineHeightPerFontPixel = 1.55f;
     private const float NeighborOpacity = .68f, HintOpacity = .90f, PreviousRevealStart = .66f;
-    private const int CountFontSize = 14, OptionFontSize = 16, TextOutline = 3;
+    private const int CountFontSize = 14, OptionFontSize = 16, TextOutline = 2;
     private static readonly StringName FontSize = "font_size", FontColor = "font_color", OutlineSize = "outline_size";
     private static readonly StringName OutlineColor = "font_outline_color";
     private static readonly Color Ink = new(0.02f, 0.055f, 0.085f);

@@ -8,6 +8,7 @@
 [ext_resource type="Script" path="res://world/harbour/Station.cs" id="6"]
 [ext_resource type="PackedScene" path="res://world/harbour/shadows/powerhouse_shadows.scn" id="powerhouse_shadows"]
 [ext_resource type="PackedScene" path="res://world/harbour/shadows/service_yard_shadows.scn" id="yard_shadows"]
+[ext_resource type="FontFile" path="res://game/ui/skin/fonts/DINishCondensed-Bold.ttf" id="plate_font"]
 
 [sub_resource type="Gradient" id="VaporDensity"]
 offsets = PackedFloat32Array(0, 0.42, 1)
@@ -72,6 +73,7 @@ position = Vector3(0.9, 1.3, 0)
 [node name="StationPlate" type="Label3D" parent="Powerhouse"]
 position = Vector3(1.46, 2.56, 2.34)
 text = "DIESEL    /    04"
+font = ExtResource("plate_font")
 font_size = 51
 pixel_size = 0.0032
 outline_size = 0
@@ -80,6 +82,7 @@ modulate = Color(0.9, 0.84, 0.68, 1)
 [node name="DoorNumber" type="Label3D" parent="Powerhouse"]
 position = Vector3(-0.82, 2.27, 2.41)
 text = "G - 04"
+font = ExtResource("plate_font")
 font_size = 36
 pixel_size = 0.0038
 outline_size = 0
@@ -156,6 +159,7 @@ rotation = Vector3(0, -0.33, 0)
 [node name="SurveyStamp" type="Label3D" parent="ProvisionStack/SupplyCase3"]
 position = Vector3(0, 0.44, 0.449)
 text = "M E T   /   0 4"
+font = ExtResource("plate_font")
 font_size = 30
 pixel_size = 0.0024
 outline_size = 0

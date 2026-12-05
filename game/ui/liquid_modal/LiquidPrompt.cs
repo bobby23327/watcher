@@ -222,7 +222,14 @@ internal sealed partial class LiquidPrompt : CanvasLayer
     {
         if (_glyphPreparation != null) return _glyphPreparation;
         EnsureVisuals();
-        var font = InkUiTheme.SerifFont;
+        (FontFile Font, int[] Sizes)[] targets =
+        [
+            (InkUiTheme.DisplayLatinFont, [32, 20]),
+            (InkUiTheme.DisplayCjkFont, [32]),
+            (InkUiTheme.BodyLatinFont, [21]),
+            (InkUiTheme.BodyCjkFont, [21]),
+            (InkUiTheme.MediumCjkFont, [20, 32]),
+        ];
         var characters = new HashSet<char>("0123456789");
         foreach (var language in Enum.GetValues<UiLanguage>())
         {
@@ -237,20 +244,23 @@ internal sealed partial class LiquidPrompt : CanvasLayer
         }
         _glyphCancellation = new();
         var closing = _glyphCancellation.Token;
-        return _glyphPreparation = Task.Run(() => RenderGlyphs(font, characters, closing));
+        return _glyphPreparation = Task.Run(() => RenderGlyphs(targets, characters, closing));
     }
 
-    private static void RenderGlyphs(FontFile font, HashSet<char> characters, CancellationToken closing)
+    private static void RenderGlyphs((FontFile Font, int[] Sizes)[] targets, HashSet<char> characters, CancellationToken closing)
     {
         const int fontCache = 0;
         const int defaultVariation = 0;
-        var sizes = new[] { new Vector2I(22, 0), new Vector2I(32, 0) };
-        foreach (var size in sizes)
-        foreach (char character in characters)
+        foreach (var (font, sizes) in targets)
+        foreach (int pixelSize in sizes)
         {
-            if (closing.IsCancellationRequested) return;
-            int glyph = font.GetGlyphIndex(size.X, character, defaultVariation);
-            if (glyph != 0) font.RenderGlyph(fontCache, size, glyph);
+            var size = new Vector2I(pixelSize, 0);
+            foreach (char character in characters)
+            {
+                if (closing.IsCancellationRequested) return;
+                int glyph = font.GetGlyphIndex(pixelSize, character, defaultVariation);
+                if (glyph != 0) font.RenderGlyph(fontCache, size, glyph);
+            }
         }
     }
 
@@ -444,6 +454,7 @@ internal sealed partial class LiquidPrompt : CanvasLayer
         _title = new Label
         {
             Name = "Title",
+            ThemeTypeVariation = "SeaInkLogbookTitle",
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -508,7 +519,7 @@ internal sealed partial class LiquidPrompt : CanvasLayer
     private void ApplyThemeStyling(InkThemePreset preset)
     {
         var p = InkThemePalette.For(preset);
-        _title.AddThemeColorOverride("font_color", preset == InkThemePreset.Crimson ? p.AccentBright.Lerp(Colors.White, 0.35f) : Colors.White);
+        _title.AddThemeColorOverride("font_color", preset == InkThemePreset.Crimson ? p.AccentBright.Lerp(InkUiTheme.EnamelWhite, 0.35f) : InkUiTheme.EnamelWhite);
         _message.AddThemeColorOverride("font_color", p.TextPrimary);
         var ruleStyle = new StyleBoxFlat { BgColor = p.BorderFocused with { A = 0.55f }, ContentMarginTop = 1f, ContentMarginBottom = 1f };
         _rule.AddThemeStyleboxOverride("separator", ruleStyle);

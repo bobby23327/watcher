@@ -37,7 +37,7 @@ public partial class FacilityBench : Marker3D
         ArgumentException.ThrowIfNullOrWhiteSpace(Legend);
         ValidateMechanism();
         BuildControl();
-        _readout = new Label3D { FontSize = 32, PixelSize = 0.0038f, OutlineSize = 4,
+        _readout = new Label3D { Font = InkUiTheme.CreateWorldReadoutFont(), FontSize = 32, PixelSize = 0.0038f, OutlineSize = 4,
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Modulate = new Color(0.86f,0.87f,0.72f),
             VisibilityRangeEnd = 4, Text = Legend, Visible = false };
         _sound = new AudioStreamPlayer3D { Stream = Sample, UnitSize = 0.8f, MaxDistance = 9 };

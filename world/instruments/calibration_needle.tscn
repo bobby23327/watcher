@@ -6,6 +6,7 @@
 [ext_resource type="PackedScene" path="res://world/instruments/models/gyro_core.glb" id="4"]
 [ext_resource type="PackedScene" path="res://world/instruments/models/wind_rotor.glb" id="5"]
 [ext_resource type="PackedScene" path="res://world/instruments/models/corona_discharge.glb" id="6"]
+[ext_resource type="FontFile" path="res://game/ui/skin/fonts/DINishCondensed-Bold.ttf" id="plate_font"]
 
 [sub_resource type="StandardMaterial3D" id="LampBase"]
 albedo_color = Color(0.17, 0.14, 0.10, 1)
@@ -100,6 +101,7 @@ position = Vector3(-0.03, 1.0, 2.60)
 [node name="PanelMarking" type="Label3D" parent="PowerDistribution"]
 position = Vector3(-0.71, 0.345, 0.008)
 text = "04 / EAST"
+font = ExtResource("plate_font")
 font_size = 28
 outline_size = 0
 pixel_size = 0.0035
@@ -109,6 +111,7 @@ shaded = true
 [node name="VoltageMarking" type="Label3D" parent="PowerDistribution"]
 position = Vector3(0.56, 0.345, 0.008)
 text = "DANGER 440 V"
+font = ExtResource("plate_font")
 font_size = 25
 outline_size = 0
 pixel_size = 0.0029

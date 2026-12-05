@@ -50,6 +50,7 @@ internal partial class NarrativeOverlay
         AddChild(_message);
 
         _voice = AddCaptionLabel(_message, "Speaker", Palette.AccentBright, SpeakerFontSize);
+        _voice.ThemeTypeVariation = "SeaInkTelemetry";
         _body = AddCaptionLabel(_message, "Text", Palette.TextPrimary, CaptionFontSize);
 
         // Upper-right side notice channel for tasks, hints, and logbook discoveries.
@@ -200,11 +201,11 @@ internal partial class NarrativeOverlay
         label.AddThemeFontSizeOverride("font_size", fontSize);
         label.AddThemeColorOverride("font_color", color);
         label.AddThemeColorOverride("font_outline_color", CaptionOutlineColor);
-        label.AddThemeConstantOverride("outline_size", 4);
+        label.AddThemeConstantOverride("outline_size", 2);
         label.AddThemeColorOverride("font_shadow_color", CaptionShadowColor);
         label.AddThemeConstantOverride("shadow_offset_x", 0);
         label.AddThemeConstantOverride("shadow_offset_y", 2);
-        label.AddThemeConstantOverride("shadow_outline_size", 4);
+        label.AddThemeConstantOverride("shadow_outline_size", 3);
         label.AddThemeConstantOverride("line_spacing", 4);
         parent.AddChild(label);
         return label;
@@ -219,7 +220,7 @@ internal partial class NarrativeOverlay
         };
         label.AddThemeColorOverride("font_color", color);
         label.AddThemeColorOverride("font_outline_color", SideOutlineColor);
-        label.AddThemeConstantOverride("outline_size", 3);
+        label.AddThemeConstantOverride("outline_size", 1);
         label.AddThemeConstantOverride("line_spacing", 0);
         parent.AddChild(label);
         return label;

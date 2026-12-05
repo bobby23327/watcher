@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://sxxessd0yo8b"
-path="res://.godot/imported/JetBrainsMono-Regular.ttf-fa7e05e7129ec0243d2eedf1099a194d.fontdata"
+uid="uid://ddjycb27mie7a"
+path="res://.godot/imported/DINishCondensed-Bold.ttf-7e30247de0f76a327975296960aae60b.fontdata"
 
 [deps]
 
-source_file="res://game/ui/skin/fonts/JetBrainsMono-Regular.ttf"
-dest_files=["res://.godot/imported/JetBrainsMono-Regular.ttf-fa7e05e7129ec0243d2eedf1099a194d.fontdata"]
+source_file="res://game/ui/skin/fonts/DINishCondensed-Bold.ttf"
+dest_files=["res://.godot/imported/DINishCondensed-Bold.ttf-7e30247de0f76a327975296960aae60b.fontdata"]
 
 [params]
 
@@ -16,7 +16,7 @@ Rendering=null
 antialiasing=1
 generate_mipmaps=false
 disable_embedded_bitmaps=true
-multichannel_signed_distance_field=false
+multichannel_signed_distance_field=true
 msdf_pixel_range=8
 msdf_size=48
 allow_system_fallback=false

@@ -43,7 +43,7 @@ internal partial class WatchLogbook
     {
         var header = new HBoxContainer();
         page.AddChild(header);
-        var title = AddLabel(header, "UI_LOGBOOK", TitleType, Colors.White);
+        var title = AddLabel(header, "UI_LOGBOOK", TitleType, InkUiTheme.EnamelWhite);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _back = new Button
         {
@@ -78,7 +78,7 @@ internal partial class WatchLogbook
         var article = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         article.AddThemeConstantOverride("separation", 16);
         _detail.AddChild(article);
-        _entryTitle = AddLabel(article, "", EntryType, Colors.White);
+        _entryTitle = AddLabel(article, "", EntryType, InkUiTheme.EnamelWhite);
         _entryTitle.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         var metadata = new HBoxContainer();
         metadata.AddThemeConstantOverride("separation", 22);

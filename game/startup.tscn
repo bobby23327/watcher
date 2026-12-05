@@ -4,9 +4,7 @@
 [ext_resource type="Script" path="res://game/StartupSetup.cs" id="setup"]
 [ext_resource type="Script" path="res://game/startup_cover.gd" id="cover"]
 [ext_resource type="Script" path="res://game/ui/ink/InkModalController.cs" id="ink"]
-
-[sub_resource type="SystemFont" id="Font"]
-font_names = PackedStringArray("Microsoft YaHei UI", "Noto Sans CJK SC", "PingFang SC", "Arial")
+[ext_resource type="FontFile" path="res://game/ui/skin/fonts/LXGWWenKaiGBLite-Regular.ttf" id="fallback_font"]
 
 [sub_resource type="StyleBoxEmpty" id="TransparentCard"]
 
@@ -24,7 +22,7 @@ corner_radius_bottom_left = 4
 
 [sub_resource type="Theme" id="StartupTheme"]
 resource_local_to_scene = true
-default_font = SubResource("Font")
+default_font = ExtResource("fallback_font")
 default_font_size = 20
 Button/styles/focus = SubResource("Focus")
 CheckButton/styles/focus = SubResource("Focus")

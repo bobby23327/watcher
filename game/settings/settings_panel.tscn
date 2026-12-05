@@ -7,9 +7,7 @@
 [ext_resource type="PackedScene" path="res://game/settings/audio_settings_page.tscn" id="audio"]
 [ext_resource type="PackedScene" path="res://game/settings/accessibility_settings_page.tscn" id="accessibility"]
 [ext_resource type="PackedScene" path="res://game/settings/controls_settings_page.tscn" id="controls"]
-
-[sub_resource type="SystemFont" id="Font"]
-font_names = PackedStringArray("Microsoft YaHei UI", "Noto Sans CJK SC", "PingFang SC", "Arial")
+[ext_resource type="FontFile" path="res://game/ui/skin/fonts/LXGWWenKaiGBLite-Regular.ttf" id="fallback_font"]
 
 [sub_resource type="StyleBoxEmpty" id="TransparentIsland"]
 
@@ -50,7 +48,7 @@ color = Color(0.41, 0.7, 0.8, 0.36)
 thickness = 1
 
 [sub_resource type="Theme" id="FallbackTheme"]
-default_font = SubResource("Font")
+default_font = ExtResource("fallback_font")
 default_font_size = 19
 Button/colors/font_color = Color(0.93, 0.96, 0.97, 1)
 Button/colors/font_pressed_color = Color(1, 1, 1, 1)

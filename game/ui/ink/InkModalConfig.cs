@@ -48,8 +48,8 @@ public readonly record struct InkThemePalette(
         BorderFocused: new Color(0.49f, 0.86f, 0.96f, 0.96f),
         SurfaceFill: new Color(0.045f, 0.105f, 0.145f, 0.82f),
         SurfaceHover: new Color(0.095f, 0.215f, 0.280f, 0.92f),
-        TextPrimary: new Color(0.93f, 0.96f, 0.97f, 1f),
-        TextMuted: new Color(0.62f, 0.74f, 0.80f, 1f));
+        TextPrimary: new Color(0.92f, 0.93f, 0.90f, 1f),
+        TextMuted: new Color(0.64f, 0.74f, 0.78f, 1f));
 
     // Exact spec palettes: charcoal, frost, crimson.
     public static InkThemePalette Charcoal { get; } = new(
@@ -62,8 +62,8 @@ public readonly record struct InkThemePalette(
         BorderFocused: new Color(0.88f, 0.60f, 0.40f, 0.95f),
         SurfaceFill: new Color(0.065f, 0.080f, 0.102f, 0.84f),
         SurfaceHover: new Color(0.130f, 0.155f, 0.190f, 0.92f),
-        TextPrimary: new Color(0.93f, 0.94f, 0.95f, 1f),
-        TextMuted: new Color(0.66f, 0.70f, 0.74f, 1f));
+        TextPrimary: new Color(0.93f, 0.91f, 0.87f, 1f),
+        TextMuted: new Color(0.68f, 0.69f, 0.71f, 1f));
 
     public static InkThemePalette Frost { get; } = new(
         Core: new Color(0.045f, 0.078f, 0.108f, 1f),
