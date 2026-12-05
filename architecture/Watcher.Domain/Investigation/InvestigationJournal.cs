@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -15,9 +16,21 @@ public sealed class InvestigationJournal
     public const string StationSevenCallSignId = "station-07.callsign";
     public const string WatchReceiverSource = "watch-04.receiver";
     private const int MinutesPerDay = IslandTime.HoursPerDay * 60;
+    private readonly NarrativeCatalog? _catalog;
 
+    public static NarrativeCatalog ActiveCatalog { get; private set; } = NarrativeCatalog.Default;
+
+    public NarrativeCatalog Catalog => _catalog ?? ActiveCatalog;
     public ImmutableArray<InvestigationFact> Facts { get; private set; } = [];
     public event Action<InvestigationFactDiscovered>? FactDiscovered;
+
+    public InvestigationJournal() { }
+
+    public InvestigationJournal(NarrativeCatalog catalog) =>
+        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+
+    public static void RegisterActiveCatalog(NarrativeCatalog catalog) =>
+        ActiveCatalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
 
     public bool Contains(string id)
     {
@@ -27,12 +40,33 @@ public sealed class InvestigationJournal
         return false;
     }
 
-    public bool RecordStationSeven(int storyMinuteOfDay)
+    public bool RecordStationSeven(int storyMinuteOfDay) =>
+        RecordFact(StationSevenCallSignId, WatchReceiverSource, storyMinuteOfDay);
+
+    public bool ArePrerequisitesMet(string id)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        if (!Catalog.TryGetFact(id, out var definition))
+            throw new ArgumentException($"Unknown investigation fact '{id}'.", nameof(id));
+        return ArePrerequisitesMet(definition);
+    }
+
+    private bool ArePrerequisitesMet(FactDefinition definition)
+    {
+        foreach (string prerequisite in definition.Requires)
+            if (!Contains(prerequisite)) return false;
+        return true;
+    }
+
+    public bool RecordFact(string id, string source, int storyMinuteOfDay)
     {
         if (!IsStoryMinute(storyMinuteOfDay))
             throw new ArgumentOutOfRangeException(nameof(storyMinuteOfDay));
-        if (Contains(StationSevenCallSignId)) return false;
-        var fact = new InvestigationFact(StationSevenCallSignId, WatchReceiverSource, storyMinuteOfDay);
+        var catalog = Catalog;
+        if (!catalog.IsKnownFactSource(id, source))
+            throw new ArgumentException($"Source '{source}' does not identify investigation fact '{id}'.", nameof(source));
+        if (Contains(id) || !ArePrerequisitesMet(catalog.RequireFact(id))) return false;
+        var fact = new InvestigationFact(id, source, storyMinuteOfDay);
         Facts = Facts.Add(fact);
         FactDiscovered?.Invoke(new(fact));
         return true;
@@ -40,17 +74,20 @@ public sealed class InvestigationJournal
 
     public void Restore(ImmutableArray<InvestigationFact> facts)
     {
-        ValidateSnapshot(facts);
+        ValidateSnapshot(facts, Catalog);
         Facts = facts;
     }
 
-    public static void ValidateSnapshot(ImmutableArray<InvestigationFact> facts)
+    public static void ValidateSnapshot(ImmutableArray<InvestigationFact> facts) => ValidateSnapshot(facts, ActiveCatalog);
+
+    public static void ValidateSnapshot(ImmutableArray<InvestigationFact> facts, NarrativeCatalog catalog)
     {
+        ArgumentNullException.ThrowIfNull(catalog);
         if (facts.IsDefault) throw new InvalidDataException("Investigation facts must be initialized.");
         var identities = new HashSet<string>(StringComparer.Ordinal);
         foreach (var fact in facts)
         {
-            if (fact is not { Id: StationSevenCallSignId, Source: WatchReceiverSource })
+            if (fact is null || !catalog.IsKnownFactSource(fact.Id, fact.Source))
                 throw new InvalidDataException("Unknown investigation fact or source.");
             if (!IsStoryMinute(fact.StoryMinuteOfDay))
                 throw new InvalidDataException("An investigation fact needs a valid story minute.");
