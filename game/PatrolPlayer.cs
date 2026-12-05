@@ -38,6 +38,9 @@ public partial class PatrolPlayer : SurveyWalker
     private PatrolStorm _storm;
     private PatrolInteraction _interaction;
     private Node3D _interactionFocusTarget;
+    private InspectionCursor _inspectionCursor;
+    private bool _interfaceMotion = true;
+    internal InspectionCursor InspectionCursor => _inspectionCursor;
     internal CameraComfort Comfort { get; private set; } = CameraComfort.Defaults;
     internal float BaseVerticalFov => Comfort.VerticalFov;
     private bool _controlsEnabled = true;
@@ -71,6 +74,13 @@ public partial class PatrolPlayer : SurveyWalker
         _keeper = GetNode<KeeperBody>("Keeper");
         Hands = GetNode<KeeperHands>("Keeper/Hands");
         _hookHint = GetNode<Label>("HookPrompts/Hint");
+        _inspectionCursor = GetNodeOrNull<InspectionCursor>("InspectionCursor");
+        if (_inspectionCursor == null)
+        {
+            _inspectionCursor = new InspectionCursor { Name = "InspectionCursor" };
+            AddChild(_inspectionCursor);
+        }
+        _inspectionCursor.SetMotion(_interfaceMotion && !Comfort.ReducedMotion);
         _collider = GetNode<CollisionShape3D>("Shape");
         _capsule = _collider.Shape as CapsuleShape3D
             ?? throw new InvalidOperationException("Patrol eye clearance requires a capsule.");
@@ -535,6 +545,7 @@ public partial class PatrolPlayer : SurveyWalker
             _framingFov = 0f;
             ResetCameraMicroMotion();
             _storm?.ApplyCameraComfort();
+            _inspectionCursor?.SetMotion(_interfaceMotion && !Comfort.ReducedMotion);
         }
         RefreshLensComfort();
         if (!IsDebugFlying && _defeatRagdoll?.Active != true) Lens.Fov = BaseVerticalFov;

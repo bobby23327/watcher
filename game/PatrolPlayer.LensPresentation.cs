@@ -3,7 +3,6 @@ using Godot;
 public partial class PatrolPlayer
 {
     private const float HookFocusMarginMeters = .33f, HookDefocusMeters = 1.65f;
-    private const float PanelFocusMarginMeters = .46f, PanelDefocusMeters = 2.4f;
     private const float TelescopeBodyCenterMeters = .06f, TelescopeFocusMarginMeters = .18f;
     private const float TelescopeDefocusMeters = 2.4f, TelescopeFocusStart = .05f, TelescopeFocusFull = .30f;
     private const float CompassFocusMarginMeters = .14f, CompassDefocusMeters = 1.8f;
@@ -19,7 +18,7 @@ public partial class PatrolPlayer
     private const float FresnelGazeOuterCosine = .90f, FresnelGazeInnerCosine = .99f;
     private const float FresnelWickFraction = .58f;
 
-    private enum LensInspection { None, ChestRack, HelmPanel }
+    private enum LensInspection { None, ChestRack }
     private readonly record struct LensFocus(float Distance, float Transition, float Amount);
 
     private WatchStation _lensStation;
@@ -86,7 +85,7 @@ public partial class PatrolPlayer
             return;
         }
         AdvanceEyeAdaptation(delta, authored.AutoExposureEnabled);
-        bool changesFocus = _lensSupportsDof && (InspectingHooks || UsingHelmPanel || _viewingScope != null ||
+        bool changesFocus = _lensSupportsDof && (InspectingHooks || _viewingScope != null ||
             _viewingCompass != null || _lensInspection != LensInspection.None ||
             _telescopeBodyWeight > 0f || _telescopeFieldWeight > 0f);
         if (!changesFocus && _exposureStops == 0f)
@@ -166,17 +165,10 @@ public partial class PatrolPlayer
     private LensFocus InspectionFocus(Transform3D eye, LensFocus distant)
     {
         if (InspectingHooks) _lensInspection = LensInspection.ChestRack;
-        else if (Piloting && UsingHelmPanel) _lensInspection = LensInspection.HelmPanel;
         if (_lensInspection == LensInspection.ChestRack && HookViewBlend is > 0f and var chestWeight)
         {
             var near = NearFocus(eye, HookRackCenter, HookFocusMarginMeters, HookDefocusMeters, distant.Amount);
             return BlendFocus(distant, near, chestWeight);
-        }
-        if (_lensInspection == LensInspection.HelmPanel && Piloting && _panelViewWeight > 0f)
-        {
-            var panel = _helmBoat.Panel.GetGlobalTransformInterpolated().Origin;
-            var near = NearFocus(eye, panel, PanelFocusMarginMeters, PanelDefocusMeters, distant.Amount);
-            return BlendFocus(distant, near, Mathf.SmoothStep(0f, 1f, _panelViewWeight));
         }
         _lensInspection = LensInspection.None;
         return distant;

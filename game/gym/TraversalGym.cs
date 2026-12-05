@@ -128,9 +128,9 @@ public partial class TraversalGym : Node3D
     public override void _UnhandledInput(InputEvent input)
     {
         if (input is InputEventKey { Keycode: Key.Escape, Pressed: true, Echo: false })
-            Control(Input.MouseMode != Input.MouseModeEnum.Captured);
+            Control(!_player.HasControlInput);
         else if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } &&
-                 Input.MouseMode != Input.MouseModeEnum.Captured)
+                 !_player.HasControlInput)
             Control(true);
         else return;
         GetViewport().SetInputAsHandled();
@@ -138,8 +138,8 @@ public partial class TraversalGym : Node3D
 
     private void ReleaseControl() => Control(false);
 
-    private void UpdatePointer() => Input.MouseMode = _player.HasControlInput && !_player.InspectingHooks
-        ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
+    private void UpdatePointer() => Input.MouseMode = !_player.HasControlInput ? Input.MouseModeEnum.Visible
+        : _player.InspectingHooks ? Input.MouseModeEnum.ConfinedHidden : Input.MouseModeEnum.Captured;
 
     private void Control(bool active)
     {

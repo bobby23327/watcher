@@ -68,8 +68,10 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         Button(Left, true, L, false);
         await WaitForTransmit(Left, "Normal left mouse must hold PTT.");
         KeyInput(Key.Tab, true);
-        Require(Player.InspectingHooks && Hint.Visible && !_radio.IsUsing, "Tab must open and release PTT.");
-        if (DisplayServer.GetName() != "headless") Require(Input.MouseMode == Input.MouseModeEnum.Visible, "Tab did not free the pointer.");
+        Require(Player.InspectingHooks && Hint.Visible && !_radio.IsUsing && Player.InspectionCursor.Showing,
+            "Tab must open the chest hooks with the shared custom cursor and release PTT.");
+        if (DisplayServer.GetName() != "headless")
+            Require(Input.MouseMode == Input.MouseModeEnum.ConfinedHidden, "Tab did not switch to the custom cursor.");
         Button(Left, false, L);
         KeyInput(Key.Tab, false);
         await Frames(36);
@@ -84,7 +86,7 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         KeyInput(Key.Tab, false);
         await Frames(30);
         Require(!Hint.Visible && forward.Dot(-Player.Lens.GlobalBasis.Z) > .98f, "Look direction did not return.");
-        Require(!Prompts.Showing, "Closing the hooks left world prompts on screen.");
+        Require(!Prompts.Showing && !Player.InspectionCursor.Showing, "Closing the hooks left world prompts or the custom cursor on screen.");
         if (DisplayServer.GetName() != "headless") Require(Input.MouseMode == Input.MouseModeEnum.Captured, "Tab release did not recapture the pointer.");
         Button(Left, true, L, false);
         await WaitForTransmit(Left, "PTT not restored.");
@@ -163,6 +165,9 @@ public partial class KeeperChestHooksTest : WatchStartupTest
         await Frames(30);
         bool lit = _lamp.Lit;
         await Reach(Left, L);
+        Require(Player.InspectionCursor.Showing && Player.InspectionCursor.CurrentState == InspectionCursorState.Pressed &&
+            Player.InspectionCursor.CurrentProgress > .5f,
+            $"Reaching a chest hook yielded cursor state {Player.InspectionCursor.CurrentState}, progress {Player.InspectionCursor.CurrentProgress:F2}.");
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture") >= 0) await Capture("exchange");
         Button(Left, false, L);
         Require(Hands.GetHeld(Left) == _keys && Hands.OnHook(L) == _radio && Hands.GetHeld(Right) == _lamp, "Full-hand exchange lost an item.");

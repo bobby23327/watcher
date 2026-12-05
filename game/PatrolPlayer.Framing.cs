@@ -17,7 +17,7 @@ public partial class PatrolPlayer
 
         // Compose from player aim so that wave motion, head motion and the scope do not drive a zoom feedback loop.
         float up = Mathf.InverseLerp(UpwardFovStartDegrees, UpwardFovFullDegrees, Mathf.RadToDeg(authoredPitch));
-        float clearView = (1f - HookViewBlend) * (1f - _panelViewWeight) * (1f - TelescopeRaise) * (1f - CompassRaise);
+        float clearView = (1f - HookViewBlend) * (1f - TelescopeRaise) * (1f - CompassRaise);
         float target = Mathf.SmoothStep(0f, 1f, up) * UpwardFovDegrees * clearView
             - HookViewBlend * HookFovDegrees - CompassRaise * CompassFovDegrees;
         _framingFov = Mathf.Lerp(_framingFov, target, 1f - Mathf.Exp(-FramingResponse * delta));

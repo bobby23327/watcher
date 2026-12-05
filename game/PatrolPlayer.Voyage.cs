@@ -127,7 +127,6 @@ public partial class PatrolPlayer
         SetHelmNavigationFocus(false);
         CloseHelmPanel();
         _panelReach = _reachSpeed = 0;
-        _panelViewWeight = 0;
         ResetDeckGrips();
         MountUnder(_onFootParent);
         _onFootParent = null;
@@ -167,7 +166,6 @@ public partial class PatrolPlayer
     private void StepHelm(float delta)
     {
         AdvanceHelmPanel(delta);
-        SetHelmNavigationFocus(!UsingHelmPanel && _panelViewWeight == 0f);
         if (HasControlInput && !UsingHelmPanel) Turn(_controls.LookDelta(delta), _controls.InvertPadY);
         AdvanceHorizon(delta);
         AdvanceHelmEffort(delta);
@@ -224,8 +222,6 @@ public partial class PatrolPlayer
         var deck = _helm.GlobalBasis.Orthonormalized();
         var horizon = HelmHorizon(deck.GetEuler());
         var localAim = deck.Transposed() * horizon * Basis.FromEuler(new Vector3(_pitch, _boatLookYaw, 0));
-        if (_panelViewWeight > 0)
-            localAim = localAim.Slerp(HelmPanelAim(), Mathf.SmoothStep(0, 1, _panelViewWeight));
         if (ViewMotionEnabled)
         {
             float jitter = HelmJitterTransferEnabled ? Mathf.DegToRad(_helmBoat.Telemetry.VisualJitterDeg) * HelmJitterTransfer : 0f;

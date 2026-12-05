@@ -305,8 +305,14 @@ public partial class Main : IslandVisit
     {
         bool patrol = _session == Session.Patrol && !HasDebugControl;
         bool fly = DebugFlightActive && !_debugPanelOpen;
-        bool captured = !VoyageExitOpen && !_mouseCaptureSuspended &&
-            ((patrol && !Player.UsingHelmPanel && !Player.InspectingHooks) || fly);
+        bool inspecting = patrol && !VoyageExitOpen && !_mouseCaptureSuspended &&
+            (Player.UsingHelmPanel || Player.InspectingHooks);
+        if (inspecting)
+        {
+            Input.MouseMode = Input.MouseModeEnum.ConfinedHidden;
+            return;
+        }
+        bool captured = !VoyageExitOpen && !_mouseCaptureSuspended && (patrol || fly);
         Input.MouseMode = captured ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
     }
 

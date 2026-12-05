@@ -122,6 +122,9 @@ public partial class KeeperDeviceControlsTest
         Require(Player.Lens.IsPositionInFrustum(position), $"The {action} grip must be visible in the helm panel view.");
         var screen = HoverAt(position);
         Require(Player.HelmPanelPrompt.Contains(action), $"The {action} grip gives {Player.HelmPanelPrompt}.");
+        Require(Player.InspectionCursor.Showing && Player.InspectionCursor.CurrentState == InspectionCursorState.Hover &&
+            Player.InspectionCursor.CursorPosition.DistanceTo(screen) < 1f,
+            $"Hovering {action} yielded cursor state {Player.InspectionCursor.CurrentState} at {Player.InspectionCursor.CursorPosition} vs {screen}.");
         return screen;
     }
 
@@ -289,6 +292,62 @@ public partial class KeeperDeviceControlsTest
         await CheckPanelInstrumentCommands();
         await CheckCancelledPress();
         await CheckPauseDuringPress();
+        await CheckPanelKeepsView();
+    }
+
+    private async Task CheckPanelKeepsView()
+    {
+        const float LookOffsetDegrees = 9f;
+        var (yaw, pitch) = (Player.VoyageYaw, Player.VoyagePitch);
+        bool frozen = Boat.Freeze;
+        // Keep the hull still so the horizon compensation cannot affect the comparison.
+        Boat.Freeze = true;
+        try
+        {
+            Player.TakeHelm(Boat.Seat, yaw - Mathf.DegToRad(LookOffsetDegrees), pitch);
+            await Ticks(4);
+            var panel = Boat.Panel.GlobalPosition;
+            Require(Player.Lens.IsPositionInFrustum(panel) && Root.GetVisibleRect().HasPoint(Player.Lens.UnprojectPosition(panel)),
+                "The offset view must still include the helm panel.");
+            var before = Boat.GlobalBasis.Inverse() * Player.Lens.GlobalBasis;
+            float fov = Player.Lens.Fov;
+            PanelKey(true);
+            Require(Player.InspectionCursor.Showing, "Opening the helm panel must show the shared custom cursor.");
+            await CheckPanelViewStable(before, fov, open: true);
+            PanelKey(false);
+            Require(!Player.InspectionCursor.Showing, "Closing the helm panel must hide the shared custom cursor.");
+            await CheckPanelViewStable(before, fov, open: false);
+        }
+        finally
+        {
+            PanelKey(false);
+            Player.TakeHelm(Boat.Seat, yaw, pitch);
+            Boat.Freeze = frozen;
+        }
+    }
+
+    private async Task CheckPanelViewStable(Basis before, float fov, bool open)
+    {
+        const int ObservationTicks = 30;
+        const float AngleToleranceDegrees = .01f;
+        string stage = open ? "held" : "released";
+        float peak = 0f;
+        bool clearDistantView = true;
+        var lens = Player.Lens;
+        for (int tick = 0; tick < ObservationTicks; tick++)
+        {
+            await Ticks(1);
+            Require(Player.UsingHelmPanel == open, $"The panel mode did not follow Tab {stage}.");
+            var view = Boat.GlobalBasis.Inverse() * lens.GlobalBasis;
+            float angle = Mathf.Max(before.Y.AngleTo(view.Y), before.Z.AngleTo(view.Z));
+            peak = Mathf.Max(peak, Mathf.RadToDeg(angle));
+            Require(Mathf.IsEqualApprox(lens.Fov, fov), $"The helm FOV changed with Tab {stage}.");
+            var optics = lens.Attributes ?? lens.GetWorld3D().CameraAttributes;
+            clearDistantView &= optics is CameraAttributesPractical { DofBlurFarEnabled: false };
+        }
+        Require(peak < AngleToleranceDegrees, $"Tab {stage} shifted the helm view by {peak:F4} degrees.");
+        Require(clearDistantView, $"Tab {stage} blurred the distant view.");
+        GD.Print($"Tab {stage}: peak helm view drift {peak:F4} degrees over {ObservationTicks} frames.");
     }
 
     private void CheckPanelThrottleCut()
@@ -305,6 +364,13 @@ public partial class KeeperDeviceControlsTest
     {
         Player.ShowButtonHints = false;
         var sounding = await InspectRow(HelmButton.Sounding, "测深");
+        var soundingBounds = Root.GetVisibleRect();
+        if (DisplayServer.GetName() != "headless")
+            Require(soundingBounds.HasPoint(sounding), $"Sounding button {sounding} fell outside the 16:9 viewport {soundingBounds} without forced camera turn.");
+        var expectedSounding = sounding.Clamp(soundingBounds.Position, soundingBounds.End);
+        Require(Player.InspectionCursor.Showing && Player.InspectionCursor.CurrentState == InspectionCursorState.Hover &&
+            Player.InspectionCursor.CursorPosition.DistanceTo(expectedSounding) < 1f,
+            $"Hovering sounding yielded cursor state {Player.InspectionCursor.CurrentState} at {Player.InspectionCursor.CursorPosition} vs {expectedSounding}.");
         Require(Player.HelmPanelPrompt == "发出测深脉冲", "Disabling button hints must keep the active panel action.");
         ClickPanel(sounding);
         await Ticks(72);
@@ -332,8 +398,20 @@ public partial class KeeperDeviceControlsTest
             "The helm anchor indicator must start lit while anchored.");
         float deployedHeight = anchor.Position.Y;
         var screen = await InspectRow(HelmButton.Anchor, "收起船锚");
+        var bounds = Root.GetVisibleRect();
+        if (DisplayServer.GetName() != "headless")
+            Require(bounds.HasPoint(screen), $"Anchor button {screen} fell outside the 16:9 viewport {bounds} without forced camera turn.");
+        var expectedCursor = screen.Clamp(bounds.Position, bounds.End);
+        Require(Player.InspectionCursor.Showing && Player.InspectionCursor.CurrentState == InspectionCursorState.Hover &&
+            Player.InspectionCursor.CursorPosition.DistanceTo(expectedCursor) < 1f,
+            $"Hovering anchor yielded cursor state {Player.InspectionCursor.CurrentState} at {Player.InspectionCursor.CursorPosition} vs {expectedCursor}.");
         ClickPanel(screen);
+        Require(Player.InspectionCursor.CurrentState == InspectionCursorState.Pressed,
+            "Clicking a helm button must immediately switch the shared cursor to Pressed.");
         await WaitForAnchorState(HelmAnchorState.Raising);
+        await Ticks(30);
+        Require(Player.InspectionCursor.CurrentState == InspectionCursorState.Busy,
+            $"Hovering a busy anchor key yielded cursor state {Player.InspectionCursor.CurrentState}.");
         Require(Player.HelmPanelPrompt.Contains("正在收锚") && !Player.HelmPanelPrompt.Contains("左键"),
             $"Busy anchor prompt was {Player.HelmPanelPrompt}.");
         ClickPanel(screen);
@@ -364,6 +442,8 @@ public partial class KeeperDeviceControlsTest
     private async Task CheckGripRelease()
     {
         MovePanelPointer(Vector2.One);
+        Require(Player.InspectionCursor.Showing && Player.InspectionCursor.CurrentState == InspectionCursorState.Idle,
+            "Moving off helm buttons must return the shared cursor to Idle.");
         await Ticks(34);
         var held = await ReadGripOpening();
         HoverButton(HelmButton.Sounding);
@@ -406,8 +486,8 @@ public partial class KeeperDeviceControlsTest
         TapPause();
         var menu = Game.GetNode<CanvasLayer>("PatrolBreak");
         for (int frame = 0; frame < 30 && !menu.Visible; frame++) await ToSignal(this, SignalName.ProcessFrame);
-        Require(Paused && menu.Visible && !Player.UsingHelmPanel && Boat.Panel.Powered && Mathf.IsEqualApprox(cap.Position.Z, rest),
-            "Entering the pause menu must reset the moving cap.");
+        Require(Paused && menu.Visible && !Player.UsingHelmPanel && !Player.InspectionCursor.Showing && Boat.Panel.Powered && Mathf.IsEqualApprox(cap.Position.Z, rest),
+            "Entering the pause menu must reset the moving cap and conceal the custom cursor.");
         TapPause();
         PanelKey(true);
         Require(!Player.UsingHelmPanel, "Inspection held across pause must wait for a release.");
@@ -614,7 +694,8 @@ public partial class KeeperDeviceControlsTest
         Require(Player.HelmPanelPrompt.Contains(action), $"Row {key} at {screen} yielded {Player.HelmPanelPrompt}.");
         if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture-panel") >= 0)
         {
-            Require(Input.MouseMode == Input.MouseModeEnum.Visible, "The panel must release the OS pointer.");
+            Require(Input.MouseMode == Input.MouseModeEnum.ConfinedHidden && Player.InspectionCursor.Showing,
+                "The panel must hide and confine the OS pointer and render the shared custom cursor.");
             await CapturePanelView(key.ToString());
         }
         return screen;

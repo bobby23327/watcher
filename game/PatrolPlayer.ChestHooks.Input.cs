@@ -11,7 +11,7 @@ public partial class PatrolPlayer
     private HookSelector _hookSelector;
     private ChestHook? _pointedHook;
     private bool _hookPointerMoved;
-    private float _hookCursorX;
+    private Vector2 _hookCursor;
     private Vector2 _hookStick;
 
     private void ReceiveHookSelection(InputEvent input)
@@ -19,14 +19,15 @@ public partial class PatrolPlayer
         _hookPadInput = ControlPrompt.Observe(input, HookDevice) == BindingDevice.Gamepad;
         switch (input)
         {
-            case InputEventMouseMotion move: MoveHookPointer(move.Position.X); break;
+            case InputEventMouseMotion move: MoveHookPointer(move.Position); break;
             case InputEventMouseButton button when input.IsAction(ControlCatalog.UseLeft) || input.IsAction(ControlCatalog.UseRight):
-                MoveHookPointer(button.Position.X);
+                MoveHookPointer(button.Position);
                 break;
             case InputEventJoypadMotion { Axis: JoyAxis.RightX or JoyAxis.RightY } stick:
                 if (stick.Axis == JoyAxis.RightX) _hookStick.X = stick.AxisValue;
                 else _hookStick.Y = stick.AxisValue;
                 SteerHookStick();
+                PresentHookCursor();
                 break;
         }
     }
@@ -36,6 +37,7 @@ public partial class PatrolPlayer
         if (_hookControlMode == ChestHookControlMode.PointAndClick) { ClickHookHand(hand); return; }
         if (_hookHand is { } previous && previous != hand) WithdrawHookHand(previous);
         _hookHand = hand;
+        PresentHookCursor();
     }
 
     internal void ReleaseHookUse(KeeperHand hand)
@@ -72,7 +74,7 @@ public partial class PatrolPlayer
     private void ResetHookPointer()
     {
         var center = GetViewport().GetVisibleRect().GetCenter();
-        _hookCursorX = center.X;
+        _hookCursor = center;
         _pointedHook = null;
         _hookPointerMoved = true;
         _hookSelector = HookSelector.Pointer;
@@ -80,12 +82,13 @@ public partial class PatrolPlayer
         GetViewport().WarpMouse(center);
     }
 
-    private void MoveHookPointer(float x)
+    private void MoveHookPointer(Vector2 position)
     {
-        if (Mathf.IsEqualApprox(x, _hookCursorX)) return;
-        _hookCursorX = x;
-        _hookPointerMoved = true;
+        if (position == _hookCursor && _hookSelector == HookSelector.Pointer) return;
+        if (!Mathf.IsEqualApprox(position.X, _hookCursor.X)) _hookPointerMoved = true;
+        _hookCursor = position;
         _hookSelector = HookSelector.Pointer;
+        PresentHookCursor();
     }
 
     private void SteerHookStick()
@@ -123,7 +126,7 @@ public partial class PatrolPlayer
         Span<float> x = stackalloc float[hooks.Length];
         for (int i = 0; i < hooks.Length; i++) x[i] = HookScreenPoint(hooks[i]).X;
         float last = x[^1] - x[^2], first = x[1] - x[0];
-        if (_hookCursorX < x[0] - first * HookOuterReach || _hookCursorX > x[^1] + last * HookOuterReach) return null;
+        if (_hookCursor.X < x[0] - first * HookOuterReach || _hookCursor.X > x[^1] + last * HookOuterReach) return null;
         if (ActiveHookTarget() is { } held && InHookCell(x, (int)held, SelectionHysteresis)) return held;
         for (int i = 0; i < hooks.Length; i++)
             if (InHookCell(x, i, 0)) return hooks[i];
@@ -140,6 +143,6 @@ public partial class PatrolPlayer
         float high = index == x.Length - 1 ? float.PositiveInfinity : (x[index] + x[index + 1]) * .5f;
         float spacing = index == 0 ? x[1] - x[0] : x[index] - x[index - 1];
         float margin = hysteresis * spacing;
-        return _hookCursorX >= low - margin && _hookCursorX <= high + margin;
+        return _hookCursor.X >= low - margin && _hookCursor.X <= high + margin;
     }
 }
