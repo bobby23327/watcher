@@ -17,6 +17,7 @@ internal sealed class KeeperMotionRig
     private readonly Skeleton3D _rig;
     private readonly int _pelvis, _chest, _head;
     private readonly Leg _left, _right;
+    private readonly Aabb _collarBounds;
 
     internal KeeperMotionRig(Skeleton3D rig)
     {
@@ -26,6 +27,7 @@ internal sealed class KeeperMotionRig
         _head = KeeperBody.RequireBone(rig, "Head");
         var uniform = rig.GetNode<MeshInstance3D>("Uniform").Mesh.SurfaceGetArrays(0);
         var vertices = uniform[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        _collarBounds = KeeperCollarBounds.Measure(vertices, rig.GetBoneGlobalRest(_chest).AffineInverse());
         _left = new(rig, KeeperHand.Left, vertices);
         _right = new(rig, KeeperHand.Right, vertices);
     }
@@ -54,6 +56,13 @@ internal sealed class KeeperMotionRig
         _rig.SetBonePoseRotation(_head, HeadRotation(pose.HeadAngles));
         _left.Apply(hips, left);
         _right.Apply(hips, right);
+    }
+
+    internal void KeepCollarBehindLens(Camera3D lens, Vector3 aim)
+    {
+        var chest = _rig.GetGlobalTransformInterpolated() * _rig.GetBonePose(_pelvis) * _rig.GetBonePose(_chest);
+        float pitch = KeeperCollarBounds.FitPitch(_collarBounds, chest, lens, aim);
+        if (pitch > aim.X) lens.Rotation = new(pitch, aim.Y, aim.Z);
     }
 
     private static Quaternion HeadRotation(Vector3 angles)

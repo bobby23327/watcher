@@ -54,6 +54,13 @@ public partial class PatrolPlayer : SurveyWalker
     internal bool DebugInputBlocked => _debugInput != DebugInput.Available;
     internal bool HasControlInput => _controlsEnabled && !DebugInputBlocked && (!VitalityEnabled || !Vitals.IsDown);
     internal bool IsClimbing => _climb?.Active == true;
+    private bool UsesPatrolEyeFit => CurrentMedium == Medium.Land && !IsClimbing;
+    internal void FitKeeperCollar(KeeperMotionRig rig)
+    {
+        if (!_controlsEnabled || !UsesPatrolEyeFit || Piloting || PresentingBoatTransfer || IsDebugFlying) return;
+        var aim = Lens.Rotation;
+        if (aim.X < 0f) rig.KeepCollarBehindLens(Lens, aim);
+    }
     internal bool InteractionRetryOffered => _interaction?.RetryOffered == true;
 
     public override void _Ready()
@@ -252,9 +259,9 @@ public partial class PatrolPlayer : SurveyWalker
         _climb.Reset();
         _ground.Reset();
         _controls.ReleaseHeld();
-        _view.Reset();
         base.PlaceEye(eye);
         CurrentMovement = CurrentMedium == Medium.Land ? Movement.Airborne : Movement.Swimming;
+        _view.Reset(CurrentMovement == Movement.Airborne);
         ResetLensPresentation();
         ResetPhysicsInterpolation();
         ResetEyeHistory();
@@ -275,7 +282,7 @@ public partial class PatrolPlayer : SurveyWalker
             if (PresentingBoatTransfer) FinishBoatTransfer();
             CancelInteractions();
         }
-        _view.Reset();
+        _view.Reset(CurrentMovement == Movement.Airborne);
         _controls.Reset();
         bool ragdollOwnsLens = _defeatRagdoll?.Active == true;
         if (!IsDebugFlying && !ragdollOwnsLens) _storm?.SetControlled(active);
@@ -336,7 +343,10 @@ public partial class PatrolPlayer : SurveyWalker
         }
         else
             _pendingYaw -= radians.X;
-        _pitch = ClampViewPitch(_pitch - (invertY ? -radians.Y : radians.Y));
+        float down = invertY ? -radians.Y : radians.Y;
+        if (down < 0f && _pitch < 0f && !Piloting && UsesPatrolEyeFit)
+            _pitch = Mathf.Max(_pitch, Lens.Rotation.X);
+        _pitch = ClampViewPitch(_pitch - down);
     }
 
     public override void _PhysicsProcess(double deltaSeconds)
@@ -471,10 +481,13 @@ public partial class PatrolPlayer : SurveyWalker
 
     private void PresentNeutral()
     {
-        Lens.GlobalPosition = RenderEye(GlobalTransform, 1, _pitch, default);
-        Lens.GlobalRotation = new Vector3(_pitch, LookYaw, 0);
         _framingFov = 0f;
         Lens.Fov = BaseVerticalFov;
+        var offset = ViewOffset(1f);
+        float down = UsesPatrolEyeFit ? PatrolView.DownLimit(offset, BaseVerticalFov) : PitchLimit;
+        float pitch = Mathf.Max(_pitch, -down);
+        Lens.GlobalPosition = RenderEye(GlobalTransform, 1f, pitch, offset);
+        Lens.GlobalRotation = new Vector3(pitch, LookYaw, 0);
     }
 
     internal void ApplyCameraComfort(CameraComfort comfort)
@@ -515,10 +528,10 @@ public partial class PatrolPlayer : SurveyWalker
         var offset = _lastEye.Offset.Lerp(_currentEye.Offset, fraction);
         offset.Y = Mathf.Min(offset.Y + stride.Bob, Mathf.Lerp(_lastEye.Ceiling, _currentEye.Ceiling, fraction));
         var eye = body.Origin + offset;
-        if (Comfort.ReducedMotion) stride = default;
-        if (CurrentMovement == Movement.Swimming) return eye;
-        return PatrolView.FitEye(eye, body * _collider.Position, _capsule, -body.Basis.Z, pitch, stride,
-            OrbitClearance.LensRadius(Lens));
+        if (Comfort.ReducedMotion) stride = stride with { Walk = 0f, Run = 0f };
+        return UsesPatrolEyeFit
+            ? PatrolView.FitEye(eye, body * _collider.Position, _capsule, -body.Basis.Z, pitch, stride, OrbitClearance.LensRadius(Lens))
+            : eye;
     }
 
     public override void _Process(double delta)
@@ -533,18 +546,25 @@ public partial class PatrolPlayer : SurveyWalker
         AdvanceHookReach(seconds);
     }
 
+    private PatrolViewOffset ViewOffset(float fraction)
+    {
+        var offset = _view.OffsetAt(fraction);
+        return Comfort.ReducedMotion ? offset with { Bob = 0f, Roll = 0f, Fov = 0f, Angles = Vector3.Zero } : offset;
+    }
+
     private void PresentPatrolLens(float seconds)
     {
         float fraction = (float)Engine.GetPhysicsInterpolationFraction();
-        var offset = _view.OffsetAt(fraction);
-        if (Comfort.ReducedMotion) offset = offset with { Bob = 0f, Roll = 0f, Fov = 0f, Angles = Vector3.Zero };
+        var offset = ViewOffset(fraction);
         var body = GetGlobalTransformInterpolated();
-        var aim = PatrolView.FitAim(_pitch, LookYaw, PitchLimit, body.Basis, offset);
+        float down = UsesPatrolEyeFit ? PatrolView.DownLimit(offset, BaseVerticalFov) : PitchLimit;
+        var aim = PatrolView.FitAim(_pitch, LookYaw, down, body.Basis, offset);
         aim.X = Mathf.Min(aim.X, LookUpLimit);
         var eye = RenderEye(body, fraction, aim.X, offset);
         PresentHookView(seconds, eye, ref aim);
+        if (UsesPatrolEyeFit) aim.X = Mathf.Max(aim.X, -PatrolView.AirDownLimit(PitchLimit, offset.Air, BaseVerticalFov));
         float viewFov = offset.Fov + AdvanceFramingFov(seconds, _pitch);
-        if (_storm != null) _storm.Present(seconds, eye, aim, viewFov);
+        if (_storm != null) _storm.Present(seconds, eye, aim, viewFov, Mathf.Min(-down, aim.X));
         else
         {
             Lens.GlobalPosition = eye;

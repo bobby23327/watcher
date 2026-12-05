@@ -9,6 +9,7 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
 {
     private const string Forward = "survey_forward", Sprint = "survey_fast";
     private const string Crouch = "patrol_crouch", Turn = "patrol_look_right", LookDown = "patrol_look_down";
+    private const string Jump = "survey_rise";
     private const float SettleSeconds = .65f, MaxStoppedSpeed = .025f;
     private const float LanternLift = .045f, RadioLift = .043f;
     private const float KeyTravel = .0034f, KeyTolerance = .0001f;
@@ -25,6 +26,7 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
             Require(Station.Clock.SetRateMultiplier(0) == Error.Ok && Station.Clock.SetHour(15.5) == Error.Ok,
                 "Cannot set the quay lighting.");
             BindRig(Player);
+            await CheckQuayJumpView();
             await CheckQuickLantern();
             await CheckSprintUse();
             await CheckSimultaneousUse();
@@ -56,6 +58,7 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
             await CheckGaits(standing);
             await CheckTurn();
             await CheckSprintView();
+            await CheckAirView();
         }
         finally
         {
@@ -140,6 +143,59 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
             "Running gaze did not reach its downward limit or over-rotated the neck.");
         Require(visibleRim == 0, "Looking down at speed revealed the inside of the collar.");
         Require(down[0].View.Dot(turning[^1].View) < .60f, "The neck limit prevented turning the view and body.");
+    }
+
+    private async Task CheckAirView()
+    {
+        _subject.PlaceVoyager(new(0, .035f, 8), 0, -PatrolPlayer.PitchLimit, Vector3.Zero);
+        await Record(SettleSeconds, "before jump view");
+        Input.ActionPress(Forward);
+        ViewFrame[] jump;
+        try { jump = await RecordJumpView(); }
+        finally { Input.ActionRelease(Forward); }
+        _subject.ApplyCameraComfort(new(CameraComfort.MaxVerticalFov, ReducedMotion: true));
+        _subject.PlaceVoyager(new(0, 2.8f, 8), 0, -PatrolPlayer.PitchLimit, Vector3.Zero);
+        var fall = await RecordView(1.35f, "wide steady view during fall and landing");
+        int jumpRim = AirViewCollar(jump, "jump and turn");
+        int fallRim = AirViewCollar(fall, "fall with wide steady view");
+        Require(jumpRim == 0 && fallRim == 0, "Jumping or falling revealed the inside of the collar.");
+    }
+
+    private async Task<ViewFrame[]> RecordJumpView()
+    {
+        await Record(.36f, "walking before jump");
+        await Tap(Jump);
+        Input.ActionPress(Turn);
+        try { return await RecordView(1.15f, "jump, turn and land"); }
+        finally { Input.ActionRelease(Turn); }
+    }
+
+    private async Task CheckQuayJumpView()
+    {
+        await StartQuayWalk();
+        Input.ActionPress(LookDown);
+        ViewFrame[] jump;
+        try { jump = await RecordJumpView(); }
+        finally
+        {
+            Input.ActionRelease(Forward);
+            Input.ActionRelease(LookDown);
+        }
+        Require(AirViewCollar(jump, "official quay jump and turn") == 0, "The official quay jump revealed the collar.");
+    }
+
+    private static int AirViewCollar(ViewFrame[] frames, string phase)
+    {
+        var airborne = frames.Where(frame => frame.Movement == Move.Airborne).ToArray();
+        Require(airborne.Length >= 15 && frames[^1].Grounded, $"{phase} did not complete an airborne cycle.");
+        int rim = frames.Max(frame => frame.VisibleCollarPoints);
+        float deepest = Mathf.RadToDeg(airborne.Min(frame => frame.Pitch));
+        int lastAir = System.Array.FindLastIndex(frames, frame => frame.Movement == Move.Airborne);
+        int peak = System.Array.FindIndex(frames, frame => frame.VisibleCollarPoints == rim);
+        GD.Print($"{phase}: {airborne.Length} airborne samples, deepest pitch {deepest:F1}°, {rim} collar points in view " +
+            $"at sample {peak} (last airborne sample {lastAir}, pitch {Mathf.RadToDeg(frames[peak].Pitch):F1}°, " +
+            $"air max {airborne.Max(frame => frame.VisibleCollarPoints)}, settled {frames[^1].VisibleCollarPoints}).");
+        return rim;
     }
 
     private async Task StartQuayWalk()

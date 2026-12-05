@@ -89,8 +89,8 @@ public partial class PatrolCameraMotionTest : AsyncSceneTest
         for (int i = 0; i < SamplesPerSecond; i++) SampleWithoutStride(view, Move.Standing);
         var offset = view.OffsetAt(.5f);
         Require(offset.Bob > .001f, "Breathing did not reach the interpolated eye height.");
-        var landing = offset with { Angles = new(-.01f, .01f, .01f) };
-        float down = PatrolPlayer.PitchLimit;
+        var landing = offset with { Angles = new(-.01f, .01f, .01f), Air = 1f };
+        float down = PatrolView.DownLimit(landing, CameraComfort.DefaultVerticalFov);
         var guarded = PatrolView.FitAim(-down, 0f, down, Basis.Identity, landing);
         Require(guarded.X == -down, "A landing bypassed the downward view guard.");
         view.ResetMotion();

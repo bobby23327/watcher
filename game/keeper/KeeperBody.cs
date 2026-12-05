@@ -63,6 +63,7 @@ public partial class KeeperBody : Node3D
         float dt = (float)elapsed;
         _motion.Advance(_player, dt);
         PresentHands(dt);
+        _player.FitKeeperCollar(_motionRig);
     }
 
     internal KeeperHandPoseSource SourceOf(KeeperHand hand) =>
