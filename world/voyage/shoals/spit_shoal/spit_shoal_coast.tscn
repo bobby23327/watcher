@@ -1,1163 +1,1202 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://world/voyage/shoal_kit/ShoalIslandCoast.cs" id="1_mdhqg"]
-[ext_resource type="Resource" path="res://world/interaction/sandbed.tres" id="2_5h3j4"]
-[ext_resource type="Shape3D" path="res://world/voyage/shoals/spit_shoal/spit_shoal_collision.tres" id="3_rftak"]
-[ext_resource type="Material" path="res://world/voyage/shoal_kit/materials/shoal_sand.tres" id="4_15alt"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_1_0.res" id="5_4iv3v"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_0_1.res" id="6_ikotk"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_1_1.res" id="7_1nb08"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_2_0.res" id="8_kgrh7"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_2_1.res" id="9_ak4yq"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_3_1.res" id="10_8h06j"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_0_2.res" id="11_6g3v0"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_1_2.res" id="12_7bdhu"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_1_3.res" id="13_ynt28"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_2_2.res" id="14_uienx"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_3_2.res" id="15_x3xfl"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_2_3.res" id="16_u4aai"]
-[ext_resource type="Material" path="res://world/voyage/shoal_kit/materials/shoal_rope_timber.tres" id="17_0eade"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_nw_ropetimber.res" id="18_hp2wu"]
-[ext_resource type="Material" path="res://world/voyage/shoal_kit/materials/shoal_driftwood.tres" id="19_rnur1"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_nw_driftwood.res" id="20_4o6hb"]
-[ext_resource type="Material" path="res://world/voyage/shoal_kit/materials/shoal_torn_net.tres" id="21_86cfa"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_nw_tornnet.res" id="22_ald8i"]
-[ext_resource type="Material" path="res://world/voyage/shoal_kit/materials/shoal_buoy_wreck.tres" id="23_icwfy"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_nw_buoywreck.res" id="24_26b0g"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_ne_buoywreck.res" id="25_52mh4"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_ne_tornnet.res" id="26_cttku"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_ne_ropetimber.res" id="27_yoh4q"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_ne_driftwood.res" id="28_ebt7e"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_sw_driftwood.res" id="29_ghpup"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_sw_ropetimber.res" id="30_4jfwf"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_sw_tornnet.res" id="31_f2c0x"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_sw_buoywreck.res" id="32_nka36"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_se_driftwood.res" id="33_uokf2"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_se_tornnet.res" id="34_26j46"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_se_ropetimber.res" id="35_m1r5v"]
-[ext_resource type="Material" path="res://world/voyage/shoal_kit/materials/shoal_debris.tres" id="36_1e4v7"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_nw_microtwiga.res" id="37_hdb70"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_ne_microtwiga.res" id="38_qqpwq"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_sw_microtwiga.res" id="39_f1uhi"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_se_microtwiga.res" id="40_qso8s"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_nw_microtwigb.res" id="41_40wxu"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_ne_microtwigb.res" id="42_hkfje"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_sw_microtwigb.res" id="43_d5ege"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_se_microtwigb.res" id="44_wh6x2"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_nw_microshellcluster.res" id="45_m5qmm"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_ne_microshellcluster.res" id="46_5wjbw"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_sw_microshellcluster.res" id="47_o2ugf"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_se_microshellcluster.res" id="48_yv0ac"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_nw_micropebblecluster.res" id="49_if75u"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_ne_micropebblecluster.res" id="50_mcwhw"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_sw_micropebblecluster.res" id="51_85w2d"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_se_micropebblecluster.res" id="52_qlmr5"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_nw_microkelpwrack.res" id="53_m7sj5"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_ne_microkelpwrack.res" id="54_g787t"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_sw_microkelpwrack.res" id="55_d63u8"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_se_microkelpwrack.res" id="56_ue81p"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_nw_micronetfloat.res" id="57_ppber"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_ne_micronetfloat.res" id="58_80blr"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_sw_micronetfloat.res" id="59_rtgnf"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_se_micronetfloat.res" id="60_k05mn"]
-[ext_resource type="Shader" path="res://world/island/woodland/foliage.gdshader" id="61_5mj86"]
-[ext_resource type="Texture2D" path="res://world/island/woodland/species/blade_detail.png" id="62_j6iqn"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_nw_marram.res" id="63_ijmyy"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_ne_marram.res" id="64_pq21q"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_sw_marram.res" id="65_kwv41"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_se_marram.res" id="66_14jyp"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_nw_dunelymereed.res" id="67_lf5u0"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_ne_dunelymereed.res" id="68_g21yt"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_sw_dunelymereed.res" id="69_ej33r"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_se_dunelymereed.res" id="70_g5bn7"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_nw_sweptfescue.res" id="71_j33ck"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_ne_sweptfescue.res" id="72_7oaep"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_sw_sweptfescue.res" id="73_f5vrl"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_se_sweptfescue.res" id="74_ot8k3"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_nw_bankstraw.res" id="75_iryaq"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_ne_bankstraw.res" id="76_5ufsd"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_sw_bankstraw.res" id="77_1llob"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_se_bankstraw.res" id="78_w01mt"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_nw_beachsandwort.res" id="79_2wyng"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_ne_beachsandwort.res" id="80_848qn"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_sw_beachsandwort.res" id="81_solq7"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_se_beachsandwort.res" id="82_gh5ro"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_nw_seathrift.res" id="83_h0pgy"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_ne_seathrift.res" id="84_tb665"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_sw_seathrift.res" id="85_wc6vt"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_se_seathrift.res" id="86_bgrvd"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/kelp_nw_driedkelpmat.res" id="87_pgc7l"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/kelp_ne_driedkelpmat.res" id="88_2li5u"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/kelp_sw_driedkelpmat.res" id="89_fypdh"]
-[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/kelp_se_driedkelpmat.res" id="90_04tgq"]
-[ext_resource type="Script" path="res://world/lighting/skylight/TerrainSkylight.cs" id="91_ncxsg"]
-[ext_resource type="Resource" path="res://world/voyage/shoals/spit_shoal/spit_shoal_skylight.res" id="92_7pjaq"]
-[ext_resource type="Script" path="res://world/voyage/shoal_kit/ShoalGulls.cs" id="93_w82v7"]
+[ext_resource type="Script" path="res://world/voyage/shoal_kit/ShoalIslandCoast.cs" id="1_ikotk"]
+[ext_resource type="Resource" path="res://world/interaction/sandbed.tres" id="2_1nb08"]
+[ext_resource type="Shape3D" path="res://world/voyage/shoals/spit_shoal/spit_shoal_collision.tres" id="3_kgrh7"]
+[ext_resource type="Material" path="res://world/voyage/shoal_kit/materials/shoal_sand.tres" id="4_ak4yq"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_0_0.res" id="5_8h06j"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_1_0.res" id="6_6g3v0"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_0_1.res" id="7_7bdhu"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_1_1.res" id="8_ynt28"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_2_0.res" id="9_uienx"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_3_0.res" id="10_x3xfl"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_2_1.res" id="11_u4aai"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_3_1.res" id="12_0eade"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_0_2.res" id="13_hp2wu"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_1_2.res" id="14_rnur1"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_0_3.res" id="15_4o6hb"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_1_3.res" id="16_86cfa"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_2_2.res" id="17_ald8i"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_3_2.res" id="18_icwfy"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_2_3.res" id="19_26b0g"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_3_3.res" id="20_52mh4"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/terrain_abyss_skirt.res" id="21_cttku"]
+[ext_resource type="Material" path="res://world/voyage/shoal_kit/materials/shoal_rope_timber.tres" id="22_yoh4q"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_nw_ropetimber.res" id="23_ebt7e"]
+[ext_resource type="Material" path="res://world/voyage/shoal_kit/materials/shoal_driftwood.tres" id="24_ghpup"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_nw_driftwood.res" id="25_4jfwf"]
+[ext_resource type="Material" path="res://world/voyage/shoal_kit/materials/shoal_torn_net.tres" id="26_f2c0x"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_nw_tornnet.res" id="27_nka36"]
+[ext_resource type="Material" path="res://world/voyage/shoal_kit/materials/shoal_buoy_wreck.tres" id="28_uokf2"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_nw_buoywreck.res" id="29_26j46"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_ne_buoywreck.res" id="30_m1r5v"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_ne_tornnet.res" id="31_1e4v7"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_ne_ropetimber.res" id="32_hdb70"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_ne_driftwood.res" id="33_qqpwq"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_sw_driftwood.res" id="34_f1uhi"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_sw_ropetimber.res" id="35_qso8s"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_sw_tornnet.res" id="36_40wxu"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_sw_buoywreck.res" id="37_hkfje"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_se_driftwood.res" id="38_d5ege"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_se_tornnet.res" id="39_wh6x2"]
+[ext_resource type="ArrayMesh" path="res://world/voyage/shoals/spit_shoal/meshes/wreck_se_ropetimber.res" id="40_m5qmm"]
+[ext_resource type="Material" path="res://world/voyage/shoal_kit/materials/shoal_debris.tres" id="41_5wjbw"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_nw_microtwiga.res" id="42_o2ugf"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_ne_microtwiga.res" id="43_yv0ac"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_sw_microtwiga.res" id="44_if75u"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_se_microtwiga.res" id="45_mcwhw"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_nw_microtwigb.res" id="46_85w2d"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_ne_microtwigb.res" id="47_qlmr5"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_sw_microtwigb.res" id="48_m7sj5"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_se_microtwigb.res" id="49_g787t"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_nw_microshellcluster.res" id="50_d63u8"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_ne_microshellcluster.res" id="51_ue81p"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_sw_microshellcluster.res" id="52_ppber"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_se_microshellcluster.res" id="53_80blr"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_nw_micropebblecluster.res" id="54_rtgnf"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_ne_micropebblecluster.res" id="55_k05mn"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_sw_micropebblecluster.res" id="56_5mj86"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_se_micropebblecluster.res" id="57_j6iqn"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_nw_microkelpwrack.res" id="58_ijmyy"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_ne_microkelpwrack.res" id="59_pq21q"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_sw_microkelpwrack.res" id="60_kwv41"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_se_microkelpwrack.res" id="61_14jyp"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_nw_micronetfloat.res" id="62_lf5u0"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_ne_micronetfloat.res" id="63_g21yt"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_sw_micronetfloat.res" id="64_ej33r"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/micro_se_micronetfloat.res" id="65_g5bn7"]
+[ext_resource type="Shader" path="res://world/island/woodland/foliage.gdshader" id="66_j33ck"]
+[ext_resource type="Texture2D" path="res://world/island/woodland/species/blade_detail.png" id="67_7oaep"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_nw_marram.res" id="68_f5vrl"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_ne_marram.res" id="69_ot8k3"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_sw_marram.res" id="70_iryaq"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_se_marram.res" id="71_5ufsd"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_nw_dunelymereed.res" id="72_1llob"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_ne_dunelymereed.res" id="73_w01mt"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_sw_dunelymereed.res" id="74_2wyng"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_se_dunelymereed.res" id="75_848qn"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_nw_sweptfescue.res" id="76_solq7"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_ne_sweptfescue.res" id="77_gh5ro"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_sw_sweptfescue.res" id="78_h0pgy"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_se_sweptfescue.res" id="79_tb665"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_nw_bankstraw.res" id="80_wc6vt"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_ne_bankstraw.res" id="81_bgrvd"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_sw_bankstraw.res" id="82_pgc7l"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_se_bankstraw.res" id="83_2li5u"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_nw_beachsandwort.res" id="84_fypdh"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_ne_beachsandwort.res" id="85_04tgq"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_sw_beachsandwort.res" id="86_ncxsg"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_se_beachsandwort.res" id="87_7pjaq"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_nw_seathrift.res" id="88_w82v7"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_ne_seathrift.res" id="89_ljf6m"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_sw_seathrift.res" id="90_kuop3"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/veg_se_seathrift.res" id="91_l544d"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/kelp_nw_driedkelpmat.res" id="92_g6c7v"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/kelp_ne_driedkelpmat.res" id="93_6kad0"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/kelp_sw_driedkelpmat.res" id="94_q8xp0"]
+[ext_resource type="MultiMesh" path="res://world/voyage/shoals/spit_shoal/meshes/kelp_se_driedkelpmat.res" id="95_thmel"]
+[ext_resource type="Script" path="res://world/lighting/skylight/TerrainSkylight.cs" id="96_v3kpm"]
+[ext_resource type="Resource" path="res://world/voyage/shoals/spit_shoal/spit_shoal_skylight.res" id="97_oagld"]
+[ext_resource type="Script" path="res://world/voyage/shoal_kit/ShoalGulls.cs" id="98_rwm0k"]
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_ljf6m"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_nbv6a"]
 radius = 0.17386666
 height = 3.3109334
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_kuop3"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_md861"]
 radius = 0.16426666
 height = 2.8511999
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_l544d"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_unnsi"]
 radius = 0.15359999
 height = 2.4565332
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_g6c7v"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_gd1jg"]
 radius = 0.1504
 height = 2.0063999
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_6kad0"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_mcl2p"]
 radius = 0.15322
 height = 2.91776
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_q8xp0"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_p2ccw"]
 radius = 0.14476
 height = 2.51262
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_thmel"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_jqup2"]
 radius = 0.13536
 height = 2.16482
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_v3kpm"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_dp4f5"]
 radius = 0.13254
 height = 1.76814
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_oagld"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_gugj1"]
 radius = 0.33099735
 height = 5.19193
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_rwm0k"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_j048t"]
 radius = 0.51199996
 height = 4.693333
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_nbv6a"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_bnobp"]
 radius = 1.4075999
 height = 2.8855798
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_md861"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_1jup8"]
 radius = 0.7956
 height = 3.2129998
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_unnsi"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_8ayd1"]
 radius = 0.412672
 height = 7.5557666
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_gd1jg"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_c7g86"]
 size = Vector3(1.86992, 1.960192, 2.77264)
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_mcl2p"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_7sqel"]
 radius = 1.46
 height = 2.993
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_p2ccw"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_7xo0y"]
 radius = 0.38688
 height = 6.1023874
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_jqup2"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_kapbq"]
 radius = 0.619008
 height = 3.4122818
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_dp4f5"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_5avdl"]
 radius = 0.37943998
 height = 5.9850335
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_gugj1"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_r0n1e"]
 radius = 0.607104
 height = 3.3466606
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_j048t"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_3nequ"]
 radius = 0.3968
 height = 7.26516
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_bnobp"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_hthxt"]
 size = Vector3(1.798, 1.8848, 2.6660001)
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_1jup8"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_ywyt5"]
 radius = 0.29470664
 height = 3.8183732
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_8ayd1"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_64s5b"]
 radius = 0.25626665
 height = 3.5492933
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_c7g86"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_suslx"]
 radius = 0.30421335
 height = 3.9415467
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_7sqel"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_ni54n"]
 radius = 0.26453334
 height = 3.6637866
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_7xo0y"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_u2k6a"]
 radius = 0.28900266
 height = 3.7444692
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_kapbq"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_vhck1"]
 radius = 0.25130665
 height = 3.4805973
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_5avdl"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_4jbpj"]
 radius = 0.2775947
 height = 3.5966616
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_r0n1e"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_s7awc"]
 radius = 0.24138668
 height = 3.3432055
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_3nequ"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_7j43i"]
 radius = 0.34488535
 height = 5.409773
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_hthxt"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_qho72"]
 radius = 0.35645866
 height = 5.591309
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_ywyt5"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_r6uyj"]
 radius = 0.33215466
 height = 5.210083
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_64s5b"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_73ak3"]
 size = Vector3(2.964, 1.4039999, 2.704)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_suslx"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_i47ve"]
 size = Vector3(4.6109996, 1.092, 1.8231999)
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_ni54n"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_bbmib"]
 radius = 1.3141333
 height = 2.6939733
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_u2k6a"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_sve5a"]
 radius = 0.6981333
 height = 2.8233333
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_vhck1"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_4qhwl"]
 radius = 0.32405335
 height = 5.0830083
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_4jbpj"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_7urwa"]
 size = Vector3(1.32, 0.56, 1.28)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_s7awc"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_lcujj"]
 size = Vector3(3.3200998, 0.44640002, 1.3670999)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_7j43i"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_0a4qx"]
 size = Vector3(2.091, 0.9384, 1.4484)
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_qho72"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_fs3v2"]
 radius = 0.37739998
 height = 1.071
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_r6uyj"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_3kxme"]
 size = Vector3(2.6660001, 0.5208, 1.674)
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_73ak3"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_6n6at"]
 radius = 0.20236799
 height = 3.9626184
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_i47ve"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_3cop0"]
 radius = 0.154752
 height = 2.85696
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_bbmib"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_jnxbl"]
 radius = 0.1984
 height = 3.8849201
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_sve5a"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_6wwmo"]
 radius = 0.151528
 height = 2.79744
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_4qhwl"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_bl4vy"]
 radius = 0.194432
 height = 3.807222
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_7urwa"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_mncjk"]
 radius = 0.15314
 height = 2.8272
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_lcujj"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_i5k7p"]
 radius = 0.206336
 height = 4.040317
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_0a4qx"]
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_cneny"]
 radius = 0.148304
 height = 2.73792
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_fs3v2"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_q1ygr"]
 size = Vector3(3.22524, 0.455328, 1.32804)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_3kxme"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_q6bc4"]
 size = Vector3(2.6126802, 0.510384, 1.6405201)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_6n6at"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_tfl5v"]
 size = Vector3(3.28848, 0.46425602, 1.35408)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_3cop0"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_kp7co"]
 size = Vector3(2.55936, 0.499968, 1.60704)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_jnxbl"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_m1nj3"]
 size = Vector3(3.162, 0.44640002, 1.302)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_6wwmo"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_qcl58"]
 size = Vector3(2.6126802, 0.510384, 1.6405201)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_bl4vy"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_8kxam"]
 size = Vector3(3.35, 1.18, 1.55)
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_mncjk"]
+[sub_resource type="BoxShape3D" id="BoxShape3D_26ovk"]
 size = Vector3(1.2936001, 0.5488, 1.2544)
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_i5k7p"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_0qh6i"]
 render_priority = 0
-shader = ExtResource("61_5mj86")
-shader_parameter/blade_detail = ExtResource("62_j6iqn")
+shader = ExtResource("66_j33ck")
+shader_parameter/blade_detail = ExtResource("67_7oaep")
 
-[node name="SpitShoalCoast" type="Node3D" unique_id=505085492]
-script = ExtResource("1_mdhqg")
+[node name="SpitShoalCoast" type="Node3D" unique_id=732901605]
+script = ExtResource("1_ikotk")
 
-[node name="SoundMarkers" type="Node3D" parent="." unique_id=1459032895]
+[node name="SoundMarkers" type="Node3D" parent="." unique_id=1940311646]
 
-[node name="InnerCoveBeach" type="Marker3D" parent="SoundMarkers" unique_id=780831410]
+[node name="InnerCoveBeach" type="Marker3D" parent="SoundMarkers" unique_id=336189340]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22.850502, 0.2288183, 10.344084)
 metadata/coastal_sound_material = 0
 
-[node name="OuterSurfBar" type="Marker3D" parent="SoundMarkers" unique_id=1478735365]
+[node name="OuterSurfBar" type="Marker3D" parent="SoundMarkers" unique_id=1207562692]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20.075722, -0.22469838, -0.7538414)
 metadata/coastal_sound_material = 0
 
-[node name="SouthSpitWash" type="Marker3D" parent="SoundMarkers" unique_id=1529782691]
+[node name="SouthSpitWash" type="Marker3D" parent="SoundMarkers" unique_id=744544373]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.8604126, -0.26438135, 60.78203)
 metadata/coastal_sound_material = 0
 
-[node name="NwHornPilings" type="Marker3D" parent="SoundMarkers" unique_id=234799727]
+[node name="NwHornPilings" type="Marker3D" parent="SoundMarkers" unique_id=1624741339]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -45.22458, 0.9637851, -37.078075)
 metadata/coastal_sound_material = 2
 
-[node name="TerrainCollision" type="StaticBody3D" parent="." unique_id=1135240218 groups=["coastal_impact", "island_walkable", "wave_barrier"]]
-metadata/ground_surface = ExtResource("2_5h3j4")
+[node name="TerrainCollision" type="StaticBody3D" parent="." unique_id=1755317622 groups=["coastal_impact", "island_walkable", "wave_barrier"]]
+metadata/ground_surface = ExtResource("2_1nb08")
 
-[node name="Shape" type="CollisionShape3D" parent="TerrainCollision" unique_id=918737399]
-shape = ExtResource("3_rftak")
+[node name="Shape" type="CollisionShape3D" parent="TerrainCollision" unique_id=1255982051]
+shape = ExtResource("3_kgrh7")
 
-[node name="TerrainSections" type="Node3D" parent="." unique_id=1183638676]
+[node name="TerrainSections" type="Node3D" parent="." unique_id=859045773]
 
-[node name="NW" type="Node3D" parent="TerrainSections" unique_id=985169726]
+[node name="NW" type="Node3D" parent="TerrainSections" unique_id=151860220]
 
-[node name="Sec_1_0" type="MeshInstance3D" parent="TerrainSections/NW" unique_id=1196622156 groups=["sea_reflection_occluder"]]
-material_override = ExtResource("4_15alt")
-mesh = ExtResource("5_4iv3v")
+[node name="Sec_0_0" type="MeshInstance3D" parent="TerrainSections/NW" unique_id=1168842417]
+material_override = ExtResource("4_ak4yq")
+cast_shadow = 0
+mesh = ExtResource("5_8h06j")
 
-[node name="Sec_0_1" type="MeshInstance3D" parent="TerrainSections/NW" unique_id=1500965991 groups=["sea_reflection_occluder"]]
-material_override = ExtResource("4_15alt")
-mesh = ExtResource("6_ikotk")
+[node name="Sec_1_0" type="MeshInstance3D" parent="TerrainSections/NW" unique_id=1364275320]
+material_override = ExtResource("4_ak4yq")
+cast_shadow = 0
+mesh = ExtResource("6_6g3v0")
 
-[node name="Sec_1_1" type="MeshInstance3D" parent="TerrainSections/NW" unique_id=57205711 groups=["sea_reflection_occluder"]]
-material_override = ExtResource("4_15alt")
-mesh = ExtResource("7_1nb08")
+[node name="Sec_0_1" type="MeshInstance3D" parent="TerrainSections/NW" unique_id=1407344317]
+material_override = ExtResource("4_ak4yq")
+cast_shadow = 0
+mesh = ExtResource("7_7bdhu")
 
-[node name="NE" type="Node3D" parent="TerrainSections" unique_id=1362446944]
+[node name="Sec_1_1" type="MeshInstance3D" parent="TerrainSections/NW" unique_id=350869078 groups=["sea_reflection_occluder"]]
+material_override = ExtResource("4_ak4yq")
+mesh = ExtResource("8_ynt28")
 
-[node name="Sec_2_0" type="MeshInstance3D" parent="TerrainSections/NE" unique_id=154890287 groups=["sea_reflection_occluder"]]
-material_override = ExtResource("4_15alt")
-mesh = ExtResource("8_kgrh7")
+[node name="NE" type="Node3D" parent="TerrainSections" unique_id=1536089995]
 
-[node name="Sec_2_1" type="MeshInstance3D" parent="TerrainSections/NE" unique_id=1888410652 groups=["sea_reflection_occluder"]]
-material_override = ExtResource("4_15alt")
-mesh = ExtResource("9_ak4yq")
+[node name="Sec_2_0" type="MeshInstance3D" parent="TerrainSections/NE" unique_id=766592000]
+material_override = ExtResource("4_ak4yq")
+cast_shadow = 0
+mesh = ExtResource("9_uienx")
 
-[node name="Sec_3_1" type="MeshInstance3D" parent="TerrainSections/NE" unique_id=539762629 groups=["sea_reflection_occluder"]]
-material_override = ExtResource("4_15alt")
-mesh = ExtResource("10_8h06j")
+[node name="Sec_3_0" type="MeshInstance3D" parent="TerrainSections/NE" unique_id=396826695]
+material_override = ExtResource("4_ak4yq")
+cast_shadow = 0
+mesh = ExtResource("10_x3xfl")
 
-[node name="SW" type="Node3D" parent="TerrainSections" unique_id=80169363]
+[node name="Sec_2_1" type="MeshInstance3D" parent="TerrainSections/NE" unique_id=349618758 groups=["sea_reflection_occluder"]]
+material_override = ExtResource("4_ak4yq")
+mesh = ExtResource("11_u4aai")
 
-[node name="Sec_0_2" type="MeshInstance3D" parent="TerrainSections/SW" unique_id=151795972 groups=["sea_reflection_occluder"]]
-material_override = ExtResource("4_15alt")
-mesh = ExtResource("11_6g3v0")
+[node name="Sec_3_1" type="MeshInstance3D" parent="TerrainSections/NE" unique_id=1180371547]
+material_override = ExtResource("4_ak4yq")
+cast_shadow = 0
+mesh = ExtResource("12_0eade")
 
-[node name="Sec_1_2" type="MeshInstance3D" parent="TerrainSections/SW" unique_id=622420406 groups=["sea_reflection_occluder"]]
-material_override = ExtResource("4_15alt")
-mesh = ExtResource("12_7bdhu")
+[node name="SW" type="Node3D" parent="TerrainSections" unique_id=1084114436]
 
-[node name="Sec_1_3" type="MeshInstance3D" parent="TerrainSections/SW" unique_id=1923866658 groups=["sea_reflection_occluder"]]
-material_override = ExtResource("4_15alt")
-mesh = ExtResource("13_ynt28")
+[node name="Sec_0_2" type="MeshInstance3D" parent="TerrainSections/SW" unique_id=501754820]
+material_override = ExtResource("4_ak4yq")
+cast_shadow = 0
+mesh = ExtResource("13_hp2wu")
 
-[node name="SE" type="Node3D" parent="TerrainSections" unique_id=1521840804]
+[node name="Sec_1_2" type="MeshInstance3D" parent="TerrainSections/SW" unique_id=367841998 groups=["sea_reflection_occluder"]]
+material_override = ExtResource("4_ak4yq")
+mesh = ExtResource("14_rnur1")
 
-[node name="Sec_2_2" type="MeshInstance3D" parent="TerrainSections/SE" unique_id=2117482420 groups=["sea_reflection_occluder"]]
-material_override = ExtResource("4_15alt")
-mesh = ExtResource("14_uienx")
+[node name="Sec_0_3" type="MeshInstance3D" parent="TerrainSections/SW" unique_id=1718720457]
+material_override = ExtResource("4_ak4yq")
+cast_shadow = 0
+mesh = ExtResource("15_4o6hb")
 
-[node name="Sec_3_2" type="MeshInstance3D" parent="TerrainSections/SE" unique_id=1038528359 groups=["sea_reflection_occluder"]]
-material_override = ExtResource("4_15alt")
-mesh = ExtResource("15_x3xfl")
+[node name="Sec_1_3" type="MeshInstance3D" parent="TerrainSections/SW" unique_id=1191053297]
+material_override = ExtResource("4_ak4yq")
+cast_shadow = 0
+mesh = ExtResource("16_86cfa")
 
-[node name="Sec_2_3" type="MeshInstance3D" parent="TerrainSections/SE" unique_id=196544348 groups=["sea_reflection_occluder"]]
-material_override = ExtResource("4_15alt")
-mesh = ExtResource("16_u4aai")
+[node name="SE" type="Node3D" parent="TerrainSections" unique_id=1677549197]
 
-[node name="WreckageSections" type="Node3D" parent="." unique_id=1020310318]
+[node name="Sec_2_2" type="MeshInstance3D" parent="TerrainSections/SE" unique_id=764732581 groups=["sea_reflection_occluder"]]
+material_override = ExtResource("4_ak4yq")
+mesh = ExtResource("17_ald8i")
 
-[node name="NW" type="Node3D" parent="WreckageSections" unique_id=587121010]
+[node name="Sec_3_2" type="MeshInstance3D" parent="TerrainSections/SE" unique_id=1078853313]
+material_override = ExtResource("4_ak4yq")
+cast_shadow = 0
+mesh = ExtResource("18_icwfy")
 
-[node name="NW_RopeTimber" type="MeshInstance3D" parent="WreckageSections/NW" unique_id=1614898651]
-material_override = ExtResource("17_0eade")
-mesh = ExtResource("18_hp2wu")
+[node name="Sec_2_3" type="MeshInstance3D" parent="TerrainSections/SE" unique_id=496372649]
+material_override = ExtResource("4_ak4yq")
+cast_shadow = 0
+mesh = ExtResource("19_26b0g")
 
-[node name="NW_Driftwood" type="MeshInstance3D" parent="WreckageSections/NW" unique_id=1467520262]
-material_override = ExtResource("19_rnur1")
-mesh = ExtResource("20_4o6hb")
+[node name="Sec_3_3" type="MeshInstance3D" parent="TerrainSections/SE" unique_id=46741489]
+material_override = ExtResource("4_ak4yq")
+cast_shadow = 0
+mesh = ExtResource("20_52mh4")
 
-[node name="NW_TornNet" type="MeshInstance3D" parent="WreckageSections/NW" unique_id=2097088890 groups=["shoal_wind_net"]]
-material_override = ExtResource("21_86cfa")
+[node name="DeepShelfSkirt" type="MeshInstance3D" parent="." unique_id=1043012797]
+material_override = ExtResource("4_ak4yq")
+cast_shadow = 0
+gi_mode = 0
+mesh = ExtResource("21_cttku")
+
+[node name="WreckageSections" type="Node3D" parent="." unique_id=1532116577]
+
+[node name="NW" type="Node3D" parent="WreckageSections" unique_id=1031816950]
+
+[node name="NW_RopeTimber" type="MeshInstance3D" parent="WreckageSections/NW" unique_id=1898587860]
+material_override = ExtResource("22_yoh4q")
+mesh = ExtResource("23_ebt7e")
+
+[node name="NW_Driftwood" type="MeshInstance3D" parent="WreckageSections/NW" unique_id=582285635]
+material_override = ExtResource("24_ghpup")
+mesh = ExtResource("25_4jfwf")
+
+[node name="NW_TornNet" type="MeshInstance3D" parent="WreckageSections/NW" unique_id=222613178 groups=["shoal_wind_net"]]
+material_override = ExtResource("26_f2c0x")
 visibility_range_end = 195.0
 visibility_range_end_margin = 18.0
-mesh = ExtResource("22_ald8i")
+mesh = ExtResource("27_nka36")
 
-[node name="NW_BuoyWreck" type="MeshInstance3D" parent="WreckageSections/NW" unique_id=722045351]
-material_override = ExtResource("23_icwfy")
-mesh = ExtResource("24_26b0g")
+[node name="NW_BuoyWreck" type="MeshInstance3D" parent="WreckageSections/NW" unique_id=1620475884]
+material_override = ExtResource("28_uokf2")
+mesh = ExtResource("29_26j46")
 
-[node name="NE" type="Node3D" parent="WreckageSections" unique_id=1282214367]
+[node name="NE" type="Node3D" parent="WreckageSections" unique_id=1396264660]
 
-[node name="NE_BuoyWreck" type="MeshInstance3D" parent="WreckageSections/NE" unique_id=305701812]
-material_override = ExtResource("23_icwfy")
-mesh = ExtResource("25_52mh4")
+[node name="NE_BuoyWreck" type="MeshInstance3D" parent="WreckageSections/NE" unique_id=1135348784]
+material_override = ExtResource("28_uokf2")
+mesh = ExtResource("30_m1r5v")
 
-[node name="NE_TornNet" type="MeshInstance3D" parent="WreckageSections/NE" unique_id=1533591264 groups=["shoal_wind_net"]]
-material_override = ExtResource("21_86cfa")
+[node name="NE_TornNet" type="MeshInstance3D" parent="WreckageSections/NE" unique_id=1051599387 groups=["shoal_wind_net"]]
+material_override = ExtResource("26_f2c0x")
 visibility_range_end = 195.0
 visibility_range_end_margin = 18.0
-mesh = ExtResource("26_cttku")
+mesh = ExtResource("31_1e4v7")
 
-[node name="NE_RopeTimber" type="MeshInstance3D" parent="WreckageSections/NE" unique_id=1949657940]
-material_override = ExtResource("17_0eade")
-mesh = ExtResource("27_yoh4q")
+[node name="NE_RopeTimber" type="MeshInstance3D" parent="WreckageSections/NE" unique_id=1022236929]
+material_override = ExtResource("22_yoh4q")
+mesh = ExtResource("32_hdb70")
 
-[node name="NE_Driftwood" type="MeshInstance3D" parent="WreckageSections/NE" unique_id=1659687475]
-material_override = ExtResource("19_rnur1")
-mesh = ExtResource("28_ebt7e")
+[node name="NE_Driftwood" type="MeshInstance3D" parent="WreckageSections/NE" unique_id=1802661170]
+material_override = ExtResource("24_ghpup")
+mesh = ExtResource("33_qqpwq")
 
-[node name="SW" type="Node3D" parent="WreckageSections" unique_id=1017746854]
+[node name="SW" type="Node3D" parent="WreckageSections" unique_id=691166242]
 
-[node name="SW_Driftwood" type="MeshInstance3D" parent="WreckageSections/SW" unique_id=1417642292]
-material_override = ExtResource("19_rnur1")
-mesh = ExtResource("29_ghpup")
+[node name="SW_Driftwood" type="MeshInstance3D" parent="WreckageSections/SW" unique_id=764420065]
+material_override = ExtResource("24_ghpup")
+mesh = ExtResource("34_f1uhi")
 
-[node name="SW_RopeTimber" type="MeshInstance3D" parent="WreckageSections/SW" unique_id=1359254963]
-material_override = ExtResource("17_0eade")
-mesh = ExtResource("30_4jfwf")
+[node name="SW_RopeTimber" type="MeshInstance3D" parent="WreckageSections/SW" unique_id=560124595]
+material_override = ExtResource("22_yoh4q")
+mesh = ExtResource("35_qso8s")
 
-[node name="SW_TornNet" type="MeshInstance3D" parent="WreckageSections/SW" unique_id=1137591229 groups=["shoal_wind_net"]]
-material_override = ExtResource("21_86cfa")
+[node name="SW_TornNet" type="MeshInstance3D" parent="WreckageSections/SW" unique_id=1116759809 groups=["shoal_wind_net"]]
+material_override = ExtResource("26_f2c0x")
 visibility_range_end = 195.0
 visibility_range_end_margin = 18.0
-mesh = ExtResource("31_f2c0x")
+mesh = ExtResource("36_40wxu")
 
-[node name="SW_BuoyWreck" type="MeshInstance3D" parent="WreckageSections/SW" unique_id=1448989585]
-material_override = ExtResource("23_icwfy")
-mesh = ExtResource("32_nka36")
+[node name="SW_BuoyWreck" type="MeshInstance3D" parent="WreckageSections/SW" unique_id=633550915]
+material_override = ExtResource("28_uokf2")
+mesh = ExtResource("37_hkfje")
 
-[node name="SE" type="Node3D" parent="WreckageSections" unique_id=1224088353]
+[node name="SE" type="Node3D" parent="WreckageSections" unique_id=1455495114]
 
-[node name="SE_Driftwood" type="MeshInstance3D" parent="WreckageSections/SE" unique_id=1640626114]
-material_override = ExtResource("19_rnur1")
-mesh = ExtResource("33_uokf2")
+[node name="SE_Driftwood" type="MeshInstance3D" parent="WreckageSections/SE" unique_id=1687356319]
+material_override = ExtResource("24_ghpup")
+mesh = ExtResource("38_d5ege")
 
-[node name="SE_TornNet" type="MeshInstance3D" parent="WreckageSections/SE" unique_id=2047426566 groups=["shoal_wind_net"]]
-material_override = ExtResource("21_86cfa")
+[node name="SE_TornNet" type="MeshInstance3D" parent="WreckageSections/SE" unique_id=1795186735 groups=["shoal_wind_net"]]
+material_override = ExtResource("26_f2c0x")
 visibility_range_end = 195.0
 visibility_range_end_margin = 18.0
-mesh = ExtResource("34_26j46")
+mesh = ExtResource("39_wh6x2")
 
-[node name="SE_RopeTimber" type="MeshInstance3D" parent="WreckageSections/SE" unique_id=1221855576]
-material_override = ExtResource("17_0eade")
-mesh = ExtResource("35_m1r5v")
+[node name="SE_RopeTimber" type="MeshInstance3D" parent="WreckageSections/SE" unique_id=2039204973]
+material_override = ExtResource("22_yoh4q")
+mesh = ExtResource("40_m5qmm")
 
-[node name="WreckageCollision" type="StaticBody3D" parent="." unique_id=915334334 groups=["island_walkable"]]
+[node name="WreckageCollision" type="StaticBody3D" parent="." unique_id=1450909796 groups=["island_walkable"]]
 
-[node name="WreckWaveBarriers" type="StaticBody3D" parent="WreckageCollision" unique_id=701330695 groups=["coastal_impact", "wave_barrier"]]
+[node name="WreckWaveBarriers" type="StaticBody3D" parent="WreckageCollision" unique_id=425203824 groups=["coastal_impact", "wave_barrier"]]
 
-[node name="Col_000" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=371648509]
+[node name="Col_000" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1165751473]
 transform = Transform3D(0.9958343, -0.09094804, 0.0065163537, 0.090524375, 0.9946954, 0.04884977, -0.010924578, -0.048056386, 0.99878484, -43.26165, 2.285022, -37.083332)
-shape = SubResource("CapsuleShape3D_ljf6m")
-
-[node name="Col_001" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1893373147]
-transform = Transform3D(0.9943411, 0.10558361, 0.011740405, -0.10608786, 0.99268913, 0.057564024, -0.0055767554, -0.05848379, 0.9982728, -42.43453, 2.058222, -37.047768)
-shape = SubResource("CapsuleShape3D_kuop3")
-
-[node name="Col_002" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=2039264394]
-transform = Transform3D(0.9910228, 0.13367456, -0.0021799374, -0.13261636, 0.98085165, -0.14262894, -0.016927665, 0.14163764, 0.9897738, -42.523964, 1.8530219, -36.326206)
-shape = SubResource("CapsuleShape3D_l544d")
-
-[node name="Col_003" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1399692780]
-transform = Transform3D(0.9741655, -0.22440131, 0.025410302, 0.2256015, 0.9618569, -0.1547104, 0.0102761425, 0.15644614, 0.98763305, -43.425457, 1.615422, -36.38235)
-shape = SubResource("CapsuleShape3D_g6c7v")
-
-[node name="Col_004" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=585971475]
-transform = Transform3D(0.83849025, -0.054909613, -0.54214305, 0.09220177, 0.9948609, 0.041839246, 0.5370596, -0.085068345, 0.83924395, -47.325798, 1.8781492, -37.56269)
-shape = SubResource("CapsuleShape3D_6kad0")
-
-[node name="Col_005" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1328910199]
-transform = Transform3D(0.83533263, 0.11520566, -0.537538, -0.104445346, 0.99324435, 0.05056528, 0.53973204, 0.013904519, 0.8417221, -46.722183, 1.6859397, -37.13074)
-shape = SubResource("CapsuleShape3D_q8xp0")
-
-[node name="Col_006" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=134634040]
-transform = Transform3D(0.8389152, 0.029096417, -0.54348373, -0.13089871, 0.9800458, -0.14958514, 0.5282866, 0.1966306, 0.8259841, -47.142693, 1.5067515, -36.634613)
-shape = SubResource("CapsuleShape3D_thmel")
-
-[node name="Col_007" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1807392335]
-transform = Transform3D(0.8080449, -0.2784356, -0.5191697, 0.22709149, 0.96037114, -0.16160683, 0.5435927, 0.012686588, 0.83925337, -47.789856, 1.3033848, -37.12048)
-shape = SubResource("CapsuleShape3D_v3kpm")
-
-[node name="Col_010" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=127652252]
-transform = Transform3D(0.040492587, 0.97979313, -0.19587187, -0.99913156, 0.04163287, 0.0017061234, 0.00982636, 0.19563271, 0.9806279, -54.45916, 0.6512424, -40.19443)
-shape = SubResource("CapsuleShape3D_oagld")
-
-[node name="Col_011" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=865064614]
-transform = Transform3D(0.24379596, 0.1839901, -0.95221376, -0.5465932, 0.83711433, 0.021805553, 0.80112386, 0.5151575, 0.3046528, 1.0565822, 1.5801632, -34.7677)
-shape = SubResource("CapsuleShape3D_rwm0k")
-
-[node name="Col_012" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=649456399]
-transform = Transform3D(0.16992235, 0.32806632, -0.9292464, -0.79660714, 0.60083354, 0.066453725, 0.58012366, 0.7289524, 0.36343503, 2.5128753, 1.4051336, -27.662046)
 shape = SubResource("CapsuleShape3D_nbv6a")
 
-[node name="Col_013" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1368663166]
-transform = Transform3D(0.16992235, 0.32806632, -0.9292464, -0.79660714, 0.60083354, 0.066453725, 0.58012366, 0.7289524, 0.36343503, 3.378139, 2.9896388, -25.739532)
+[node name="Col_001" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=64036723]
+transform = Transform3D(0.9943411, 0.10558361, 0.011740405, -0.10608786, 0.99268913, 0.057564024, -0.0055767554, -0.05848379, 0.9982728, -42.43453, 2.058222, -37.047768)
 shape = SubResource("CapsuleShape3D_md861")
 
-[node name="Col_014" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1141840665]
-transform = Transform3D(-0.03360513, 0.11194779, -0.9931456, -0.99862665, 0.036201585, 0.037871227, 0.040193047, 0.99305445, 0.110577464, 3.6865191, 1.9862237, -20.786343)
+[node name="Col_002" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1857357157]
+transform = Transform3D(0.9910228, 0.13367456, -0.0021799374, -0.13261636, 0.98085165, -0.14262894, -0.016927665, 0.14163764, 0.9897738, -42.523964, 1.8530219, -36.326206)
 shape = SubResource("CapsuleShape3D_unnsi")
 
-[node name="Col_015" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1948431556]
-transform = Transform3D(0.27556384, 0.095118135, -0.9565652, 0.025810283, 0.9940016, 0.10627603, 0.96093625, -0.05397505, 0.27145585, 3.0758355, 2.3846924, -24.559208)
-shape = SubResource("BoxShape3D_gd1jg")
+[node name="Col_003" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=549796287]
+transform = Transform3D(0.9741655, -0.22440131, 0.025410302, 0.2256015, 0.9618569, -0.1547104, 0.0102761425, 0.15644614, 0.98763305, -43.425457, 1.615422, -36.38235)
+shape = SubResource("CapsuleShape3D_gd1jg")
 
-[node name="Col_016" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1113450294]
-transform = Transform3D(0.62433213, 0.52726424, -0.5763696, -0.59628814, 0.7983216, 0.08439832, 0.50462854, 0.29098976, 0.81281924, -7.0577517, 1.4050026, -36.27244)
+[node name="Col_004" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1070947379]
+transform = Transform3D(0.83849025, -0.054909613, -0.54214305, 0.09220177, 0.9948609, 0.041839246, 0.5370596, -0.085068345, 0.83924395, -47.325798, 1.8781492, -37.56269)
 shape = SubResource("CapsuleShape3D_mcl2p")
 
-[node name="Col_020" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1246273463]
-transform = Transform3D(0.037185162, 0.91448325, -0.4029116, -0.99870944, 0.04796658, 0.016697127, 0.034595527, 0.4017707, 0.91508657, -24.168745, 1.7550211, -20.545025)
+[node name="Col_005" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1574336891]
+transform = Transform3D(0.83533263, 0.11520566, -0.537538, -0.104445346, 0.99324435, 0.05056528, 0.53973204, 0.013904519, 0.8417221, -46.722183, 1.6859397, -37.13074)
 shape = SubResource("CapsuleShape3D_p2ccw")
 
-[node name="Col_021" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1160234260]
-transform = Transform3D(0.88219833, -0.107711844, -0.45839304, 0.072049536, 0.99290025, -0.09464613, 0.46533304, 0.050469663, 0.8836955, -26.942446, 2.487737, -21.816683)
+[node name="Col_006" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=2072896991]
+transform = Transform3D(0.8389152, 0.029096417, -0.54348373, -0.13089871, 0.9800458, -0.14958514, 0.5282866, 0.1966306, 0.8259841, -47.142693, 1.5067515, -36.634613)
 shape = SubResource("CapsuleShape3D_jqup2")
 
-[node name="Col_022" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1317013218]
-transform = Transform3D(0.1334603, 0.23664108, 0.96238744, -0.990853, 0.0514274, 0.12476235, -0.019969186, -0.97023517, 0.24134004, -3.6200309, 1.9639356, 25.758821)
+[node name="Col_007" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=60782242]
+transform = Transform3D(0.8080449, -0.2784356, -0.5191697, 0.22709149, 0.96037114, -0.16160683, 0.5435927, 0.012686588, 0.83925337, -47.789856, 1.3033848, -37.12048)
 shape = SubResource("CapsuleShape3D_dp4f5")
 
-[node name="Col_023" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=2050794034]
-transform = Transform3D(0.30177733, -0.03771582, 0.95263207, 0.08305423, 0.99645823, 0.013140816, -0.9497538, 0.07515453, 0.30384102, -4.466177, 2.6619725, 28.63442)
+[node name="Col_010" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=2043425068]
+transform = Transform3D(0.040492587, 0.97979313, -0.19587187, -0.99913156, 0.04163287, 0.0017061234, 0.00982636, 0.19563271, 0.9806279, -54.45916, 0.6512424, -40.19443)
 shape = SubResource("CapsuleShape3D_gugj1")
 
-[node name="Col_024" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1551880702]
-transform = Transform3D(-0.09576365, -0.2085921, -0.9733029, -0.9950504, 0.04612407, 0.08801839, 0.026532758, 0.9769144, -0.21197665, 16.670788, 1.8750333, 11.642398)
+[node name="Col_011" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1848917172]
+transform = Transform3D(0.24379596, 0.1839901, -0.95221376, -0.5465932, 0.83711433, 0.021805553, 0.80112386, 0.5151575, 0.3046528, 1.0565822, 1.5801632, -34.7677)
 shape = SubResource("CapsuleShape3D_j048t")
 
-[node name="Col_025" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=421584863]
-transform = Transform3D(-0.044028565, 0.15813991, -0.9864346, 0.027260657, 0.9872146, 0.15704823, 0.99865824, -0.019976247, -0.047776654, 17.2905, 2.2299519, 8.017182)
-shape = SubResource("BoxShape3D_bnobp")
+[node name="Col_012" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=51078597]
+transform = Transform3D(0.16992235, 0.32806632, -0.9292464, -0.79660714, 0.60083354, 0.066453725, 0.58012366, 0.7289524, 0.36343503, 2.5128753, 1.4051336, -27.662046)
+shape = SubResource("CapsuleShape3D_bnobp")
 
-[node name="Col_026" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1423603391]
-transform = Transform3D(0.30793494, 0.59452826, -0.7427733, -0.9513852, 0.19776098, -0.23612887, 0.0065062717, 0.7793759, 0.62652296, -19.031822, 1.6792004, -12.811094)
+[node name="Col_013" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1201556921]
+transform = Transform3D(0.16992235, 0.32806632, -0.9292464, -0.79660714, 0.60083354, 0.066453725, 0.58012366, 0.7289524, 0.36343503, 3.378139, 2.9896388, -25.739532)
 shape = SubResource("CapsuleShape3D_1jup8")
 
-[node name="Col_027" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1779218387]
-transform = Transform3D(-0.16232826, 0.82117456, -0.5471032, -0.9863311, -0.15093386, 0.06610521, -0.02829247, 0.5503557, 0.83445096, -16.67089, 1.7778217, -10.572119)
+[node name="Col_014" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=797016216]
+transform = Transform3D(-0.03360513, 0.11194779, -0.9931456, -0.99862665, 0.036201585, 0.037871227, 0.040193047, 0.99305445, 0.110577464, 3.6865191, 1.9862237, -20.786343)
 shape = SubResource("CapsuleShape3D_8ayd1")
 
-[node name="Col_028" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=546007710]
-transform = Transform3D(0.25282627, 0.051632598, -0.966133, -0.9565264, 0.16339019, -0.24158035, 0.14538322, 0.98520947, 0.09069726, -4.390172, 3.2221045, 0.8298482)
-shape = SubResource("CapsuleShape3D_c7g86")
+[node name="Col_015" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1833873107]
+transform = Transform3D(0.27556384, 0.095118135, -0.9565652, 0.025810283, 0.9940016, 0.10627603, 0.96093625, -0.05397505, 0.27145585, 3.0758355, 2.3846924, -24.559208)
+shape = SubResource("BoxShape3D_c7g86")
 
-[node name="Col_029" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1307669756]
-transform = Transform3D(-0.116007656, 0.36867934, -0.9222895, -0.9819487, -0.18223658, 0.05066383, -0.14939615, 0.9115182, 0.383165, -3.6816192, 3.2101698, 4.1024275)
+[node name="Col_016" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=964878983]
+transform = Transform3D(0.62433213, 0.52726424, -0.5763696, -0.59628814, 0.7983216, 0.08439832, 0.50462854, 0.29098976, 0.81281924, -7.0577517, 1.4050026, -36.27244)
 shape = SubResource("CapsuleShape3D_7sqel")
 
-[node name="Col_030" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1612846030]
-transform = Transform3D(0.17573723, -0.3148562, -0.93272835, -0.96700025, 0.12232675, -0.22348768, 0.18446408, 0.94122356, -0.28296864, -5.071809, 1.9867936, 18.535065)
+[node name="Col_020" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1064068480]
+transform = Transform3D(0.037185162, 0.91448325, -0.4029116, -0.99870944, 0.04796658, 0.016697127, 0.034595527, 0.4017707, 0.91508657, -24.168745, 1.7550211, -20.545025)
 shape = SubResource("CapsuleShape3D_7xo0y")
 
-[node name="Col_031" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=240074230]
-transform = Transform3D(-0.058326244, 0.0049897283, -0.99828523, -0.9722988, -0.22701427, 0.055673264, -0.22634716, 0.9738787, 0.018092379, -5.591215, 1.8358057, 21.65072)
+[node name="Col_021" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=420205003]
+transform = Transform3D(0.88219833, -0.107711844, -0.45839304, 0.072049536, 0.99290025, -0.09464613, 0.46533304, 0.050469663, 0.8836955, -26.942446, 2.487737, -21.816683)
 shape = SubResource("CapsuleShape3D_kapbq")
 
-[node name="Col_032" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=996329328]
-transform = Transform3D(-0.023928195, -0.08511599, -0.9960837, -0.9916776, 0.12810054, 0.012876093, 0.12650289, 0.98810196, -0.087472826, 14.752864, 1.4755899, 31.444958)
+[node name="Col_022" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=2039648418]
+transform = Transform3D(0.1334603, 0.23664108, 0.96238744, -0.990853, 0.0514274, 0.12476235, -0.019969186, -0.97023517, 0.24134004, -3.6200309, 1.9639356, 25.758821)
 shape = SubResource("CapsuleShape3D_5avdl")
 
-[node name="Col_033" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=755974229]
-transform = Transform3D(-0.32899302, 0.14350201, -0.93336535, -0.9166695, -0.28600788, 0.2791353, -0.22689332, 0.9474211, 0.22563852, 14.834454, 1.249709, 34.473484)
+[node name="Col_023" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1491882386]
+transform = Transform3D(0.30177733, -0.03771582, 0.95263207, 0.08305423, 0.99645823, 0.013140816, -0.9497538, 0.07515453, 0.30384102, -4.466177, 2.6619725, 28.63442)
 shape = SubResource("CapsuleShape3D_r0n1e")
 
-[node name="Col_034" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1458363777]
-transform = Transform3D(0.070476815, 0.73326457, -0.676281, -0.9952059, 0.005600012, -0.09764085, -0.067809395, 0.6799203, 0.73014396, -29.300686, 1.5196378, -26.554668)
+[node name="Col_024" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=592548710]
+transform = Transform3D(-0.09576365, -0.2085921, -0.9733029, -0.9950504, 0.04612407, 0.08801839, 0.026532758, 0.9769144, -0.21197665, 16.670788, 1.8750333, 11.642398)
 shape = SubResource("CapsuleShape3D_3nequ")
 
-[node name="Col_035" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=524515914]
-transform = Transform3D(-0.17826915, 0.52278906, -0.83361363, -0.98099643, -0.028484216, 0.19192362, 0.07659074, 0.85198605, 0.517932, 11.38407, 1.6068588, -7.5581813)
-shape = SubResource("CapsuleShape3D_hthxt")
+[node name="Col_025" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1717003639]
+transform = Transform3D(-0.044028565, 0.15813991, -0.9864346, 0.027260657, 0.9872146, 0.15704823, 0.99865824, -0.019976247, -0.047776654, 17.2905, 2.2299519, 8.017182)
+shape = SubResource("BoxShape3D_hthxt")
 
-[node name="Col_036" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1408448847]
-transform = Transform3D(0.10202036, -0.18458158, -0.9775077, -0.9947756, -0.022546992, -0.09956503, -0.0036619895, 0.9825585, -0.18591747, -4.7936525, 1.3497523, 36.125923)
+[node name="Col_026" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=65759208]
+transform = Transform3D(0.30793494, 0.59452826, -0.7427733, -0.9513852, 0.19776098, -0.23612887, 0.0065062717, 0.7793759, 0.62652296, -19.031822, 1.6792004, -12.811094)
 shape = SubResource("CapsuleShape3D_ywyt5")
 
-[node name="Col_051" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1292392527]
-transform = Transform3D(-0.12659624, -0.03029936, -0.99149156, 0.010603377, 0.9994349, -0.03189598, 0.9918977, -0.014551067, -0.1262035, -26.57521, 0.3595541, 63.775944)
-shape = SubResource("BoxShape3D_64s5b")
+[node name="Col_027" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=627884511]
+transform = Transform3D(-0.16232826, 0.82117456, -0.5471032, -0.9863311, -0.15093386, 0.06610521, -0.02829247, 0.5503557, 0.83445096, -16.67089, 1.7778217, -10.572119)
+shape = SubResource("CapsuleShape3D_64s5b")
 
-[node name="Col_053" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1068145910]
-transform = Transform3D(-0.7657757, -0.20486629, -0.6096042, -0.101468876, 0.9745199, -0.2000378, 0.63505244, -0.09132824, -0.7670512, -14.277116, -0.032295644, 44.489426)
-shape = SubResource("BoxShape3D_suslx")
+[node name="Col_028" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=384956779]
+transform = Transform3D(0.25282627, 0.051632598, -0.966133, -0.9565264, 0.16339019, -0.24158035, 0.14538322, 0.98520947, 0.09069726, -4.390172, 3.2221045, 0.8298482)
+shape = SubResource("CapsuleShape3D_suslx")
 
-[node name="Col_054" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1962370846]
-transform = Transform3D(-0.419308, -0.4497741, -0.7885963, -0.7528649, 0.6576926, 0.025195634, 0.5073216, 0.6042712, -0.61439484, -14.434803, 0.5810161, 67.94125)
+[node name="Col_029" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=2052588300]
+transform = Transform3D(-0.116007656, 0.36867934, -0.9222895, -0.9819487, -0.18223658, 0.05066383, -0.14939615, 0.9115182, 0.383165, -3.6816192, 3.2101698, 4.1024275)
 shape = SubResource("CapsuleShape3D_ni54n")
 
-[node name="Col_055" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1128762085]
-transform = Transform3D(-0.419308, -0.4497741, -0.7885963, -0.7528649, 0.6576926, 0.025195634, 0.5073216, 0.6042712, -0.61439484, -15.523866, 2.2050858, 69.40588)
+[node name="Col_030" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=70618134]
+transform = Transform3D(0.17573723, -0.3148562, -0.93272835, -0.96700025, 0.12232675, -0.22348768, 0.18446408, 0.94122356, -0.28296864, -5.071809, 1.9867936, 18.535065)
 shape = SubResource("CapsuleShape3D_u2k6a")
 
-[node name="Col_056" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1516359173]
-transform = Transform3D(-0.08980798, -0.7599693, -0.6437245, -0.99522704, 0.04370196, 0.08725346, -0.038177915, 0.6484881, -0.7602668, -3.5474236, 0.18466593, 59.572914)
+[node name="Col_031" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=146809195]
+transform = Transform3D(-0.058326244, 0.0049897283, -0.99828523, -0.9722988, -0.22701427, 0.055673264, -0.22634716, 0.9738787, 0.018092379, -5.591215, 1.8358057, 21.65072)
 shape = SubResource("CapsuleShape3D_vhck1")
 
-[node name="Col_008" type="CollisionShape3D" parent="WreckageCollision" unique_id=280046259]
-transform = Transform3D(0.91766334, -0.040263463, -0.39531356, 0.01730976, 0.9979593, -0.06146199, 0.3969816, 0.049558632, 0.91648763, -48.392254, 0.86825, -35.835766)
-shape = SubResource("BoxShape3D_4jbpj")
+[node name="Col_032" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=712590609]
+transform = Transform3D(-0.023928195, -0.08511599, -0.9960837, -0.9916776, 0.12810054, 0.012876093, 0.12650289, 0.98810196, -0.087472826, 14.752864, 1.4755899, 31.444958)
+shape = SubResource("CapsuleShape3D_4jbpj")
 
-[node name="Col_009" type="CollisionShape3D" parent="WreckageCollision" unique_id=785043363]
-transform = Transform3D(0.99751115, -0.04281004, -0.056025274, 0.04033678, 0.9981922, -0.044555962, 0.05783146, 0.042185184, 0.9974347, -37.755417, 1.3500186, -33.520084)
-shape = SubResource("BoxShape3D_s7awc")
+[node name="Col_033" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=2120392113]
+transform = Transform3D(-0.32899302, 0.14350201, -0.93336535, -0.9166695, -0.28600788, 0.2791353, -0.22689332, 0.9474211, 0.22563852, 14.834454, 1.249709, 34.473484)
+shape = SubResource("CapsuleShape3D_s7awc")
 
-[node name="Col_017" type="CollisionShape3D" parent="WreckageCollision" unique_id=999257337]
-transform = Transform3D(0.9933547, 0.07777563, 0.08483787, -0.08334207, 0.9944528, 0.06416993, -0.079376414, -0.07081405, 0.99432635, -2.1025014, 2.6414406, -24.714697)
-shape = SubResource("BoxShape3D_7j43i")
+[node name="Col_034" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=418423048]
+transform = Transform3D(0.070476815, 0.73326457, -0.676281, -0.9952059, 0.005600012, -0.09764085, -0.067809395, 0.6799203, 0.73014396, -29.300686, 1.5196378, -26.554668)
+shape = SubResource("CapsuleShape3D_7j43i")
 
-[node name="Col_018" type="CollisionShape3D" parent="WreckageCollision" unique_id=650224788]
-transform = Transform3D(0.05923801, 0.9803412, 0.18820694, -0.9972438, 0.0496799, 0.055106778, 0.044673335, -0.19095264, 0.9805822, -1.6951485, 2.523105, -24.040749)
+[node name="Col_035" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1218131315]
+transform = Transform3D(-0.17826915, 0.52278906, -0.83361363, -0.98099643, -0.028484216, 0.19192362, 0.07659074, 0.85198605, 0.517932, 11.38407, 1.6068588, -7.5581813)
 shape = SubResource("CapsuleShape3D_qho72")
 
-[node name="Col_019" type="CollisionShape3D" parent="WreckageCollision" unique_id=1188444255]
-transform = Transform3D(0.87016696, 0.1426645, -0.47165263, -0.08794291, 0.98676664, 0.13622645, 0.48484576, -0.07706126, 0.8711982, 6.2116575, 1.0559065, -24.473074)
-shape = SubResource("BoxShape3D_r6uyj")
+[node name="Col_036" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=520603319]
+transform = Transform3D(0.10202036, -0.18458158, -0.9775077, -0.9947756, -0.022546992, -0.09956503, -0.0036619895, 0.9825585, -0.18591747, -4.7936525, 1.3497523, 36.125923)
+shape = SubResource("CapsuleShape3D_r6uyj")
 
-[node name="Col_037" type="CollisionShape3D" parent="WreckageCollision" unique_id=1056285286]
-transform = Transform3D(0.15342145, 0.8788486, -0.45175996, -0.98567176, 0.103677556, -0.13304923, -0.07009277, 0.4656996, 0.88216263, -21.030304, 1.4971982, -16.391378)
-shape = SubResource("CapsuleShape3D_73ak3")
+[node name="Col_051" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=301186760]
+transform = Transform3D(-0.12659624, -0.03029936, -0.99149156, 0.010603377, 0.9994349, -0.03189598, 0.9918977, -0.014551067, -0.1262035, -26.57521, 0.3595541, 63.775944)
+shape = SubResource("BoxShape3D_73ak3")
 
-[node name="Col_038" type="CollisionShape3D" parent="WreckageCollision" unique_id=410498964]
-transform = Transform3D(0.14743525, 0.113562286, -0.9825306, -0.98683596, 0.08364455, -0.13841355, 0.06646477, 0.9900037, 0.12439948, -14.829732, 1.8482339, -7.792543)
-shape = SubResource("CapsuleShape3D_i47ve")
+[node name="Col_053" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=2076560526]
+transform = Transform3D(-0.7657757, -0.20486629, -0.6096042, -0.101468876, 0.9745199, -0.2000378, 0.63505244, -0.09132824, -0.7670512, -14.277116, -0.032295644, 44.489426)
+shape = SubResource("BoxShape3D_i47ve")
 
-[node name="Col_039" type="CollisionShape3D" parent="WreckageCollision" unique_id=852638406]
-transform = Transform3D(0.13900456, 0.036225703, -0.9896289, -0.98985416, 0.03478948, -0.1377627, 0.029438129, 0.99873793, 0.040694054, -4.319241, 1.5085601, 30.748774)
+[node name="Col_054" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=249908947]
+transform = Transform3D(-0.419308, -0.4497741, -0.7885963, -0.7528649, 0.6576926, 0.025195634, 0.5073216, 0.6042712, -0.61439484, -14.434803, 0.5810161, 67.94125)
 shape = SubResource("CapsuleShape3D_bbmib")
 
-[node name="Col_040" type="CollisionShape3D" parent="WreckageCollision" unique_id=909431438]
-transform = Transform3D(0.06399835, -0.6594616, -0.749009, -0.99457896, 0.01949031, -0.10214099, 0.081956476, 0.7514855, -0.65463936, -5.6327457, 1.2012001, 40.42507)
+[node name="Col_055" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1701912458]
+transform = Transform3D(-0.419308, -0.4497741, -0.7885963, -0.7528649, 0.6576926, 0.025195634, 0.5073216, 0.6042712, -0.61439484, -15.523866, 2.2050858, 69.40588)
 shape = SubResource("CapsuleShape3D_sve5a")
 
-[node name="Col_041" type="CollisionShape3D" parent="WreckageCollision" unique_id=566651764]
-transform = Transform3D(-0.10594956, 0.76036096, -0.640801, -0.9905155, -0.024003612, 0.13528888, 0.08748686, 0.64905703, 0.75569236, 10.024845, 1.360782, -12.572905)
+[node name="Col_056" type="CollisionShape3D" parent="WreckageCollision/WreckWaveBarriers" unique_id=1106776252]
+transform = Transform3D(-0.08980798, -0.7599693, -0.6437245, -0.99522704, 0.04370196, 0.08725346, -0.038177915, 0.6484881, -0.7602668, -3.5474236, 0.18466593, 59.572914)
 shape = SubResource("CapsuleShape3D_4qhwl")
 
-[node name="Col_042" type="CollisionShape3D" parent="WreckageCollision" unique_id=1755839978]
-transform = Transform3D(-0.17612436, 0.016924165, -0.98422235, -0.9678283, 0.17953958, 0.17627795, 0.17969024, 0.98360515, -0.015241612, 15.208703, 1.5970817, 2.0818717)
-shape = SubResource("CapsuleShape3D_7urwa")
+[node name="Col_008" type="CollisionShape3D" parent="WreckageCollision" unique_id=1300311933]
+transform = Transform3D(0.91766334, -0.040263463, -0.39531356, 0.01730976, 0.9979593, -0.06146199, 0.3969816, 0.049558632, 0.91648763, -48.392254, 0.86825, -35.835766)
+shape = SubResource("BoxShape3D_7urwa")
 
-[node name="Col_043" type="CollisionShape3D" parent="WreckageCollision" unique_id=1708352719]
-transform = Transform3D(-0.16872263, 0.12688974, -0.9774618, -0.98548275, -0.0027229395, 0.16975367, 0.018878436, 0.99191314, 0.12550706, 17.74876, 1.3249778, 22.132101)
-shape = SubResource("CapsuleShape3D_lcujj")
+[node name="Col_009" type="CollisionShape3D" parent="WreckageCollision" unique_id=1856921397]
+transform = Transform3D(0.99751115, -0.04281004, -0.056025274, 0.04033678, 0.9981922, -0.044555962, 0.05783146, 0.042185184, 0.9974347, -37.755417, 1.3500186, -33.520084)
+shape = SubResource("BoxShape3D_lcujj")
 
-[node name="Col_044" type="CollisionShape3D" parent="WreckageCollision" unique_id=892471938]
-transform = Transform3D(-0.2083761, -0.6951389, -0.6880126, -0.97794837, 0.15816498, 0.13638477, 0.014013121, 0.70126, -0.7127677, 10.802498, 1.2968578, 39.974308)
-shape = SubResource("CapsuleShape3D_0a4qx")
+[node name="Col_017" type="CollisionShape3D" parent="WreckageCollision" unique_id=2011222590]
+transform = Transform3D(0.9933547, 0.07777563, 0.08483787, -0.08334207, 0.9944528, 0.06416993, -0.079376414, -0.07081405, 0.99432635, -2.1025014, 2.6414406, -24.714697)
+shape = SubResource("BoxShape3D_0a4qx")
 
-[node name="Col_045" type="CollisionShape3D" parent="WreckageCollision" unique_id=1818438608]
-transform = Transform3D(0.9656393, -0.06439433, -0.2517819, 0.046957735, 0.9961025, -0.074664295, 0.2556086, 0.06027567, 0.9648995, -26.797287, 1.5104923, -23.426165)
-shape = SubResource("BoxShape3D_fs3v2")
+[node name="Col_018" type="CollisionShape3D" parent="WreckageCollision" unique_id=1125728657]
+transform = Transform3D(0.05923801, 0.9803412, 0.18820694, -0.9972438, 0.0496799, 0.055106778, 0.044673335, -0.19095264, 0.9805822, -1.6951485, 2.523105, -24.040749)
+shape = SubResource("CapsuleShape3D_fs3v2")
 
-[node name="Col_046" type="CollisionShape3D" parent="WreckageCollision" unique_id=2127392192]
-transform = Transform3D(0.49476194, -0.09260943, -0.86407995, 0.017678393, 0.9951724, -0.096537076, 0.8688487, 0.03248733, 0.49401063, -13.577777, 2.120345, -10.389623)
+[node name="Col_019" type="CollisionShape3D" parent="WreckageCollision" unique_id=203271348]
+transform = Transform3D(0.87016696, 0.1426645, -0.47165263, -0.08794291, 0.98676664, 0.13622645, 0.48484576, -0.07706126, 0.8711982, 6.2116575, 1.0559065, -24.473074)
 shape = SubResource("BoxShape3D_3kxme")
 
-[node name="Col_047" type="CollisionShape3D" parent="WreckageCollision" unique_id=1145286275]
+[node name="Col_037" type="CollisionShape3D" parent="WreckageCollision" unique_id=393340663]
+transform = Transform3D(0.15342145, 0.8788486, -0.45175996, -0.98567176, 0.103677556, -0.13304923, -0.07009277, 0.4656996, 0.88216263, -21.030304, 1.4971982, -16.391378)
+shape = SubResource("CapsuleShape3D_6n6at")
+
+[node name="Col_038" type="CollisionShape3D" parent="WreckageCollision" unique_id=742425979]
+transform = Transform3D(0.14743525, 0.113562286, -0.9825306, -0.98683596, 0.08364455, -0.13841355, 0.06646477, 0.9900037, 0.12439948, -14.829732, 1.8482339, -7.792543)
+shape = SubResource("CapsuleShape3D_3cop0")
+
+[node name="Col_039" type="CollisionShape3D" parent="WreckageCollision" unique_id=898071631]
+transform = Transform3D(0.13900456, 0.036225703, -0.9896289, -0.98985416, 0.03478948, -0.1377627, 0.029438129, 0.99873793, 0.040694054, -4.319241, 1.5085601, 30.748774)
+shape = SubResource("CapsuleShape3D_jnxbl")
+
+[node name="Col_040" type="CollisionShape3D" parent="WreckageCollision" unique_id=927505591]
+transform = Transform3D(0.06399835, -0.6594616, -0.749009, -0.99457896, 0.01949031, -0.10214099, 0.081956476, 0.7514855, -0.65463936, -5.6327457, 1.2012001, 40.42507)
+shape = SubResource("CapsuleShape3D_6wwmo")
+
+[node name="Col_041" type="CollisionShape3D" parent="WreckageCollision" unique_id=675570460]
+transform = Transform3D(-0.10594956, 0.76036096, -0.640801, -0.9905155, -0.024003612, 0.13528888, 0.08748686, 0.64905703, 0.75569236, 10.024845, 1.360782, -12.572905)
+shape = SubResource("CapsuleShape3D_bl4vy")
+
+[node name="Col_042" type="CollisionShape3D" parent="WreckageCollision" unique_id=1207127314]
+transform = Transform3D(-0.17612436, 0.016924165, -0.98422235, -0.9678283, 0.17953958, 0.17627795, 0.17969024, 0.98360515, -0.015241612, 15.208703, 1.5970817, 2.0818717)
+shape = SubResource("CapsuleShape3D_mncjk")
+
+[node name="Col_043" type="CollisionShape3D" parent="WreckageCollision" unique_id=741653640]
+transform = Transform3D(-0.16872263, 0.12688974, -0.9774618, -0.98548275, -0.0027229395, 0.16975367, 0.018878436, 0.99191314, 0.12550706, 17.74876, 1.3249778, 22.132101)
+shape = SubResource("CapsuleShape3D_i5k7p")
+
+[node name="Col_044" type="CollisionShape3D" parent="WreckageCollision" unique_id=99933193]
+transform = Transform3D(-0.2083761, -0.6951389, -0.6880126, -0.97794837, 0.15816498, 0.13638477, 0.014013121, 0.70126, -0.7127677, 10.802498, 1.2968578, 39.974308)
+shape = SubResource("CapsuleShape3D_cneny")
+
+[node name="Col_045" type="CollisionShape3D" parent="WreckageCollision" unique_id=450246089]
+transform = Transform3D(0.9656393, -0.06439433, -0.2517819, 0.046957735, 0.9961025, -0.074664295, 0.2556086, 0.06027567, 0.9648995, -26.797287, 1.5104923, -23.426165)
+shape = SubResource("BoxShape3D_q1ygr")
+
+[node name="Col_046" type="CollisionShape3D" parent="WreckageCollision" unique_id=1567015488]
+transform = Transform3D(0.49476194, -0.09260943, -0.86407995, 0.017678393, 0.9951724, -0.096537076, 0.8688487, 0.03248733, 0.49401063, -13.577777, 2.120345, -10.389623)
+shape = SubResource("BoxShape3D_q6bc4")
+
+[node name="Col_047" type="CollisionShape3D" parent="WreckageCollision" unique_id=1488283072]
 transform = Transform3D(0.22257781, -0.09457405, -0.9703168, -0.013824719, 0.9948774, -0.100139104, 0.974817, 0.0357031, 0.22013018, -2.8119738, 2.009656, 22.218384)
-shape = SubResource("BoxShape3D_6n6at")
+shape = SubResource("BoxShape3D_tfl5v")
 
-[node name="Col_048" type="CollisionShape3D" parent="WreckageCollision" unique_id=1365828978]
+[node name="Col_048" type="CollisionShape3D" parent="WreckageCollision" unique_id=953087875]
 transform = Transform3D(-0.3701468, -0.088146396, -0.9247819, -0.048939336, 0.99595606, -0.075342305, 0.9276833, 0.0173705, -0.37296385, -2.787703, 1.6196423, 39.79435)
-shape = SubResource("BoxShape3D_3cop0")
+shape = SubResource("BoxShape3D_kp7co")
 
-[node name="Col_049" type="CollisionShape3D" parent="WreckageCollision" unique_id=471815981]
+[node name="Col_049" type="CollisionShape3D" parent="WreckageCollision" unique_id=1004765891]
 transform = Transform3D(0.6896861, 0.20386639, -0.69481754, -0.08880751, 0.9761196, 0.19825159, 0.7186419, -0.075026356, 0.69132113, 15.318552, 1.2126999, -0.9671055)
-shape = SubResource("BoxShape3D_jnxbl")
+shape = SubResource("BoxShape3D_m1nj3")
 
-[node name="Col_050" type="CollisionShape3D" parent="WreckageCollision" unique_id=781374831]
+[node name="Col_050" type="CollisionShape3D" parent="WreckageCollision" unique_id=2014224619]
 transform = Transform3D(-0.06616849, 0.19863982, -0.9778363, -0.046933297, 0.9782797, 0.20190582, 0.9967041, 0.059252884, -0.055408463, 16.617868, 1.359752, 27.270906)
-shape = SubResource("BoxShape3D_6wwmo")
+shape = SubResource("BoxShape3D_qcl58")
 
-[node name="Col_052" type="CollisionShape3D" parent="WreckageCollision" unique_id=1104798780]
+[node name="Col_052" type="CollisionShape3D" parent="WreckageCollision" unique_id=1811863100]
 transform = Transform3D(0.6742517, -0.041544177, 0.73733217, 0.0061306898, 0.998697, 0.05066429, -0.73847616, -0.029640129, 0.6736278, -18.676758, 0.963002, 60.76792)
-shape = SubResource("BoxShape3D_bl4vy")
+shape = SubResource("BoxShape3D_8kxam")
 
-[node name="Col_057" type="CollisionShape3D" parent="WreckageCollision" unique_id=44301636]
+[node name="Col_057" type="CollisionShape3D" parent="WreckageCollision" unique_id=1383355245]
 transform = Transform3D(0.26851326, -0.030075677, -0.96280634, 0.07604323, 0.997055, -0.009938123, 0.96026975, -0.07054639, 0.27000955, -14.5967455, 0.5976083, 57.063377)
-shape = SubResource("BoxShape3D_mncjk")
+shape = SubResource("BoxShape3D_26ovk")
 
-[node name="GullPerches" type="Node3D" parent="." unique_id=1466307408]
+[node name="GullPerches" type="Node3D" parent="." unique_id=62435837]
 
-[node name="Perch_00" type="Marker3D" parent="GullPerches" unique_id=2054074303]
+[node name="Perch_00" type="Marker3D" parent="GullPerches" unique_id=679669274]
 transform = Transform3D(-0.6515888, 0, -0.75857234, 0, 1, 0, 0.75857234, 0, -0.6515888, -43.245304, 3.8380618, -37.15767)
 
-[node name="Perch_01" type="Marker3D" parent="GullPerches" unique_id=1496499075]
+[node name="Perch_01" type="Marker3D" parent="GullPerches" unique_id=166698376]
 transform = Transform3D(-0.6515888, 0, -0.75857234, 0, 1, 0, 0.75857234, 0, -0.6515888, -42.45952, 3.386622, -37.121765)
 
-[node name="Perch_02" type="Marker3D" parent="GullPerches" unique_id=1342459119]
+[node name="Perch_02" type="Marker3D" parent="GullPerches" unique_id=103033493]
 transform = Transform3D(-0.6515888, 0, -0.75857234, 0, 1, 0, 0.75857234, 0, -0.6515888, -42.461914, 2.9989018, -36.257816)
 
-[node name="Perch_03" type="Marker3D" parent="GullPerches" unique_id=392356353]
+[node name="Perch_03" type="Marker3D" parent="GullPerches" unique_id=688778840]
 transform = Transform3D(-0.6515888, 0, -0.75857234, 0, 1, 0, 0.75857234, 0, -0.6515888, -43.52802, 2.543142, -36.35076)
 
-[node name="Perch_04" type="Marker3D" parent="GullPerches" unique_id=568694889]
+[node name="Perch_04" type="Marker3D" parent="GullPerches" unique_id=307301265]
 transform = Transform3D(-0.99974287, 0, 0.022676244, 0, 1, 0, -0.022676244, 0, -0.99974287, 1.7253659, 4.590185, -33.100487)
 
-[node name="Perch_05" type="Marker3D" parent="GullPerches" unique_id=1082624848]
+[node name="Perch_05" type="Marker3D" parent="GullPerches" unique_id=196317698]
 transform = Transform3D(-0.99974287, 0, 0.022676244, 0, 1, 0, -0.022676244, 0, -0.99974287, 1.1253548, 1.9341719, -34.387173)
 
-[node name="Perch_06" type="Marker3D" parent="GullPerches" unique_id=1469493493]
+[node name="Perch_06" type="Marker3D" parent="GullPerches" unique_id=328554773]
 transform = Transform3D(0.5146141, 0, -0.85742193, 0, 1, 0, 0.85742193, 0, 0.5146141, -4.2135844, 3.8488748, 2.5545678)
 
-[node name="Perch_07" type="Marker3D" parent="GullPerches" unique_id=495074380]
+[node name="Perch_07" type="Marker3D" parent="GullPerches" unique_id=1348560858]
 transform = Transform3D(0.5146141, 0, -0.85742193, 0, 1, 0, 0.85742193, 0, 0.5146141, -4.767127, 4.023448, 2.3595939)
 
-[node name="Perch_08" type="Marker3D" parent="GullPerches" unique_id=316611005]
+[node name="Perch_08" type="Marker3D" parent="GullPerches" unique_id=590831122]
 transform = Transform3D(0.9780277, 0, -0.20847498, 0, 1, 0, 0.20847498, 0, 0.9780277, -15.867539, 3.4278097, 70.0491)
 
-[node name="Perch_09" type="Marker3D" parent="GullPerches" unique_id=1057298104]
+[node name="Perch_09" type="Marker3D" parent="GullPerches" unique_id=1363330048]
 transform = Transform3D(0.9780277, 0, -0.20847498, 0, 1, 0, 0.20847498, 0, 0.9780277, -14.353871, 1.9151688, 67.89218)
 
-[node name="StrandlineMicro" type="Node3D" parent="." unique_id=1156739421]
+[node name="StrandlineMicro" type="Node3D" parent="." unique_id=326229799]
 
-[node name="NW_MicroTwigA" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=845201819]
-material_override = ExtResource("36_1e4v7")
+[node name="NW_MicroTwigA" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1740251799]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("37_hdb70")
+multimesh = ExtResource("42_o2ugf")
 
-[node name="NE_MicroTwigA" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1012181693]
-material_override = ExtResource("36_1e4v7")
+[node name="NE_MicroTwigA" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=954094226]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("38_qqpwq")
+multimesh = ExtResource("43_yv0ac")
 
-[node name="SW_MicroTwigA" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=860243329]
-material_override = ExtResource("36_1e4v7")
+[node name="SW_MicroTwigA" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1475697588]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("39_f1uhi")
+multimesh = ExtResource("44_if75u")
 
-[node name="SE_MicroTwigA" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=318207760]
-material_override = ExtResource("36_1e4v7")
+[node name="SE_MicroTwigA" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1280299701]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("40_qso8s")
+multimesh = ExtResource("45_mcwhw")
 
-[node name="NW_MicroTwigB" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=85700082]
-material_override = ExtResource("36_1e4v7")
+[node name="NW_MicroTwigB" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=436617915]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("41_40wxu")
+multimesh = ExtResource("46_85w2d")
 
-[node name="NE_MicroTwigB" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=321530882]
-material_override = ExtResource("36_1e4v7")
+[node name="NE_MicroTwigB" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=881631595]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("42_hkfje")
+multimesh = ExtResource("47_qlmr5")
 
-[node name="SW_MicroTwigB" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=467900471]
-material_override = ExtResource("36_1e4v7")
+[node name="SW_MicroTwigB" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1921318568]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("43_d5ege")
+multimesh = ExtResource("48_m7sj5")
 
-[node name="SE_MicroTwigB" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=53271861]
-material_override = ExtResource("36_1e4v7")
+[node name="SE_MicroTwigB" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=2140360741]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("44_wh6x2")
+multimesh = ExtResource("49_g787t")
 
-[node name="NW_MicroShellCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=807656686]
-material_override = ExtResource("36_1e4v7")
+[node name="NW_MicroShellCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=51477757]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("45_m5qmm")
+multimesh = ExtResource("50_d63u8")
 
-[node name="NE_MicroShellCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1584792494]
-material_override = ExtResource("36_1e4v7")
+[node name="NE_MicroShellCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1773217182]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("46_5wjbw")
+multimesh = ExtResource("51_ue81p")
 
-[node name="SW_MicroShellCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=767742224]
-material_override = ExtResource("36_1e4v7")
+[node name="SW_MicroShellCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=855192597]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("47_o2ugf")
+multimesh = ExtResource("52_ppber")
 
-[node name="SE_MicroShellCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1961902415]
-material_override = ExtResource("36_1e4v7")
+[node name="SE_MicroShellCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1413052342]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("48_yv0ac")
+multimesh = ExtResource("53_80blr")
 
-[node name="NW_MicroPebbleCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1823611611]
-material_override = ExtResource("36_1e4v7")
+[node name="NW_MicroPebbleCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=786971116]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("49_if75u")
+multimesh = ExtResource("54_rtgnf")
 
-[node name="NE_MicroPebbleCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=622420509]
-material_override = ExtResource("36_1e4v7")
+[node name="NE_MicroPebbleCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1600535898]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("50_mcwhw")
+multimesh = ExtResource("55_k05mn")
 
-[node name="SW_MicroPebbleCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1659724931]
-material_override = ExtResource("36_1e4v7")
+[node name="SW_MicroPebbleCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=2092116440]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("51_85w2d")
+multimesh = ExtResource("56_5mj86")
 
-[node name="SE_MicroPebbleCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1395977556]
-material_override = ExtResource("36_1e4v7")
+[node name="SE_MicroPebbleCluster" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=2045266287]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("52_qlmr5")
+multimesh = ExtResource("57_j6iqn")
 
-[node name="NW_MicroKelpWrack" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=707957451]
-material_override = ExtResource("36_1e4v7")
+[node name="NW_MicroKelpWrack" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1299971949]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("53_m7sj5")
+multimesh = ExtResource("58_ijmyy")
 
-[node name="NE_MicroKelpWrack" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=603457558]
-material_override = ExtResource("36_1e4v7")
+[node name="NE_MicroKelpWrack" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1384781412]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("54_g787t")
+multimesh = ExtResource("59_pq21q")
 
-[node name="SW_MicroKelpWrack" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1700248880]
-material_override = ExtResource("36_1e4v7")
+[node name="SW_MicroKelpWrack" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=2060405124]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("55_d63u8")
+multimesh = ExtResource("60_kwv41")
 
-[node name="SE_MicroKelpWrack" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1532284854]
-material_override = ExtResource("36_1e4v7")
+[node name="SE_MicroKelpWrack" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=989223958]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("56_ue81p")
+multimesh = ExtResource("61_14jyp")
 
-[node name="NW_MicroNetFloat" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1697280726]
-material_override = ExtResource("36_1e4v7")
+[node name="NW_MicroNetFloat" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1387268477]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("57_ppber")
+multimesh = ExtResource("62_lf5u0")
 
-[node name="NE_MicroNetFloat" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1534894968]
-material_override = ExtResource("36_1e4v7")
+[node name="NE_MicroNetFloat" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=289231822]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("58_80blr")
+multimesh = ExtResource("63_g21yt")
 
-[node name="SW_MicroNetFloat" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=574827965]
-material_override = ExtResource("36_1e4v7")
+[node name="SW_MicroNetFloat" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=501573204]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("59_rtgnf")
+multimesh = ExtResource("64_ej33r")
 
-[node name="SE_MicroNetFloat" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=5404755]
-material_override = ExtResource("36_1e4v7")
+[node name="SE_MicroNetFloat" type="MultiMeshInstance3D" parent="StrandlineMicro" unique_id=1659315739]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 visibility_range_end = 54.0
 visibility_range_end_margin = 6.0
-multimesh = ExtResource("60_k05mn")
+multimesh = ExtResource("65_g5bn7")
 
-[node name="DuneVegetation" type="Node3D" parent="." unique_id=933022834]
+[node name="DuneVegetation" type="Node3D" parent="." unique_id=703106107]
 
-[node name="NW_Marram" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1165112699 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="NW_Marram" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=744152502 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 165.0
 visibility_range_end_margin = 14.0
-multimesh = ExtResource("63_ijmyy")
+multimesh = ExtResource("68_f5vrl")
 
-[node name="NE_Marram" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1607825593 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="NE_Marram" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1463403447 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 165.0
 visibility_range_end_margin = 14.0
-multimesh = ExtResource("64_pq21q")
+multimesh = ExtResource("69_ot8k3")
 
-[node name="SW_Marram" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=486590065 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="SW_Marram" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=26456988 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 165.0
 visibility_range_end_margin = 14.0
-multimesh = ExtResource("65_kwv41")
+multimesh = ExtResource("70_iryaq")
 
-[node name="SE_Marram" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1798544848 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="SE_Marram" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=591495851 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 165.0
 visibility_range_end_margin = 14.0
-multimesh = ExtResource("66_14jyp")
+multimesh = ExtResource("71_5ufsd")
 
-[node name="NW_DuneLymeReed" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=16619705 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="NW_DuneLymeReed" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1492335059 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 165.0
 visibility_range_end_margin = 14.0
-multimesh = ExtResource("67_lf5u0")
+multimesh = ExtResource("72_1llob")
 
-[node name="NE_DuneLymeReed" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=760058412 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="NE_DuneLymeReed" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1219179341 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 165.0
 visibility_range_end_margin = 14.0
-multimesh = ExtResource("68_g21yt")
+multimesh = ExtResource("73_w01mt")
 
-[node name="SW_DuneLymeReed" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=964145785 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="SW_DuneLymeReed" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=826793147 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 165.0
 visibility_range_end_margin = 14.0
-multimesh = ExtResource("69_ej33r")
+multimesh = ExtResource("74_2wyng")
 
-[node name="SE_DuneLymeReed" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=390959567 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="SE_DuneLymeReed" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1729944027 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 165.0
 visibility_range_end_margin = 14.0
-multimesh = ExtResource("70_g5bn7")
+multimesh = ExtResource("75_848qn")
 
-[node name="NW_SweptFescue" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=145483719 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="NW_SweptFescue" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1235668558 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 120.0
 visibility_range_end_margin = 12.0
-multimesh = ExtResource("71_j33ck")
+multimesh = ExtResource("76_solq7")
 
-[node name="NE_SweptFescue" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1530646681 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="NE_SweptFescue" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=762890614 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 120.0
 visibility_range_end_margin = 12.0
-multimesh = ExtResource("72_7oaep")
+multimesh = ExtResource("77_gh5ro")
 
-[node name="SW_SweptFescue" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1162413908 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="SW_SweptFescue" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=481246761 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 120.0
 visibility_range_end_margin = 12.0
-multimesh = ExtResource("73_f5vrl")
+multimesh = ExtResource("78_h0pgy")
 
-[node name="SE_SweptFescue" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1609836994 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="SE_SweptFescue" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1466484338 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 120.0
 visibility_range_end_margin = 12.0
-multimesh = ExtResource("74_ot8k3")
+multimesh = ExtResource("79_tb665")
 
-[node name="NW_BankStraw" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=124593549 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="NW_BankStraw" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1339497434 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 90.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("75_iryaq")
+multimesh = ExtResource("80_wc6vt")
 
-[node name="NE_BankStraw" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1597687924 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="NE_BankStraw" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=2129371033 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 90.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("76_5ufsd")
+multimesh = ExtResource("81_bgrvd")
 
-[node name="SW_BankStraw" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=196310078 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="SW_BankStraw" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=218347082 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 90.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("77_1llob")
+multimesh = ExtResource("82_pgc7l")
 
-[node name="SE_BankStraw" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1333169188 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="SE_BankStraw" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1669220853 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 90.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("78_w01mt")
+multimesh = ExtResource("83_2li5u")
 
-[node name="NW_BeachSandwort" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=703249772 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="NW_BeachSandwort" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=759288288 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 85.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("79_2wyng")
+multimesh = ExtResource("84_fypdh")
 
-[node name="NE_BeachSandwort" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1575102790 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="NE_BeachSandwort" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1989830734 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 85.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("80_848qn")
+multimesh = ExtResource("85_04tgq")
 
-[node name="SW_BeachSandwort" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=488601964 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="SW_BeachSandwort" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=85708549 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 85.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("81_solq7")
+multimesh = ExtResource("86_ncxsg")
 
-[node name="SE_BeachSandwort" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=42114 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="SE_BeachSandwort" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=886117020 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 85.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("82_gh5ro")
+multimesh = ExtResource("87_7pjaq")
 
-[node name="NW_SeaThrift" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=114848369 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="NW_SeaThrift" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=208027006 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 85.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("83_h0pgy")
+multimesh = ExtResource("88_w82v7")
 
-[node name="NE_SeaThrift" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1638566030 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="NE_SeaThrift" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=2074825123 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 85.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("84_tb665")
+multimesh = ExtResource("89_ljf6m")
 
-[node name="SW_SeaThrift" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1054454708 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="SW_SeaThrift" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1550961217 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 85.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("85_wc6vt")
+multimesh = ExtResource("90_kuop3")
 
-[node name="SE_SeaThrift" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1820662918 groups=["shoal_wind_grass"]]
-material_override = SubResource("ShaderMaterial_i5k7p")
+[node name="SE_SeaThrift" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=794425930 groups=["shoal_wind_grass"]]
+material_override = SubResource("ShaderMaterial_0qh6i")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 85.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("86_bgrvd")
+multimesh = ExtResource("91_l544d")
 
-[node name="NW_DriedKelpMat" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=930282292]
-material_override = ExtResource("36_1e4v7")
+[node name="NW_DriedKelpMat" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=531997707]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 95.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("87_pgc7l")
+multimesh = ExtResource("92_g6c7v")
 
-[node name="NE_DriedKelpMat" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=891306122]
-material_override = ExtResource("36_1e4v7")
+[node name="NE_DriedKelpMat" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=368777925]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 95.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("88_2li5u")
+multimesh = ExtResource("93_6kad0")
 
-[node name="SW_DriedKelpMat" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=2092131644]
-material_override = ExtResource("36_1e4v7")
+[node name="SW_DriedKelpMat" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1885021281]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 95.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("89_fypdh")
+multimesh = ExtResource("94_q8xp0")
 
-[node name="SE_DriedKelpMat" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1830571533]
-material_override = ExtResource("36_1e4v7")
+[node name="SE_DriedKelpMat" type="MultiMeshInstance3D" parent="DuneVegetation" unique_id=1273113460]
+material_override = ExtResource("41_5wjbw")
 cast_shadow = 0
 extra_cull_margin = 0.55
 visibility_range_end = 95.0
 visibility_range_end_margin = 10.0
-multimesh = ExtResource("90_04tgq")
+multimesh = ExtResource("95_thmel")
 
-[node name="TerrainSkylight" type="Node" parent="." unique_id=1783574558]
-script = ExtResource("91_ncxsg")
-Data = ExtResource("92_7pjaq")
+[node name="TerrainSkylight" type="Node" parent="." unique_id=640153319]
+script = ExtResource("96_v3kpm")
+Data = ExtResource("97_oagld")
 ReceiverRoots = [NodePath("TerrainSections")]
 OccluderRoots = [NodePath("TerrainSections"), NodePath("WreckageSections")]
 TexelMeters = 1.25
 
-[node name="GullColony" type="Node3D" parent="." unique_id=1294383079]
-script = ExtResource("93_w82v7")
+[node name="GullColony" type="Node3D" parent="." unique_id=1248008528]
+script = ExtResource("98_rwm0k")
 SoarRadius = 58.0
 SoarHeightMin = 11.0
 SoarHeightMax = 22.0
 ColonySeed = 1011
 
-[node name="BerthLanding" type="Marker3D" parent="." unique_id=832486228]
+[node name="BerthLanding" type="Marker3D" parent="." unique_id=1256507072]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.990719, 1.1917474, 8.006618)
 
-[node name="BerthWater" type="Marker3D" parent="." unique_id=1180106879]
+[node name="BerthWater" type="Marker3D" parent="." unique_id=1308770594]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -50, 0, 18)

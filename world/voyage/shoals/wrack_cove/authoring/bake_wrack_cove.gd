@@ -10,8 +10,10 @@ const ISLAND_ID := "wrack_cove"
 const DISPLAY_NAME := "浮木礁湾"
 const CALLSIGN := "WRACK"
 const ISLAND_CENTER := Vector2(1580.0, -340.0)
-const GRID_SIZE := 480
-const MESH_STEP := 2.5
+const GRID_SIZE := 560
+const MESH_STEP := 2.8
+const SKIRT_OUTER_RADIUS_M := 455.0
+const SKIRT_DEPTH_M := 185.0
 const OUT_DIR := "res://world/voyage/shoals/wrack_cove"
 const SHORE_RAYS := 96
 const SKYLIGHT_TEXEL_M := 1.25
@@ -21,7 +23,7 @@ const COVE_CENTER := Vector2(-22.0, 35.0)
 const BACK_DIR := Vector2(0.530, -0.848)
 const RIGHT_DIR := Vector2(0.848, 0.530)
 
-const OFFSHORE_FLOOR_M := -44.0
+const OFFSHORE_FLOOR_M := -48.0
 const COVE_ANCHORAGE_FLOOR_M := -5.2
 const LANDING_PHI := -0.15
 const LANDING_TARGET_Y := 1.25
@@ -71,6 +73,8 @@ func _build_spec() -> Dictionary:
 		"center": ISLAND_CENTER,
 		"grid_size": GRID_SIZE,
 		"mesh_step": MESH_STEP,
+		"skirt_outer_radius": SKIRT_OUTER_RADIUS_M,
+		"skirt_depth_m": SKIRT_DEPTH_M,
 		"shore_rays": SHORE_RAYS,
 		"skylight_texel_m": SKYLIGHT_TEXEL_M,
 		"out_dir": OUT_DIR,
@@ -222,17 +226,20 @@ func _eval_dune_profile(s: float, w_in: float, w_out: float) -> float:
 
 func _eval_base_floor(x: float, z: float, r: float, s: float, phi_w: float,
 		w_in: float, w_out: float, spit_presence: float) -> float:
-	# Keep the open SW/SSW cove mouth deep and navigable with no shoaling sill.
+	# Keep the open SW/SSW cove mouth deep and navigable with no shoaling sill, while tapering organically to -48 m.
+	var shelf_warp := _fbm2(x * 0.0085, z * 0.0085, 1307, 2) * 20.0
 	var mouth_open := smoothstep(1.90, 2.48, absf(phi_w))
 	var inner_toe_r := maxf(24.0, r - s - w_in + 8.0)
 	var cove_shoal := lerpf(COVE_ANCHORAGE_FLOOR_M, -0.85,
 		smoothstep(20.0, inner_toe_r, r) * (1.0 - mouth_open))
-	var mouth_deep := lerpf(cove_shoal, OFFSHORE_FLOOR_M, smoothstep(66.0, 158.0, r))
-	var outer_floor := lerpf(-1.2, OFFSHORE_FLOOR_M, smoothstep(0.0, 86.0, maxf(0.0, s - w_out)))
+	var mouth_deep := lerpf(cove_shoal, OFFSHORE_FLOOR_M,
+		smoothstep(68.0, 202.0, r + shelf_warp * smoothstep(55.0, 105.0, r) * 0.65))
+	var outer_t := smoothstep(0.0, 122.0, maxf(0.0, s - w_out) + shelf_warp * 0.55)
+	var outer_floor := lerpf(-1.2, OFFSHORE_FLOOR_M, pow(outer_t, 1.15))
 	var in_cove := 1.0 - smoothstep(-w_in * 0.55, w_out * 0.55, s)
 	var floor_y := lerpf(outer_floor, mouth_deep, maxf(in_cove, 1.0 - spit_presence))
 	var edge_r := sqrt(x * x + z * z)
-	return lerpf(floor_y, OFFSHORE_FLOOR_M, smoothstep(172.0, 218.0, edge_r))
+	return lerpf(floor_y, OFFSHORE_FLOOR_M, smoothstep(192.0, 256.0, edge_r + shelf_warp))
 
 
 func _eval_sand_elevation(x: float, z: float, s: float, phi_w: float, spit_t: float,

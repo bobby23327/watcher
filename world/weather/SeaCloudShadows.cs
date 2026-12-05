@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 [Tool]
 public partial class SeaCloudShadows : Node, ISerializationListener
@@ -27,6 +28,7 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private const float HpRainCenterYKm = 1.40f;
     private const float HpRainTopKm = 4.6f;
     private const float HpRainCenterZKm = -2f;
+    private static readonly List<SeaCloudShadows> Active = [];
     private static readonly Vector4 EmptyBounds = new(1, 1, 0, 0);
     private static readonly Vector4 OpenBounds = new(float.MinValue, float.MinValue, float.MaxValue, float.MaxValue);
     private const string ProjectionShader = "res://world/weather/sea_cloud_projection.gdshader";
@@ -217,6 +219,7 @@ public partial class SeaCloudShadows : Node, ISerializationListener
 
     public override void _EnterTree()
     {
+        if (!Active.Contains(this)) Active.Add(this);
         ConnectSignals();
         if (_sky != null) _receivers.Add(_sky);
         if (_lastWallFront.W > 0f) RestoreWallReceivers();
@@ -242,6 +245,7 @@ public partial class SeaCloudShadows : Node, ISerializationListener
 
     public override void _ExitTree()
     {
+        Active.Remove(this);
         DisconnectSignals();
         _receivers.Clear();
         Invalidate(false);
@@ -328,6 +332,17 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     {
         if (IsInsideTree() && IsInstanceValid(geometry) && geometry.IsInsideTree() && IsMember(geometry))
             _receivers.Bind(geometry);
+    }
+
+    internal static void RefreshActiveReceivers(GeometryInstance3D geometry)
+    {
+        ArgumentNullException.ThrowIfNull(geometry);
+        for (int i = 0; i < Active.Count; i++)
+        {
+            var shadows = Active[i];
+            if (IsInstanceValid(shadows) && shadows.IsInsideTree() && shadows.IsMember(geometry))
+                shadows.RefreshMaterialReceiver(geometry);
+        }
     }
 
     internal void RefreshMaterialReceiver(GeometryInstance3D geometry)

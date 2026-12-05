@@ -3,9 +3,9 @@ extends SceneTree
 const ROOT := "res://world/voyage/"
 const SURVEYS := {
 	"island/kittiwake": 384,
-	"shoals/spit_shoal/spit_shoal": 360,
-	"shoals/wrack_cove/wrack_cove": 480,
-	"shoals/shoal_atoll/shoal_atoll": 560,
+	"shoals/spit_shoal/spit_shoal": 440,
+	"shoals/wrack_cove/wrack_cove": 560,
+	"shoals/shoal_atoll/shoal_atoll": 640,
 }
 const CELL_METERS := 1.0
 const LEGACY_CELL_METERS := 0.25

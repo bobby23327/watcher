@@ -6,7 +6,7 @@
 | --- | --- |
 | 核心所有者 | [Island](../../world/island/Island.cs) · [CoastalDetails](../../world/coastal_detail/CoastalDetails.cs) · [CoastalRopeBridge](../../world/island/rope_bridge/CoastalRopeBridge.cs) · [Gulls](../../world/weather/Gulls.cs) |
 | 主要代码目录 | `world/island/` · `world/coastal_detail/` · `world/lighthouse/` · `world/quarters/` · `world/harbour/` · `world/instruments/` · `world/storm_fixtures/` · `world/weather/gulls/` |
-| 关联专题 | [Tripo 资产制作与性能验收](asset-pipeline.md) · [巡视与站点](runtime.md) · [海面、海岸与潮池](coast.md) · [风雨、飞沫与镜头](storm-effects.md) · [音频搜集](../audio-sourcing.md) |
+| 关联专题 | [贴图、材质与海岸着色规范](texture-material-rules.md) · [Tripo 资产制作与性能验收](asset-pipeline.md) · [巡视与站点](runtime.md) · [海面、海岸与潮池](coast.md) · [风雨、飞沫与镜头](storm-effects.md) · [音频搜集](../audio-sourcing.md) |
 | 任务与决策索引 | [岛体与资产任务](../tasks/index/assets.md) · [岸边小物与漂浮物决策](../decisions/2026-11-24-shore-flotsam.md) |
 
 ## 组件与编辑入口

@@ -61,13 +61,23 @@ public partial class TerrainSkylight : Node
             receiver.Mesh = unwrapped;
         }
         receiver.SetInstanceShaderParameter(ChartParameter, new Vector4(chart.Position.X, chart.Position.Y, chart.Size.X, chart.Size.Y));
+        bool replaced = false;
         if (receiver.MaterialOverride is { } finish)
         {
-            receiver.MaterialOverride = BindMaterial(finish, data.VisibilityAtlas, materials, path);
-            return;
+            var bound = BindMaterial(finish, data.VisibilityAtlas, materials, path);
+            receiver.MaterialOverride = bound;
+            replaced = !ReferenceEquals(bound, finish);
         }
-        for (int i = 0; i < finishes.Length; i++)
-            receiver.SetSurfaceOverrideMaterial(i, BindMaterial(finishes[i], data.VisibilityAtlas, materials, path));
+        else
+        {
+            for (int i = 0; i < finishes.Length; i++)
+            {
+                var bound = BindMaterial(finishes[i], data.VisibilityAtlas, materials, path);
+                receiver.SetSurfaceOverrideMaterial(i, bound);
+                replaced |= !ReferenceEquals(bound, finishes[i]);
+            }
+        }
+        if (replaced) SeaCloudShadows.RefreshActiveReceivers(receiver);
     }
 
     private static ShaderMaterial BindMaterial(Material finish, Texture2D atlas,
@@ -76,7 +86,16 @@ public partial class TerrainSkylight : Node
         if (finish is not ShaderMaterial { Shader: { } shader } source || !shader.Code.Contains(Include, StringComparison.Ordinal))
             throw new InvalidOperationException($"{path} needs a material that reads {Include}.");
         if (materials.TryGetValue(source, out var bound)) return bound;
-        bound = source.ResourceLocalToScene ? source : (ShaderMaterial)source.Duplicate();
+        if (source.ResourceLocalToScene)
+        {
+            bound = source;
+        }
+        else
+        {
+            bound = (ShaderMaterial)source.Duplicate();
+            // Mark the per-island skylight duplicate scene-local so SeaCloudShadows binds it in place.
+            bound.ResourceLocalToScene = true;
+        }
         bound.SetShaderParameter(AtlasParameter, atlas);
         materials.Add(source, bound);
         return bound;

@@ -1,6 +1,6 @@
 # Tripo Studio 资产制作与性能验收
 
-本流程用于有独特轮廓和磨损分布的道具。地形、植被和可拼装构件优先沿用项目的建模与材质资源。先按玩家最近能看到的距离、屏幕占比、同时可见数量和独立材质数量定制作档位。实尺、安装锚点、色卡和天气验收见[双岛建模共用尺寸、材料和验收](../art-direction/watch/接口与验收.md)。
+本流程用于有独特轮廓和磨损分布的道具。地形、植被和可拼装构件优先沿用项目的建模与材质资源。先按玩家最近能看到的距离、屏幕占比、同时可见数量和独立材质数量定制作档位。实尺、安装锚点、色卡和天气验收见[双岛建模共用尺寸、材料和验收](../art-direction/watch/接口与验收.md)；所有贴图色彩空间、暗部反照率下限、AO/天光防死黑及镂空通道约定须遵循[贴图、材质与海岸着色规范](texture-material-rules.md)。
 
 ## 接通 Studio MCP
 
@@ -31,7 +31,7 @@ client_id = "studio-codex"
 
 1. 保留原始导出作为制作参考，下载和中间文件可放入被 Git 忽略的 `.godot/`。记下参数、任务 ID、源模型 ID 和成品路径，便于复做。OAuth 凭据和签名链接只用于本地认证和下载。工具箱的签名下载在 Windows 使用支持 HTTP/2 的客户端成功，下载后校验文件头与格式。
 2. 如果 GLB 声明了目标导入器不支持的扩展，先做兼容转换。工具箱用 glTF Transform 4.5.1 解码 `EXT_meshopt_compression`、解除 `KHR_mesh_quantization`。有 CLI 时可用 `gltf-transform dequantize source.glb godot.glb`，转换后重查所需扩展与导入结果。归一为米制和根缩放 1，按资产约定放置原点和朝向。工具箱底面中心为原点，操作面朝局部 −Z。[GLB 兼容转换](https://github.com/Tripo-Developer/Tripo-Studio-MCP/blob/main/skills/tripo-studio-mcp/references/delivery.md#glb-compatibility-for-blender-and-other-local-tools)
-3. 测试量产用的较小贴图。使用外部贴图时，在 Godot 的纹理 Import 面板选择 **VRAM Compressed**、开启 **Mipmaps**，用 **Process > Size Limit** 试 1024 或 512。底色用 sRGB，切线法线和遮罩用线性数据。核对 glTF 粗糙度 G 通道、金属度 B 通道以及可选的遮蔽绑定。法线优先试 BC5。若暗漆或粗糙度出现明显块纹，尝试 BC7 并重验。单 GLB 交付可试 **Embed as Basis Universal**，在目标驱动确认画质、mip 层和实际 GPU 格式。[Godot 图像导入](https://docs.godotengine.org/en/4.7/tutorials/assets_pipeline/importing_images.html) · [GLB 内嵌纹理模式](https://docs.godotengine.org/en/4.7/classes/class_gltfstate.html)
+3. 测试量产用的较小贴图。使用外部贴图时，在 Godot 的纹理 Import 面板选择 **VRAM Compressed**、开启 **Mipmaps**，用 **Process > Size Limit** 试 1024 或 512。底色用 sRGB，切线法线和遮罩用线性数据。核对 glTF 粗糙度 G 通道、金属度 B 通道以及可选的遮蔽绑定，并按[贴图、材质与海岸着色规范](texture-material-rules.md)校验暗色下限、镂空外扩与着色器天光兼容。法线优先试 BC5。若暗漆或粗糙度出现明显块纹，尝试 BC7 并重验。单 GLB 交付可试 **Embed as Basis Universal**，在目标驱动确认画质、mip 层和实际 GPU 格式。[Godot 图像导入](https://docs.godotengine.org/en/4.7/tutorials/assets_pipeline/importing_images.html) · [GLB 内嵌纹理模式](https://docs.godotengine.org/en/4.7/classes/class_gltfstate.html)
 4. 从仓库根目录用 `& .\tools\godot.ps1 --headless --import` 验证导入。随后做有画面的 Forward+ 验收，并一起提交游戏用资源及 `.import`。材质共享、导入次序和版本控制见[工程概况](../project.md#资源与版本控制)。
 
 ## 工具箱贴图对照

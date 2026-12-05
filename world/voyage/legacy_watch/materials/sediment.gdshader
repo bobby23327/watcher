@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
+render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://world/voyage/legacy_watch/ecology/datum.gdshaderinc"
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #include "res://world/weather/solar_land_light.gdshaderinc"

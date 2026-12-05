@@ -21,7 +21,7 @@
 | `world/lighthouse/` · `world/quarters/` · `world/harbour/` · `world/instruments/` | 灯塔壳体与旋转主灯、三层室内、港口栈桥浮标柴油机、听音碗与标定针塔 | [岛体与资产](guides/assets.md) · [灯塔与体积光](guides/lighting.md) | [TowerEnvelope](../tests/TowerEnvelope.cs) · [QuartersCollision](../tests/QuartersCollision.cs) · [HarbourGeometry](../tests/HarbourGeometry.cs) · [InstrumentGeometry](../tests/InstrumentGeometry.cs) |
 | `world/storm_fixtures/` | 近雷电晕预报、暖灯压降与 GPU 索具摆动 | [岛体与资产](guides/assets.md) · [风暴设施](tasks/storm-fixtures.md) | [StormFixtureTest](../tests/StormFixtureTest.cs) |
 | `world/lighting/` | 体素反弹光 `VoxelGI`、HDR 曲线与灯芯、灯室三维雾流、侧散射、门廊/桥头积水 | [灯塔与体积光](guides/lighting.md) · [厚涂、油画与显示](guides/oil-paint.md) | [BeaconVolume](../tests/BeaconVolume.cs) · [BeaconBounce](../tests/BeaconBounce.cs) · [BeaconReflections](../tests/BeaconReflections.cs) · [BeaconHdr](../tests/BeaconHdr.cs) |
-| `world/materials/` | `BakeImpasto` 厚涂材质母版、`OilPaintEffect` 后处理 compute 与暗部颗粒 | [厚涂、油画与显示](guides/oil-paint.md) | [OilPaint](../tests/OilPaint.cs) · [OilPaintTile](../tests/OilPaintTile.gd) · [MsaaEdgeRadiance](../tests/MsaaEdgeRadiance.gd) |
+| `world/materials/` | `BakeImpasto` 厚涂材质母版、`OilPaintEffect` 后处理 compute 与暗部颗粒 | [厚涂、油画与显示](guides/oil-paint.md) · [贴图、材质与海岸着色规范](guides/texture-material-rules.md) | [OilPaint](../tests/OilPaint.cs) · [OilPaintTile](../tests/OilPaintTile.gd) · [MsaaEdgeRadiance](../tests/MsaaEdgeRadiance.gd) |
 | `world/soundscape/` | 站点混音、室外传播、局部干声、浸没、材质雨声、悬索受力声与传播雷声 | [音频与声场](guides/audio.md) · [音频搜集](audio-sourcing.md) | [AudioRoutingTest](../tests/AudioRoutingTest.cs) · [StormAcousticsTest](../tests/StormAcousticsTest.cs) · [ThunderPropagationTest](../tests/ThunderPropagationTest.cs) |
 | `world/weather/`（过程与调度） | `Weather`、岛时 `IslandClock`、`processes/`、`influences/`、海况设备配置 | [天气过程与采样](guides/weather-runtime.md) | [WeatherDirectorTest](../tests/WeatherDirectorTest.cs) · [WeatherInfluenceTest](../tests/WeatherInfluenceTest.cs) · [WeatherProcessIntegration](../tests/WeatherProcessIntegration.cs) |
 | `world/weather/`（天空与云影） | `cloud_rendering/`、`sky.gdshader`、`CloudWind`、`MammatusCoverage`、云影与天空倒影缓存 | [体积云、云影与天空倒影](guides/cloud-rendering.md) | [CloudVolume](../tests/CloudVolume.cs) · [CloudBindingReplay](../tests/CloudBindingReplay.gd) · [SeaCloudShadowTest](../tests/SeaCloudShadowTest.cs) |
@@ -72,6 +72,7 @@
 | [群岛航行](guides/voyage.md) | 工作艇驾驶、海图流送、6 项场景 LRU、1,024 m 原点迁移、近镜头细浪与 `Windows Voyage` 导出 | [巡视与站点任务](tasks/index/runtime.md#群岛航行) |
 | [岛体与资产](guides/assets.md) | 双岛地形、建筑、巡检线、悬索桥、接地装饰、风暴设施、设备海况响应与海鸥模拟 | [岛体与资产任务](tasks/index/assets.md) |
 | [Tripo 资产制作与性能验收](guides/asset-pipeline.md) | Studio MCP、Smart Mesh P2、智能 UV、PBR、Godot 贴图实测和资产分档 | [岛体与资产任务](tasks/index/assets.md) |
+| [贴图、材质与海岸着色规范](guides/texture-material-rules.md) | 色彩空间与暗色下限、AO/天光防死黑、镂空外扩防糊、压缩分带与海床折射边界约束 | [岛体与资产任务](tasks/index/assets.md) |
 | [天气过程与采样](guides/weather-runtime.md) | `WeatherDirector` 自动与剧情过程、六种预览、环境时钟、`AddInfluence` 与 `SampleAt` 分发 | [天气任务](tasks/index/weather.md) |
 | [体积云、云影与天空倒影](guides/cloud-rendering.md) | `PostSky` 棋盘重投影、三层云、乳状云、超级单体、两级云影缓存、倒影方向图与三层雾 | [天气任务](tasks/index/weather.md) |
 | [海面、海岸与潮池](guides/coast.md) | 四层 FFT、挡浪场、卷浪条带、泡沫输运、潮池门槛、双程吸收、近岸折射与静态遮挡 | [海面与海岸任务](tasks/index/coast.md) |

@@ -13,8 +13,10 @@ const CALLSIGN := "SHOAL"
 const ISLAND_CENTER := Vector2(560.0, -1480.0)
 const OUT_DIR := "res://world/voyage/shoals/shoal_atoll"
 
-const GRID_SIZE := 560
-const MESH_STEP := 3.0
+const GRID_SIZE := 640
+const MESH_STEP := 3.2
+const SKIRT_OUTER_RADIUS_M := 620.0
+const SKIRT_DEPTH_M := 190.0
 const SHORE_RAYS := 72
 const SKYLIGHT_TEXEL_M := 1.5
 
@@ -54,7 +56,7 @@ const RAMP_PTS := [
 
 # Navigable SSW entrance channel (facing WATCH): Vector4(x, z, floor_y, half_width).
 const CHANNEL_PTS := [
-	Vector4(-144.0, 240.0, -24.0, 32.0),
+	Vector4(-150.0, 250.0, -40.0, 36.0),
 	Vector4(-96.0, 158.0, -8.5, 25.0),
 	Vector4(-68.0, 108.0, -5.6, 22.0),
 	Vector4(-54.0, 66.0, -4.95, 21.0),
@@ -88,6 +90,8 @@ func _build_spec(props: Array[Dictionary]) -> Dictionary:
 		"center": ISLAND_CENTER,
 		"grid_size": GRID_SIZE,
 		"mesh_step": MESH_STEP,
+		"skirt_outer_radius": SKIRT_OUTER_RADIUS_M,
+		"skirt_depth_m": SKIRT_DEPTH_M,
 		"out_dir": OUT_DIR,
 		"shore_rays": SHORE_RAYS,
 		"skylight_texel_m": SKYLIGHT_TEXEL_M,
@@ -221,9 +225,16 @@ func _base_seabed_y(x: float, z: float, r: float, b_deg: float) -> float:
 	var flat_bias := clampf(east_shelf * 0.72 + north_shelf * 0.45, 0.0, 1.0)
 	var lagoon_floor := lerpf(-3.85, -1.25, flat_bias * smoothstep(42.0, 102.0, r))
 	lagoon_floor += _fbm(x * 0.022, z * 0.022, 2, 101) * 0.24
-	var off_t := smoothstep(174.0, 272.0, r)
-	var offshore_y := lerpf(-2.6, -47.0, off_t * off_t)
-	return lerpf(lagoon_floor, offshore_y, smoothstep(154.0, 198.0, r))
+	# Drop the open-sea floor smoothly outside the lagoon rim so the 10-24 m pelagic transition hugs the
+	# headland, crescent arm, and southern sandbar organically instead of forming a circular saucer halo.
+	var sw_open := 1.0 - smoothstep(14.0, 44.0, absf(_ang_diff_deg(b_deg, 224.0)))
+	var se_open := 1.0 - smoothstep(12.0, 38.0, absf(_ang_diff_deg(b_deg, 138.0)))
+	var open_pull := maxf(sw_open * 34.0, se_open * 26.0)
+	var shelf_warp := _fbm(x * 0.0068, z * 0.0068, 3, 149) * 38.0 + open_pull
+	var r_off := r + shelf_warp * smoothstep(105.0, 150.0, r)
+	var off_t := clampf((r_off - 128.0) / 164.0, 0.0, 1.0)
+	var offshore_y := lerpf(-3.6, -48.0, pow(off_t, 1.18))
+	return lerpf(lagoon_floor, offshore_y, smoothstep(118.0, 166.0, r_off))
 
 
 func _crescent_cross_height(dr: float, dune_h: float, arm_env: float) -> float:
@@ -246,7 +257,7 @@ func _east_rock_shelf(x: float, z: float, b_deg: float, dr: float, y: float) -> 
 	var out_y := y
 	if east_rock_w > 0.001:
 		var shelf_h := 0.45 + east_rock_n * 1.95 + sin((0.5 + east_rock_n * 2.0) * 3.1) * 0.26
-		out_y = _smax(y, lerpf(-2.0, shelf_h, east_rock_w), 0.7)
+		out_y = _smax(y, lerpf(y, shelf_h, east_rock_w), 0.7)
 	return Vector3(out_y, east_rock_w, east_rock_n)
 
 
@@ -266,7 +277,7 @@ func _crescent_arm_sample(x: float, z: float, r: float, b_deg: float, base_y: fl
 	return { "y": shelf.x, "dr": dr, "arm_env": arm_env, "east_rock_w": shelf.y, "east_rock_n": shelf.z }
 
 
-func _headland_sample(x: float, z: float) -> Dictionary:
+func _headland_sample(x: float, z: float, base_y: float) -> Dictionary:
 	var hx := x - HEADLAND_CENTER.x
 	var hz := z - HEADLAND_CENTER.y
 	var ca := cos(deg_to_rad(-26.0))
@@ -288,7 +299,9 @@ func _headland_sample(x: float, z: float) -> Dictionary:
 	var exposed_nw := smoothstep(-0.10, 0.72, out_dir.dot(Vector2(-0.80, -0.60)))
 	var crag_ridge := (_ridge(x * 0.062, z * 0.062, 3, 661) - 0.46) * 2.10 * exposed_nw * cliff_band
 	var toe_bench := (1.0 - smoothstep(0.88, 1.24, qh)) * (0.65 + _ridge(x * 0.06, z * 0.06, 2, 677) * 1.05)
-	var y := lerpf(-3.2, maxf(raw_hl + strata_step + crag_ridge, toe_bench), 1.0 - smoothstep(1.06, 1.32, qh))
+	var hl_mask := 1.0 - smoothstep(1.06, 1.32, qh)
+	# Blend against base_y instead of a shallow floor constant so offshore bathymetry can drop freely to -48 m.
+	var y := base_y if hl_mask <= 0.0001 else _smax(base_y, lerpf(base_y, maxf(raw_hl + strata_step + crag_ridge, toe_bench), hl_mask), 1.45)
 	return { "y": y, "qh": qh, "summit_n": summit_n, "strata_n": strata_n }
 
 
@@ -302,7 +315,7 @@ func _promontory_pocket_blend(x: float, z: float, y: float) -> Vector2:
 	var out_y := y
 	if env > 0.01:
 		var beach_y := 1.15 - (px * 0.62 + pz * 0.78) * 0.055
-		out_y = _smax(y, lerpf(-1.6, beach_y, env), 0.55)
+		out_y = _smax(y, lerpf(y, beach_y, env), 0.55)
 	return Vector2(out_y, env)
 
 
@@ -314,9 +327,12 @@ func _southern_sandbar_blend(x: float, z: float, r: float, b_deg: float, y: floa
 		var bar_cross := exp(-pow((r - r_bar) / 16.5, 2.0))
 		var bar_wide := exp(-pow((r - r_bar) / 29.0, 2.0))
 		var ripple := _fbm(x * 0.055, z * 0.055, 2, 761) * 0.06
-		var bar_y := lerpf(-2.4, 0.70 + ripple, bar_ang * bar_cross)
-		bar_y = _smax(bar_y, lerpf(-2.6, -0.35 + ripple, bar_ang * bar_wide), 0.45)
-		out_y = _smax(y, bar_y, 0.65)
+		var bar_w := bar_ang * bar_cross
+		var wide_w := bar_ang * bar_wide
+		if wide_w > 0.001:
+			var bar_y := lerpf(y, 0.70 + ripple, bar_w)
+			bar_y = _smax(bar_y, lerpf(y, -0.35 + ripple, wide_w), 0.45)
+			out_y = _smax(y, bar_y, 0.65)
 	return Vector2(out_y, bar_ang)
 
 
@@ -386,8 +402,8 @@ func _sample_terrain(x: float, z: float) -> Dictionary:
 	var r := d.length()
 	var b_deg := fposmod(rad_to_deg(atan2(d.x, -d.y)), 360.0)
 	var arm := _crescent_arm_sample(x, z, r, b_deg, _base_seabed_y(x, z, r, b_deg))
-	var hl := _headland_sample(x, z)
-	var pocket := _promontory_pocket_blend(x, z, _smax(float(arm["y"]), float(hl["y"]), 1.45))
+	var hl := _headland_sample(x, z, float(arm["y"]))
+	var pocket := _promontory_pocket_blend(x, z, float(hl["y"]))
 	var bar := _southern_sandbar_blend(x, z, r, b_deg, pocket.x)
 	var ramp := _apply_ramp_and_landing(x, z, bar.x)
 	var hydro := _apply_channel_and_runnels(
