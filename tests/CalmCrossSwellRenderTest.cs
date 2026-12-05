@@ -11,9 +11,9 @@ public partial class CalmCrossSwellRenderTest : AsyncSceneTest
         shader_type canvas_item;
         render_mode unshaded, blend_disabled;
         #include "res://world/weather/ocean_surface.gdshaderinc"
-        uniform vec2 patch;
+        uniform vec2 probe_center_m;
         void fragment() {
-            vec2 parcel = patch + (UV - 0.5) * 21.0;
+            vec2 parcel = probe_center_m + (UV - 0.5) * 21.0;
             vec3 orbit; vec2 gradient; mat2 mapping;
             sample_swell_surface(parcel, 0.22, orbit, gradient, mapping);
             vec2 slope = ocean_world_gradient(mapping, gradient);
@@ -52,7 +52,7 @@ public partial class CalmCrossSwellRenderTest : AsyncSceneTest
         float error = 0;
         foreach (var site in Sites)
         {
-            pass.SetShaderParameter("patch", site);
+            pass.SetShaderParameter("probe_center_m", site);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var image = field.GetTexture().GetImage();
             ReadSamples(sea, site, image, ref slope, ref bubble, ref error);

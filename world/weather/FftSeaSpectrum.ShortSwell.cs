@@ -3,7 +3,7 @@ using System;
 
 public sealed partial class FftSeaSpectrum
 {
-    // The small residual swell can cross a high long wave without the sharp horizontal squeeze of locally driven chop.
+    // Incoming swell should cross other waves without the sharp horizontal squeeze of locally driven chop.
     private const float BackgroundOrbitRatio = 0.30f;
     private readonly record struct ShortSwellSource(Vector2 Bearing, float PeakRatio);
     private static readonly ShortSwellSource[] ShortSwellSources =
@@ -15,7 +15,7 @@ public sealed partial class FftSeaSpectrum
 
     internal void PrepareBackgroundShortSwell(float domain, float peak, int seed)
     {
-        if (!_detail.HasValue) throw new InvalidOperationException("Local short swell requires an existing detail FFT band.");
+        if (!_localWindSea) throw new InvalidOperationException("Background short swell requires an existing wind-sea FFT band.");
         _shortSwellSeeds = new Vector4[ModeCount];
         using var rng = new RandomNumberGenerator { Seed = unchecked((ulong)seed) ^ 0xa5bb1327UL };
         float bearingOffset = rng.RandfRange(-0.35f, 0.35f);

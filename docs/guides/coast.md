@@ -31,7 +31,7 @@
 
 WATCH 的渲染测深纹理在创建时将外缘 **14 米**内的海床高程平滑过渡到外海的 **48 米**深度。波浪深度、岩石比例、潮位权重和 CPU 测绘查询继续使用原始数据。海面每帧沿用同一张纹理和原有采样。[测深纹理](../../world/weather/CoastalBathymetry.cs) · [测深回归](../../tests/CoastalBathymetryTest.cs)
 
-普通零风保留长涌，以及来自多个方向的两条短涌。正式海谱的 `BackgroundShortSwellRmsMeters` 为 (0.048, 0.016) m，分别控制短浪与细浪的背景高度均方根，实际浪高还受各带贡献系数影响。局地风速从 0 增至 4 m/s 时，短涌能量连续转向风浪。方向响应的时间常数为起风 1.2 环境秒、落风 12 环境秒。较长的既有风浪转向后保留原有能量记忆，近谱峰按 19 环境秒衰减，较高波数可缩短至 7 秒。异常静海压低背景短涌。[静风交叉小浪与实景](../tasks/calm-cross-swell-and-foam.md) · [海谱配置](../../world/weather/processes/swell/four_band_sea.tres) · [风浪历史](../../world/weather/WindSeaHistory.cs)
+普通零风保留长涌，并在 80 m 频带叠加来自多个方向的中型涌浪，参考波长 10 m。正式海谱的 `BackgroundMediumSwellRmsMeters` 为 0.18 m，单计该带相当于约 0.72 m 显著波高。`BackgroundShortSwellRmsMeters` 为 (0.048, 0.016) m，分别控制短浪与细浪的背景高度均方根。所有波段的实际浪高还受各带贡献系数影响。局地风速从 0 增至 4 m/s 时，背景涌浪随局地风浪的增长连续退去。短涌方向响应的时间常数为起风 1.2 环境秒、落风 12 环境秒。较长的既有风浪转向后保留原有能量记忆，近谱峰按 19 环境秒衰减，较高波数可缩短至 7 秒。异常静海权重压低背景涌浪。[海谱配置](../../world/weather/processes/swell/four_band_sea.tres) · [静风涌浪及恢复回归](../../tests/CalmCrossSwellTest.cs) · [风浪历史](../../world/weather/WindSeaHistory.cs)
 
 落水白沫写入覆盖岸区 256 m 见方的 192² HDR 双缓冲。浪钟推进的每个显示帧都沿水面质点的轨道位移与近岸流速回溯，并沿拉伸方向扩散。浓度下降时，粗细两层 Voronoi 泡壁以不同阈值断开，海水先从泡孔中露出，最后剩下零散的粗泡丝。浪钟冻结时保留同一张历史图。[泡沫输运](../../world/weather/foam_transport.gdshader) · [泡壁侵蚀](../../world/weather/shore_impact/coastal_swash.gdshaderinc)
 

@@ -52,7 +52,6 @@ public partial class FftSea : Node
     private WindBand[] _windBands = CreateWindBands(DetailSeaBandSettings.Chop, DetailSeaBandSettings.Ripple);
     private Vector4 _bandContributions = Vector4.One;
     private Vector2 _horizontalOrbitScale = Vector2.One;
-    private float _windRmsRatio = CombinedWindRmsRatio;
     public Vector2 ActiveDomainM => new((int)_swellDomain, WindDomainMeters);
     internal Vector4 DetailScaleM => new(_windBands[1].Domain, _windBands[2].Domain, _windBands[1].Peak, _windBands[2].Peak);
     [Export]
@@ -68,20 +67,20 @@ public partial class FftSea : Node
         }
     }
     internal void ConfigureDetailSpectra(DetailSeaBandSettings chop, DetailSeaBandSettings ripple, float repeatSeconds,
-        Vector2 backgroundShortSwellRms = default)
+        Vector3 backgroundSwellRms = default)
     {
         if (_spectra != null) throw new InvalidOperationException("Configure the spectral sea before setting up its grids.");
         if (!float.IsFinite(repeatSeconds) || repeatSeconds < 0f) throw new ArgumentOutOfRangeException(nameof(repeatSeconds));
         var clock = new SnapshotClock(repeatSeconds);
         if (!float.IsFinite(clock.Rate)) throw new ArgumentOutOfRangeException(nameof(repeatSeconds), "The snapshot interval is too short.");
-        if (!backgroundShortSwellRms.IsFinite() || backgroundShortSwellRms != backgroundShortSwellRms.Abs())
-            throw new ArgumentOutOfRangeException(nameof(backgroundShortSwellRms));
+        if (!backgroundSwellRms.IsFinite() || backgroundSwellRms != backgroundSwellRms.Abs())
+            throw new ArgumentOutOfRangeException(nameof(backgroundSwellRms));
         chop.Validate();
         ripple.Validate();
         _windBands = CreateWindBands(chop, ripple);
         _chopSettings = chop;
         _rippleSettings = ripple;
-        _stillAirShortRms = backgroundShortSwellRms;
+        _stillAirSwellRms = backgroundSwellRms;
         _snapshotClock = clock;
     }
 
@@ -95,7 +94,6 @@ public partial class FftSea : Node
             throw new ArgumentOutOfRangeException(nameof(horizontalOrbitScale));
         _bandContributions = gains;
         _horizontalOrbitScale = orbit;
-        _windRmsRatio = new Vector3(gains.Y, gains.Z * DetailGainRatio.X, gains.W * DetailGainRatio.Y).Length();
     }
     private static class Uniform
     {
@@ -188,7 +186,7 @@ public partial class FftSea : Node
     {
         private bool _prepared, _liveWind;
         private double _phaseSeconds;
-        private Vector2 _shortSwellFractions;
+        private Vector3 _backgroundSwellFractions;
         public SnapshotTick Tick { get; private set; }
         public Vector2 Weather { get; private set; }
         public Vector2 SwellAxis { get; private set; }
@@ -207,7 +205,7 @@ public partial class FftSea : Node
         }
 
         public void Prepare(SnapshotTick tick, double phaseSeconds, Vector2 weather, Vector2 swellAxis, float swellPeak,
-            bool liveWind, Vector2 shortSwellFractions, SnapshotTiming timing)
+            bool liveWind, Vector3 backgroundSwellFractions, SnapshotTiming timing)
         {
             Tick = tick;
             _phaseSeconds = phaseSeconds;
@@ -216,7 +214,7 @@ public partial class FftSea : Node
             SwellPeak = swellPeak;
             _prepared = true;
             _liveWind = liveWind;
-            _shortSwellFractions = shortSwellFractions;
+            _backgroundSwellFractions = backgroundSwellFractions;
             if (timing == SnapshotTiming.Eager) StartPreparedBands();
         }
 
@@ -225,9 +223,8 @@ public partial class FftSea : Node
             if (!_prepared) return;
             _prepared = false;
             Swell.Schedule(_phaseSeconds, Weather.X, true);
-            Tiles[FirstWindTile].Schedule(_phaseSeconds, Weather.Y, _liveWind);
-            for (int i = 0; i < 2; i++)
-                Tiles[FirstWindTile + 1 + i].Schedule(_phaseSeconds, Weather.Y, _liveWind, _shortSwellFractions[i]);
+            for (int i = FirstWindTile; i < Tiles.Length; i++)
+                Tiles[i].Schedule(_phaseSeconds, Weather.Y, _liveWind, _backgroundSwellFractions[i - FirstWindTile]);
         }
 
         public void Join()
@@ -348,7 +345,7 @@ public partial class FftSea : Node
             };
             var spectrum = new FftSeaSpectrum(plan, band.Domain, band.Peak, wind, band.Seed,
                 band: band.Kind, detailSettings: settings, repeatSeconds: _snapshotClock.Period);
-            if (i > 0 && _stillAirShortRms[i - 1] > 0f) spectrum.PrepareBackgroundShortSwell(band.Domain, band.Peak, band.Seed);
+            if (_stillAirSwellRms[i] > 0f) spectrum.PrepareBackgroundShortSwell(band.Domain, band.Peak, band.Seed);
             _spectra[FirstWindTile + i] = spectrum;
             _windHistories[i] = new(spectrum, wind, band.Peak);
         }
@@ -362,7 +359,7 @@ public partial class FftSea : Node
         _lastWindTick = default;
         _liveWind = false;
         _windVarianceM2 = FairRmsM.Y * FairRmsM.Y;
-        _shortSwellFractions = Vector2.Zero;
+        _backgroundSwellFractions = Vector3.Zero;
         _breezeAlignment = 0f;
     }
 
@@ -436,7 +433,7 @@ public partial class FftSea : Node
         ShoreSamplingVersion++;
         _liveWind = _windSpeed.HasValue;
         // Anomalous frames contain only the flattened wind shape. Restore the ordinary mixture before raising its metre gains.
-        bool resumeShortSwell = _liveWind && _stillAirShortRms != Vector2.Zero && _previousCalm >= 1f && weather.Y < 1f;
+        bool resumeShortSwell = _liveWind && _stillAirSwellRms != Vector3.Zero && _previousCalm >= 1f && weather.Y < 1f;
         bool discardForecast = weather.Y >= 1f && _previousCalm < 1f || _absoluteSwell.HasValue && _previousCalm >= 1f;
         AdvanceIncomingSwell(deltaSeconds, weather.Y);
         UpdateWeatherHistory(clock, deltaSeconds, weather, stormScale);
@@ -619,7 +616,7 @@ public partial class FftSea : Node
         _swell.WriteSeeds(clockOffset, slot.Swell.Seeds);
         if (_liveWind) WriteWindSeeds(slot, weather.Y, elapsed);
         slot.Prepare(tick, _snapshotClock.PhaseSeconds(tick), weather, _swell.HeadingAt(clockOffset),
-            _swell.PeakLengthAt(clockOffset), _liveWind, _shortSwellFractions, timing);
+            _swell.PeakLengthAt(clockOffset), _liveWind, _backgroundSwellFractions, timing);
         return slot;
     }
 
@@ -628,7 +625,7 @@ public partial class FftSea : Node
         for (int i = 0; i < _windBands.Length; i++)
         {
             var seeds = frame.Tiles[FirstWindTile + i].Seeds;
-            bool growingDetail = i > 0 && _stillAirShortRms[i - 1] > 0f && _windSpeed > 0f && _previousCalm < 1f;
+            bool growingDetail = i > 0 && _stillAirSwellRms[i] > 0f && _windSpeed > 0f && _previousCalm < 1f;
             if (_windSpeed > WindSeaOnsetMps || growingDetail)
                 _windHistories[i].Advance(_windHeading, weather, elapsed, seeds,
                     _windBands[i].Kind == FftSeaSpectrum.Band.LocalWindSea ? null : _windSpeed);
@@ -668,7 +665,7 @@ public partial class FftSea : Node
     {
         BindLongSurface(material);
         material.SetShaderParameter(Uniform.DetailScale, DetailScaleM);
-        material.SetShaderParameter(Uniform.DetailRms, _detailRms * CrossSeaPreview.ShortWaveGain);
+        material.SetShaderParameter(Uniform.DetailRms, new Vector2(_windBandRms.Y, _windBandRms.Z) * CrossSeaPreview.ShortWaveGain);
         material.SetShaderParameter(Uniform.BandContributions, _bandContributions);
         material.SetShaderParameter(Uniform.DisplacementBound, PublishedDisplacementBound());
         BindSlopeVariation(material);
@@ -681,7 +678,7 @@ public partial class FftSea : Node
         material.SetShaderParameter(Uniform.FftField, _atlas);
         material.SetShaderParameter(Uniform.Domain, ActiveDomainM);
         material.SetShaderParameter(Uniform.SnapshotInterpolation, PublishedTiming);
-        material.SetShaderParameter(Uniform.FftGains, CrossSeaPreview.Background(_gains));
+        material.SetShaderParameter(Uniform.FftGains, CrossSeaPreview.Background(new(_gains.X, _windBandRms.X)));
         material.SetShaderParameter(Uniform.CrossSeaPrimary, CrossSeaPreview.Primary);
         material.SetShaderParameter(Uniform.CrossSeaSecondary, CrossSeaPreview.Crossing);
         material.SetShaderParameter(Uniform.CrossShelterBlend, CrossingShelter?.Blend ?? 1f);

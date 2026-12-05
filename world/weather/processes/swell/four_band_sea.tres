@@ -43,6 +43,7 @@ AdvectedNoiseFraction = 0.17
 script = ExtResource("profile")
 Chop = SubResource("Chop")
 Ripple = SubResource("Ripple")
+BackgroundMediumSwellRmsMeters = 0.18
 BackgroundShortSwellRmsMeters = Vector2(0.048, 0.016)
 ChopContribution = 1.12
 RippleContribution = 1.17
