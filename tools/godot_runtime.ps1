@@ -42,6 +42,85 @@ function Get-GodotEngineCache([string] $LocalCache) {
     return $LocalCache
 }
 
+function Get-WorktreeCommonGitDirectory([string] $GitFile) {
+    $pointer = [IO.File]::ReadAllText($GitFile, [Text.Encoding]::UTF8).Trim()
+    if ($pointer -notmatch '^gitdir:\s*(.+)$') { return }
+
+    $metadata = [IO.Path]::GetFullPath([IO.Path]::Combine([IO.Path]::GetDirectoryName($GitFile), $Matches[1]))
+    $commonFile = [IO.Path]::Combine($metadata, 'commondir')
+    if ([IO.File]::Exists($commonFile)) {
+        $commonPath = [IO.File]::ReadAllText($commonFile, [Text.Encoding]::UTF8).Trim()
+        if ($commonPath) { return [IO.Path]::GetFullPath([IO.Path]::Combine($metadata, $commonPath)) }
+    } else {
+        $parent = [IO.Directory]::GetParent($metadata)
+        if ($parent -and $parent.Name -eq 'worktrees' -and $parent.Parent.Name -eq '.git') {
+            return $parent.Parent.FullName
+        }
+    }
+}
+
+function Get-MainRepositoryRoot([string] $ProjectRoot) {
+    $root = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ProjectRoot))
+    $gitPath = [IO.Path]::Combine($root, '.git')
+    if ([IO.Directory]::Exists($gitPath) -or -not [IO.File]::Exists($gitPath)) { return $root }
+
+    $common = Get-WorktreeCommonGitDirectory $gitPath
+    if (!$common -or -not [IO.Directory]::Exists($common)) {
+        $common = & git -C $root rev-parse --path-format=absolute --git-common-dir
+        if ($LASTEXITCODE -ne 0 -or !$common -or -not [IO.Directory]::Exists($common)) {
+            throw [IO.InvalidDataException]::new("Could not resolve the common Git directory from '$gitPath'.")
+        }
+    }
+    return [IO.Directory]::GetParent($common).FullName
+}
+
+function Read-RegisteredWatcherEditor([string] $RepositoryRoot, [string] $PackageName) {
+    $registration = Join-Path $RepositoryRoot '.godot/native-startup/editor-package.txt'
+    if (-not (Test-Path -LiteralPath $registration)) { return }
+
+    $value = [IO.File]::ReadAllText($registration, [Text.Encoding]::UTF8).Trim()
+    $directory = [IO.Path]::GetFullPath([IO.Path]::Combine($RepositoryRoot, $value))
+    if (!$value -or (Split-Path -Leaf $directory) -ne $PackageName -or
+        -not [IO.File]::Exists((Join-Path $directory '.installed'))) {
+        throw [IO.InvalidDataException]::new("Invalid Watcher editor registration '$registration'. Expected an installed '$PackageName' package, found '$value'.")
+    }
+    Assert-GodotPackage $directory $PackageName
+    return $directory
+}
+
+function Resolve-RegisteredWatcherEditor([string] $ProjectRoot, [string] $PackageName) {
+    $directory = Read-RegisteredWatcherEditor $ProjectRoot $PackageName
+    if ($directory) { return $directory }
+
+    $mainRoot = Get-MainRepositoryRoot $ProjectRoot
+    if ($mainRoot -ne $ProjectRoot) { Read-RegisteredWatcherEditor $mainRoot $PackageName }
+}
+
+function Resolve-GodotEditor([string] $ProjectRoot, [string] $PackageName) {
+    if ($env:WATCHER_GODOT_EDITOR_OVERRIDE) {
+        $directory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:WATCHER_GODOT_EDITOR_OVERRIDE)
+        Assert-GodotPackage $directory $PackageName
+        return @{ Directory = $directory; IsCustom = $true }
+    }
+    if ($env:WATCHER_USE_OFFICIAL_GODOT -ne '1') {
+        $directory = Resolve-RegisteredWatcherEditor $ProjectRoot $PackageName
+        if ($directory) { return @{ Directory = $directory; IsCustom = $true } }
+    }
+
+    $localCache = Join-Path $ProjectRoot '.godot/windows-godot'
+    $directory = Join-Path (Get-GodotEngineCache $localCache) $PackageName
+    return @{ Directory = $directory; IsCustom = $false }
+}
+
+function Get-GodotEditorExeSha256([string] $Directory, [string] $PackageName) {
+    (Get-FileHash -LiteralPath (Join-Path $Directory "$PackageName.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Get-SharedShaderBakerDirectory([string] $MainRoot, [string] $EditorSha256) {
+    $digestPrefixLength = 16
+    Join-Path $MainRoot ('.godot/shared-shader-baker-cache/' + $EditorSha256.Substring(0, $digestPrefixLength))
+}
+
 function Get-GodotProfileDirectory([string] $LocalInstall, [string] $EngineInstall) {
     if ($LocalInstall -eq $EngineInstall) {
         return Join-Path $LocalInstall 'profile'
@@ -88,7 +167,7 @@ function Assert-GodotPackage([string] $Directory, [string] $PackageName) {
     )
     foreach ($file in $requiredFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $Directory $file) -PathType Leaf)) {
-            throw [IO.FileNotFoundException]::new("Godot package is missing '$file' in '$Directory'. Set WATCHER_GODOT_DIRECTORY to the extracted x64 .NET package.")
+            throw [IO.FileNotFoundException]::new("Godot package is missing '$file' in '$Directory'. Use a complete extracted Windows x64 .NET package.")
         }
     }
 }
@@ -113,10 +192,173 @@ function Get-WindowsExportTemplate([string[]] $GodotArguments) {
     foreach ($argument in $GodotArguments) {
         switch -CaseSensitive ($argument) {
             '--' { return }
+            '++' { return }
             '--export-release' { return 'windows_release_x86_64' }
             '--export-debug' { return 'windows_debug_x86_64' }
         }
     }
+}
+
+function Get-GodotExportRequest([string] $ProjectRoot, [string[]] $GodotArguments) {
+    if (!$GodotArguments) { return }
+    $exportFlags = '--export-release', '--export-debug', '--export-pack', '--export-patch'
+    $request = $null
+    for ($i = 0; $i -lt $GodotArguments.Count; $i++) {
+        $flag = $GodotArguments[$i]
+        if ($flag -cin '--', '++') { break }
+        if ($flag -cnotin $exportFlags -and $flag -cne '--path') { continue }
+        $i++
+        if ($i -ge $GodotArguments.Count -or !$GodotArguments[$i] -or $GodotArguments[$i] -cin '--', '++') {
+            throw [ArgumentException]::new("Supply a value immediately after $flag.")
+        }
+        if ($flag -ceq '--path') {
+            $ProjectRoot = [IO.Path]::GetFullPath([IO.Path]::Combine($ProjectRoot, $GodotArguments[$i]))
+        } else {
+            $request = @{ Mode = $flag; Preset = $GodotArguments[$i] }
+        }
+    }
+    if ($request) { $request.ProjectRoot = $ProjectRoot; return $request }
+}
+
+function Get-GodotExportPresetSections([string] $ConfigPath) {
+    $sections = @{}
+    $section = $null
+    foreach ($line in [IO.File]::ReadAllLines($ConfigPath, [Text.Encoding]::UTF8)) {
+        if ($line -match '^\s*\[(preset\.[0-9]+(?:\.options)?)\]\s*(?:;.*)?$') {
+            $section = @{}
+            $sections[$Matches[1]] = $section
+        } elseif ($line -match '^\s*\[') {
+            $section = $null
+        } elseif ($null -ne $section -and $line -cmatch '^\s*(name|custom_template/release)\s*=\s*("(?:[^"\\]|\\.)*")\s*(?:;.*)?$') {
+            $section[$Matches[1]] = $Matches[2] | ConvertFrom-Json
+        }
+    }
+    return $sections
+}
+
+function Get-WatcherReleaseTemplate([string] $ProjectRoot, [string] $PresetName) {
+    $config = Join-Path $ProjectRoot 'export_presets.cfg'
+    $sections = Get-GodotExportPresetSections $config
+    foreach ($key in $sections.Keys) {
+        if ($key.EndsWith('.options') -or $sections[$key]['name'] -cne $PresetName) { continue }
+        $options = $sections["$key.options"]
+        if (!$options) { return }
+
+        $template = $options['custom_template/release']
+        $resourceDirectory = 'res://.godot/native-startup/templates/'
+        if (!$template -or -not $template.StartsWith($resourceDirectory, [StringComparison]::Ordinal)) { return }
+        $fileName = $template.Substring($resourceDirectory.Length)
+        if (!$fileName -or $fileName -in '.', '..' -or $fileName.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) {
+            throw [IO.InvalidDataException]::new("Invalid custom Watcher export template path '$template' in '$config'.")
+        }
+        return $template.Substring('res://'.Length)
+    }
+}
+
+function Initialize-GodotArtifactOperations {
+    if ('Watcher.ArtifactOperations' -as [type]) { return }
+    Add-Type -Namespace Watcher -Name ArtifactOperations -MemberDefinition @'
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern bool CreateHardLinkW(string newName, string existingName, IntPtr securityAttributes);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern bool MoveFileExW(string existingName, string newName, int flags);
+
+    public static int HardLink(string source, string destination)
+    {
+        if (CreateHardLinkW(destination, source, IntPtr.Zero)) return 0;
+        return Marshal.GetLastWin32Error();
+    }
+
+    public static int Move(string staging, string destination, int flags)
+    {
+        if (MoveFileExW(staging, destination, flags)) return 0;
+        return Marshal.GetLastWin32Error();
+    }
+'@
+}
+
+function Get-GodotWin32Path([string] $Path) {
+    # The Win32 calls need extended paths for deep ShaderRD directory names on both PowerShell hosts.
+    $fullPath = [IO.Path]::GetFullPath($Path)
+    if ($fullPath.StartsWith('\\?\')) { return $fullPath }
+    if ($fullPath.StartsWith('\\')) { return '\\?\UNC\' + $fullPath.Substring(2) }
+    return '\\?\' + $fullPath
+}
+
+function New-GodotArtifactHardLink([string] $Source, [string] $Destination) {
+    $invalidFunction = 1
+    $notSameDevice = 17
+    $notSupported = 50
+    $tooManyLinks = 1142
+    $nativeError = [Watcher.ArtifactOperations]::HardLink((Get-GodotWin32Path $Source), (Get-GodotWin32Path $Destination))
+    if (!$nativeError) { return $true }
+    if ($nativeError -in $invalidFunction, $notSameDevice, $notSupported, $tooManyLinks) { return $false }
+    $failure = [ComponentModel.Win32Exception]::new($nativeError)
+    throw [IO.IOException]::new("Cannot link '$Source' to '$Destination'. $($failure.Message)", $failure)
+}
+
+function Publish-GodotArtifact([string] $Staging, [string] $Destination, [switch] $KeepExisting) {
+    Initialize-GodotArtifactOperations
+    $replaceExisting = 1
+    $fileExists = 80
+    $alreadyExists = 183
+    $flags = $replaceExisting
+    if ($KeepExisting) { $flags = 0 }
+    $nativeError = [Watcher.ArtifactOperations]::Move((Get-GodotWin32Path $Staging), (Get-GodotWin32Path $Destination), $flags)
+    if (!$nativeError) { return $true }
+    if ($KeepExisting -and $nativeError -in $fileExists, $alreadyExists) { return $false }
+    $failure = [ComponentModel.Win32Exception]::new($nativeError)
+    throw [IO.IOException]::new("Cannot publish '$Destination'. $($failure.Message)", $failure)
+}
+
+function Get-GodotArtifactStagingPath([string] $Destination) {
+    Join-Path ([IO.Path]::GetDirectoryName($Destination)) ('.watcher-partial-' + [Guid]::NewGuid().ToString('N'))
+}
+
+function Copy-GodotArtifact([string] $Source, [string] $Destination, [switch] $CopyOnly, [switch] $KeepExisting) {
+    if ($KeepExisting -and [IO.File]::Exists($Destination)) { return 'Existing' }
+
+    Initialize-GodotArtifactOperations
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Destination))
+    $partial = Get-GodotArtifactStagingPath $Destination
+    try {
+        $linked = -not $CopyOnly -and (New-GodotArtifactHardLink $Source $partial)
+        if (!$linked) { [IO.File]::Copy($Source, $partial) }
+        if (-not (Publish-GodotArtifact $partial $Destination -KeepExisting:$KeepExisting)) { return 'Existing' }
+        if ($linked) { return 'HardLink' }
+        return 'Copy'
+    } finally {
+        [IO.File]::Delete($partial)
+    }
+}
+
+function Initialize-WatcherReleaseTemplate([string] $ProjectRoot, [string] $RelativeTemplate) {
+    $target = Join-Path $ProjectRoot $RelativeTemplate
+    if (-not [IO.File]::Exists($target)) {
+        $source = Join-Path (Get-MainRepositoryRoot $ProjectRoot) $RelativeTemplate
+        if (-not [IO.File]::Exists($source) -or [IO.FileInfo]::new($source).Length -eq 0) {
+            throw [IO.FileNotFoundException]::new("Missing or empty Watcher MSVC template '$source'. Run tools/native_startup/build_status_template.ps1 -Target Release in the main worktree.")
+        }
+        $null = Copy-GodotArtifact $source $target -KeepExisting
+    }
+    if ([IO.FileInfo]::new($target).Length -eq 0) {
+        throw [IO.InvalidDataException]::new("Empty Watcher MSVC template '$target'. Rebuild it with tools/native_startup/build_status_template.ps1 -Target Release.")
+    }
+}
+
+function Initialize-GodotExport([string] $ProjectRoot, [string[]] $GodotArguments, [bool] $IsCustomEditor) {
+    $request = Get-GodotExportRequest $ProjectRoot $GodotArguments
+    if (!$request) { return }
+    $customTemplate = Get-WatcherReleaseTemplate $request.ProjectRoot $request.Preset
+    if ($customTemplate) {
+        if (!$IsCustomEditor -and $env:WATCHER_ALLOW_OFFICIAL_EDITOR_EXPORT -ne '1') {
+            throw [InvalidOperationException]::new("Preset '$($request.Preset)' uses a Watcher MSVC template. Exporting it with the official MinGW editor is disabled. Register the Watcher editor with tools/native_startup/build_status_template.ps1 -Target Editor or set WATCHER_GODOT_EDITOR_OVERRIDE. Set WATCHER_ALLOW_OFFICIAL_EDITOR_EXPORT=1 to permit the official editor explicitly.")
+        }
+        Initialize-WatcherReleaseTemplate $request.ProjectRoot $customTemplate
+        if ($request.Mode -ceq '--export-release') { return }
+    }
+    Get-WindowsExportTemplate $GodotArguments
 }
 
 function Get-WindowsExportTemplateSource([string] $TemplateVersion) {
@@ -194,6 +436,18 @@ function Get-GodotEnvironment([string] $GodotProfileDirectory) {
     }
 }
 
+function Get-GodotLaunchEnvironment([string] $ProjectRoot, [string] $Profile, [string] $EditorSha256) {
+    $environment = Get-GodotEnvironment $Profile
+    $environment.WATCHER_EDITOR_EXE_SHA256 = $EditorSha256
+    $cache = $env:WATCHER_SHADER_BAKER_CACHE
+    if (!$cache) { $cache = Get-SharedShaderBakerDirectory (Get-MainRepositoryRoot $ProjectRoot) $EditorSha256 }
+    $environment.WATCHER_SHADER_BAKER_CACHE = $cache
+    if ($env:WATCHER_SHADER_BAKER_THREADS) {
+        $environment.WATCHER_SHADER_BAKER_THREADS = $env:WATCHER_SHADER_BAKER_THREADS
+    }
+    return $environment
+}
+
 function Invoke-GodotLaunch([hashtable] $Launch) {
     $environment = $Launch.Environment
     $previous = @{}
@@ -214,6 +468,19 @@ function Invoke-GodotLaunch([hashtable] $Launch) {
     }
 }
 
+function Initialize-GodotLaunchProfile([string] $ProjectRoot, [hashtable] $Editor, [string] $PackageName,
+        [string] $TemplateVersion, [string] $ExportTemplate) {
+    $localInstall = Join-Path (Join-Path $ProjectRoot '.godot/windows-godot') $PackageName
+    $profile = Get-GodotProfileDirectory $localInstall $Editor.Directory
+    if ($Editor.IsCustom) {
+        Initialize-GodotNuGetSource $profile $Editor.Directory
+        if ($ExportTemplate) { Initialize-WindowsExportTemplate $profile $TemplateVersion $ExportTemplate }
+    } else {
+        Initialize-LocalGodot $Editor.Directory $PackageName $profile $TemplateVersion $ExportTemplate
+    }
+    return $profile
+}
+
 function Get-LocalGodotLaunch([string] $ProjectRoot, [string[]] $GodotArguments) {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
         throw [PlatformNotSupportedException]::new('Use the Windows x64 launcher from a Windows worktree.')
@@ -223,27 +490,18 @@ function Get-LocalGodotLaunch([string] $ProjectRoot, [string[]] $GodotArguments)
         throw [IO.FileNotFoundException]::new('Run the launcher from the watcher worktree root.')
     }
 
+    $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).ProviderPath
     $sdkVersion = Get-GodotSdkVersion (Join-Path $ProjectRoot 'watcher.csproj')
     $packageName = "Godot_v${sdkVersion}-stable_mono_win64"
-    $exportTemplate = Get-WindowsExportTemplate $GodotArguments
+    $editor = Resolve-GodotEditor $ProjectRoot $packageName
+    $install = $editor.Directory
+    $exportTemplate = Initialize-GodotExport $ProjectRoot $GodotArguments $editor.IsCustom
     Assert-DotNet8
-    $localCache = Join-Path $ProjectRoot '.godot\windows-godot'
-    $localInstall = Join-Path $localCache $packageName
-    $engineCache = Get-GodotEngineCache $localCache
-    $install = Join-Path $engineCache $packageName
-    $nativeEditorPath = Join-Path $ProjectRoot '.godot/native-startup/editor-package.txt'
-    if (!$env:WATCHER_GODOT_DIRECTORY -and !$env:WATCHER_GODOT_ENGINE_CACHE -and
-        (Test-Path -LiteralPath $nativeEditorPath -PathType Leaf)) {
-        $install = (Get-Content -Encoding UTF8 -LiteralPath $nativeEditorPath -Raw).Trim()
-        if ((Split-Path -Leaf $install) -ne $packageName -or !(Test-Path -LiteralPath (Join-Path $install '.installed'))) {
-            throw [IO.FileNotFoundException]::new("The registered Watcher Godot editor does not match '$packageName': '$install'.")
-        }
-    }
-    $profile = Get-GodotProfileDirectory $localInstall $install
-    Initialize-LocalGodot $install $packageName $profile "$sdkVersion.stable.mono" $exportTemplate
+    $profile = Initialize-GodotLaunchProfile $ProjectRoot $editor $packageName "$sdkVersion.stable.mono" $exportTemplate
+    $editorSha256 = Get-GodotEditorExeSha256 $install $packageName
     return @{
         Executable = Join-Path $install "${packageName}_console.exe"
         Arguments = @('--path', $ProjectRoot) + $GodotArguments
-        Environment = Get-GodotEnvironment $profile
+        Environment = Get-GodotLaunchEnvironment $ProjectRoot $profile $editorSha256
     }
 }

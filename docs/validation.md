@@ -24,6 +24,8 @@ Godot 和 Windows 导出包直接启动。不同 worktree 的功能验证可以�
 
 ### 多 worktree 复用引擎
 
+在主 worktree 通过 [build_status_template.ps1](../tools/native_startup/build_status_template.ps1) 登记自定义 MSVC 编辑器和发行模板后，[tools/godot.ps1](../tools/godot.ps1) 会在所有 linked worktree 自动继承该编辑器、按需硬链接/复制 `watcher-windows-release.exe` 模板，并设置按编辑器摘要隔离的 `WATCHER_SHADER_BAKER_CACHE`。使用自定义 MSVC 模板的预设默认禁止回退到官方 MinGW 编辑器（如需显式放行，可设置 `WATCHER_ALLOW_OFFICIAL_EDITOR_EXPORT=1`）。
+
 在本轮 PowerShell 会话中，将 `WATCHER_GODOT_ENGINE_CACHE` 指向所有任务可访问且可写的缓存根目录。可以直接用主 worktree 下已有的 `.godot/windows-godot/`，同一 Godot SDK 版本的多个 worktree 共用一份引擎文件。首次安装按版本加锁，工作区导入结果、编译产物、编辑器配置、`user://` 和 NuGet 包缓存仍各自在本 worktree 下。用完可用 `Remove-Item Env:WATCHER_GODOT_ENGINE_CACHE` 恢复默认模式。
 
 ```powershell
@@ -113,6 +115,11 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 | 脚本 | 用途 |
 | --- | --- |
 | [godot.ps1](../tools/godot.ps1) | 准备本地 Godot .NET 副本并透传参数运行 |
+| [export_voyage_release.ps1](../tools/export_voyage_release.ps1) | Windows Voyage 统一导出入口（自动分流无头 PCK 迁移、增量缓存预填/失效与图形烘焙） |
+| [seed_export_cache.ps1](../tools/seed_export_cache.ps1) | 跨 worktree 安全预填已校验的 D3D12 ShaderRD 与未改动资源导出缓存 |
+| [invalidate_export_shader_cache.ps1](../tools/invalidate_export_shader_cache.ps1) | 按 `.gdshader` / `.gdshaderinc` / `.glsl` 传递依赖精准失效导出缓存 |
+| [transfer_pck_shader_cache.ps1](../tools/transfer_pck_shader_cache.ps1) | 在同源 Release 之间流式迁移校验通过的 PCK v4 D3D12 ShaderRD 容器 |
+| [cleanup_stale_godot.ps1](../tools/cleanup_stale_godot.ps1) | 巡检并按需清理长时间卡死的自动化 Godot 进程（默认仅预览，保护交互式编辑器） |
 | [run_watcher_game.ps1](../tools/run_watcher_game.ps1) | 启动 Windows 导出包并透传回放参数 |
 | [validate.ps1](../tools/validate.ps1) | 顺序执行指定检查，回传简明结果并保存完整日志 |
 | [worktree_status.ps1](../tools/worktree_status.ps1) | 汇总登记的 worktree，并按路径或分支筛选 |

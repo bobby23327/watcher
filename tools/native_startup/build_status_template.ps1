@@ -17,7 +17,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $engineRevision = 'ed1daf0bf001b61586d9930840f2f1394092c079'
-$patches = @('godot_startup_status.patch', 'godot_voyage_rendering.patch') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+$patches = @('godot_startup_status.patch', 'godot_voyage_rendering.patch', 'godot_shader_baker_cache.patch') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $project = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (!$OutputDirectory) { $OutputDirectory = Join-Path $project '.godot/native-startup' }
 $outputRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
