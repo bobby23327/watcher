@@ -159,6 +159,7 @@ internal sealed partial class EvacuationDirector : Node
     {
         Phase = EvacuationPhase.FreeRoam;
         _station.Ocean.ClearCloudWall();
+        _station.Ocean.ResumeAutomatic();
         ClearMagneticOverrides();
         _station.SetTowerGridPower(1f, 0f);
         _station.SetBeaconPowered(true);
@@ -201,6 +202,8 @@ internal sealed partial class EvacuationDirector : Node
         if (_journal.Contains(FactWarningSent))
         {
             Phase = EvacuationPhase.FreeRoam;
+            _station.Ocean.ClearCloudWall();
+            _station.Ocean.ResumeAutomatic();
             ClearMagneticOverrides();
             return;
         }

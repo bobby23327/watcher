@@ -239,8 +239,9 @@ public partial class EvacuationRunTest : WatchStartupTest
 
         freeRoam.EmitSignal(BaseButton.SignalName.Pressed);
         await Ticks(3);
-        Require(Evac.Phase == EvacuationPhase.FreeRoam && Station.BeaconPowered && !Station.Ocean.CloudWallActive,
-            "Free Roam did not restore tower power and clear the Cloud Wall.");
+        Require(Evac.Phase == EvacuationPhase.FreeRoam && Station.BeaconPowered && !Station.Ocean.CloudWallActive &&
+            Station.Ocean.ControlMode == WeatherControlMode.Automatic,
+            "Free Roam did not restore tower power, clear the Cloud Wall, and resume automatic weather.");
         Require(Player.HasControlInput, "Free Roam did not return player control.");
     }
 
