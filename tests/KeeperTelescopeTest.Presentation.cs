@@ -23,13 +23,14 @@ public partial class KeeperTelescopeTest
 
     private async Task CheckFocusSweep()
     {
+        const KeeperHand hand = KeeperHand.Right;
         var horizon = -Player.Lens.GlobalBasis.Z.Slide(Vector3.Up).Normalized();
         await AimAt(Player.Lens.GlobalPosition + 100f * (horizon + Vector3.Up));
         await Frames(8);
         var target = new StaticBody3D { Position = Player.Lens.GlobalPosition - Player.Lens.GlobalBasis.Z * 14f };
         target.AddChild(new CollisionShape3D { Shape = new SphereShape3D { Radius = .7f } });
         Game.AddChild(target);
-        Use(true);
+        Use(true, hand: hand);
         try
         {
             await Frames(32);
@@ -43,7 +44,7 @@ public partial class KeeperTelescopeTest
         }
         finally
         {
-            Use(false);
+            Use(false, hand: hand);
             target.QueueFree();
         }
         Require(!_scope.IsPhysicsProcessing(), "Releasing the telescope left its range query running.");

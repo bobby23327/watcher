@@ -50,7 +50,9 @@ public partial class PatrolPlayer
 
     internal void ReleaseTelescope(TelescopeItem scope)
     {
-        if (_viewingScope == scope) _viewingScope = null;
+        if (_viewingScope != scope) return;
+        _keeper.SetTelescopeSeated(false);
+        _viewingScope = null;
     }
 
     internal void ClaimCompass(CompassItem compass, KeeperHand hand)
@@ -64,6 +66,8 @@ public partial class PatrolPlayer
     {
         if (_viewingCompass == compass) _viewingCompass = null;
     }
+
+    internal void SetTelescopeSeated(bool seated) => _keeper.SetTelescopeSeated(seated);
 
     private void AdvanceTelescope(float delta)
     {

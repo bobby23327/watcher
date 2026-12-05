@@ -12,8 +12,8 @@ public partial class TelescopeItem : HandheldItem, IKeeperCarryPose, IKeeperItem
     private const float RaiseSeconds = .3f, RingTurnSeconds = .18f;
     internal const float RaisedMagnification = 6f;
     // Past this point the eyecap is inside the lens near plane; the eyepiece view stands in for the tube.
-    private const float SeatedAtEye = .72f;
-    private const uint WorldLayer = 1u, HeadLayer = 1u << 17;
+    internal const float SeatedAtEye = .72f;
+    private const uint WorldLayer = 1u, SeatedLayer = 1u << (KeeperBody.HiddenFromPatrolLensLayer - 1);
     // Matches build_tools.telescope(): the eyecap of the fully drawn tube sits this far above the grip.
     private const float EyecapFromGrip = .152f, EyeRelief = .022f;
     // Collapsed, each draw rests its collar on the tube below it; the eye draw rides inside the middle draw.
@@ -23,6 +23,7 @@ public partial class TelescopeItem : HandheldItem, IKeeperCarryPose, IKeeperItem
     private const float SeatStartsAtStroke = .8f, SeatSettleSeconds = .16f, SeatOvershootDegrees = .4f;
     // A third of a degree: the arm spring may trail the eye, but the reticle must not wander off the field.
     private const float MaxAimDrift = .006f;
+    private const float ExitPupilRadius = .004f, MaxPupilShift = .16f;
     private static readonly Basis TubeAlongView = new(Vector3.Right, Vector3.Back, Vector3.Down);
 
     public float Magnification => 1 + (RaisedMagnification - 1) * Raise;
@@ -51,7 +52,7 @@ public partial class TelescopeItem : HandheldItem, IKeeperCarryPose, IKeeperItem
     private Skeleton3D _rig;
     private PhysicsRayQueryParameters3D _focusRay;
     private float _focusProbeIn, _overshootRemaining, _keeperBreath;
-    private float _raise, _ring;
+    private float _raise, _ring, _posedRaise = -1f, _posedRing = -1f;
     private uint _layers = WorldLayer;
 
     public override void _Ready()
@@ -66,6 +67,7 @@ public partial class TelescopeItem : HandheldItem, IKeeperCarryPose, IKeeperItem
         _sounds = new(this);
         ProcessPriority = 2;
         PoseModel();
+        SetProcess(false);
         SetPhysicsProcess(false);
     }
 
@@ -74,12 +76,12 @@ public partial class TelescopeItem : HandheldItem, IKeeperCarryPose, IKeeperItem
         float dt = (float)elapsed;
         _ring = Mathf.MoveToward(_ring, (int)Filter, dt / RingTurnSeconds);
         PoseModel();
+        if (_observer == null && _ring == (int)Filter) SetProcess(false);
     }
 
     public override void _ExitTree()
     {
         CancelViewing();
-        PoseModel();
         _focusRay?.Dispose();
         _focusRay = null;
     }
@@ -103,6 +105,7 @@ public partial class TelescopeItem : HandheldItem, IKeeperCarryPose, IKeeperItem
         // The palm targets are submitted during _Process and applied later by the skeleton modifier.
         _rig.SkeletonUpdated += PresentView;
         _sounds.Draw(_observer.TelescopeAudio);
+        SetProcess(true);
     }
 
     internal void AdvanceRaise(float delta)
@@ -160,7 +163,7 @@ public partial class TelescopeItem : HandheldItem, IKeeperCarryPose, IKeeperItem
         _focusProbeIn = FocusProbeSeconds;
 
         var eye = _lens.GetCameraTransform();
-        var aim = AimTangent(eye.Basis);
+        var aim = AimTangent(eye.Basis.Transposed() * -GlobalBasis.Y.Normalized());
         var direction = eye.Basis * new Vector3(aim.X, -aim.Y, -1f).Normalized();
         _focusRay.From = eye.Origin;
         _focusRay.To = eye.Origin + direction * TelescopeOptics.ProbeRangeMeters;
@@ -175,6 +178,7 @@ public partial class TelescopeItem : HandheldItem, IKeeperCarryPose, IKeeperItem
         if (_observer != null) _sounds.StopSeat(_observer.TelescopeAudio);
         _raise = 0f;
         ReleaseView();
+        if (IsNodeReady()) PoseModel();
     }
 
     private void ReleaseView()
@@ -250,15 +254,23 @@ public partial class TelescopeItem : HandheldItem, IKeeperCarryPose, IKeeperItem
 
     private void PoseModel()
     {
-        float raise = Raise, ring = Mathf.SmoothStep(0, 1, _ring);
+        if (_posedRing != _ring)
+        {
+            _posedRing = _ring;
+            // A quarter turn carries the amber pip onto the index line.
+            _frontRing.Rotation = Vector3.Up * (Mathf.Pi * .5f * Mathf.SmoothStep(0, 1, _ring));
+        }
+        float raise = Raise;
+        if (_posedRaise == raise) return;
+        _posedRaise = raise;
         _drawTube.Position = Vector3.Down * (DrawTubeTravel * (1 - raise));
         _eyeDraw.Position = Vector3.Down * (EyeDrawTravel * (1 - raise));
-        // A quarter turn carries the amber pip from the side onto the index line.
-        _frontRing.Rotation = new Vector3(0, Mathf.Pi * .5f * ring, 0);
-        uint layers = raise > SeatedAtEye ? HeadLayer : WorldLayer;
+        bool seated = raise >= SeatedAtEye;
+        uint layers = seated ? SeatedLayer : WorldLayer;
         if (layers == _layers) return;
         _layers = layers;
         foreach (var mesh in _meshes) mesh.Layers = layers;
+        _observer?.SetTelescopeSeated(seated);
     }
 
     private void PresentView()
@@ -271,8 +283,11 @@ public partial class TelescopeItem : HandheldItem, IKeeperCarryPose, IKeeperItem
         var sea = _observer.TelescopeSea;
         TelescopeTide? tide = IsInstanceValid(sea) ? new(sea.TideLevel, sea.ClockTideExcursion) : null;
         bool motion = !_observer.Comfort.ReducedMotion;
-        var aim = motion ? AimTangent(_lens.GlobalBasis) : Vector2.Zero;
-        _view.Present(new(Raise, aim, _lens.Fov, _lens.KeepAspect,
+        var tubeInEye = _lens.GlobalTransform.Inverse() * GlobalTransform;
+        var eyecap = tubeInEye * (_eyeDraw.Position + Vector3.Up * EyecapFromGrip);
+        var aim = motion ? AimTangent(-tubeInEye.Basis.Y.Normalized()) : Vector2.Zero;
+        var pupil = motion ? (new Vector2(-eyecap.X, eyecap.Y) / ExitPupilRadius).LimitLength(MaxPupilShift) : Vector2.Zero;
+        _view.Present(new(Raise, aim, pupil, _lens.Fov, _lens.KeepAspect,
             Mathf.SmoothStep(0, 1, _ring), Filter, tide, RingControls(), motion ? _optics.Effects : default));
     }
 
@@ -286,9 +301,8 @@ public partial class TelescopeItem : HandheldItem, IKeeperCarryPose, IKeeperItem
     }
 
     // Where the objective points, as a tangent offset from the lens axis (+X right, +Y down the screen).
-    private Vector2 AimTangent(Basis eye)
+    private static Vector2 AimTangent(Vector3 aim)
     {
-        var aim = eye.Transposed() * -GlobalBasis.Y.Normalized();
         var across = new Vector2(aim.X, -aim.Y);
         var tangent = aim.Z < -.01f ? across / -aim.Z : across.Normalized() * MaxAimDrift;
         return tangent.LimitLength(MaxAimDrift);

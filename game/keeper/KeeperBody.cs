@@ -3,9 +3,11 @@ using System;
 
 public partial class KeeperBody : Node3D
 {
-    private const int HeadLayer = 18;
+    internal const int HiddenFromPatrolLensLayer = 18;
+    private const int WorldLayer = 1;
     private readonly KeeperHandMotion _motion = new();
     private Skeleton3D _rig;
+    private MeshInstance3D _uniform, _leftGlove, _rightGlove;
     private KeeperHands _hands;
     private KeeperArmModifier _modifier;
     private KeeperArmTrack _left, _right;
@@ -18,7 +20,7 @@ public partial class KeeperBody : Node3D
     private PatrolPlayer _player;
     private KeeperBodySample _presented, _transferFrom;
     private (KeeperPalmPose Left, KeeperPalmPose Right) _transferPalms;
-    private bool _posed, _transferSeeded;
+    private bool _posed, _transferSeeded, _telescopeSeated;
 
     public override void _EnterTree()
     {
@@ -29,6 +31,9 @@ public partial class KeeperBody : Node3D
     public override void _Ready()
     {
         _rig = GetNode<Skeleton3D>("Model/Skeleton3D");
+        _uniform = _rig.GetNode<MeshInstance3D>("Uniform");
+        _leftGlove = _rig.GetNode<MeshInstance3D>("LeftGlove");
+        _rightGlove = _rig.GetNode<MeshInstance3D>("RightGlove");
         _hands = GetNode<KeeperHands>("Hands");
         _motionRig = new(_rig);
         _locomotion = new(_player, _motionRig);
@@ -37,7 +42,23 @@ public partial class KeeperBody : Node3D
         _rig.AddChild(_modifier);
         _left = new(this, _player, KeeperHand.Left, _modifier);
         _right = new(this, _player, KeeperHand.Right, _modifier);
-        GetNode<Camera3D>("../Lens").SetCullMaskValue(HeadLayer, false);
+        GetNode<Camera3D>("../Lens").SetCullMaskValue(HiddenFromPatrolLensLayer, false);
+    }
+
+    internal void SetTelescopeSeated(bool seated)
+    {
+        if (_telescopeSeated == seated) return;
+        _telescopeSeated = seated;
+        // The optical view starts at the objective. Sleeves and gloves behind it still draw in other views.
+        SetPatrolVisibility(_uniform, !seated);
+        SetPatrolVisibility(_leftGlove, !seated);
+        SetPatrolVisibility(_rightGlove, !seated);
+    }
+
+    private static void SetPatrolVisibility(MeshInstance3D mesh, bool visible)
+    {
+        mesh.SetLayerMaskValue(WorldLayer, visible);
+        mesh.SetLayerMaskValue(HiddenFromPatrolLensLayer, !visible);
     }
 
     internal static int RequireBone(Skeleton3D rig, string name)

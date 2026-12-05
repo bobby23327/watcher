@@ -42,8 +42,7 @@ class ToolFile(Glb):
             if len(entry) > 2 and entry[2] is not None:
                 node["translation"] = list(entry[2])
             nodes.append(node)
-            pairs = parts if isinstance(parts, list) else [(parts, 0)]
-            meshes.append({"primitives":[self.primitive(part,slot) for part,slot in pairs]})
+            meshes.append({"primitives":[self.primitive(part,slot) for part,slot in parts]})
         return dict(asset={"version":"2.0","generator":"Watcher keeper workshop"},scene=0,
                     scenes=[{"nodes":list(range(len(nodes)))}],nodes=nodes,meshes=meshes,materials=materials)
 
@@ -78,7 +77,7 @@ def radio():
     for x in (-.030,.030):
         for y in (-.060,.065):
             stud(m,(x,y,.032),(.0023,.0023,.0013),BRASS,BONE,12)
-    keys = [(name,transmit_key(m,side)) for name,side in (("LeftTransmitKey",-1),("RightTransmitKey",1))]
+    keys = [(name,[(transmit_key(m,side),0)]) for name,side in (("LeftTransmitKey",-1),("RightTransmitKey",1))]
     turned(m,[(.073,.008),(.078,.009),(.084,.007),(.11,.005),(.114,.004),
               (.191,.0034),(.204,.003),(.206,.0018)],BLACK,-.026,-.005,24)
     for x in (.001,.025):
@@ -161,32 +160,51 @@ def lantern_frame(m):
 
 
 LEATHER = finish("3b2b20",.74)
-GLASS = finish("22333a",.10,.1)
 AMBER = finish("d6a034",.42)
+GLASS = finish("ffffff",.12)
+OPTICAL_GLASS = dict(name="OpticalGlass",pbrMetallicRoughness={
+    "baseColorFactor":[.019,.036,.044,1],"metallicFactor":.18,"roughnessFactor":.12})
+
+
+def bore(m, profile, paint, sides):
+    """Turn an open section. The profile returns along the inside wall, keeping the aperture clear."""
+    angles = [(cos(tau*k/sides),sin(tau*k/sides)) for k in range(sides)]
+    rings = [[m.point((r*x,y,r*z),paint,BONE,(k/sides*tau*r,y),1)
+              for k,(x,z) in enumerate(angles)] for y,r in profile]
+    for i,(a,b) in enumerate(zip(rings,rings[1:])):
+        y,r = profile[i]
+        next_y,next_r = profile[i+1]
+        for k,(x,z) in enumerate(angles):
+            j = (k+1)%sides
+            normal = ((next_y-y)*x,r-next_r,(next_y-y)*z)
+            m.quad(a[k],a[j],b[j],b[k],normal)
 
 
 def telescope():
     """Two-draw brass glass along +Y, baked with both draws out: eyecap up, objective down.
-    The origin is the grip, close under the eye end so the raised glove stays outside the eyepiece field."""
-    m = surface()
+    The origin is the grip, with the objective and ocular recessed inside their retaining rings."""
+    m,objective,ocular = surface(),surface(),surface()
     turned(m,[(-.200,.0215),(-.198,.0240),(-.190,.0244),(-.186,.0236),(-.178,.0232)],BRASS)
     turned(m,[(-.179,.0232),(.058,.0232)],BRASS)
     turned(m,[(-.052,.0240),(-.049,.0254),(.040,.0254),(.043,.0240)],LEATHER)
     turned(m,[(.055,.0236),(.058,.0250),(.066,.0250),(.069,.0240),(.071,.0205),(.072,.0198)],LIP)
-    stud(m,(0,-.1985,0),(.0205,.0008,.0205),GLASS,BONE,32)
+    stud(objective,(0,-.2045,0),(.0210,.0048,.0210),GLASS,BONE,32)
+    stud(ocular,(0,.1464,0),(.0105,.0042,.0105),GLASS,BONE,24)
     cord(m,[(0,-.174,-.0236),(0,-.166,-.0236)],.0008,CREAM,BONE,6)
     stud(m,(0,.061,-.0250),(.003,.004,.003),LIP,BONE,12)
     # The shackle's gap sits inside the stud it hangs from; HookGrip is its crown at (0,.067,-.031).
     shackle = [(0,.061+.006*sin(tau*(k+1)/16),-.031+.006*cos(tau*(k+1)/16)) for k in range(15)]
     cord(m,shackle,.0012,STEEL,BONE,8,(1,0,0))
-    ToolFile([("FrontRing",front_ring()),("DrawTube",draw_tube()),("EyeDraw",eye_draw())]).write(
-        [(m,{"name":"KeeperFinish"})],ITEMS/"telescope.glb")
+    draws = [("FrontRing",[(front_ring(),0)]),("DrawTube",[(draw_tube(),0)]),
+             ("EyeDraw",[(eye_draw(),0),(ocular,1)])]
+    ToolFile(draws).write([(m,{"name":"KeeperFinish"}),(objective,OPTICAL_GLASS)],ITEMS/"telescope.glb")
 
 
 def front_ring():
     # Turning a quarter about +Y carries the amber pip from +X onto the index line at -Z.
     r = surface()
-    turned(r,[(-.2125,.0205),(-.2120,.0242),(-.2115,.0254),(-.1995,.0254),(-.1985,.0244)],BRASS)
+    bore(r,[(-.2125,.0205),(-.2125,.0237),(-.2115,.0254),(-.1995,.0254),(-.1985,.0244),
+            (-.1985,.0214),(-.2045,.0214),(-.2075,.0205),(-.2125,.0205)],BRASS,32)
     for i in range(28):
         a = tau*i/28
         cord(r,[(.0255*cos(a),-.2085,.0255*sin(a)),(.0255*cos(a),-.2015,.0255*sin(a))],.0007,LIP,BONE,5)
@@ -206,8 +224,8 @@ def eye_draw():
     d = surface()
     turned(d,[(.020,.0160),(.126,.0160)],BRASS)
     turned(d,[(.124,.0162),(.126,.0172),(.131,.0172),(.133,.0166)],LIP)
-    turned(d,[(.133,.0145),(.137,.0145),(.139,.0165),(.146,.0172),(.150,.0172),(.152,.0120)],INK)
-    stud(d,(0,.1515,0),(.0090,.0008,.0090),GLASS,BONE,24)
+    bore(d,[(.133,.0145),(.137,.0145),(.139,.0165),(.146,.0172),(.150,.0172),(.152,.0130),
+            (.152,.0110),(.150,.0102),(.145,.0102),(.141,.0122),(.133,.0122)],INK,24)
     return d
 
 
