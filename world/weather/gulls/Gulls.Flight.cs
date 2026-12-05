@@ -17,6 +17,9 @@ public partial class Gulls
     private const float CalmEscapeAltitude = 11;
     private const float StormEscapeAltitude = 43;
     private const float StrongLift = 0.65f;
+    private const float BlockedGroundSpeed = 0.1f;
+    private const float ObstacleEscapeDistance = 2 * GullModel.HalfSpan;
+    private const float ObstacleRetrySeconds = 0.25f;
     private readonly FastNoiseLite _turbulence = new() { Seed = (int)FlockSeed, Frequency = 0.085f, FractalOctaves = 1 };
 
     private Vector3 UpdateAirField(ref Bird bird)
@@ -167,6 +170,11 @@ public partial class Gulls
 
     private void Fly(PhysicsDirectSpaceState3D space, ref Bird bird, Vector3 previousGround, float dt)
     {
+        if (bird.ObstacleEscape != Vector3.Zero)
+        {
+            FlyOutOfContact(space, ref bird, previousGround, dt);
+            return;
+        }
         var air = Steer(ref bird, dt);
         float stroke = bird.Motion.StrokeLift();
         air += (Vector3.Up * 1.4f + Flat(bird.Heading) * 0.65f) * stroke * dt;
@@ -177,12 +185,57 @@ public partial class Gulls
         bird.Position += motion * safe;
         Orient(ref bird, air, dt);
         if (safe < 1)
-        {
-            bird.CruiseAir = Avoid(space, bird, bird.CruiseAir);
-            bird.AirVelocity = ground * safe - bird.Wind;
-        }
+            HandleFlightContact(space, ref bird, ground, safe);
         bird.StrongLiftTime = bird.Lift >= StrongLift && bird.GroundVelocity.Y > 0.35f
             ? bird.StrongLiftTime + dt : 0;
+    }
+
+    private void HandleFlightContact(PhysicsDirectSpaceState3D space, ref Bird bird, Vector3 attempted, float safe)
+    {
+        var accepted = attempted * safe;
+        bool blocked = accepted.LengthSquared() <= BlockedGroundSpeed * BlockedGroundSpeed;
+        if (!blocked) bird.CruiseAir = Avoid(space, bird, bird.CruiseAir);
+        bird.AirVelocity = accepted - bird.Wind;
+        if (!blocked || _simulatedSeconds < bird.ObstacleRetryTime) return;
+        bird.ObstacleEscape = FindObstacleEscape(space, bird.Position, attempted);
+        if (bird.ObstacleEscape == Vector3.Zero) bird.ObstacleRetryTime = _simulatedSeconds + ObstacleRetrySeconds;
+    }
+
+    private Vector3 FindObstacleEscape(PhysicsDirectSpaceState3D space, Vector3 at, Vector3 attempted)
+    {
+        var forward = Flat(attempted).Normalized();
+        if (forward == Vector3.Zero) forward = Vector3.Forward;
+        var side = Vector3.Up.Cross(forward);
+        Span<Vector3> courses = stackalloc Vector3[] { side, -side, Vector3.Up, -forward, Vector3.Down,
+            (side - forward).Normalized(), (-side - forward).Normalized() };
+        var wings = WingSweepAt(space, at);
+        float longest = WingStandOffMeters;
+        var escape = Vector3.Zero;
+        foreach (var course in courses)
+        {
+            float safe = CastWingMotion(space, wings, course * ObstacleEscapeDistance);
+            if (safe >= 1) return course * ObstacleEscapeDistance;
+            float distance = safe * ObstacleEscapeDistance;
+            if (distance <= longest) continue;
+            longest = distance;
+            escape = course * distance;
+        }
+        return escape;
+    }
+
+    private void FlyOutOfContact(PhysicsDirectSpaceState3D space, ref Bird bird, Vector3 previousGround, float dt)
+    {
+        float remaining = bird.ObstacleEscape.Length();
+        var direction = bird.ObstacleEscape / remaining;
+        float speed = Mathf.Min(bird.Pace, Mathf.Max(0, previousGround.Dot(direction)) + MaxGroundAcceleration * dt);
+        float distance = Mathf.Min(remaining, speed * dt);
+        var motion = direction * distance;
+        float safe = WingTravelFraction(space, bird.Position, motion);
+        bird.Position += motion * safe;
+        bird.ObstacleEscape = safe < 1 || distance >= remaining ? Vector3.Zero : direction * (remaining - distance);
+        bird.CruiseAir = direction * bird.Pace - bird.Wind;
+        bird.StrongLiftTime = 0;
+        Orient(ref bird, motion * (safe / dt) - bird.Wind, dt);
     }
 
     private static Vector3 SmoothGroundTravel(Vector3 previous, Vector3 desired, float dt)

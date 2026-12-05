@@ -23,9 +23,11 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
     {
         public Vector3 Position, AirVelocity, Heading, CruiseAir, Wind, WindTarget, LocalRunway;
         public Vector3 LaunchTarget, LaunchDirection, LandingStart, PlayerLook, CalmExit, AlarmAway;
+        public Vector3 ObstacleEscape;
         public float Pace, Endurance, RestIn, RetryIn, Bank, Lift, LiftDebt, BeatTime, YawRate;
         public float Size, Boldness, Gust, Flare, StrongLiftTime, LaunchAge, LandingPhase, LandingRate, LandingEnergy;
         public float RailGrip, CallIn, CallPose, AlarmIn;
+        public float ObstacleRetryTime;
         public GullFlightCycle Motion;
         public Activity Mode;
         public GullPerch Perch;
@@ -219,8 +221,10 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
         if (departing && radial.LengthSquared() >= OffshoreRadius * OffshoreRadius)
         {
             bird.Mode = Activity.Offshore;
+            bird.ObstacleEscape = Vector3.Zero;
             return;
         }
+        if (bird.ObstacleEscape != Vector3.Zero) return;
         var aim = departing ? EscapeFlight(ref bird, radial) : MobilePerchCourse(bird, index) ?? RidgeFlight(bird, radial, slope);
         aim += FlockSteering(index, departing);
         bird.CruiseAir = Avoid(space, bird, aim);
