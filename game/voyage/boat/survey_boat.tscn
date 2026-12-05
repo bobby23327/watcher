@@ -154,20 +154,18 @@ _data = {&"flash": SubResource("SternFlash")}
 [sub_resource type="ShaderMaterial" id="SearchlightScatter"]
 shader = ExtResource("searchlight_scatter")
 
-[sub_resource type="StandardMaterial3D" id="SearchlightLens"]
-albedo_color = Color(0.98, 0.96, 0.89, 1)
-roughness = 0.2
-emission_enabled = true
-emission = Color(1, 0.94, 0.81, 1)
-emission_energy_multiplier = 3.8
+[sub_resource type="Gradient" id="SearchlightBeamGradient"]
+interpolation_mode = 2
+offsets = PackedFloat32Array(0, 0.22, 0.42, 0.62, 0.85, 1)
+colors = PackedColorArray(1, 0.97, 0.9, 1, 0.93, 0.89, 0.8, 1, 0.75, 0.7, 0.61, 1, 0.6, 0.55, 0.47, 1, 0.3, 0.27, 0.23, 1, 0, 0, 0, 1)
 
-[sub_resource type="SphereMesh" id="SearchlightBulb"]
-material = SubResource("SearchlightLens")
-radius = 0.044
-height = 0.016
-is_hemisphere = true
-radial_segments = 24
-rings = 6
+[sub_resource type="GradientTexture2D" id="SearchlightBeamProfile"]
+gradient = SubResource("SearchlightBeamGradient")
+width = 64
+height = 64
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
 
 [sub_resource type="PhysicsMaterial" id="HullContact"]
 friction = 0.23
@@ -358,21 +356,24 @@ spot_attenuation = 0.5
 visible = false
 position = Vector3(0, 3.54, -1.20)
 rotation = Vector3(-0.10, 0, 0)
-light_color = Color(1, 0.97, 0.91, 1)
-light_energy = 12.0
-light_specular = 0.66
-light_volumetric_fog_energy = 1.7
+light_color = Color(1, 0.89, 0.72, 1)
+light_energy = 8.4
+light_specular = 0.52
+light_bake_mode = 0
+light_volumetric_fog_energy = 1.05
+light_projector = SubResource("SearchlightBeamProfile")
 shadow_enabled = true
+shadow_bias = 0.04
+shadow_normal_bias = 1.2
+shadow_blur = 1.25
+distance_fade_enabled = true
+distance_fade_begin = 115.0
+distance_fade_shadow = 75.0
+distance_fade_length = 25.0
 spot_range = 65.0
-spot_attenuation = 0.5
+spot_attenuation = 1.05
 spot_angle = 26.0
-spot_angle_attenuation = 0.85
-
-[node name="Bulb" type="MeshInstance3D" parent="Deck/Searchlight"]
-position = Vector3(0, 0, 0.052)
-rotation = Vector3(-1.5708, 0, 0)
-cast_shadow = 0
-mesh = SubResource("SearchlightBulb")
+spot_angle_attenuation = 0.55
 
 [node name="Scatter" type="FogVolume" parent="Deck/Searchlight"]
 layers = 262144
@@ -383,13 +384,16 @@ script = ExtResource("searchlight_fog")
 [node name="BowFill" type="OmniLight3D" parent="Deck"]
 position = Vector3(0, 2.1397378, -3.1519077)
 visible = false
-light_color = Color(1, 0.93, 0.84, 1)
-light_energy = 1.65
+light_color = Color(1, 0.86, 0.68, 1)
+light_energy = 1.55
 light_specular = 0.0
 light_bake_mode = 0
-light_volumetric_fog_energy = 0.38
-omni_range = 18.0
-omni_attenuation = 0.82
+light_volumetric_fog_energy = 0.07
+distance_fade_enabled = true
+distance_fade_begin = 70.0
+distance_fade_length = 20.0
+omni_range = 15.0
+omni_attenuation = 1.15
 
 [node name="SternBeacon" type="MeshInstance3D" parent="Deck"]
 position = Vector3(0.86, 1.105, 3.46)

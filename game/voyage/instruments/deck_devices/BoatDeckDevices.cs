@@ -9,6 +9,8 @@ public partial class BoatDeckDevices : Node3D
     internal const float MaxPitch = 10f * RadiansPerDegree;
     internal const float Backlash = 1.5f * RadiansPerDegree;
     private const float AimGripRadius = 0.021f;
+    private const float LensLitEnergy = 2.4f;
+    private const float LensEnergyEpsilon = 0.005f;
 
     private SpotLight3D _searchlight;
     private OmniLight3D _bowFill;
@@ -16,6 +18,7 @@ public partial class BoatDeckDevices : Node3D
     private SearchlightGear _yaw, _pitch;
     private Node3D _aimPivot, _lampHead;
     private StandardMaterial3D _lens;
+    private float _publishedLensEnergy = -1f;
     private MountHorn _horn;
 
     internal event Action<Vector3> HornSounded;
@@ -53,7 +56,17 @@ public partial class BoatDeckDevices : Node3D
     {
         _searchlight.Visible = powered;
         _bowFill.Visible = powered;
-        _lens.EmissionEnabled = powered;
+        // Keep EmissionEnabled constant to avoid StandardMaterial3D / ModelPaint shader variant switching on toggle.
+        SetLensWarmth(powered ? 1f : 0f);
+    }
+
+    internal void SetLensWarmth(float warmth)
+    {
+        float energy = LensLitEnergy * Mathf.Clamp(warmth, 0f, 1.1f);
+        if (Mathf.Abs(energy - _publishedLensEnergy) < LensEnergyEpsilon && (energy > 0f || _publishedLensEnergy == 0f))
+            return;
+        _publishedLensEnergy = energy;
+        _lens.EmissionEnergyMultiplier = energy;
     }
 
     internal void AimBy(Vector2 radians)
