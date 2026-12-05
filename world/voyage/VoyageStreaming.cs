@@ -129,7 +129,11 @@ public partial class VoyageStreaming : Node3D
 
     public bool CanEnter(Vector2 globalXz) => !TryGetBlockedTerrain(globalXz, out _);
 
-    internal bool IsWaterlineVisible(VoyageCoastDefinition coast) => _coasts[coast].Terrain.Presented;
+    internal bool IsWaterlineVisible(VoyageCoastDefinition coast)
+    {
+        var slots = _coasts[coast];
+        return slots.Terrain.Presented || slots.Middle?.Presented == true || slots.Proxy.Presented;
+    }
 
     internal string ApproachBlockReason(Vector2 globalXz) =>
         TryGetBlockedTerrain(globalXz, out var coast) ? DescribeBlockage(coast, _coasts[coast].Terrain.Failure) : "";

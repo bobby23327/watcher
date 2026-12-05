@@ -1,16 +1,16 @@
 using Godot;
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 
 internal sealed partial class VoyageObstacleEffects
 {
-    private const float ImpactRangeMeters = 160f;
+    private const float StructureContactRangeMeters = 160f;
     private const float ContactTideStepMeters = 0.25f;
     private const float MaterialTideStepMeters = 0.025f;
     private readonly List<VoyageObstacleStreaming.StructureVisual> _visibleStructures = [];
     private readonly List<Node3D> _reflectionModels = [];
     private readonly List<WaterlineContact> _sectionContacts = [];
+    private WaterlineContact[] _structureContour;
     private readonly Dictionary<string, TideBinding> _tideBindings = new(StringComparer.Ordinal);
     private VoyageStructureImpact _structureImpact;
     private VoyageStructureReflection _structureReflection;
@@ -37,7 +37,8 @@ internal sealed partial class VoyageObstacleEffects
         _structureStream.CollectVisibleStructures(_visibleStructures);
         float mean = _sea.TideLevel + _sea.GlobalPosition.Y;
         VoyageObstacleStreaming.StructureVisual? contact = FindContactStructure(chart, mean);
-        _sea.SetVoyageStructureContact(contact?.Obstacle);
+        bool withinContactRange = contact?.Obstacle.DistanceTo(chart) < StructureContactRangeMeters;
+        _sea.SetVoyageStructureContact(withinContactRange ? contact?.Obstacle : null);
         if (_reflectionModels.Count != 0)
         {
             _structureReflection ??= new VoyageStructureReflection { Name = "StructureReflection" };
@@ -51,7 +52,7 @@ internal sealed partial class VoyageObstacleEffects
     private void PresentWaterlineImpact(VoyageObstacleStreaming.StructureVisual? structure,
         Camera3D camera, Vector2 chart, float mean, AirConditions air, float waveStep)
     {
-        float reach = structure is { Near: true } near ? near.Obstacle.DistanceTo(chart) : ImpactRangeMeters;
+        float reach = structure?.Obstacle.DistanceTo(chart) ?? VoyageStructureImpact.SprayRangeMeters;
         var shore = _islandContacts.ForObserver(chart, mean, reach);
         if (shore != null)
         {
@@ -59,14 +60,14 @@ internal sealed partial class VoyageObstacleEffects
             var pose = new Transform3D(Basis.Identity, origin);
             ImpactPresenter().Present(_sea, camera, shore.Waterline.Section, pose, shore.Contacts, air, waveStep);
         }
-        else if (structure is { Near: true } nearby) PresentStructureImpact(nearby, camera, mean, air, waveStep);
+        else if (structure is { } visible) PresentStructureImpact(visible, camera, mean, air, waveStep);
         else _structureImpact?.Clear();
     }
 
     private VoyageObstacleStreaming.StructureVisual? FindContactStructure(Vector2 chart, float mean)
     {
         VoyageObstacleStreaming.StructureVisual? closest = null;
-        float contactRange = ImpactRangeMeters;
+        float contactRange = VoyageStructureImpact.SprayRangeMeters;
         _reflectionModels.Clear();
         foreach (var visual in _visibleStructures)
         {
@@ -96,7 +97,7 @@ internal sealed partial class VoyageObstacleEffects
         float level = Mathf.Snapped(mean - visual.Model.GlobalPosition.Y, ContactTideStepMeters);
         if (_impactSection != section || _impactSectionTide != level) UseImpactSection(section, level);
         ImpactPresenter().Present(_sea, camera, section, visual.Model.GlobalTransform,
-            CollectionsMarshal.AsSpan(_sectionContacts), air, waveStep, visual.Model);
+            _structureContour, air, waveStep, visual.Near ? visual.Model : null);
     }
 
     private VoyageStructureImpact ImpactPresenter()
@@ -111,12 +112,14 @@ internal sealed partial class VoyageObstacleEffects
         _impactSection = section;
         _impactSectionTide = level;
         section.CollectContacts(level, _sectionContacts);
+        _structureContour = _sectionContacts.ToArray();
     }
 
     private void ClearWaterlineImpact()
     {
         _structureImpact?.Clear();
         _impactSection = null;
+        _structureContour = null;
         _impactSectionTide = float.NaN;
     }
 

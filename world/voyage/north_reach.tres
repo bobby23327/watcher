@@ -19,6 +19,11 @@ script = ExtResource("survey_grid")
 Size = Vector2i(320, 320)
 CellMeters = 1
 
+[sub_resource type="Resource" id="legacy_waterline_grid"]
+script = ExtResource("survey_grid")
+Size = Vector2i(640, 640)
+CellMeters = 0.25
+
 [sub_resource type="Resource" id="legacy_watch"]
 script = ExtResource("coast")
 Id = "legacy_watch"
@@ -30,6 +35,8 @@ Shoreline = PackedVector2Array(0, -24, 16, -20, 29, -11, 30, 1, 26, 13, 16, 21, 
 SecondaryShoreline = PackedVector2Array(-48, 24, -37, 27, -33, 35, -37, 44, -46, 47, -56, 45, -62, 39, -60, 30)
 Soundings = ExtResource("legacy_soundings")
 SoundingsGrid = SubResource("legacy_grid")
+WaterlineHeightPath = "res://world/voyage/legacy_watch/terrain/legacy_waterline.res"
+WaterlineGrid = SubResource("legacy_waterline_grid")
 Landing = Vector3(-1126.2, 1.45, 897)
 Mooring = Vector3(-1123.10, 0, 899.25)
 Heading = 3.14159

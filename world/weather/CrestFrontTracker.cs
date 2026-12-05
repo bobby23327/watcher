@@ -54,7 +54,7 @@ internal sealed class CrestFrontTracker
     private readonly CoastalBathymetry _bed;
     private readonly CrestSurveySites _sites;
     private readonly Func<Vector2, float, Vector3> _publishedSurface;
-    private readonly Func<Vector2, bool> _usesHillWaves;
+    private readonly Func<Vector2, bool> _usesPublishedSurface;
     private Func<Vector2, float> _voyageDepthAt;
     public float OffshoreRiseMeters { get; set; }
     public float TideLevel { get; set; }
@@ -76,7 +76,7 @@ internal sealed class CrestFrontTracker
     private enum Observation { Regular, MissedSurveys }
 
     public CrestFrontTracker(Vector2 wind, float steepness, CoastalBathymetry bed,
-        Func<Vector2, float, Vector3> publishedSurface, Func<Vector2, bool> usesHillWaves)
+        Func<Vector2, float, Vector3> publishedSurface, Func<Vector2, bool> usesPublishedSurface)
     {
         if (!float.IsFinite(steepness) || steepness is < 0.0f or > 1.0f)
             throw new ArgumentOutOfRangeException(nameof(steepness));
@@ -85,7 +85,7 @@ internal sealed class CrestFrontTracker
         _bed = bed ?? throw new ArgumentNullException(nameof(bed));
         _sites = new(_bed);
         _publishedSurface = publishedSurface;
-        _usesHillWaves = usesHillWaves;
+        _usesPublishedSurface = usesPublishedSurface;
     }
 
     internal void EnableVoyageSoundings(Func<Vector2, float> depthAt)
@@ -202,7 +202,7 @@ internal sealed class CrestFrontTracker
 
     private Probe ReadInstability(Vector2 source, float waveScale, float storm, FftSea sea, Observation observation)
     {
-        bool published = _publishedSurface != null && (observation == Observation.MissedSurveys || _usesHillWaves(source));
+        bool published = _publishedSurface != null && (observation == Observation.MissedSurveys || _usesPublishedSurface(source));
         Vector3 wave = SampleParcel(source, sea, published);
         float high = Mathf.SmoothStep(SeedHeightInSeaScales.X, SeedHeightInSeaScales.Y, wave.Y / waveScale);
         if (wave.Y <= 0 || (high <= 0 && observation == Observation.Regular)) return new Probe(0.0f, _wind);

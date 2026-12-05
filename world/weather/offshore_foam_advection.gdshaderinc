@@ -11,6 +11,13 @@ bool offshore_history_contains(vec2 uv, vec2 margin) {
 	return all(greaterThanEqual(uv, margin)) && all(lessThanEqual(uv, 1.0 - margin));
 }
 
+bool offshore_history_connected(vec2 point, vec2 previous_point) {
+	if (!voyage_obstacle_active()) return true;
+	const float MAX_SOLID_COVER = 0.65;
+	return voyage_solid_cover(voyage_obstacle_at(previous_point)) < MAX_SOLID_COVER
+			&& voyage_solid_cover(voyage_obstacle_at((point + previous_point) * 0.5)) < MAX_SOLID_COVER;
+}
+
 bool offshore_previous_uv(vec2 p, vec2 parcel, vec2 drift, vec2 margin, sampler2D old_orbits, vec4 old_domain, out vec2 back) {
 	back = vec2(0.0);
 	if (old_domain.w <= 0.0) return false;
@@ -18,8 +25,9 @@ bool offshore_previous_uv(vec2 p, vec2 parcel, vec2 drift, vec2 margin, sampler2
 	if (!offshore_history_contains(offshore_history_uv(p, old_domain), margin) || !offshore_history_contains(parcel_uv, margin)) return false;
 	// G/B are the forward orbit on the undisplaced grid at the previous publication, across FFT snapshot boundaries.
 	vec2 orbit = textureLod(old_orbits, parcel_uv, 0.0).gb;
-	back = offshore_history_uv(parcel + orbit - drift, old_domain);
-	return offshore_history_contains(back, margin);
+	vec2 previous_point = parcel + orbit - drift;
+	back = offshore_history_uv(previous_point, old_domain);
+	return offshore_history_contains(back, margin) && offshore_history_connected(p, previous_point);
 }
 
 float offshore_erosion(vec2 parcel, float cell_m) {

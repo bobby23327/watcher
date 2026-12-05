@@ -45,7 +45,7 @@ internal sealed class VoyageWaterline
 
     internal Rect2 InfluenceBounds(in VoyageObstacleWaterForcing forcing)
     {
-        if (forcing.WaveBlocking <= 0f) return IsShore ? default : ChartBounds;
+        if (forcing.WaveBlocking <= 0f) return ChartBounds;
         return Sweep(forcing.Primary).Merge(Sweep(forcing.Secondary));
     }
 
@@ -68,7 +68,7 @@ internal sealed class VoyageWaterline
         if (direction == Vector2.Zero) return null;
         Vector2 heading = LocalDirection(direction);
         return previous?.Heading == heading && previous.Elevation == elevation
-            ? previous : new VoyageStructureWaveLanes(Section, heading, elevation);
+            ? previous : new VoyageStructureWaveLanes(Section, heading, elevation, IsShore);
     }
 
     internal Vector2 SampleMotion(Vector2 local, in VoyageObstacleWaterForcing forcing)

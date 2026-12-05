@@ -94,7 +94,7 @@ public partial class CrestFronts : MultiMeshInstance3D
     {
         ArgumentNullException.ThrowIfNull(water);
         _ocean = GetParent() as Ocean;
-        _tracker = new CrestFrontTracker(wind, steepness, bed, publishedSurface, SampleHillWavesAt);
+        _tracker = new CrestFrontTracker(wind, steepness, bed, publishedSurface, UsePublishedSurfaceAt);
         _state = SurveyState.Unobserved;
         LastResetReason = ResetReason.None;
         _field = new CrestFrontField();
@@ -112,8 +112,9 @@ public partial class CrestFronts : MultiMeshInstance3D
         water.SetShaderParameter(DomainParameter, Vector4.Zero);
     }
 
-    private bool SampleHillWavesAt(Vector2 source)
+    private bool UsePublishedSurfaceAt(Vector2 source)
     {
+        if (_ocean?.HasVoyageWaveShelterAt(source) == true) return true;
         if (_ocean?.HillSurfaceActive != true) return false;
         var config = _ocean.HillConfig;
         if (config.WaveFreqScale != 1f || config.WaveAmpScale != 1f || config.WaveSteepness != 1f)
@@ -267,6 +268,7 @@ public partial class CrestFronts : MultiMeshInstance3D
         {
             if (!_tracker.TrySegment(i, clock, storm, coverage, out var segment)) continue;
             var tip = segment.RollingTip();
+            if (_ocean != null && _ocean.VoyageSolidCoverageAt(tip.Center) > 0.65f) continue;
             _activeSegments[count] = segment;
             _rollingTips[count++] = tip;
             var offset = (tip.Center - eye).Abs();

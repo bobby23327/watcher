@@ -4,11 +4,14 @@ using System.Collections.Generic;
 
 internal sealed partial class VoyageStructureImpact : Node3D
 {
+    internal const float SprayRangeMeters = 300f;
+    internal const float SprayFadeStartMeters = 150f;
     private const int ProbeBudget = 36;
     private const int StrikesPerSurvey = 2;
     private const float SurveyPeriod = 1f / 10f;
     private const float HistoryLimitSeconds = 0.48f;
     private const float ReselectMeters = 5f;
+    private const float ReselectHeadingDifferenceSquared = 0.045f;
     private const float TideResampleMeters = 0.08f;
     private const float ProbeSpacing = 2.8f;
     private const float HistoryMatchMeters = 1.25f;
@@ -22,6 +25,12 @@ internal sealed partial class VoyageStructureImpact : Node3D
     private const float LocalRearmSeconds = 1.1f;
     private const float RetainedWaterRecessionMps = 0.47f;
     private const float CrestRunupMeters = 0.68f;
+    private const float MinimumPeakCrestMeters = 0.82f;
+    private const float PeakGrowthMeters = 0.42f;
+    private const float PeakBankSlope = 0.45f;
+    private const float PeakDelaySeconds = 0.44f;
+    private const float PeakWindowSeconds = 1.65f;
+    private const float PeakRecessionMps = 0.55f;
     private const float FullCrestMeters = 2.1f;
     private const float FullRiseMps = 3.6f;
     private const float FullApproachSlope = 0.35f;
@@ -30,6 +39,10 @@ internal sealed partial class VoyageStructureImpact : Node3D
     private readonly VoyageStructureImpactWetness _wetness = new();
     private readonly VoyageStructureImpactSpray _spray = new();
     private readonly List<Candidate> _candidates = new(ProbeBudget * 8);
+    private readonly Contact[] _sites = new Contact[ProbeBudget];
+    private WaterlineContact[] _siteContour;
+    private Vector2 _siteEye, _siteForward;
+    private int _siteCount;
     private Probe[] _current = new Probe[ProbeBudget], _previous = new Probe[ProbeBudget];
     private IWaterlineSection _section;
     private Func<Vector2, float, float> _sectionDistance;
@@ -41,37 +54,40 @@ internal sealed partial class VoyageStructureImpact : Node3D
     private int _previousCount;
 
     internal readonly record struct Contact(Vector2 Position, Vector2 Outward, float Steepness = 1f);
-    private readonly record struct Candidate(Contact Probe, float EyeDistanceSquared);
+    private readonly record struct Candidate(Contact Probe, float Priority);
+    private enum StrikePhase { Ready, Toe, Peak }
     private struct Probe
     {
         internal Contact Site, Edge;
-        internal float Height, RetainedHeight, LastStrike, Power, ViewWeight;
-        internal bool Advancing, Touching;
+        internal float Height, RetainedHeight, LastStrike, ToeHeight, Power, ViewWeight;
+        internal StrikePhase Phase, Strike;
+        internal bool Touching;
     }
 
     private readonly record struct Survey(Transform3D Pose, Func<Vector2, float, float> SectionDistance,
         float Clock, float Elapsed, float Tide, AirConditions Air);
 
     internal static void PublishTide(Node3D visual, float seaLevel) => VoyageStructureImpactWetness.PublishTide(visual, seaLevel);
+    internal ReadOnlySpan<VoyageStructureImpactSpray.Burst> ActiveSpray => _spray.ActiveBursts;
 
     internal void Present(Ocean sea, Camera3D camera, IWaterlineSection section, Transform3D pose,
-        ReadOnlySpan<WaterlineContact> contour, AirConditions air, float waveStep, Node3D wetnessReceiver = null)
+        WaterlineContact[] contour, AirConditions air, float waveStep, Node3D wetnessReceiver = null)
     {
         Validate(sea, camera, section, pose, waveStep, wetnessReceiver);
-        if (contour.IsEmpty) { Clear(); return; }
+        ArgumentNullException.ThrowIfNull(contour);
+        if (contour.Length == 0) { Clear(); return; }
         float clock = sea.VoyageWaveSeconds;
         if (_section != section || _visual != wetnessReceiver || clock < _lastClock || waveStep > HistoryLimitSeconds)
             Bind(section, wetnessReceiver);
         _lastClock = clock;
-        Vector2 eye = Xz(pose.AffineInverse() * camera.GlobalPosition);
-        Rect2 footprintBounds = section.Bounds;
-        Vector2 centre = eye.Clamp(footprintBounds.Position, footprintBounds.End);
+        var inverse = pose.AffineInverse();
+        Vector2 eye = Xz(inverse * camera.GlobalPosition);
+        Vector2 centre = eye.Clamp(section.Bounds.Position, section.Bounds.End);
         float tide = sea.GlobalPosition.Y + sea.TideLevel;
         float elapsed = clock - _surveyClock;
-        if (elapsed >= SurveyPeriod || Mathf.Abs(tide - _surveyTide) >= TideResampleMeters ||
-            centre.DistanceSquaredTo(_surveyCentre) >= ReselectMeters * ReselectMeters)
+        if (NeedsSurvey(centre, tide, elapsed))
         {
-            SurveyContacts(sea, new(pose, _sectionDistance, clock, elapsed, tide, air), eye, centre, contour);
+            SurveyContacts(sea, new(pose, _sectionDistance, clock, elapsed, tide, air), eye, Xz(inverse.Basis * -camera.GlobalBasis.Z), centre, contour);
             _surveyClock = clock;
             _surveyCentre = centre;
             _surveyTide = tide;
@@ -79,6 +95,10 @@ internal sealed partial class VoyageStructureImpact : Node3D
         if (_visual != null) _wetness.Present(clock - _surveyClock, _wetStrength);
         _spray.Present(this, sea, pose, camera.GlobalPosition, air.Velocity, clock);
     }
+
+    private bool NeedsSurvey(Vector2 centre, float tide, float elapsed) =>
+        elapsed >= SurveyPeriod || Mathf.Abs(tide - _surveyTide) >= TideResampleMeters ||
+        centre.DistanceSquaredTo(_surveyCentre) >= ReselectMeters * ReselectMeters;
 
     private static void Validate(Ocean sea, Camera3D camera, IWaterlineSection section, Transform3D pose,
         float waveStep, Node3D wetnessReceiver)
@@ -103,31 +123,65 @@ internal sealed partial class VoyageStructureImpact : Node3D
         if (wetnessReceiver != null) _wetness.Bind(wetnessReceiver);
     }
 
-    private void SurveyContacts(Ocean sea, Survey survey, Vector2 eye, Vector2 centre,
-        ReadOnlySpan<WaterlineContact> contour)
+    private void SurveyContacts(Ocean sea, Survey survey, Vector2 eye, Vector2 forward, Vector2 centre,
+        WaterlineContact[] contour)
     {
         Rect2 window = VoyageStructureImpactWetness.WindowAt(centre);
-        int count = SelectProbes(eye, window, contour);
+        int count = PrepareProbes(eye, forward, contour);
         Span<Vector3> points = stackalloc Vector3[count * 2];
         Span<float> levels = stackalloc float[points.Length];
         for (int i = 0; i < count; i++)
         {
-            var site = _current[i].Site;
+            var site = _sites[i];
             points[i * 2] = survey.Pose * At(site.Position + site.Outward * ContactProbeMeters);
             points[i * 2 + 1] = survey.Pose * At(site.Position + site.Outward * ApproachMeters);
         }
         sea.SampleRenderedDepths(points, levels);
         if (_visual != null) _wetness.BeginSurvey(window);
         for (int i = 0; i < count; i++)
-            Observe(ref _current[i], survey, points[i * 2].Y + levels[i * 2], points[i * 2 + 1].Y + levels[i * 2 + 1]);
+        {
+            ref Probe probe = ref _current[i];
+            bool wetness = _visual != null && window.HasPoint(probe.Site.Position);
+            Observe(ref probe, survey, points[i * 2].Y + levels[i * 2], points[i * 2 + 1].Y + levels[i * 2 + 1], wetness);
+        }
         EmitStrikes(sea, survey, count);
         if (_visual != null) _wetness.EndSurvey();
-        _wetStrength = count > 0 ? _current[0].ViewWeight : 0f;
+        _wetStrength = count > 0
+            ? 1f - Mathf.SmoothStep(WetnessFadeStart, WetnessFadeEnd, eye.DistanceTo(_current[0].Site.Position)) : 0f;
         (_current, _previous) = (_previous, _current);
         _previousCount = count;
     }
 
-    private int SelectProbes(Vector2 eye, Rect2 window, ReadOnlySpan<WaterlineContact> contour)
+    private int PrepareProbes(Vector2 eye, Vector2 forward, WaterlineContact[] contour)
+    {
+        if (_siteContour != contour || _siteEye.DistanceSquaredTo(eye) >= ReselectMeters * ReselectMeters ||
+            _siteForward.DistanceSquaredTo(forward) >= ReselectHeadingDifferenceSquared)
+            SelectProbes(eye, forward, contour);
+        for (int i = 0; i < _siteCount; i++)
+        {
+            var site = _sites[i];
+            float weight = 1f - Mathf.SmoothStep(SprayFadeStartMeters, SprayRangeMeters, eye.DistanceTo(site.Position));
+            _current[i] = new Probe { Site = site, ViewWeight = weight, LastStrike = float.NegativeInfinity };
+        }
+        return _siteCount;
+    }
+
+    private void SelectProbes(Vector2 eye, Vector2 forward, WaterlineContact[] contour)
+    {
+        RankCandidates(eye, forward, contour);
+        _siteContour = contour;
+        _siteEye = eye;
+        _siteForward = forward;
+        _siteCount = 0;
+        foreach (var candidate in _candidates)
+        {
+            if (TooNearSelected(candidate.Probe, _siteCount)) continue;
+            _sites[_siteCount++] = candidate.Probe;
+            if (_siteCount == ProbeBudget) break;
+        }
+    }
+
+    private void RankCandidates(Vector2 eye, Vector2 forward, ReadOnlySpan<WaterlineContact> contour)
     {
         _candidates.Clear();
         foreach (var (position, outward, steepness) in contour)
@@ -135,34 +189,28 @@ internal sealed partial class VoyageStructureImpact : Node3D
             if (!position.IsFinite() || !outward.IsFinite() || outward.IsZeroApprox() ||
                 !float.IsFinite(steepness) || steepness < 0f)
                 throw new ArgumentException("Waterline contacts require a finite position, normal and slope.", nameof(contour));
-            float distanceSquared = eye.DistanceSquaredTo(position);
-            if ((_visual == null || window.HasPoint(position)) && distanceSquared < WetnessFadeEnd * WetnessFadeEnd)
-                _candidates.Add(new(new(position, outward.Normalized(), steepness), distanceSquared));
+            Vector2 ray = position - eye;
+            float distanceSquared = ray.LengthSquared();
+            if (distanceSquared >= SprayRangeMeters * SprayRangeMeters) continue;
+            float facing = ray.Normalized().Dot(forward);
+            float priority = distanceSquared * (1f + (1f - facing) * 0.5f);
+            _candidates.Add(new(new(position, outward.Normalized(), steepness), priority));
         }
-        _candidates.Sort(static (a, b) => a.EyeDistanceSquared.CompareTo(b.EyeDistanceSquared));
-        int count = 0;
-        foreach (var candidate in _candidates)
-        {
-            if (TooNearSelected(candidate.Probe, count)) continue;
-            float weight = 1f - Mathf.SmoothStep(WetnessFadeStart, WetnessFadeEnd, Mathf.Sqrt(candidate.EyeDistanceSquared));
-            _current[count++] = new Probe { Site = candidate.Probe, ViewWeight = weight, LastStrike = float.NegativeInfinity };
-            if (count == ProbeBudget) break;
-        }
-        return count;
+        _candidates.Sort(static (a, b) => a.Priority.CompareTo(b.Priority));
     }
 
     private bool TooNearSelected(Contact candidate, int count)
     {
         for (int i = 0; i < count; i++)
         {
-            var selected = _current[i].Site;
+            var selected = _sites[i];
             if (candidate.Position.DistanceSquaredTo(selected.Position) < ProbeSpacing * ProbeSpacing &&
                 candidate.Outward.Dot(selected.Outward) > 0f) return true;
         }
         return false;
     }
 
-    private void Observe(ref Probe probe, Survey survey, float height, float approachHeight)
+    private void Observe(ref Probe probe, Survey survey, float height, float approachHeight, bool wetness)
     {
         float localHeight = height - survey.Pose.Origin.Y;
         float previousDistance = HistoryMatchMeters * HistoryMatchMeters;
@@ -172,13 +220,35 @@ internal sealed partial class VoyageStructureImpact : Node3D
             ? (localHeight - previous.Height) / survey.Elapsed : 0f;
         probe.Height = localHeight;
         probe.LastStrike = continuity ? previous.LastStrike : float.NegativeInfinity;
+        probe.Phase = continuity ? previous.Phase : StrikePhase.Ready;
+        probe.ToeHeight = previous.ToeHeight;
         probe.Touching = TryResolveContact(probe.Site, localHeight, survey.SectionDistance, out probe.Edge);
         float crest = height - survey.Tide;
         float slope = (approachHeight - height) / (ApproachMeters - ContactProbeMeters);
-        probe.Advancing = probe.Touching && crest >= MinCrestMeters && rise >= MinRiseMps && slope >= MinApproachSlope;
-        if (probe.Advancing && !previous.Advancing && survey.Clock - probe.LastStrike >= LocalRearmSeconds)
+        ObserveStrike(ref probe, crest, rise, slope, survey.Clock - probe.LastStrike);
+        if (wetness) RecordWetness(ref probe, survey, previous, continuity, rise);
+    }
+
+    private static void ObserveStrike(ref Probe probe, float crest, float rise, float slope, float sinceStrike)
+    {
+        if (!probe.Touching || crest < MinCrestMeters)
+        {
+            probe.Phase = StrikePhase.Ready;
+            return;
+        }
+        bool strongerCrest = crest >= MinimumPeakCrestMeters && probe.Height - probe.ToeHeight >= PeakGrowthMeters;
+        if (probe.Phase == StrikePhase.Toe && probe.Edge.Steepness >= PeakBankSlope && strongerCrest &&
+            sinceStrike is >= PeakDelaySeconds and <= PeakWindowSeconds && rise >= -PeakRecessionMps)
+        {
+            probe.Strike = StrikePhase.Peak;
+            probe.Power = Mathf.Max(StrikePower(crest, rise, slope),
+                Mathf.Lerp(0.43f, 0.93f, Mathf.SmoothStep(MinimumPeakCrestMeters, FullCrestMeters, crest)));
+        }
+        else if (probe.Phase == StrikePhase.Ready && sinceStrike >= LocalRearmSeconds && rise >= MinRiseMps && slope >= MinApproachSlope)
+        {
+            probe.Strike = StrikePhase.Toe;
             probe.Power = StrikePower(crest, rise, slope);
-        if (_visual != null) RecordWetness(ref probe, survey, previous, continuity, rise);
+        }
     }
 
     private Probe FindPrevious(Contact probe, ref float bestDistance)
@@ -225,9 +295,12 @@ internal sealed partial class VoyageStructureImpact : Node3D
             }
             if (strongest < 0) return;
             ref Probe strike = ref _current[strongest];
-            _spray.Emit(sea, survey.Pose, strike.Edge, survey.SectionDistance, survey.Clock, strike.Power);
+            bool emittedBurst = _spray.Emit(sea, survey.Pose, strike.Edge, survey.SectionDistance, survey.Clock, strike.Power);
             strike.Power = 0f;
+            if (!emittedBurst) continue;
             strike.LastStrike = survey.Clock;
+            strike.Phase = strike.Strike;
+            if (strike.Phase == StrikePhase.Toe) strike.ToeHeight = strike.Height;
         }
     }
 
@@ -237,6 +310,7 @@ internal sealed partial class VoyageStructureImpact : Node3D
         _wetness.Clear();
         _spray.Clear();
         _section = null;
+        _siteContour = null;
         _sectionDistance = null;
         _visual = null;
         _lastClock = _surveyClock = float.NegativeInfinity;

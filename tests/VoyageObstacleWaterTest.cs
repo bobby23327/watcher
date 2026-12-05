@@ -30,7 +30,11 @@ public partial class VoyageObstacleWaterTest : AsyncSceneTest
         if (RenderingServer.GetRenderingDevice() != null) await CheckShaderWaterline();
         if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "boat-roll") >= 0) await CheckBoatRoll();
         CheckRebase();
-        if (RenderingServer.GetRenderingDevice() != null) await CheckStructureFoamShader();
+        if (RenderingServer.GetRenderingDevice() != null)
+        {
+            await CheckStructureFoamShader();
+            await CheckIslandFoamShader();
+        }
         _sea.Free();
         _observer.Free();
         Quit();
