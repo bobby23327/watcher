@@ -137,11 +137,15 @@ public partial class Main
         SetSession(Session.Patrol);
     }
 
-    private void OnEpilogueRestartShift()
+    private void OnEpilogueRestartShift() => RestartShift();
+
+    private void RestartShift()
     {
         _logbookReturnsToEpilogue = false;
         _voyage?.ClearSavedFiles();
-        GetTree().ChangeSceneToFile(StartupScenePath);
+        var error = GetTree().ChangeSceneToFile(StartupScenePath);
+        if (error != Error.Ok)
+            throw new InvalidOperationException($"Cannot restart shift via {StartupScenePath} ({error}).");
     }
 
     private void ShowLogbook()

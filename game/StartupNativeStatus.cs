@@ -25,16 +25,20 @@ internal static class StartupNativeStatus
             NativeLibrary.GetExport(NativeLibrary.GetMainProgramHandle(), symbol));
     }
 
-    internal static bool IsActive => OS.HasFeature("release") && OS.HasFeature(Feature) &&
+    private static bool _finished;
+    private static bool Supported => OS.HasFeature("release") && OS.HasFeature(Feature) &&
         DisplayServer.GetName() == "Windows" && RenderingServer.GetCurrentRenderingDriverName() == "d3d12";
+    internal static bool IsActive => Supported && !_finished;
 
     internal static void SetAppearance(UiLanguage language, float textScale) =>
         Api.SetAppearance(language == UiLanguage.Chinese ? 1 : 0, Mathf.RoundToInt(textScale * 100f));
 
     internal static void Finish()
     {
-        if (IsActive) Api.Finish();
+        if (!IsActive) return;
+        _finished = true;
+        Api.Finish();
     }
 
-    internal static long RequiredReadyTimestamp => IsActive ? Api.RequiredReady() : 0;
+    internal static long RequiredReadyTimestamp => Supported ? Api.RequiredReady() : 0;
 }

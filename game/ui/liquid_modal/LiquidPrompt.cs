@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 public enum LiquidRevealPhase { Dormant, Opening, Open, Closing }
 
-internal enum LiquidPromptKind { DisplayTrial, SettingsBack, SettingsReset, ReturnToBerth, VoyageExit, KeeperRestore }
+internal enum LiquidPromptKind { DisplayTrial, SettingsBack, SettingsReset, ReturnToBerth, RestartVoyage, VoyageExit, KeeperRestore }
 internal enum LiquidPromptSlot { Confirm, Cancel, Alternative }
 
 internal readonly record struct LiquidPromptAction(string Label, Action Run, bool KeepOpen = false);
@@ -33,6 +33,7 @@ internal sealed partial class LiquidPrompt : CanvasLayer
     private static readonly StringName[] Navigation = ["ui_accept", "ui_focus_next", "ui_focus_prev",
         "ui_left", "ui_right", "ui_up", "ui_down"];
     private static readonly string[] VoyageTextKeys = ["UI_RECOVERY", "UI_RECOVERY_EXPLAIN", "UI_CONFIRM_RETURN",
+        "UI_RESTART_VOYAGE", "UI_RESTART_VOYAGE_EXPLAIN", "UI_CONFIRM_RESTART",
         "UI_CANCEL", "UI_SAVE_AND_EXIT", "UI_RETRY_VOYAGE_SAVE", "UI_EXIT_WITHOUT_SAVING", "UI_VOYAGE_SAVE_WAIT",
         "UI_VOYAGE_SAVE_WAITING", "UI_VOYAGE_SAVE_FAILED", "UI_VOYAGE_SAVE_FUTURE", "UI_VOYAGE_SAVE_OVERSIZED",
         "UI_SAVE_CARDS_EMPTY", "UI_VOYAGE_LOADING_LANDING", "UI_VOYAGE_BERTH_BLOCKED", "UI_RETRY_LANDING"];
@@ -89,7 +90,8 @@ internal sealed partial class LiquidPrompt : CanvasLayer
 
     internal static InkThemePreset ThemeFor(LiquidPromptKind kind) => kind switch
     {
-        LiquidPromptKind.KeeperRestore or LiquidPromptKind.VoyageExit or LiquidPromptKind.SettingsReset => InkThemePreset.Crimson,
+        LiquidPromptKind.KeeperRestore or LiquidPromptKind.VoyageExit or LiquidPromptKind.SettingsReset
+            or LiquidPromptKind.RestartVoyage => InkThemePreset.Crimson,
         _ => InkThemePreset.Abyssal,
     };
 

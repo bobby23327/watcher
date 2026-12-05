@@ -94,8 +94,8 @@ public partial class Main
         GetNode<Label>("%PauseTitle").Text = UiText.Label("UI_PAUSED");
         RefreshKeeperHealth();
         foreach (var (button, key) in new[] { ("%Resume", "UI_RESUME"), ("%Settings", "UI_SETTINGS"),
-            ("%SaveAndExit", "UI_SAVE_AND_EXIT"), ("%RecoverVoyage", "UI_RECOVERY"), ("%Tools", "UI_DEBUG"),
-            ("%Logbook", "UI_LOGBOOK") })
+            ("%SaveAndExit", "UI_SAVE_AND_EXIT"), ("%RecoverVoyage", "UI_RECOVERY"),
+            ("%RestartVoyage", "UI_RESTART_VOYAGE"), ("%Tools", "UI_DEBUG"), ("%Logbook", "UI_LOGBOOK") })
             GetNode<Button>(button).Text = UiText.Label(key);
         var observation = GetNode<ObservationPoint>("SettingsView");
         observation.Title = UiText.Label("UI_SETTINGS_PREVIEW_SITE");

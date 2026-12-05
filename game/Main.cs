@@ -145,10 +145,13 @@ public partial class Main : IslandVisit
     {
         var save = GetNode<Button>("%SaveAndExit");
         var recover = GetNode<Button>("%RecoverVoyage");
+        var restart = GetNode<Button>("%RestartVoyage");
         save.Show();
         recover.Show();
+        restart.Show();
         BindVoyageExitMenu(save);
         recover.Pressed += () => ShowRecoveryPrompt(recover);
+        restart.Pressed += () => ShowRestartPrompt(restart);
     }
 
     private void ShowRecoveryPrompt(Button opener)
@@ -156,6 +159,13 @@ public partial class Main : IslandVisit
         _presentation.Prompts.Present(LiquidPromptKind.ReturnToBerth, new(UiText.Label("UI_RECOVERY"),
             UiText.Label("UI_RECOVERY_EXPLAIN"), new(UiText.Label("UI_CONFIRM_RETURN"), ReturnToBerth),
             new(UiText.Label("UI_CANCEL"), opener.GrabFocus)), opener);
+    }
+
+    private void ShowRestartPrompt(Button opener)
+    {
+        _presentation.Prompts.Present(LiquidPromptKind.RestartVoyage, new(UiText.Label("UI_RESTART_VOYAGE"),
+            UiText.Label("UI_RESTART_VOYAGE_EXPLAIN"), new(UiText.Label("UI_CONFIRM_RESTART"), RestartShift),
+            new(UiText.Label("UI_CANCEL"), opener.GrabFocus), InitialFocus: LiquidPromptSlot.Cancel), opener);
     }
 
     private void ReturnToBerth()

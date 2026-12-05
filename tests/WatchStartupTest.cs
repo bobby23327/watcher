@@ -42,6 +42,27 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
         finally { NodeAdded -= IsolateVoyage; }
     }
 
+    protected async Task AwaitRestartFromStartup(Action triggerRestart, bool waitForHome = false)
+    {
+        var previous = Game;
+        NodeAdded += IsolateVoyage;
+        try
+        {
+            triggerRestart();
+            var timer = Stopwatch.StartNew();
+            while (CurrentScene is not Main { OpeningComplete: true } next || ReferenceEquals(next, previous))
+            {
+                if (timer.Elapsed > StartupTimeout) throw new TimeoutException($"Restart stalled in {CurrentScene?.SceneFilePath}.");
+                await ToSignal(this, SignalName.ProcessFrame);
+            }
+            Game = (Main)CurrentScene;
+            Require(Game.SceneFilePath == PatrolPath && Game.IsNodeReady() && Game.EnableVoyage && Game.Voyage != null,
+                "Restart did not reassemble the official patrol and voyage.");
+            if (waitForHome) await WaitForHome();
+        }
+        finally { NodeAdded -= IsolateVoyage; }
+    }
+
     private void IsolateVoyage(Node node)
     {
         if (node is StartupSetup setup) setup.GetParent().SetMeta(StartupSetup.BypassMetadata, true);

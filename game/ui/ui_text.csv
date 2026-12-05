@@ -8,6 +8,9 @@ UI_DEBUG,调试控制台,Debug console
 UI_CANCEL,取消,Cancel
 UI_CONFIRM_RETURN,返回,Return
 UI_RECOVERY_EXPLAIN,将你和工作艇送回 WATCH 内港。工作艇会在水中下锚。,Return to WATCH inner harbour and anchor the launch.
+UI_RESTART_VOYAGE,重新开始,Restart
+UI_CONFIRM_RESTART,重新开始,Restart
+UI_RESTART_VOYAGE_EXPLAIN,清空当前航程存档，并从头开始本次值班。系统设置将保留。,Clear the current voyage save and restart this shift from the beginning. Your settings will be kept.
 UI_HELM,驾驶小艇,Take the helm
 UI_PUSH_DOOR,推动风门,Push the storm door
 UI_OPERATE_BENCH,操作工位,Operate the workbench

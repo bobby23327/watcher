@@ -130,7 +130,7 @@ public partial class SeaInkBudget : AsyncSceneTest
         _view.AddChild(original);
         var menu = original.GetNode<Control>("Menu");
         _presentation.StyleMenu(menu);
-        foreach (string name in new[] { "Logbook", "SaveAndExit", "RecoverVoyage" })
+        foreach (string name in new[] { "Logbook", "SaveAndExit", "RecoverVoyage", "RestartVoyage" })
             original.GetNode<Button>($"Menu/Card/Padding/Actions/{name}").Show();
         return original;
     }

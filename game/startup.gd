@@ -279,11 +279,11 @@ func handoff_to_patrol(patrol: Node) -> Error:
 	var warmup := cloud_warmup
 	cloud_warmup = null
 	if is_instance_valid(warmup):
-		patrol.tree_exiting.connect(warmup.queue_free, CONNECT_ONE_SHOT)
+		patrol.tree_exiting.connect(Callable(warmup, &"ReleaseAndFree"), CONNECT_ONE_SHOT)
 	var error := get_tree().change_scene_to_node(patrol)
 	if error != OK:
 		if is_instance_valid(warmup):
-			warmup.queue_free()
+			warmup.call(&"ReleaseAndFree")
 		patrol.free()
 	return error
 
@@ -306,8 +306,8 @@ func _exit_tree() -> void:
 	if is_instance_valid(voyage_plan):
 		voyage_plan.free()
 	if is_instance_valid(cloud_warmup):
-		if cloud_warmup.is_inside_tree():
-			cloud_warmup.queue_free()
+		if cloud_warmup.get_parent() != null:
+			cloud_warmup.call(&"ReleaseAndFree")
 		else:
 			cloud_warmup.free()
 		cloud_warmup = null

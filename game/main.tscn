@@ -114,6 +114,13 @@ custom_minimum_size = Vector2(292, 46)
 alignment = 0
 text = "返回 WATCH 起点"
 
+[node name="RestartVoyage" type="Button" parent="PatrolBreak/Menu/Card/Padding/Actions"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(292, 46)
+alignment = 0
+text = "重新开始"
+
 [node name="SaveCardPack" type="Label" parent="PatrolBreak/Menu/Card/Padding/Actions"]
 unique_name_in_owner = true
 visible = false

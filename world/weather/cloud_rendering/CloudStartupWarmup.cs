@@ -18,6 +18,7 @@ public partial class CloudStartupWarmup : Node
     private Preparation _preparation;
     private string _fingerprint;
     private Error _status = Error.Busy;
+    private bool _released;
 
     private sealed class CloudPreparation(StringName version, Task<CloudTracePipeline> job)
     {
@@ -121,14 +122,25 @@ public partial class CloudStartupWarmup : Node
         }
     }
 
-    public override void _ExitTree()
+    public void ReleaseAndFree()
     {
+        Release();
+        QueueFree();
+    }
+
+    public override void _ExitTree() => Release();
+
+    private void Release()
+    {
+        if (_released) return;
+        _released = true;
         lock (Gate)
             if (_active == this) _active = null;
         _closing.Cancel();
         foreach (var preparation in _preparations) Finish(preparation);
         _coastal?.Close();
         _coastal?.Dispose();
+        _coastal = null;
         _closing.Dispose();
     }
 
