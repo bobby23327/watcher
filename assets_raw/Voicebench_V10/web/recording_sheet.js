@@ -167,7 +167,8 @@ function applyRecordingImport(items) {
     pending.forEach(addRecordingCue);
     checked.clear();
     items.forEach(item => checked.add(item.id));
-    page = 'work';
+    if (page === 'studio') studioFocusImport(items);
+    else page = 'work';
     scene = typeFilter = filter = voiceFilter = 'all';
     search = '';
     selectedId = items[0].id;

@@ -4,7 +4,7 @@ from . import storage, observability
 from pathlib import Path
 from http.server import ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs
-from . import probe, audio, director
+from . import probe, audio, director, credentials, providers
 from .queue import Queue
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -14,8 +14,8 @@ def read_html():
     web = ROOT / 'web'
     base = (web / 'base.html').read_text(encoding='utf-8')
     production = (web / 'production.js').read_text(encoding='utf-8')
-    scripts = ('director_core.js', 'director_studio.js', 'scheduler.js', 'backend.js', 'recording_sheet.js')
-    styles = ('production.css', 'director_studio.css', 'scheduler.css', 'backend.css')
+    scripts = ('director_core.js', 'director_studio.js', 'scheduler.js', 'backend.js', 'recording_sheet.js', 'studio.js')
+    styles = ('production.css', 'director_studio.css', 'scheduler.css', 'backend.css', 'studio.css')
     studio = '\n'.join((web / name).read_text(encoding='utf-8') for name in scripts)
     css = '\n'.join((web / name).read_text(encoding='utf-8') for name in styles)
     return (base.replace('/* VB07_EXTENSION */', production)
@@ -53,7 +53,7 @@ class Handler(probe.Handler):
     def send_response(self,code,message=None):
         try:p=urlsplit(self.path).path if hasattr(self,'path') else ''
         except ValueError:p=''
-        route=p if p in ('/','/api/connection-check') or re.fullmatch(r'/api/v7/(health|scheduler|jobs|job|backup|projects|submit|prioritize|cancel-queued|pause|cancel|director|edit|audio)',p) or re.fullmatch(r'/api/v10/(diagnostics|checkpoints|checkpoint|projects)',p) else 'media' if p.startswith('/api/v7/media/') else 'other'
+        route=p if p in ('/','/api/connection-check') or re.fullmatch(r'/api/v7/(health|scheduler|jobs|job|backup|projects|submit|prioritize|cancel-queued|pause|cancel|director|edit|audio)',p) or re.fullmatch(r'/api/v10/(diagnostics|checkpoints|checkpoint|projects|generation-options|latest-jobs)',p) else 'media' if p.startswith('/api/v7/media/') else 'other'
         observability.log.info('http id=%s route=%s status=%s ms=%d',self.reqid,route,code,(time.monotonic()-self.started)*1000)
         super().send_response(code,message);self.send_header('X-Request-ID',self.reqid)
     def content_length(self,limit):
@@ -110,6 +110,8 @@ class Handler(probe.Handler):
             if p.startswith('/api/v7/media/'):
                 return self.file_response(svc.blobs.path(p.rsplit('/',1)[-1]),'audio/wav')
             if p=='/api/v10/diagnostics':return self.as_json(200,observability.diagnostics(svc))
+            if p=='/api/v10/generation-options':return self.as_json(200,{'live_voices':providers.LIVE_VOICES,'live_models':providers.LIVE_MODELS,'credentials':credentials.status()})
+            if p=='/api/v10/latest-jobs':return self.as_json(200,{'jobs':svc.latest_jobs(get('project'), q.get('rendition', []))})
             if p=='/api/v10/checkpoints':return self.as_json(200,svc.checkpoints.list(get('project')))
             if p=='/api/v10/projects':return self.as_json(200,{'projects':svc.checkpoints.projects()})
             if p=='/api/v10/checkpoint':
@@ -140,14 +142,12 @@ class Handler(probe.Handler):
             d=self.payload();
             if not isinstance(d,dict):raise ValueError('无效请求')
             p=self.path
-            if p=='/api/v7/submit':return self.as_json(200,svc.submit(d['project'],d['items'],d['budget'],d['cloud_limit']))
+            if p=='/api/v7/submit':return self.as_json(200,svc.submit(d['project'],d['items'],d['budget'],d['cloud_limit'],d.get('start',False)))
             if p=='/api/v7/scheduler':return self.as_json(200,svc.configure(d['project'],d['settings']))
             if p=='/api/v7/prioritize':return self.as_json(200,{'changed':svc.reprioritize(d['project'],d['ids'],d['priority'])})
             if p=='/api/v7/cancel-queued':return self.as_json(200,{'cancelled':svc.cancel_queued(d['project'],d.get('provider'))})
             if p=='/api/v7/pause':
-                if not isinstance(d.get('paused'),bool):raise ValueError('暂停状态无效')
-                with svc.lock:svc.paused=d['paused']
-                svc.wake.set()
+                svc.set_paused(d.get('paused'))
                 return self.as_json(200,{'paused':svc.paused})
             if p=='/api/v7/cancel':return self.as_json(200,{'cancelled':svc.cancel(d['project'],d['id'])})
             if p=='/api/v7/director':

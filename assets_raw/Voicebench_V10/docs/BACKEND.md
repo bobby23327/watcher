@@ -97,11 +97,15 @@ python3 -m voicebench.maintenance restore "$HOME/Voicebench-backup-2026-11-29" "
 | 请求 | 功能 |
 |---|---|
 | GET `/api/v10/diagnostics` | 版本、WAL、磁盘、真实任务计数、检查点统计、凭证来源 |
+| GET `/api/v10/generation-options` | 工作台使用的 Live 模型、预设音色和凭证来源 |
+| GET `/api/v10/latest-jobs?project=...&rendition=...` | 最多 50 条表演版本的最新任务状态和音频索引，可重复传 `rendition` |
 | GET `/api/v10/projects` | 各项目最新检查点 |
 | GET `/api/v10/checkpoints?project=...` | 版本列表及 head |
 | POST `/api/v10/checkpoint?project=...&expected=...` | octet-stream 完整生产 VoicePack，返回 revision / digest；409 冲突 |
 | GET `/api/v10/checkpoint?project=...&revision=...` | 标准 VoicePack 下载，支持 Range |
 | GET `/api/v7/media/<sha256>` | WAV 流式读取，支持 Range |
+
+`POST /api/v7/submit` 可传 `start: true`，点击确认的批次在服务运行期间立即参与调度。服务暂停时，该标记只放行这次新建的任务；全局暂停和服务重启会收回放行。未传 `start` 的旧版客户端仍使用原来的入队流程。
 
 ## 9. 工程化验证与后续边界
 

@@ -20,6 +20,28 @@ def cfg(q,**kw):
     p=q.policy('p')['policy'];x={'global_cap':p['global_cap'],'local_cap':p['local_cap'],'adaptive':p['adaptive'],'caps':{k:v['cap'] for k,v in p['providers'].items()}};x.update(kw);return x
 
 class Scheduler(unittest.TestCase):
+    def test_explicit_start_dispatches_only_new_jobs_during_pause(self):
+        with tempfile.TemporaryDirectory() as d:
+            called = []
+            q = Queue(d, start=False, runner=lambda s: (called.append(s['line_id']) or WAV, {}))
+            try:
+                old = item('old', snap('old'), 100)
+                q.submit('p', [old], 0, 0)
+                q.submit('p', [old, item('new', snap('new'))], 0, 0, start=True)
+                self.assertTrue(q.paused)
+                q.dispatch()
+                wait(q)
+                self.assertEqual(called, ['new'])
+                self.assertEqual(q.get('old')['status'], 'queued')
+                recent = q.latest_jobs('p', ['new', 'old'])
+                self.assertEqual({x['rendition']: x['status'] for x in recent}, {'new':'done', 'old':'queued'})
+                q.submit('p', [item('manual', snap('manual'))], 0, 0, start=True)
+                q.set_paused(True)
+                q.dispatch()
+                self.assertEqual(q.get('manual')['status'], 'queued')
+            finally:
+                q.shutdown()
+
     def test_budget_lower_and_no_silent_raise(self):
         with tempfile.TemporaryDirectory() as d:
             calls=[];q=Queue(d,start=False,runner=lambda s:(calls.append(s['line_id']) or WAV,{'elapsed_seconds':.1}))

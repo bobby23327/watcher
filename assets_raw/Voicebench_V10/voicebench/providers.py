@@ -1,5 +1,5 @@
 """Provider contracts. No automatic retries of uncertain network requests."""
-import array, base64, json, os, time, math, email.utils, urllib.request, urllib.error, socket, hashlib
+import array, base64, json, re, time, math, email.utils, urllib.request, urllib.error, hashlib
 from pathlib import Path
 from urllib.parse import urlsplit
 from .audio import MAX_AUDIO,encode,normalize_text
@@ -11,6 +11,16 @@ class Failure(Exception):
 
 CLOUD={'live','fish'}
 LIMITS={'live':2,'fish':3,'sovits':1,'voxcpm':1,'fixture':2}
+LIVE_MODELS = ('gpt-live-1.1', 'gpt-live-1')
+LIVE_VOICES = tuple('alloy ash ballad beacon bossa brise calandria cedar cinder compas coral delta destello echo flitz gleam halo harema hornero juni luciernaga marin meridian nira noeul nuri pearl quartz ripple sage shida shimmer sillage stone tempo verse vesper willow'.split())
+
+
+def live_voice(value):
+    if isinstance(value, str) and value in LIVE_VOICES:
+        return value
+    if isinstance(value, str) and re.fullmatch(r'voice_[A-Za-z0-9_-]{1,122}', value):
+        return {'id': value}
+    raise ValueError('GPT-Live 需要预设音色（如 marin）或以 voice_ 开头的自定义音色 ID')
 
 def token(env):
     t=credentials.get(env)
@@ -28,7 +38,9 @@ def validate(s):
     if s.get('asset_type')!='dialogue' and p!='fixture' and p not in ('live','fish'):raise ValueError('此适配器只支持对白；非语言人声需使用支持的模型或导入录音')
     if s.get('mode')!='independent':raise ValueError('生产适配器目前只支持独立请求，接续会话尚未实现')
     if s.get('audio_refs'):raise ValueError('本版未实现历史音频参考传输，请改成文本参考；SoVITS 使用角色音色样本路径')
-    if p=='live' and not s.get('voice_id'):raise ValueError('需要真实 Voice ID 或预设音色')
+    if p=='live':
+        live_voice(s.get('voice_id'))
+        if c.get('model') and c['model'] not in LIVE_MODELS:raise ValueError('请选择支持的 GPT-Live 模型')
     if p=='fish' and not s.get('voice_id'):raise ValueError('需要 Fish reference_id')
     if p in CLOUD and str(s.get('voice_id','')).startswith('demo_'):raise ValueError('演示音色 ID 不能用于真实 API')
     if p=='sovits':
@@ -82,20 +94,49 @@ def synth(s):
     else:raise Failure('未知 Provider')
     meta['elapsed_seconds']=round(time.monotonic()-start,3);return data,meta
 
+def live_event_failure(event, started):
+    error = event.get('error')
+    error = error if isinstance(error, dict) else {}
+    code = error.get('code')
+    code = code if isinstance(code, str) and re.fullmatch('[a-z][a-z0-9_]{1,63}', code) else ''
+    param = error.get('param')
+    param = param if isinstance(param, str) and re.fullmatch(r'[a-z][a-z0-9_.\[\]]{1,79}', param) else ''
+    if 'voice' in param or 'voice' in code:
+        message = 'GPT-Live 拒绝了音色，请选择预设或核对自定义音色所属项目及权限'
+    elif code == 'model_not_found' or param in ('model', 'session.model'):
+        message = '当前 API Key 无法使用所选 GPT-Live 模型'
+    else:
+        message = 'GPT-Live 拒绝了请求' if not started else 'GPT-Live 会话生成失败'
+    details = ' / '.join(x for x in (code, param) if x)
+    return Failure(message + (f'（{details}）' if details else ''), started or error.get('type') == 'server_error',
+                   code in ('rate_limit_exceeded', 'rate_limited'))
+
+
+def live_start_event(s):
+    model = s['config'].get('model') or LIVE_MODELS[0]
+    instruction = '你是专业游戏配音演员。只表演指定台词，不交谈、不朗读表演说明。演完保持安静。'
+    prompt = f"立即逐字朗读以下台词：<say>{s['text']}</say>"
+    if s.get('asset_type') == 'vocalization':
+        prompt = '立即演绎以下非语言声音，不朗读描述：' + s['text']
+    return {'type': 'session.start', 'event_id': 'vb_start', 'session': {
+        'model': model, 'instructions': instruction + '\n' + s.get('direction', ''),
+        'input': [{'type': 'message', 'role': 'developer', 'content': [{'type': 'input_text', 'text': prompt}]}],
+        'audio': {'format': {'type': 'audio/pcm', 'rate': 24000}, 'output': {'voice': live_voice(s['voice_id'])}},
+        'store': False,
+    }}
+
+
 def live(s,key):
     """Experimental bounded independent session, never guesses final billing or exact speech completion."""
     try:import websocket
     except ImportError:raise Failure('Live 可选依赖缺失：python3 -m pip install websocket-client')
-    c=s['config'];cap=int(c.get('max_seconds',30));start=time.monotonic();sock=None;started=False;closed=False;chunks=[];audio_bytes=0;transcripts=[];last_audio=None;last_voice=None;usage=None;sent_close=False;started_at=None
+    event = live_start_event(s)
+    c=s['config'];cap=int(c.get('max_seconds',30));start=time.monotonic();sock=None;started=False;closed=False;chunks=[];audio_bytes=0;transcripts=[];last_voice=None;usage=None;sent_close=False;started_at=None
     silence=base64.b64encode(bytes(4800)).decode();deadline=start+cap
     try:
         sock=websocket.create_connection('wss://api.openai.com/v1/live/sessions',header=['Authorization: Bearer '+key,'OpenAI-Safety-Identifier: '+hashlib.sha256(b'voicebench-local').hexdigest()],timeout=min(8,cap),redirect_limit=0,suppress_origin=True)
         def send(obj):sock.send(json.dumps(obj,ensure_ascii=False))
-        v=s['voice_id'];voice={'id':v} if v.startswith('voice_') else v
-        instr='你是专业游戏配音演员，不要交谈或解释。只表演指定台词；表演结束后保持安静。不要朗读表演说明。\n'+s.get('direction','')
-        greeting='立即开始表演。逐字朗读以下台词，不添加说明；完成后保持安静：<say>'+s['text']+'</say>'
-        if s.get('asset_type')=='vocalization':greeting='立即只演绎以下非语言人声，不朗读描述；完成后保持安静：'+s['text']
-        send({'type':'session.start','event_id':'vb_start','session':{'model':'gpt-live-1.1','instructions':instr,'input':[{'type':'message','role':'developer','content':[{'type':'input_text','text':greeting}]}],'audio':{'format':{'type':'audio/pcm','rate':24000},'output':{'voice':voice}},'store':False}})
+        send(event)
         next_send=0;close_deadline=None
         while True:
             now=time.monotonic()
@@ -118,15 +159,19 @@ def live(s,key):
             elif typ=='session.output_audio.delta':
                 b=base64.b64decode(e['delta'],validate=True)
                 if len(b)%2:raise Failure('Live PCM 数据异常',True)
-                chunks.append(b);audio_bytes+=len(b);last_audio=time.monotonic();a=array.array('h');a.frombytes(b)
-                if any(abs(x)>250 for x in a):last_voice=last_audio
+                chunks.append(b);audio_bytes+=len(b);a=array.array('h');a.frombytes(b)
+                if any(abs(x)>250 for x in a):last_voice=time.monotonic()
                 if audio_bytes>MAX_AUDIO-44:raise Failure('Live 音频超过安全上限',True)
             elif typ=='session.output_transcript.delta':transcripts.append(e.get('delta',''))
             elif typ=='session.closed':closed=True;usage=e.get('usage');break
-            elif typ=='error':raise Failure('Live 返回错误事件；请检查模型、音色权限和接口配置',True)
+            elif typ=='error':raise live_event_failure(e, started)
         if not chunks:raise Failure('Live 未生成可保存音频，可能已经产生费用；不要盲目重试',True)
         a=array.array('h');a.frombytes(b''.join(chunks));return encode(24000,1,a),{'transcript':''.join(transcripts) or None,'usage':usage,'usage_confirmed':closed and usage is not None,'session_closed':closed,'termination':'heuristic_or_timeout','session_seconds':round(time.monotonic()-(started_at or start),2),'limitations':['离线截断为启发式，需试听；不保证逐字或完整结束']}
     except Failure:raise
+    except websocket.WebSocketBadStatusException as error:
+        status = error.status_code
+        message = {401: 'API Key 无效', 403: '项目无权建立会话', 404: 'GPT-Live 接口不可用', 429: '请求被限流'}.get(status, '连接被拒绝')
+        raise Failure(f'GPT-Live HTTP {status}：{message}', status >= 500, status == 429) from None
     except Exception:raise Failure('Live 会话连接/协议异常；远端状态及费用可能未知',True) from None
     finally:
         if sock:

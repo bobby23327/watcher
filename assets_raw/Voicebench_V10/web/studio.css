@@ -1,0 +1,62 @@
+.studio-mode .shell { grid-template-columns: minmax(0, 1fr); }
+.studio-mode #sideNav, .studio-mode #navToggle, .studio-mode .top .demo,
+.studio-mode .top .budget, .studio-mode .top .project, .studio-mode #projectExport { display: none; }
+.studio-mode .workspace { min-width: 0; background: #0d1118; }
+.studio-page { width: min(100%, 1360px); margin-inline: auto; padding: 28px 32px 44px; color: #e6ebf2; }
+.studio-heading, .studio-heading-actions, .studio-selection, .studio-pages,
+.studio-result-status, .studio-audio-actions { display: flex; align-items: center; gap: 10px; }
+.studio-heading { justify-content: space-between; margin-bottom: 20px; }
+.studio-heading h1 { margin: 0 0 4px; font-size: 27px; font-weight: 650; letter-spacing: -.025em; }
+.studio-heading p { margin: 0; color: #aeb9c9; }
+.studio-heading-actions { flex-wrap: wrap; }
+.studio-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, 300px); gap: 16px; align-items: start; }
+.studio-panel { min-width: 0; background: #141b26; border: 1px solid #2a3546; border-radius: 12px; }
+.studio-setup { position: sticky; top: 12px; padding: 17px; }
+.studio-setup h2 { margin: 0 0 14px; font-size: 16px; }
+.studio-setup select, .studio-setup input, .studio-setup textarea { width: 100%; }
+.studio-setup textarea { resize: vertical; }
+.studio-setup button { margin-right: 9px; }
+.studio-field { display: grid; gap: 5px; margin-bottom: 11px; font-size: 12px; color: #cbd4df; }
+.studio-filters { display: grid; grid-template-columns: minmax(150px,1fr) minmax(105px, .45fr) minmax(90px,.28fr); gap: 8px; padding: 14px; }
+.studio-filters input, .studio-filters select { min-width: 0; width: 100%; }
+.studio-selection { flex-wrap: wrap; padding: 0 14px 12px; }
+.studio-selection label { display: flex; align-items: center; gap: 7px; }
+.studio-selection input, .studio-table input { accent-color: #6f99fa; }
+.studio-selection button { margin-left: auto; }
+.studio-hint, .studio-table small { color: #aeb9c9; font-size: 12px; }
+.studio-setup p.studio-hint { margin: 0 0 12px; }
+.studio-warning { color: #ffba93; }
+#studioPollError { margin: 0; padding: 0 14px 10px; }
+.studio-table-scroll { overflow-x: auto; }
+.studio-table { border-collapse: collapse; width: 100%; min-width: 0; table-layout: fixed; text-align: left; }
+.studio-table th, .studio-table td { border-top: 1px solid #2a3546; padding: 10px 12px; vertical-align: top; }
+.studio-table th { color: #c2cddc; font-size: 12px; background: #192230; }
+.studio-table th:first-child, .studio-table td:first-child { width: 32px; padding-right: 0; }
+.studio-table th:last-child, .studio-table td:last-child { width: 225px; }
+.studio-table tr:has(input:checked) td { background: #1b2638; }
+.studio-table td p { margin: 0 0 4px; line-height: 1.48; overflow-wrap: anywhere; }
+.studio-result-status { justify-content: space-between; min-height: 26px; }
+.studio-result-status span { color: #c4d2e7; font-size: 12px; white-space: nowrap; }
+.studio-table audio { width: 100%; min-width: 156px; height: 32px; margin-block: 5px; }
+.studio-audio-actions { justify-content: space-between; flex-wrap: wrap; font-size: 12px; }
+.studio-audio-actions a { color: #a6c3ff; }
+.studio-pages { justify-content: flex-end; border-top: 1px solid #2a3546; padding: 10px 14px; color: #aeb9c9; }
+.studio-empty { padding: 42px 14px; text-align: center; color: #aeb9c9; }
+.studio-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 1000px) {
+    .studio-page { padding: 22px 16px; }
+    .studio-layout { grid-template-columns: minmax(0,1fr) minmax(220px,250px); gap: 12px; }
+}
+@media (max-width: 760px) {
+    .studio-layout { display: flex; flex-direction: column; }
+    .studio-setup { position: static; order: -1; }
+    .studio-panel { width: 100%; }
+}
+@media (max-width: 470px) {
+    .studio-heading { align-items: flex-start; flex-direction: column; }
+    .studio-filters { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+    .studio-filters input { grid-column: 1/-1; }
+    .studio-table th:last-child, .studio-table td:last-child { width: 150px; }
+    .studio-table audio { min-width: 0; }
+    .studio-result-status { flex-wrap: wrap; gap: 5px; }
+}

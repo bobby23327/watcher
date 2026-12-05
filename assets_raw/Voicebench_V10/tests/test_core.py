@@ -84,4 +84,19 @@ class Core(unittest.TestCase):
         f=Fake();s=snap(provider='live',config={'max_seconds':8});providers.validate(s)
         with patch.object(websocket,'create_connection',return_value=f):data,meta=providers.live(s,'fake-key')
         self.assertEqual(audio.qc(data)['duration'],1);self.assertEqual(meta['transcript'],'测试台词');self.assertTrue(meta['usage_confirmed']);self.assertEqual(f.sent[0]['type'],'session.start');self.assertTrue(any(x['type']=='session.input_audio.append' for x in f.sent));self.assertEqual(f.sent[-1]['type'],'session.close')
+
+    def test_live_voice_and_error_before_start(self):
+        with self.assertRaisesRegex(ValueError, '预设音色'):
+            providers.validate(snap(provider='live', voice_id='演员名称'))
+        s = snap(provider='live', voice_id='voice_fixture', config={'model':'gpt-live-1'})
+        providers.validate(s)
+        event = providers.live_start_event(s)
+        self.assertEqual(event['session']['model'], 'gpt-live-1')
+        self.assertEqual(event['session']['audio']['output']['voice'], {'id':'voice_fixture'})
+        error = {'error':{'code':'voice_not_found','param':'session.audio.output.voice','message':'private provider message'}}
+        failure = providers.live_event_failure(error, False)
+        self.assertFalse(failure.uncertain)
+        self.assertIn('voice_not_found', str(failure))
+        self.assertNotIn('private provider message', str(failure))
+        self.assertTrue(providers.live_event_failure(error, True).uncertain)
 if __name__=='__main__':unittest.main()
