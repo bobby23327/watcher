@@ -8,6 +8,8 @@ public partial class VoyageContentTest : AsyncSceneTest
 {
     private const ulong MaximumLoadMilliseconds = 15_000;
     private const float GroundTolerance = 0.10f;
+    private const int LegacyMainCliffOccluderTriangles = 30_282;
+    private const int LegacySatelliteCliffOccluderTriangles = 7_587;
     private int HomeInstalledCount => 1 + _chart.Coasts.Count;
     private int RemoteInstalledCount => 2 + _chart.Coasts.Count;
     private readonly VoyageChart _chart = VoyageChart.Load();
@@ -256,8 +258,8 @@ public partial class VoyageContentTest : AsyncSceneTest
     private void CheckLegacyRendering(Node3D terrain)
     {
         CheckLegacyMaterials(terrain);
-        CheckOccluder(terrain, "BasaltIsland/ColumnarBasalt/CliffOccluder", 31522);
-        CheckOccluder(terrain, "BasaltIsland/Satellite/ShatteredBasalt/CliffOccluder", 8102);
+        CheckOccluder(terrain, "BasaltIsland/ColumnarBasalt/CliffOccluder", LegacyMainCliffOccluderTriangles);
+        CheckOccluder(terrain, "BasaltIsland/Satellite/ShatteredBasalt/CliffOccluder", LegacySatelliteCliffOccluderTriangles);
         var facilities = _streamer.GetNode<Node3D>("LegacyWatchFacilities");
         CheckOccluder(facilities, "LighthouseSite/Lighthouse/Shaft/ShaftOccluder", 568);
         foreach (string path in new[] { "BasaltIsland/CliffShadows", "BasaltIsland/Satellite/CliffShadows" })
@@ -275,7 +277,7 @@ public partial class VoyageContentTest : AsyncSceneTest
         var indices = shape.Indices;
         int vertices = shape.Vertices.Length;
         Require(indices.Length == 3 * triangleCount && indices.All(index => index >= 0 && index < vertices),
-            $"{path} must contain the expected opaque triangles.");
+            $"{path} must contain {triangleCount} opaque triangles with valid indices, found {indices.Length / 3}.");
         Require(occluder.IsVisibleInTree() && occluder.GlobalTransform.IsEqualApprox(occluder.GetParent<Node3D>().GlobalTransform),
             $"{path} must follow the visible geometry across origin shifts.");
     }

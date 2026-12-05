@@ -29,12 +29,14 @@ public partial class IslandHlodContentTest : SceneTree
     {
         var profile = coast.VisualLod ?? throw new InvalidDataException($"{coast.Id} has no HLOD descriptor.");
         profile.Validate(coast.Id, coast.Proxy);
-        int far = CheckProxy(coast.Proxy, profile.VisualBounds, IslandVisualTier.Far, FarDrawLimit);
-        int middle = CheckProxy(profile.MiddleScene, profile.VisualBounds, IslandVisualTier.Mid, MiddleDrawLimit);
+        // The three rebuilt islands use shared materials. The existing shoal proxies retain their own materials.
+        bool usesSharedMaterials = coast.Id is "watch_station" or "kittiwake" or "legacy_watch";
+        int far = CheckProxy(coast.Proxy, profile.VisualBounds, IslandVisualTier.Far, FarDrawLimit, usesSharedMaterials);
+        int middle = CheckProxy(profile.MiddleScene, profile.VisualBounds, IslandVisualTier.Mid, MiddleDrawLimit, usesSharedMaterials);
         GD.Print($"{coast.Id} proxy surfaces: Far={far}, Mid={middle}.");
     }
 
-    private static int CheckProxy(string path, Aabb bounds, IslandVisualTier tier, int drawLimit)
+    private static int CheckProxy(string path, Aabb bounds, IslandVisualTier tier, int drawLimit, bool usesSharedMaterials)
     {
         var packed = ResourceLoader.Load<PackedScene>(path) ?? throw new InvalidDataException($"Missing proxy {path}.");
         var root = packed.Instantiate<Node3D>();
@@ -46,8 +48,11 @@ public partial class IslandHlodContentTest : SceneTree
             if (steady.Count != dither.Count)
                 throw new InvalidDataException($"Steady and dither branches have different geometry in {path}.");
             int surfaces = CountSurfaces(steady, dither, path);
-            CheckSharedMaterial(steady, "steady");
-            CheckSharedMaterial(dither, tier == IslandVisualTier.Mid ? "dither_mid" : "dither_far");
+            if (usesSharedMaterials)
+            {
+                CheckSharedMaterial(steady, "steady");
+                CheckSharedMaterial(dither, tier == IslandVisualTier.Mid ? "dither_mid" : "dither_far");
+            }
             var marker = root.GetNodeOrNull<Node3D>("Marker");
             if (marker != null)
                 foreach (var mesh in ReadMeshes(marker, bounds)) surfaces += mesh.Mesh.GetSurfaceCount();
