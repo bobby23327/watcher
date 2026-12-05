@@ -535,15 +535,19 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
 
     private async Task CheckFlightSpeedLimits()
     {
-        const int scrollToLimit = 24;
-        const float maximum = 31.5f;
+        const int scrollToLimit = 40;
+        const int scrollPastFormerLimit = 16;
+        const float maximum = 2000f;
+        const float boostFactor = 3.5f;
         const string boost = "survey_fast";
         ScrollFlight(MouseButton.WheelDown, scrollToLimit);
         await RequireFlightSpeed(1f);
         Input.ActionPress(boost);
         try
         {
-            await RequireFlightSpeed(3.5f);
+            await RequireFlightSpeed(boostFactor);
+            ScrollFlight(MouseButton.WheelUp, scrollPastFormerLimit);
+            await RequireFlightSpeed(Mathf.Pow(1.25f, scrollPastFormerLimit) * boostFactor);
             ScrollFlight(MouseButton.WheelUp, scrollToLimit);
             await RequireFlightSpeed(maximum);
         }
@@ -658,12 +662,16 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         var sectors = Voyage.GetNode<VoyageStreaming>("Sectors");
         var legacy = Voyage.Chart.Coasts.Single(island => island.Id == "legacy_watch");
         var home = Voyage.Chart.Coasts.Single(island => island.Id == Voyage.Chart.HomeBerth.Id);
-        var boat = Voyage.ChartPosition(Voyage.Boat.GlobalPosition);
+        const float anchorSwingTolerance = 0.1f;
+        var anchor = Voyage.Origin + Voyage.Boat.AnchorXZ;
         Require(!sectors.RequiredReady(legacy.Center), "The second remote coast was already installed before teleporting.");
         await CheckUnloadedLocation(sectors, legacy);
         TeleportTo(legacy);
+        var mooredAnchor = Voyage.Origin + Voyage.Boat.AnchorXZ;
         var moored = Voyage.ChartPosition(Voyage.Boat.GlobalPosition);
-        Require(Mathf.IsEqualApprox((float)moored.X, (float)boat.X) && Mathf.IsEqualApprox((float)moored.Z, (float)boat.Z),
+        var mooredPoint = new Vector2((float)moored.X, (float)moored.Z);
+        Require(Voyage.Boat.Mooring == BoatMooring.Anchored && mooredAnchor.IsEqualApprox(anchor) &&
+            mooredPoint.DistanceTo(mooredAnchor) <= Voyage.Boat.AnchorLength + anchorSwingTolerance,
             "Island teleport moved the moored boat on the chart.");
         TeleportTo(home);
         await Ticks(SampleTicks);

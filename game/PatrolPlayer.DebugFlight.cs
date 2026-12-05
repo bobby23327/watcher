@@ -6,7 +6,7 @@ public partial class PatrolPlayer
     private const float DefaultFlightSpeed = 9f;
     private const float FlightBoost = 3.5f;
     private const float MinimumFlightSpeed = 1f;
-    private const float MaximumFlightSpeed = DefaultFlightSpeed * FlightBoost;
+    private const float MaximumFlightSpeed = 2000f;
     private const float FlightSpeedWheelStep = 1.25f;
     private const float FlightLookRadiansPerPixel = 0.004f;
     private static readonly float FlightPitchLimit = Mathf.DegToRad(86f);
