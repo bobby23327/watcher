@@ -172,9 +172,9 @@ EVAC_EPILOGUE_BODY,没有回音。窗外，雨还在下。,"No reply. Outside, t
 EVAC_EPILOGUE_JOURNAL,查看值班簿,View Logbook
 EVAC_EPILOGUE_FREE_SAIL,自由巡航,Free Sail
 EVAC_EPILOGUE_RESTART,重新值守,Start a New Watch
-EVAC_SPEAKER_LENA,第七海事岸台 · 莱娜,Coast Station Seven · Lena
-EVAC_SPEAKER_LUCAS,守望员 · Lucas,Keeper · Lucas
-EVAC_SPEAKER_CALLUM,贼鸥号 · 卡勒姆船长,MV Skua · Capt. Callum
+EVAC_SPEAKER_LENA,第七海事岸台（莱娜）,Coast Station Seven (Lena)
+EVAC_SPEAKER_LUCAS,守望员（Lucas）,Keeper (Lucas)
+EVAC_SPEAKER_CALLUM,贼鸥号（卡勒姆船长）,MV Skua (Capt. Callum)
 EVAC_ACT0_WALL_INBOUND_01,Lucas，我们监测到气压正在骤降。,"Lucas, we're reading a sharp drop in pressure."
 EVAC_ACT0_WALL_INBOUND_02,立刻全速撤回守望台内港，不要在外海逗留，完毕。,"Make full speed for WATCH harbour now. Don't stay out in open water, over."
 EVAC_ACT0_DEBRIS_SIGHT,他妈的，偏偏在这时候？,Hell... right now?
