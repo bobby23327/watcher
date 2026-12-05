@@ -193,15 +193,29 @@ public partial class LiquidModalTest : AsyncSceneTest
             Vector2 view = Root.GetVisibleRect().Size;
             Rect2 captionRect = caption.GetGlobalRect();
             Rect2 sideRect = side.GetGlobalRect();
-            Require(caption.IsVisibleInTree() && side.IsVisibleInTree(),
+            Require(hub.Story.GetNodeOrNull("CaptionInk") == null &&
+                hub.Story.GetNodeOrNull("BackingFrame") == null &&
+                hub.Story.GetNodeOrNull("Message/RadioSignal") == null,
+                "Character speech captions must render as pure text without dynamic ink backing or signal bars.");
+            Require(caption.IsVisibleInTree() && caption.Modulate == Colors.White && side.IsVisibleInTree(),
                 "Bottom radio caption and upper-right side task notice must display simultaneously.");
             Require(captionRect.Position.Y > view.Y * 0.65f, $"Radio caption must dock at bottom, got {captionRect}.");
             Require(sideRect.Position.X > view.X * 0.55f && sideRect.Position.Y < view.Y * 0.35f,
                 $"Task notice must dock at upper-right, got {sideRect}.");
             Require(!captionRect.Intersects(sideRect), "Bottom caption and side notice must never overlap.");
-            if (RenderingServer.GetRenderingDevice() == null) return;
-            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            SaveFrame("12-dual-notifications-hud");
+            if (RenderingServer.GetRenderingDevice() != null)
+            {
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                SaveFrame("12-dual-notifications-hud");
+            }
+            hub.SetPresenting(false);
+            Require(!hub.Story.Visible && !hub.Story.IsProcessing(),
+                "Hiding presentation must immediately stop and hide pure-text captions.");
+            hub.SetPresenting(true);
+            Require(caption.IsVisibleInTree() && caption.Modulate == Colors.White,
+                "Resuming presentation must restore pure-text captions at full opacity.");
+            hub.Story.ClearCaption();
+            Require(!caption.IsVisibleInTree(), "Clearing caption must hide the speech text immediately.");
         }
         finally { hub.Free(); }
     }

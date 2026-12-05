@@ -8,11 +8,11 @@ internal partial class NarrativeOverlay
     private const int SideTagFontSize = 13;
     private const int SideBodyFontSize = 19;
     private const float BottomInset = 105f;
+    private const float MinimumTopInset = 16f;
+    private const float HorizontalMargin = 68f;
+    private const float MinimumTextWidth = 120f;
     private const float MaximumTextWidth = 760f;
-    private const float HorizontalPadding = 28f;
-    private const float VerticalPadding = 16f;
-    private const float SignalGap = 10f;
-    private const float SignalLineGap = 6f;
+    private const float SpeakerLineGap = 6f;
 
     // Upper-right side notification dock (clear of bottom captions, bottom-left health, and viewport right margin).
     private const float SideRightInset = 56f;
@@ -26,15 +26,13 @@ internal partial class NarrativeOverlay
     private const float SideAccentGap = 12f;
     private const float SideHeaderGap = 4f;
 
-    private static readonly Vector2 SignalSize = new(34f, 18f);
-    private static readonly Vector2 ContentPadding = new(HorizontalPadding, VerticalPadding);
+    private static readonly Color CaptionOutlineColor = new(0.01f, 0.03f, 0.05f, 0.96f);
+    private static readonly Color CaptionShadowColor = new(0.0f, 0.01f, 0.025f, 0.72f);
+    private static readonly Color SideOutlineColor = new(0.02f, 0.05f, 0.08f, 0.92f);
     private static readonly InkThemePalette Palette = InkThemePalette.Abyssal;
     private static readonly InkThemePalette FrostPalette = InkThemePalette.Frost;
 
-    private InkModalController _ink;
     private Control _message;
-    private Control _backingFrame;
-    private Control _signal;
     private Label _voice, _body;
     private Vector2 _bodyOrigin;
 
@@ -47,23 +45,12 @@ internal partial class NarrativeOverlay
 
     private void BuildVisuals()
     {
-        // Bottom radio subtitle channel (preserves Message/Speaker & Message/Text paths).
-        _ink = new InkModalController { Name = "CaptionInk" };
-        AddChild(_ink);
-
-        _backingFrame = new Control { Name = "BackingFrame", MouseFilter = MouseFilterEnum.Ignore };
-        AddChild(_backingFrame);
-
+        // Bottom pure-text speech subtitle channel (preserves Message/Speaker & Message/Text paths).
         _message = new Control { Name = "Message", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
         AddChild(_message);
 
-        _signal = new Control { Name = "RadioSignal", MouseFilter = MouseFilterEnum.Ignore, Size = SignalSize };
-        _signal.Draw += DrawSignalMeter;
-        _message.AddChild(_signal);
-
-        _voice = AddMessageLabel(_message, "Speaker", Palette.AccentBright, HorizontalAlignment.Center);
-        _voice.AddThemeFontSizeOverride("font_size", SpeakerFontSize);
-        _body = AddMessageLabel(_message, "Text", Palette.TextPrimary, HorizontalAlignment.Center);
+        _voice = AddCaptionLabel(_message, "Speaker", Palette.AccentBright, SpeakerFontSize);
+        _body = AddCaptionLabel(_message, "Text", Palette.TextPrimary, CaptionFontSize);
 
         // Upper-right side notice channel for tasks, hints, and logbook discoveries.
         _sideInk = new InkModalController { Name = "SideNoticeInk" };
@@ -78,11 +65,11 @@ internal partial class NarrativeOverlay
         _sideAccent = new ColorRect { Name = "AccentBar", MouseFilter = MouseFilterEnum.Ignore, Color = Palette.AccentBright };
         _sideCard.AddChild(_sideAccent);
 
-        _sideHeader = AddMessageLabel(_sideCard, "Header", Palette.AccentBright, HorizontalAlignment.Left);
+        _sideHeader = AddSideLabel(_sideCard, "Header", Palette.AccentBright);
         _sideHeader.ThemeTypeVariation = "SeaInkTelemetry";
         _sideHeader.AddThemeFontSizeOverride("font_size", SideTagFontSize);
 
-        _sideBody = AddMessageLabel(_sideCard, "Body", Palette.TextPrimary, HorizontalAlignment.Left);
+        _sideBody = AddSideLabel(_sideCard, "Body", Palette.TextPrimary);
         _sideBody.AddThemeFontSizeOverride("font_size", SideBodyFontSize);
     }
 
@@ -96,12 +83,11 @@ internal partial class NarrativeOverlay
     {
         _body.Text = _caption ?? string.Empty;
         _body.AddThemeFontSizeOverride("font_size", _captionAppearance.ScaleFontSize(CaptionFontSize));
-        _signal.Visible = _voice.Visible = _captionAppearance.ShowSpeaker;
+        _voice.Visible = _captionAppearance.ShowSpeaker;
         if (_voice.Visible)
         {
             _voice.Text = _speaker ?? string.Empty;
             _voice.AddThemeFontSizeOverride("font_size", _captionAppearance.ScaleFontSize(SpeakerFontSize));
-            _signal.QueueRedraw();
         }
         LayoutCaption();
     }
@@ -109,18 +95,17 @@ internal partial class NarrativeOverlay
     private void LayoutCaption()
     {
         if (!_captionShown) return;
-        float widthLimit = Mathf.Clamp(Size.X - 2f * (HorizontalPadding + 40f), SignalSize.X + SignalGap + 1f, MaximumTextWidth);
+        float widthLimit = Mathf.Clamp(Size.X - 2f * HorizontalMargin, MinimumTextWidth, MaximumTextWidth);
         Vector2 bodySize = FitLabel(_body, widthLimit);
-        Vector2 header = _voice.Visible ? LayoutSignal(widthLimit) : Vector2.Zero;
-        float width = Mathf.Max(bodySize.X, header.X);
-        float height = bodySize.Y + header.Y;
+        Vector2 voiceSize = _voice.Visible ? FitLabel(_voice, widthLimit) : Vector2.Zero;
+        float headerHeight = _voice.Visible ? voiceSize.Y + SpeakerLineGap : 0f;
+        float width = Mathf.Max(bodySize.X, voiceSize.X);
+        float height = headerHeight + bodySize.Y;
+
         _message.Size = new(width, height);
-        _message.Position = new((Size.X - width) * 0.5f, Size.Y - BottomInset - height);
-        _backingFrame.Position = _message.Position - ContentPadding;
-        _backingFrame.Size = _message.Size + ContentPadding * 2f;
-        _bodyOrigin = new((width - bodySize.X) * 0.5f, header.Y);
-        if (_voice.Visible) CenterSignal(width, header.X);
-        _ink?.RefreshContentRestPosition();
+        _message.Position = new((Size.X - width) * 0.5f, Mathf.Max(MinimumTopInset, Size.Y - BottomInset - height));
+        if (_voice.Visible) _voice.Position = new((width - voiceSize.X) * 0.5f, 0f);
+        _bodyOrigin = new((width - bodySize.X) * 0.5f, headerHeight);
         UpdateTextDrift();
     }
 
@@ -193,57 +178,47 @@ internal partial class NarrativeOverlay
         };
     }
 
-    private Vector2 LayoutSignal(float widthLimit)
-    {
-        var voiceSize = FitLabel(_voice, widthLimit - SignalGap - SignalSize.X);
-        return new(voiceSize.X + SignalGap + SignalSize.X, Mathf.Max(voiceSize.Y, SignalSize.Y) + SignalLineGap);
-    }
-
-    private void CenterSignal(float width, float headerWidth)
-    {
-        float x = (width - headerWidth) * 0.5f;
-        float center = Mathf.Max(_voice.Size.Y, SignalSize.Y) * 0.5f;
-        _signal.Position = new(x, center - SignalSize.Y * 0.5f);
-        _voice.Position = new(x + SignalSize.X + SignalGap, center - _voice.Size.Y * 0.5f);
-    }
-
-    private void DrawSignalMeter()
-    {
-        const int bars = 5;
-        float gap = 3f;
-        float barWidth = (SignalSize.X - gap * (bars - 1)) / bars;
-        float sagDim = 1f - 0.55f * _voltageSag;
-        for (int i = 0; i < bars; i++)
-        {
-            float frac = (i + 1) / (float)bars;
-            float h = Mathf.Lerp(5f, SignalSize.Y - 2f, frac);
-            bool lit = _integrity >= frac - 0.14f;
-            Color color = lit ? Palette.AccentBright * sagDim : Palette.Border with { A = 0.35f };
-            _signal.DrawRect(new Rect2(i * (barWidth + gap), SignalSize.Y - h, barWidth, h), color);
-        }
-    }
-
     private static Vector2 FitLabel(Label label, float widthLimit)
     {
         var font = label.GetThemeFont("font");
         int fontSize = label.GetThemeFontSize("font_size");
         var natural = font.GetMultilineStringSize(label.Text, fontSize: fontSize);
-        float width = Mathf.Min(Mathf.Ceil(natural.X) + 2f, widthLimit);
+        float width = Mathf.Min(Mathf.Ceil(natural.X) + 4f, widthLimit);
         label.Size = new(width, 0f);
         label.UpdateMinimumSize();
         label.Size = new(width, Mathf.Ceil(label.GetMinimumSize().Y));
         return label.Size;
     }
 
-    private static Label AddMessageLabel(Control parent, string name, Color color, HorizontalAlignment alignment)
+    private static Label AddCaptionLabel(Control parent, string name, Color color, int fontSize)
     {
         var label = new Label
         {
-            Name = name, MouseFilter = MouseFilterEnum.Ignore, HorizontalAlignment = alignment,
+            Name = name, MouseFilter = MouseFilterEnum.Ignore, HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+        label.AddThemeFontSizeOverride("font_size", fontSize);
+        label.AddThemeColorOverride("font_color", color);
+        label.AddThemeColorOverride("font_outline_color", CaptionOutlineColor);
+        label.AddThemeConstantOverride("outline_size", 4);
+        label.AddThemeColorOverride("font_shadow_color", CaptionShadowColor);
+        label.AddThemeConstantOverride("shadow_offset_x", 0);
+        label.AddThemeConstantOverride("shadow_offset_y", 2);
+        label.AddThemeConstantOverride("shadow_outline_size", 4);
+        label.AddThemeConstantOverride("line_spacing", 4);
+        parent.AddChild(label);
+        return label;
+    }
+
+    private static Label AddSideLabel(Control parent, string name, Color color)
+    {
+        var label = new Label
+        {
+            Name = name, MouseFilter = MouseFilterEnum.Ignore, HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
         label.AddThemeColorOverride("font_color", color);
-        label.AddThemeColorOverride("font_outline_color", new Color(0.02f, 0.05f, 0.08f, 0.92f));
+        label.AddThemeColorOverride("font_outline_color", SideOutlineColor);
         label.AddThemeConstantOverride("outline_size", 3);
         label.AddThemeConstantOverride("line_spacing", 0);
         parent.AddChild(label);

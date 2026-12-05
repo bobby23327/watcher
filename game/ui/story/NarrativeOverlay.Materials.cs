@@ -4,34 +4,13 @@ internal partial class NarrativeOverlay
 {
     private void BindInk()
     {
-        _ink.Configure(InkModalConfig.HudCaption, _message, animateContentOffset: false);
-        _ink.SetQuality(_inkQuality);
         _sideInk.Configure(InkModalConfig.HudSideNotice, null, animateContentOffset: false);
         _sideInk.SetQuality(_inkQuality);
         SyncInkAppearance();
     }
 
-    private void SyncInkAppearance()
-    {
-        _ink?.SetAppearance(EffectiveCaptionInkOpacity(), !_motion, _reduceFlashes);
+    private void SyncInkAppearance() =>
         _sideInk?.SetAppearance(_inkOpacity, !_motion, _reduceFlashes);
-    }
-
-    private void PresentCaptionInk(bool restarted)
-    {
-        if (_captionAppearance.BackgroundOpacity <= 0f)
-        {
-            _ink.ResetImmediate();
-            _message.Modulate = Colors.White;
-            return;
-        }
-        _ink.SetAppearance(EffectiveCaptionInkOpacity(), !_motion, _reduceFlashes);
-        _ink.SetQuality(_inkQuality);
-        _ink.SetWind(_wind, _wind.Length());
-        if (restarted || !_ink.IsOpenOrOpening)
-            _ink.OpenModal(_backingFrame, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
-        UpdateTextDrift();
-    }
 
     private void PresentSideInk(bool restarted)
     {

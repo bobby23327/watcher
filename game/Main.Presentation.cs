@@ -122,7 +122,6 @@ public partial class Main
         _presentation.SetInkQuality(quality);
         _breakPanel.SetQuality(quality);
         _logbook?.SetQuality(quality);
-        _environmentCaptions.SetInkQuality(quality);
         _keeperHealthOverlay?.SetInkQuality(quality);
         _voyage?.SetInkQuality(quality);
     }
@@ -133,7 +132,6 @@ public partial class Main
         _breakPanel.SetWind(wind, gale);
         _settings.SetWind(wind, gale);
         _logbook?.SetWind(wind, gale);
-        _environmentCaptions.SetWind(wind, gale);
     }
 
     private void ApplyControlPreferences(ControlPreferences preferences) => Player.ApplyControlPreferences(preferences);

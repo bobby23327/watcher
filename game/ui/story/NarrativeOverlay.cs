@@ -57,7 +57,6 @@ internal partial class NarrativeOverlay : Control
     internal void SetInkQuality(InkQualityTier quality)
     {
         _inkQuality = quality;
-        _ink?.SetQuality(quality);
         _sideInk?.SetQuality(quality);
     }
 
@@ -77,17 +76,22 @@ internal partial class NarrativeOverlay : Control
 
     internal void ApplyAppearance(UiPreferences preferences)
     {
+        bool flashesChanged = _reduceFlashes != preferences.ReduceFlashes;
         _reduceFlashes = preferences.ReduceFlashes;
         ApplyAppearance(preferences.AnimateInterface, preferences.StableSubtitles, preferences.InkOpacity);
+        if (flashesChanged) SyncInkAppearance();
+
         int bodySize = preferences.ScaleFontSize(SideBodyFontSize);
         int tagSize = preferences.ScaleFontSize(SideTagFontSize);
-        if (_captionAppearance == preferences.Captions && _sideBodyFontSize == bodySize && _sideTagFontSize == tagSize) return;
+        bool captionChanged = _captionAppearance != preferences.Captions;
+        bool sideFontChanged = _sideBodyFontSize != bodySize || _sideTagFontSize != tagSize;
+        if (!captionChanged && !sideFontChanged) return;
+
         _captionAppearance = preferences.Captions;
         _sideBodyFontSize = bodySize;
         _sideTagFontSize = tagSize;
-        SyncInkAppearance();
-        if (_captionShown) ShowCaptionContent();
-        if (_sideShown) ShowSideNoticeContent();
+        if (captionChanged && _captionShown) ShowCaptionContent();
+        if (sideFontChanged && _sideShown) ShowSideNoticeContent();
     }
 
     internal void ApplyConditions(Vector2 windInView, float voltageSag)
@@ -98,10 +102,7 @@ internal partial class NarrativeOverlay : Control
         if (_wind == windInView && _voltageSag == voltageSag) return;
         _wind = windInView;
         _voltageSag = voltageSag;
-        float gale = _wind.Length();
-        _ink?.SetWind(_wind, gale);
-        _sideInk?.SetWind(_wind, gale);
-        if (_captionShown) _signal?.QueueRedraw();
+        _sideInk?.SetWind(_wind, _wind.Length());
     }
 
     internal void SetCaption(string speaker, string text, float integrity)
@@ -121,15 +122,14 @@ internal partial class NarrativeOverlay : Control
         ValidateUnitInterval(integrity, nameof(integrity));
         if (_integrity == integrity) return;
         _integrity = integrity;
-        if (!_captionShown) return;
-        _signal?.QueueRedraw();
-        UpdateTextDrift();
+        if (_captionShown) UpdateTextDrift();
     }
 
     internal void ClearCaption()
     {
         if (_caption == null) return;
         _caption = null;
+        _speaker = null;
         RefreshCaption(restarted: false);
     }
 
@@ -165,12 +165,12 @@ internal partial class NarrativeOverlay : Control
     {
         _captionShown = false;
         _sideShown = false;
+        _speaker = null;
         _caption = null;
         _activeSideNotice = null;
         _queuedSideNotices.Clear();
         _sideRemaining = 0f;
         _sideSlideElapsed = 0f;
-        _ink?.ResetImmediate();
         _sideInk?.ResetImmediate();
         _message?.Hide();
         _sideCard?.Hide();
@@ -221,19 +221,14 @@ internal partial class NarrativeOverlay : Control
         if (!shouldShow)
         {
             _message.Hide();
-            if (_ink != null && _ink.IsOpenOrOpening)
-            {
-                if (_motion && _presenting) _ink.CloseModal(onClosed: UpdateVisibility);
-                else _ink.ResetImmediate();
-            }
             UpdateVisibility();
             UpdateProcessing();
             return;
         }
         Show();
+        _message.Modulate = Colors.White;
         _message.Show();
         ShowCaptionContent();
-        PresentCaptionInk(changed);
         UpdateProcessing();
     }
 
@@ -245,9 +240,10 @@ internal partial class NarrativeOverlay : Control
         if (!shouldShow)
         {
             _sideCard.Hide();
-            if (_sideInk != null && _sideInk.IsOpenOrOpening)
+            if (!_presenting) _sideInk?.ResetImmediate();
+            else if (_sideInk != null && _sideInk.IsOpenOrOpening)
             {
-                if (_motion && _presenting) _sideInk.CloseModal(onClosed: UpdateVisibility);
+                if (_motion) _sideInk.CloseModal(onClosed: UpdateVisibility);
                 else _sideInk.ResetImmediate();
             }
             UpdateVisibility();
@@ -265,9 +261,8 @@ internal partial class NarrativeOverlay : Control
 
     private void UpdateVisibility()
     {
-        bool captionInkActive = _ink != null && _ink.Phase != InkModalPhase.Dormant;
         bool sideInkActive = _sideInk != null && _sideInk.Phase != InkModalPhase.Dormant;
-        Visible = _captionShown || _sideShown || captionInkActive || sideInkActive;
+        Visible = _captionShown || _sideShown || sideInkActive;
     }
 
     private void UpdateProcessing() =>
@@ -280,11 +275,6 @@ internal partial class NarrativeOverlay : Control
 
     private static float DurationFor(SideNoticeKind kind) =>
         kind == SideNoticeKind.Task ? TaskHintSeconds : LogEntrySeconds;
-
-    private float EffectiveCaptionInkOpacity() =>
-        _captionAppearance.BackgroundOpacity <= 0f
-            ? 0f
-            : Mathf.Clamp(_inkOpacity * (0.45f + 0.55f * _captionAppearance.BackgroundOpacity), 0f, 1.5f);
 
     private static void ValidateUnitInterval(float value, string parameter)
     {
