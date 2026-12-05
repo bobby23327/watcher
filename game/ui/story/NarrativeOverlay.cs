@@ -2,21 +2,29 @@ using Godot;
 using System;
 using System.Collections.Generic;
 
+internal enum SideNoticeKind { LogEntry, Task, Tip }
+
 internal partial class NarrativeOverlay : Control
 {
-    private enum Content { None, Caption, Note }
+    private readonly record struct SideNoticeEntry(SideNoticeKind Kind, string Text);
 
-    private const float NoteSeconds = 3.5f;
+    private const float LogEntrySeconds = 3.8f;
+    private const float TaskHintSeconds = 4.8f;
+    private const float SideSlideSeconds = 0.26f;
+    private const float SideSlidePixels = 22f;
     private const float CaptionDriftPixels = 0.9f;
     private const float CaptionDriftRate = 12f;
-    private readonly Queue<string> _queuedNotes = new();
-    private string _speaker, _caption, _note;
-    private Content _shown;
+
+    private readonly Queue<SideNoticeEntry> _queuedSideNotices = new();
+    private string _speaker, _caption;
+    private SideNoticeEntry? _activeSideNotice;
     private Vector2 _wind;
-    private float _noteRemaining, _timeVisible, _voltageSag;
+    private float _captionTimeVisible, _voltageSag;
+    private float _sideRemaining, _sideSlideElapsed;
     private float _integrity = 1f;
     private float _inkOpacity = 1f;
-    private int _noteFontSize = NoteFontSize;
+    private int _sideBodyFontSize = SideBodyFontSize;
+    private int _sideTagFontSize = SideTagFontSize;
     private CaptionPreferences _captionAppearance = CaptionPreferences.Defaults;
     private InkQualityTier _inkQuality = InkQualityTier.Balanced;
     private bool _presenting = true;
@@ -24,14 +32,16 @@ internal partial class NarrativeOverlay : Control
     private bool _stableText = true;
     private bool _reduceFlashes;
     private bool _bound;
+    private bool _captionShown;
+    private bool _sideShown;
 
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         BuildVisuals();
-        Resized += Layout;
-        ThemeChanged += Layout;
+        Resized += LayoutAll;
+        ThemeChanged += LayoutAll;
         Hide();
         SetProcess(false);
     }
@@ -48,6 +58,7 @@ internal partial class NarrativeOverlay : Control
     {
         _inkQuality = quality;
         _ink?.SetQuality(quality);
+        _sideInk?.SetQuality(quality);
     }
 
     internal void ApplyAppearance(bool motion, bool stableText, float inkOpacity)
@@ -58,22 +69,25 @@ internal partial class NarrativeOverlay : Control
         _motion = motion;
         _stableText = stableText;
         _inkOpacity = inkOpacity;
-        if (_ink != null) _ink.SetAppearance(EffectiveInkOpacity(), !_motion, _reduceFlashes);
-        if (_shown == Content.None) return;
+        SyncInkAppearance();
+        if (_captionShown) UpdateTextDrift();
+        if (_sideShown && !_motion) FinishSideSlide();
         UpdateProcessing();
-        UpdateTextDrift();
     }
 
     internal void ApplyAppearance(UiPreferences preferences)
     {
         _reduceFlashes = preferences.ReduceFlashes;
         ApplyAppearance(preferences.AnimateInterface, preferences.StableSubtitles, preferences.InkOpacity);
-        int noteSize = preferences.ScaleFontSize(NoteFontSize);
-        if (_captionAppearance == preferences.Captions && _noteFontSize == noteSize) return;
+        int bodySize = preferences.ScaleFontSize(SideBodyFontSize);
+        int tagSize = preferences.ScaleFontSize(SideTagFontSize);
+        if (_captionAppearance == preferences.Captions && _sideBodyFontSize == bodySize && _sideTagFontSize == tagSize) return;
         _captionAppearance = preferences.Captions;
-        _noteFontSize = noteSize;
-        if (_ink != null) _ink.SetAppearance(EffectiveInkOpacity(), !_motion, _reduceFlashes);
-        if (_shown != Content.None) ShowMessage();
+        _sideBodyFontSize = bodySize;
+        _sideTagFontSize = tagSize;
+        SyncInkAppearance();
+        if (_captionShown) ShowCaptionContent();
+        if (_sideShown) ShowSideNoticeContent();
     }
 
     internal void ApplyConditions(Vector2 windInView, float voltageSag)
@@ -84,8 +98,10 @@ internal partial class NarrativeOverlay : Control
         if (_wind == windInView && _voltageSag == voltageSag) return;
         _wind = windInView;
         _voltageSag = voltageSag;
-        _ink?.SetWind(_wind, _wind.Length());
-        if (_shown == Content.Caption) _signal?.QueueRedraw();
+        float gale = _wind.Length();
+        _ink?.SetWind(_wind, gale);
+        _sideInk?.SetWind(_wind, gale);
+        if (_captionShown) _signal?.QueueRedraw();
     }
 
     internal void SetCaption(string speaker, string text, float integrity)
@@ -97,7 +113,7 @@ internal partial class NarrativeOverlay : Control
         bool wordsChanged = _speaker != speaker || _caption != text;
         _speaker = speaker;
         _caption = text;
-        if (wordsChanged) Refresh();
+        if (wordsChanged || !_captionShown) RefreshCaption(restarted: !_captionShown);
     }
 
     internal void SetSignalIntegrity(float integrity)
@@ -105,7 +121,7 @@ internal partial class NarrativeOverlay : Control
         ValidateUnitInterval(integrity, nameof(integrity));
         if (_integrity == integrity) return;
         _integrity = integrity;
-        if (_shown != Content.Caption) return;
+        if (!_captionShown) return;
         _signal?.QueueRedraw();
         UpdateTextDrift();
     }
@@ -114,32 +130,50 @@ internal partial class NarrativeOverlay : Control
     {
         if (_caption == null) return;
         _caption = null;
-        TakeNextNote();
-        Refresh();
+        RefreshCaption(restarted: false);
     }
 
-    internal void QueueNote(string text)
+    internal void QueueNote(string text) => QueueSideNotice(SideNoticeKind.LogEntry, text);
+
+    internal void QueueTaskHint(string text) => QueueSideNotice(SideNoticeKind.Task, text);
+
+    internal void QueueTip(string text) => QueueSideNotice(SideNoticeKind.Tip, text);
+
+    internal void QueueSideNotice(SideNoticeKind kind, string text)
     {
         RequireBound();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        _queuedNotes.Enqueue(text);
-        if (TakeNextNote()) Refresh();
+        var entry = new SideNoticeEntry(kind, text);
+        if (_activeSideNotice == entry)
+        {
+            _sideRemaining = DurationFor(kind);
+            return;
+        }
+        _queuedSideNotices.Enqueue(entry);
+        if (TakeNextSideNotice()) RefreshSideNotice(restarted: true);
     }
 
     internal void SetPresenting(bool presenting)
     {
         if (_presenting == presenting) return;
         _presenting = presenting;
-        Refresh();
+        RefreshCaption(restarted: presenting && _caption != null);
+        RefreshSideNotice(restarted: presenting && _activeSideNotice.HasValue);
     }
 
     internal void ResetImmediate()
     {
-        _shown = Content.None;
-        _note = null;
+        _captionShown = false;
+        _sideShown = false;
         _caption = null;
-        _queuedNotes.Clear();
+        _activeSideNotice = null;
+        _queuedSideNotices.Clear();
+        _sideRemaining = 0f;
+        _sideSlideElapsed = 0f;
         _ink?.ResetImmediate();
+        _sideInk?.ResetImmediate();
+        _message?.Hide();
+        _sideCard?.Hide();
         Hide();
         SetProcess(false);
     }
@@ -147,68 +181,110 @@ internal partial class NarrativeOverlay : Control
     public override void _Process(double delta)
     {
         float seconds = (float)delta;
-        if (_shown == Content.Note && !AdvanceNote(seconds)) return;
-        if (!_motion) return;
-        _timeVisible += seconds;
-        if (!_stableText && _shown == Content.Caption) UpdateTextDrift();
+        if (_sideShown) AdvanceSideNotice(seconds);
+        if (_captionShown && _motion)
+        {
+            _captionTimeVisible += seconds;
+            if (!_stableText) UpdateTextDrift();
+        }
     }
 
-    private bool AdvanceNote(float seconds)
+    private void AdvanceSideNotice(float seconds)
     {
-        _noteRemaining -= seconds;
-        if (_noteRemaining > 0f) return true;
-        _note = null;
-        TakeNextNote();
-        Refresh(restart: true);
-        return false;
+        if (_motion && _sideSlideElapsed < SideSlideSeconds)
+        {
+            _sideSlideElapsed = Mathf.Min(SideSlideSeconds, _sideSlideElapsed + seconds);
+            ApplySideSlide();
+        }
+        _sideRemaining -= seconds;
+        if (_sideRemaining > 0f) return;
+        _activeSideNotice = null;
+        TakeNextSideNotice();
+        RefreshSideNotice(restarted: _activeSideNotice.HasValue);
     }
 
-    private bool TakeNextNote()
+    private bool TakeNextSideNotice()
     {
-        if (_note != null || _caption != null || !_queuedNotes.TryDequeue(out _note)) return false;
-        _noteRemaining = NoteSeconds;
+        if (_activeSideNotice.HasValue || !_queuedSideNotices.TryDequeue(out var next)) return false;
+        _activeSideNotice = next;
+        _sideRemaining = DurationFor(next.Kind);
+        _sideSlideElapsed = 0f;
         return true;
     }
 
-    private void Refresh(bool restart = false)
+    private void RefreshCaption(bool restarted)
     {
-        var next = Content.None;
-        if (_presenting && _caption != null) next = Content.Caption;
-        else if (_presenting && _note != null) next = Content.Note;
-        bool changed = next != _shown || restart;
-        if (changed)
+        bool shouldShow = _presenting && _caption != null;
+        bool changed = shouldShow != _captionShown || restarted;
+        _captionShown = shouldShow;
+        if (changed) _captionTimeVisible = 0f;
+        if (!shouldShow)
         {
-            _timeVisible = 0f;
-            _shown = next;
-        }
-        UpdateProcessing();
-        if (_shown == Content.None)
-        {
-            if (_ink != null && _ink.IsOpenOrOpening) _ink.CloseModal(onClosed: HideWhenDormant);
-            else Hide();
+            _message.Hide();
+            if (_ink != null && _ink.IsOpenOrOpening)
+            {
+                if (_motion && _presenting) _ink.CloseModal(onClosed: UpdateVisibility);
+                else _ink.ResetImmediate();
+            }
+            UpdateVisibility();
+            UpdateProcessing();
             return;
         }
         Show();
-        ShowMessage();
-        PresentInk(changed);
+        _message.Show();
+        ShowCaptionContent();
+        PresentCaptionInk(changed);
+        UpdateProcessing();
     }
 
-    private void HideWhenDormant()
+    private void RefreshSideNotice(bool restarted)
     {
-        if (_shown == Content.None) Hide();
+        bool shouldShow = _presenting && _activeSideNotice.HasValue;
+        bool changed = shouldShow != _sideShown || restarted;
+        _sideShown = shouldShow;
+        if (!shouldShow)
+        {
+            _sideCard.Hide();
+            if (_sideInk != null && _sideInk.IsOpenOrOpening)
+            {
+                if (_motion && _presenting) _sideInk.CloseModal(onClosed: UpdateVisibility);
+                else _sideInk.ResetImmediate();
+            }
+            UpdateVisibility();
+            UpdateProcessing();
+            return;
+        }
+        Show();
+        _sideCard.Show();
+        if (changed) _sideSlideElapsed = _motion ? 0f : SideSlideSeconds;
+        ShowSideNoticeContent();
+        PresentSideInk(changed);
+        ApplySideSlide();
+        UpdateProcessing();
+    }
+
+    private void UpdateVisibility()
+    {
+        bool captionInkActive = _ink != null && _ink.Phase != InkModalPhase.Dormant;
+        bool sideInkActive = _sideInk != null && _sideInk.Phase != InkModalPhase.Dormant;
+        Visible = _captionShown || _sideShown || captionInkActive || sideInkActive;
     }
 
     private void UpdateProcessing() =>
-        SetProcess(_shown == Content.Note || (_shown == Content.Caption && _motion && !_stableText));
+        SetProcess(_sideShown || (_captionShown && _motion && !_stableText));
 
     private void RequireBound()
     {
         if (!_bound) throw new InvalidOperationException("Bind the narrative overlay before showing messages.");
     }
 
-    private float EffectiveInkOpacity() => _shown == Content.Caption
-        ? (_captionAppearance.BackgroundOpacity <= 0f ? 0f : Mathf.Clamp(_inkOpacity * (0.45f + 0.55f * _captionAppearance.BackgroundOpacity), 0f, 1.5f))
-        : _inkOpacity;
+    private static float DurationFor(SideNoticeKind kind) =>
+        kind == SideNoticeKind.Task ? TaskHintSeconds : LogEntrySeconds;
+
+    private float EffectiveCaptionInkOpacity() =>
+        _captionAppearance.BackgroundOpacity <= 0f
+            ? 0f
+            : Mathf.Clamp(_inkOpacity * (0.45f + 0.55f * _captionAppearance.BackgroundOpacity), 0f, 1.5f);
 
     private static void ValidateUnitInterval(float value, string parameter)
     {

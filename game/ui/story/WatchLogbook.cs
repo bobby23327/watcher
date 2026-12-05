@@ -166,7 +166,6 @@ internal partial class WatchLogbook : Control
         _detail.ScrollVertical = 0;
         FitArt();
         _detail.Show();
-        if (_preferences.AnimateInterface) _ink?.TriggerBurst();
         SetNeighbors(_detail, _back, _back);
         SetNeighbors(_back, _detail, _detail);
         _detail.FocusNeighborRight = _detail.GetPathTo(_back);

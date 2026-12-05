@@ -195,7 +195,6 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
             {
                 _badgeOpen = true;
                 _badgeInk.OpenModal(_readoutBox, new InkOpenOptions(Theme: theme));
-                if (crisis && _hitRemaining > 0f && !_reducedMotion) _badgeInk.TriggerBurst();
             }
             else
             {

@@ -193,6 +193,16 @@ public readonly record struct InkModalConfig
         Splatter = 0.15f,
     };
 
+    public static InkModalConfig HudSideNotice { get; } = HudCaption with
+    {
+        OpenDuration = 0.34f,
+        CloseDuration = 0.28f,
+        Turbulence = 1.35f,
+        FlowSpeed = 0.50f,
+        BleedRadius = 24.0f,
+        Splatter = 0.28f,
+    };
+
     public void Validate()
     {
         RequirePositive(OpenDuration, nameof(OpenDuration));

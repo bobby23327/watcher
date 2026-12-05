@@ -130,7 +130,7 @@ internal sealed partial class LiquidPrompt : CanvasLayer
         return _choices[(int)slot];
     }
 
-    internal void Dismiss() => DismissInternal(triggerBurst: false);
+    internal void Dismiss() => DismissInternal();
 
     internal void ResetImmediate()
     {
@@ -143,7 +143,7 @@ internal sealed partial class LiquidPrompt : CanvasLayer
         RestoreFocus();
     }
 
-    private void DismissInternal(bool triggerBurst)
+    private void DismissInternal()
     {
         if (!Kind.HasValue) return;
         Kind = null;
@@ -151,12 +151,7 @@ internal sealed partial class LiquidPrompt : CanvasLayer
         SetInteraction(false);
         _shield.Hide();
         RestoreFocus();
-        if (triggerBurst)
-        {
-            _ink.TriggerBurst();
-            _ink.CloseModal(onClosed: OnInkClosed, waitForBurstBloom: true);
-        }
-        else if (_preferences.AnimateInterface)
+        if (_preferences.AnimateInterface)
         {
             _ink.CloseModal(onClosed: OnInkClosed);
         }
@@ -197,9 +192,7 @@ internal sealed partial class LiquidPrompt : CanvasLayer
             _ => throw new ArgumentOutOfRangeException(nameof(slot)),
         };
         if (action.Run == null) return;
-        bool isDecision = slot is LiquidPromptSlot.Confirm or LiquidPromptSlot.Alternative;
-        if (!action.KeepOpen) DismissInternal(triggerBurst: isDecision);
-        else if (isDecision) _ink.TriggerBurst();
+        if (!action.KeepOpen) DismissInternal();
         action.Run();
     }
 
@@ -269,7 +262,6 @@ internal sealed partial class LiquidPrompt : CanvasLayer
         _choices[(int)LiquidPromptSlot.Alternative].Text = UiText.Label("UI_EXIT_WITHOUT_SAVING");
         _panel.Show();
         _ink.OpenModal(_panel, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
-        _ink.TriggerBurst();
     }
 
     internal void FinishPipelinePreparation()

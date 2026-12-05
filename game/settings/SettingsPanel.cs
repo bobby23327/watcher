@@ -384,8 +384,6 @@ public partial class SettingsPanel : CanvasLayer
         {
             _quality.Validate(_draft);
             ApplyPage(Page.Quality, _draft);
-            _controlsInk?.TriggerBurst();
-            _previewInk?.TriggerBurst();
         }
         catch (Exception failure) when (IsSettingFailure(failure)) { ShowFailure(failure); }
     }
@@ -431,14 +429,14 @@ public partial class SettingsPanel : CanvasLayer
         if (HasSettingsPrompt) _prompt.CancelActive();
         else if (CancelPageInput()) return;
         else if (HasEdits()) ShowBackPrompt();
-        else ClosePanel(burst: false);
+        else ClosePanel();
     }
 
     public void Cancel()
     {
         RequireOpen();
         RestoreSession();
-        ClosePanel(burst: false);
+        ClosePanel();
     }
 
     public void SaveAndClose()
@@ -447,7 +445,7 @@ public partial class SettingsPanel : CanvasLayer
         if (_windowTrial != null) return;
         bool saved = HasEdits();
         if (saved && !CommitSettings()) return;
-        ClosePanel(burst: saved);
+        ClosePanel();
     }
 
     private bool CommitSettings()
@@ -524,7 +522,6 @@ public partial class SettingsPanel : CanvasLayer
         SettingsValues.CopySection(_defaults, _draft, section);
         _pages[(int)_activePage].Edit(_draft);
         PreviewPage(_activePage);
-        _controlsInk?.TriggerBurst();
     }
 
     private void ResetAll()
@@ -534,19 +531,13 @@ public partial class SettingsPanel : CanvasLayer
         foreach (var page in Enum.GetValues<Page>()) PreviewPage(page);
     }
 
-    private void ClosePanel(bool burst)
+    private void ClosePanel()
     {
         DismissSettingsPrompt();
         _preview.StopPreview();
         SetProcess(false);
         Hide();
-        if (burst && PresentationPreferences.AnimateInterface)
-        {
-            _controlsInk?.TriggerBurst();
-            _controlsInk?.CloseModal(waitForBurstBloom: true);
-            _previewInk?.CloseModal();
-        }
-        else if (PresentationPreferences.AnimateInterface)
+        if (PresentationPreferences.AnimateInterface)
         {
             _controlsInk?.CloseModal();
             _previewInk?.CloseModal();

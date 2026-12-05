@@ -177,14 +177,14 @@ public partial class StartupSetup : MarginContainer
     private void Continue()
     {
         var options = CurrentOptions();
-        if (Save(options)) End(options, burst: true);
+        if (Save(options)) End(options);
         else _saveFailure.Show();
     }
 
     private void Skip()
     {
         Save(_initial);
-        End(_initial, burst: false);
+        End(_initial);
     }
 
     private bool Save(Options options)
@@ -209,23 +209,12 @@ public partial class StartupSetup : MarginContainer
         }
     }
 
-    private void End(Options options, bool burst)
+    private void End(Options options)
     {
         ApplyAppearance(options);
         Hide();
-        if (burst && !options.ReducedMotion)
-        {
-            _ink?.TriggerBurst();
-            _ink?.CloseModal(waitForBurstBloom: true);
-        }
-        else if (!options.ReducedMotion)
-        {
-            _ink?.CloseModal();
-        }
-        else
-        {
-            _ink?.ResetImmediate();
-        }
+        if (!options.ReducedMotion) _ink?.CloseModal();
+        else _ink?.ResetImmediate();
         EmitSignal(SignalName.Completed);
     }
 }

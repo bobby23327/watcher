@@ -27,6 +27,7 @@ public partial class LiquidModalTest : AsyncSceneTest
         }
         _showcase.Free();
         await VerifyProductionPrompt();
+        await VerifyDualNotificationChannels();
         GD.Print("PASS LiquidModalTest: easeOutQuart/easeInQuart, max reach, burst, themes, reversals, dormant zero-alloc");
         Quit();
     }
@@ -173,6 +174,36 @@ public partial class LiquidModalTest : AsyncSceneTest
             SaveFrame("11-production-crimson-open");
         }
         finally { prompt.Free(); }
+    }
+
+    private async Task VerifyDualNotificationChannels()
+    {
+        var hub = new UiPresentationHub { Name = "DualChannelCheck" };
+        Root.AddChild(hub);
+        try
+        {
+            hub.SetPresenting(true);
+            hub.ChangeInteractionStack(new(1, 0, false, SelectedLabel: "推动风门"));
+            hub.Story.SetCaption("Station No. 7", "雾钟已切入主航道，请保持频段畅通。", 0.85f);
+            hub.Story.QueueTaskHint("登上灯室合上离合器，再启动港湾柴油发电机。");
+            for (int i = 0; i < 32; i++) await ToSignal(this, SignalName.ProcessFrame);
+
+            var caption = hub.Story.GetNode<Control>("Message");
+            var side = hub.Story.GetNode<Control>("SideNotice");
+            Vector2 view = Root.GetVisibleRect().Size;
+            Rect2 captionRect = caption.GetGlobalRect();
+            Rect2 sideRect = side.GetGlobalRect();
+            Require(caption.IsVisibleInTree() && side.IsVisibleInTree(),
+                "Bottom radio caption and upper-right side task notice must display simultaneously.");
+            Require(captionRect.Position.Y > view.Y * 0.65f, $"Radio caption must dock at bottom, got {captionRect}.");
+            Require(sideRect.Position.X > view.X * 0.55f && sideRect.Position.Y < view.Y * 0.35f,
+                $"Task notice must dock at upper-right, got {sideRect}.");
+            Require(!captionRect.Intersects(sideRect), "Bottom caption and side notice must never overlap.");
+            if (RenderingServer.GetRenderingDevice() == null) return;
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            SaveFrame("12-dual-notifications-hud");
+        }
+        finally { hub.Free(); }
     }
 
     private async Task WarmProductionDraw(LiquidPrompt prompt)

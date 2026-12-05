@@ -28,8 +28,8 @@ public partial class LiquidModalShowcase : Control
         _modal.Revealed += OnRevealed;
         _modal.Closed += OnClosed;
 
-        _relay.Pressed += () => Resolve("Relayed to North Reach. Beacon kept on watch.", burst: true);
-        _listen.Pressed += () => Resolve("Beacon kept on watch. The frequency stays open.", burst: false);
+        _relay.Pressed += () => Resolve("Relayed to North Reach. Beacon kept on watch.");
+        _listen.Pressed += () => Resolve("Beacon kept on watch. The frequency stays open.");
 
         ApplyTheme(_theme);
         OpenModal();
@@ -101,11 +101,10 @@ public partial class LiquidModalShowcase : Control
         _listen.FocusMode = mode;
     }
 
-    private void Resolve(string result, bool burst)
+    private void Resolve(string result)
     {
         _status.Text = result;
         SetChoicesEnabled(false);
-        if (burst) _modal.TriggerBurst();
-        _modal.CloseModal(waitForBurstBloom: burst);
+        _modal.CloseModal();
     }
 }

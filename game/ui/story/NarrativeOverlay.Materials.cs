@@ -6,38 +6,50 @@ internal partial class NarrativeOverlay
     {
         _ink.Configure(InkModalConfig.HudCaption, _message, animateContentOffset: false);
         _ink.SetQuality(_inkQuality);
-        _ink.SetAppearance(EffectiveInkOpacity(), !_motion, _reduceFlashes);
+        _sideInk.Configure(InkModalConfig.HudSideNotice, null, animateContentOffset: false);
+        _sideInk.SetQuality(_inkQuality);
+        SyncInkAppearance();
     }
 
-    private void PresentInk(bool restarted)
+    private void SyncInkAppearance()
     {
-        bool showInk = _shown == Content.Note || _captionAppearance.BackgroundOpacity > 0f;
-        if (!showInk)
+        _ink?.SetAppearance(EffectiveCaptionInkOpacity(), !_motion, _reduceFlashes);
+        _sideInk?.SetAppearance(_inkOpacity, !_motion, _reduceFlashes);
+    }
+
+    private void PresentCaptionInk(bool restarted)
+    {
+        if (_captionAppearance.BackgroundOpacity <= 0f)
         {
             _ink.ResetImmediate();
             _message.Modulate = Colors.White;
             return;
         }
-        var theme = _shown == Content.Note ? InkThemePreset.Frost : InkThemePreset.Abyssal;
-        _ink.SetAppearance(EffectiveInkOpacity(), !_motion, _reduceFlashes);
+        _ink.SetAppearance(EffectiveCaptionInkOpacity(), !_motion, _reduceFlashes);
         _ink.SetQuality(_inkQuality);
         _ink.SetWind(_wind, _wind.Length());
         if (restarted || !_ink.IsOpenOrOpening)
-        {
-            _ink.OpenModal(_backingFrame, new InkOpenOptions(Theme: theme));
-            if (_shown == Content.Note && _motion) _ink.TriggerBurst();
-        }
-        else
-        {
-            _ink.SetTheme(theme);
-        }
+            _ink.OpenModal(_backingFrame, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
         UpdateTextDrift();
+    }
+
+    private void PresentSideInk(bool restarted)
+    {
+        if (_activeSideNotice is not { } notice) return;
+        var theme = notice.Kind == SideNoticeKind.LogEntry ? InkThemePreset.Frost : InkThemePreset.Abyssal;
+        _sideInk.SetAppearance(_inkOpacity, !_motion, _reduceFlashes);
+        _sideInk.SetQuality(_inkQuality);
+        _sideInk.SetWind(_wind, _wind.Length());
+        if (restarted || !_sideInk.IsOpenOrOpening)
+            _sideInk.OpenModal(_sideBacking, new InkOpenOptions(Theme: theme));
+        else
+            _sideInk.SetTheme(theme);
     }
 
     private void UpdateTextDrift()
     {
-        float drift = _shown == Content.Caption && _motion && !_stableText
-            ? Mathf.Sin(_timeVisible * CaptionDriftRate) * CaptionDriftPixels * (1f - _integrity)
+        float drift = _captionShown && _motion && !_stableText
+            ? Mathf.Sin(_captionTimeVisible * CaptionDriftRate) * CaptionDriftPixels * (1f - _integrity)
             : 0f;
         _body.Position = _bodyOrigin + new Vector2(drift, 0f);
     }
