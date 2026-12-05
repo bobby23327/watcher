@@ -1,0 +1,127 @@
+keys,zh_CN,en
+STORY_FACT_WATCH_TIDE_CAVE_TITLE,潮洞工作磁带,Tide cave work tape
+STORY_SOURCE_WATCH_TIDE_CAVE,WATCH 04 · 潮洞磁带盒,WATCH 04 · Tide cave case
+STORY_FACT_WATCH_TIDE_CAVE_BODY,霍尔特在潮尺负 0.6 米处看见石槛露出。他把涨水时能用的高岩台也录了下来。,Holt saw the sill clear at minus 0.6 metres on the tide gauge. He noted a high ledge for the return if the water rose.
+STORY_FACT_SPIT_BUOY_TITLE,搁浅的旧四号标,The stranded No. 4 mark
+STORY_SOURCE_SPIT_BUOY,SPIT · 旧四号浮标,SPIT · Old No. 4 buoy
+STORY_FACT_SPIT_BUOY_BODY,锚链在卸扣处拧断，吊环内侧磨了一圈。霍尔特说，他把接收机引线和草图收在平台内侧支腿的挂筒里。,The chain has twisted through at the shackle and the eye is worn all the way round inside. Holt says he left a receiver lead and sketch in a tube on the inner leg of the platform.
+STORY_FACT_PLATFORM_ECHO_TITLE,平台的两路载波,Two carriers at the platform
+STORY_SOURCE_PLATFORM_ECHO,近海平台一号 · 接收位,Platform 01 · Radio pocket
+STORY_FACT_PLATFORM_ECHO_BODY,平台的手台收到第七海事岸台的 06:00 校时，弱载波压在话音下面。值班室已记过同一个时刻。,The platform handset picked up Seven's 06:00 time check with a weaker carrier underneath. The watch room had already logged the same time.
+STORY_FACT_KITTIWAKE_LOG_TITLE,瞭望桌上的工作记录,Kittiwake lookout log
+STORY_SOURCE_KITTIWAKE_LOG,KITTIWAKE · 瞭望桌,KITTIWAKE · Lookout desk
+STORY_FACT_KITTIWAKE_LOG_BODY,霍尔特在转动测向机前，先用镜内刻线固定塔影。他记下旧海堡的背浪水域，也记了留在旧双岛瞭望哨的滤镜记录单。,Holt set the tower against a reticle division before turning the direction finder. He noted the lee at the old fort and the filter sheet he left at the Legacy lookout.
+STORY_FACT_FORTRESS_ECHO_TITLE,背浪处的二次回声,The second call in the lee
+STORY_SOURCE_FORTRESS_ECHO,海堡一号 · 背浪水域,Fortress 01 · Lee water
+STORY_FACT_FORTRESS_ECHO_BODY,两次呼号和指令完全相同，起音相隔四秒。后一次的“四”略低，字间距仍对得上。,"The same call sign and instruction started four seconds apart. The second Four was slightly lower, with the words spaced the same way."
+STORY_FACT_LEGACY_FILTER_TITLE,旧瞭望哨的滤镜记录单,The lookout's filter sheet
+STORY_SOURCE_LEGACY_FILTER,LEGACY · 副岛瞭望哨,LEGACY · Sub-island lookout
+STORY_FACT_LEGACY_FILTER_BODY,记录单把琥珀通航灯与验测项目分列。紫外光下能看见印章下的旧墨迹。远端光电管曾在玻璃起雾时收到红外回讯。,The sheet keeps amber navigation light and test entries in separate columns. Ultraviolet reveals old ink under the stamp. The far cell picked up an infrared return with mist on the glass.
+STORY_FACT_WRACK_CORE_TITLE,废浮标里的剩磁仪芯,The remanent core
+STORY_SOURCE_WRACK_CORE,WRACK · 废浮标堆,WRACK · Buoy graveyard
+STORY_FACT_WRACK_CORE_BODY,移开栏杆和散铁后，黄铜指南针仍朝一只废浮标下倾。仪芯断电后，偏转仍在。,"Clear of the rail and loose steel, the brass compass still dipped towards one dead buoy. The deflection persisted with the core disconnected."
+STORY_FACT_TROUGH_PULSE_TITLE,东深槽水下脉动,The East Trough pulse
+STORY_SOURCE_TROUGH_PULSE,东深槽 · 水听器,East Trough · Hydrophone
+STORY_FACT_TROUGH_PULSE_BODY,熄机下放水听器后，能辨出间隔规整的低频响声。艇已随流漂开，再计时，间隔依旧。,"With the engine stopped and hydrophone lowered, the low thuds came at regular intervals. The timing held after the boat drifted off the first listening point."
+STORY_FACT_BLACK_REEF_TITLE,三处黑礁外业测绘,Black reef field survey
+STORY_SOURCE_BLACK_REEF,南侧黑礁 · 磁倾测线,Southern black reef · Dip survey
+STORY_FACT_BLACK_REEF_BODY,残标环礁留下两组岸上视线。南侧黑礁附近，测向机摆动，黄铜磁针在两趟测线的同一段都敲到了表玻璃。,"Two shore sights were taken from Shoal. By the southern reef the direction finder wandered, while the brass needle struck its glass on the same stretch on both passes."
+STORY_FACT_MERIDIAN_WRECK_TITLE,子午线验测档案,The Meridian test archive
+STORY_SOURCE_MERIDIAN_WRECK,倾覆勘测船 · 记录匣,Survey wreck · Recorder case
+STORY_FACT_MERIDIAN_WRECK_BODY,岸台撤编记录里的断续载波，与海上收到的回讯相合。深槽脉动和黑礁测线落进同一份子午线验测档案，WATCH 04 被列为光学同步站。,"The break in the carrier on the closing reel matches the offshore return. The trough pulse and the black reef survey appear in the same Meridian test file, which lists WATCH 04 as the optical synchronisation station."
+STORY_FACT_WATCH_CLOUDWALL_TITLE,云墙过境的灯室记录,Lantern room log at the cloud wall
+STORY_SOURCE_WATCH_CLOUDWALL,WATCH 04 · 灯室,WATCH 04 · Lantern room
+STORY_FACT_WATCH_CLOUDWALL_BODY,云墙抵达时，WATCH 04 恢复供电。灯光扫过海面后，值班簿记下海面与收讯的变化，附本台钟读数。,"WATCH 04 restored power as the cloud wall came in. After the beam swept the water, the duty log recorded changes at sea and on the receiver against the station clock."
+STORY_SPEAKER_HOLT,前任守望员霍尔特,Former Keeper Holt
+STORY_SPEAKER_KEEPER,守望员,Keeper
+TX_STN07_ACT1_ROUTINE_01,守望零四，这里是第七海事岸台。,"WATCH Zero Four, this is Coast Station Seven."
+TX_STN07_ACT1_ROUTINE_02,守望台报，协调世界时 06:00 满潮。,WATCH reports high water at zero six hundred UTC.
+TX_STN07_ACT1_ROUTINE_03,气压 1008 百帕，平稳。,"Barometer one zero zero eight millibars, steady."
+TX_STN07_ACT1_ROUTINE_04,西北风，三级，轻浪。,"Wind northwest force three, sea slight."
+TX_STN07_ACT1_ROUTINE_05,能见度良好，无云。,"Visibility good, no cloud."
+TX_STN07_ACT1_ROUTINE_06,请报你台钟差，完毕。,"Report your clock error, over."
+TX_STN07_ACT2_PLATFORM_BLEED_01,守望零四，这里是第七海事岸台。,"WATCH Zero Four, Coast Station Seven."
+TX_STN07_ACT2_PLATFORM_BLEED_02,协调世界时 06:00，校时。,"Zero six hundred UTC, time check."
+TX_STN07_ACT2_PLATFORM_BLEED_03,平台值班员，各路载波一出来就记下。,"Platform watch, log each carrier as it comes up."
+TX_STN07_ACT2_PLATFORM_BLEED_04,弱载波消失以前，保持当前调谐，完毕。,"Hold your tuning till the weaker carrier drops, over."
+TX_STN07_ACT3_FORTRESS_ECHO_01,守望零四，在背浪处待命。,"WATCH Zero Four, hold in the lee."
+TX_STN07_ACT3_FORTRESS_ECHO_02,守望零四，在背浪处待命。,"WATCH Zero Four, hold in the lee."
+TX_STN07_ACT3_FORTRESS_ECHO_03,按秒针记下每次呼叫的时刻。,Mark each call on the seconds hand.
+TX_STN07_ACT3_FORTRESS_ECHO_04,间隔中保持接收，完毕。,"Keep the set open through the gap, over."
+TX_STN07_ACT3_LEGACY_ARCHIVE_01,旧双岛瞭望哨，这里是第七海事岸台。,"Legacy lookout, this is Coast Station Seven."
+TX_STN07_ACT3_LEGACY_ARCHIVE_02,艇还在航道里，先保持琥珀灯。,Keep amber showing while the boat's in the channel.
+TX_STN07_ACT3_LEGACY_ARCHIVE_03,看验测单上，盖章下面那层墨迹。,"On the test sheet, check the ink under the stamp."
+TX_STN07_ACT3_LEGACY_ARCHIVE_04,按灯的下一次扫过来记回讯时刻，完毕。,"Log the return against the lamp's next sweep, over."
+TX_STN07_ACT4_AURORA_DRIFT_01,守望零四，协调世界时 23:40。,"WATCH Zero Four, two three four zero UTC."
+TX_STN07_ACT4_AURORA_DRIFT_02,头顶有极光，光弧下方能见度良好。,"Aurora overhead, visibility good below the arc."
+TX_STN07_ACT4_AURORA_DRIFT_03,用岸标作方位参照。,Take your reference from the shore mark.
+TX_STN07_ACT4_AURORA_DRIFT_04,每趟经过都记下磁针的下倾，完毕。,"Log the needle's dip on each pass, over."
+TX_STN07_ACT4_DEAD_CALM_01,守望零四，西风五级，海面平静。,"WATCH Zero Four, wind west force five, sea smooth."
+TX_STN07_ACT4_DEAD_CALM_02,看看架上的杯子有没有震动。,Check the cup on the shelf for vibration.
+TX_STN07_ACT4_DEAD_CALM_03,远处海平线若有抬升，记下来。,Note the far horizon if it lifts.
+TX_STN07_ACT4_DEAD_CALM_04,海面观测和水下听测分开记录，完毕。,"Keep the surface log separate from the listening log, over."
+TX_STN07_ACT4_BOUNDARY_WARNING_01,各台注意，这里是第七海事岸台，现通报勘测水域边界。,"All stations, Coast Station Seven, survey limit notice."
+TX_STN07_ACT4_BOUNDARY_WARNING_02,海平线若有扭曲，回看船尾方向最后一个固定标志。,"If the horizon bends, check the last fixed mark astern."
+TX_STN07_ACT4_BOUNDARY_WARNING_03,留足掉头余地，在界线以内转向。,Turn inside the line with room to spare.
+TX_STN07_ACT4_BOUNDARY_WARNING_04,退出边界附近后，复核方位，通联结束。,"Recheck your bearing clear of the limit, out."
+TX_STN07_ACT5_CLOUDWALL_FINAL_01,各台注意，这里是第七海事岸台，协调世界时 17:40。,"All stations, Coast Station Seven, one seven four zero UTC."
+TX_STN07_ACT5_CLOUDWALL_FINAL_02,气压 976 百帕，快速下降。,"Barometer nine seven six millibars, falling quickly."
+TX_STN07_ACT5_CLOUDWALL_FINAL_03,西南风，九级，雨中能见度差。,"Southwest force nine, visibility poor in rain."
+TX_STN07_ACT5_CLOUDWALL_FINAL_04,本次通联结束后，本台撤编停播。,This station ceases service at the end of this transmission.
+TX_STN07_ACT5_CLOUDWALL_FINAL_05,只要还有艇没回来，港灯就亮着。,Keep the harbour light burning while there's a boat out.
+TX_STN07_ACT5_CLOUDWALL_FINAL_06,守望零四，楼梯上当心。通联结束。,"WATCH Zero Four, mind the steps. Out."
+TX_STN07_ACT5_EPILOGUE_RESPONSE_01,守望零四，这里是第七海事岸台。,"WATCH Zero Four, Coast Station Seven."
+TX_STN07_ACT5_EPILOGUE_RESPONSE_02,收到光学测试回讯。,Optical test return received.
+TX_STN07_ACT5_EPILOGUE_RESPONSE_03,请按你台的时钟记录回讯，完毕。,"Log the return on your own clock, over."
+TX_HOLT_01_TIDE_CAVE_01,霍尔特，守望零四，记一下潮洞情况。,"Holt, WATCH Zero Four, cave check."
+TX_HOLT_01_TIDE_CAVE_02,潮尺到负 0.6 米，洞口石槛才露出来。,The sill showed at minus zero point six metres on the gauge.
+TX_HOLT_01_TIDE_CAVE_03,等涌上来的水从石槛上退干净。,Give the wash a moment to drain off the lip.
+TX_HOLT_01_TIDE_CAVE_04,水要是开始漫过标线，出去时就踩高处的岩台。,"If the mark starts to cover, use the high ledge on the way out."
+TX_HOLT_01_TIDE_CAVE_05,来的时候，灯塔东边的沙脊正在落潮里露出来。,"On the way in, the bar east of the light was showing on the ebb."
+TX_HOLT_01_TIDE_CAVE_06,旧四号标搁干在那儿，链条拧断了。,"Old Four was high and dry there, its chain twisted clean through."
+TX_HOLT_02_SPIT_BUOY_01,浅潮沙嘴在守望灯的东面，落潮露出来了。,"Spit bar, east of the watch light, showing on the ebb."
+TX_HOLT_02_SPIT_BUOY_02,旧四号浮标横倒着，锚链在卸扣那儿给拧断了。,"Old Number Four's on its side, with the chain twisted through at the shackle."
+TX_HOLT_02_SPIT_BUOY_03,磨痕在吊环内侧，整整一圈。,The wear's all round the inside of the eye.
+TX_HOLT_02_SPIT_BUOY_04,我把接收机引线和草图装进一个挂筒，挂在平台内侧支腿上。,I hung the receiver lead and my sketch in a tube on the platform's inside leg.
+TX_HOLT_03_KITTIWAKE_01,Kittiwake 瞭望哨，雨里还能看清浮标。,"Kittiwake lookout, the float's still showing through the rain."
+TX_HOLT_03_KITTIWAKE_02,先用镜里的刻线对住塔，再转动测向机。,Put the tower on a division in the glass before you turn the set.
+TX_HOLT_03_KITTIWAKE_03,到了旧海堡背浪面，接收机就听得清些。,The set was easier to hear in the lee of the old fort.
+TX_HOLT_03_KITTIWAKE_04,我的滤镜记录单在旧双岛过桥那边的瞭望哨。,My filter sheet is in the old lookout across the Legacy bridge.
+TX_HOLT_04_LEGACY_OPTICS_01,还有艇往里走，琥珀滤镜就先留着。,Leave amber in while there's anybody coming in.
+TX_HOLT_04_LEGACY_OPTICS_02,紫外光一照，旧墨迹就显出来了，就在印章底下。,"The old ink came up under ultraviolet, right beneath the stamp."
+TX_HOLT_04_LEGACY_OPTICS_03,玻璃起雾的时候，远端光电管收到了红外。,The far cell picked up infrared with mist on the glass.
+TX_HOLT_04_LEGACY_OPTICS_04,旧拾波头让我收在浮木礁湾一个废浮标里了。,I packed the old pickup in a dead float at Wrack.
+TX_HOLT_05_WRACK_MAGNET_01,浮木礁湾。测向机已经关了，磁针还是被带偏。,"Wrack, needle's pulling even with the set off."
+TX_HOLT_05_WRACK_MAGNET_02,把黄铜指南针拿平，离铁栏杆远些。,Hold the brass compass level and well clear of the rail.
+TX_HOLT_05_WRACK_MAGNET_03,铁盖把针往旁边扯，这只却是往下拽。,"The caps pull it sideways, but this one pulls it down."
+TX_HOLT_05_WRACK_MAGNET_04,线圈断了电，针还是被它往下拉。,It still pulled with the coil off its supply.
+TX_HOLT_06_DEEP_TROUGH_01,测深一过陆架边缘，先看有没有足够的地方让船漂。,"When the bottom falls away on the sounder, check you've room to drift."
+TX_HOLT_06_DEEP_TROUGH_02,挂空挡，熄了机，再往下放水听器。,Get her in neutral and shut the engine down before you lower the hydrophone.
+TX_HOLT_06_DEEP_TROUGH_03,柴油机一运转，那下低沉的响声就听不见了。,The diesel covers that low thud while she's running.
+TX_HOLT_06_DEEP_TROUGH_04,拿表记下几声的间隔，等艇漂一段再测一遍。,"Time a few beats with the watch, then try again after she's drifted a bit."
+TX_HOLT_07_BLACK_REEF_01,在残标环礁的高岩上，用镜子找每处礁同一侧的边。,"From the high rock at Shoal, pick the same edge of each reef in the glass."
+TX_HOLT_07_BLACK_REEF_02,用天际线上的缺口数分划，再沿岸挪一段重看。,Count the divisions against the notch in the skyline and take another sight from farther along.
+TX_HOLT_07_BLACK_REEF_03,测向机开始乱跑，就看黄铜指南针下倾了多少。,"When the direction finder wanders, watch the dip on the brass compass."
+TX_HOLT_07_BLACK_REEF_04,两趟磁针都碰了玻璃，就在同一片水上。,"The needle hit the glass on both passes, same patch of water."
+TX_HOLT_07_BLACK_REEF_05,我上回看见勘测船，她停在南边那处黑礁的外侧。,The survey ship was lying beyond the southern reef the last time I saw her.
+TX_HOLT_08_FINAL_HANDOFF_01,勘测簿上，跨海桥的电缆标着子午线。,The bridge cable in the survey book is marked Meridian.
+TX_HOLT_08_FINAL_HANDOFF_02,磁带上有七号台的撤编播报，载波在同一个地方断了一下。,"Seven's closing call is on the reel, with that same break in the carrier."
+TX_HOLT_08_FINAL_HANDOFF_03,图上试验脉冲的位置，跟我记下磁倾的那几处礁对得上。,The test pulse on the chart sits under the same reefs as my dip marks.
+TX_HOLT_08_FINAL_HANDOFF_04,塔的回讯另有一栏，就在港灯那项旁边。,The tower's return has its own column beside the harbour light entry.
+TX_HOLT_08_FINAL_HANDOFF_05,先把供电稳住，再上塔。,Get the feed steady before you start up the tower.
+STORY_REMARK_MAGNETIC_CALM,针往下沉了。,That needle's pulling down.
+STORY_REMARK_MAGNETIC_CALM_2,拿岬角对一下方位。,Try the headland for a bearing.
+STORY_REMARK_MAGNETIC_HURT,船在摇，指南针拿平。,Hold the compass level against the roll.
+STORY_REMARK_MAGNETIC_STORY,先退开，等针离开表玻璃。,Back off till the needle clears.
+STORY_REMARK_DEAD_CALM,浪涌没了，船壳还在嗡嗡响。,"No swell, but the hull's humming."
+STORY_REMARK_DEAD_CALM_STORY,给那阵脉动计个时。,Get a time on that pulse.
+STORY_REMARK_CLOUDWALL_CALM,港灯还能看见。,The harbour light's still showing.
+STORY_REMARK_CLOUDWALL_STORY,对住岩窗，别偏。,Keep the rock window lined up.
+STORY_REMARK_MAGNETIC_CALM_3,下趟经过，留神磁针怎么倾。,Watch the tilt on the next pass.
+STORY_REMARK_DEAD_CALM_2,风还在，海面却平了。,The wind's up and the sea's flat.
+STORY_REMARK_CLOUDWALL_CALM_2,雨快把岬角遮住了。,The rain's closing off the point.
+STORY_REMARK_CLOUDWALL_HURT,先腾只手抓稳栏杆。,Get a hand on the rail first.
+STORY_RECORD_HARBOUR_WALTZ,港口圆舞曲,The Harbour Waltz
+STORY_RECORD_ON_THE_EBB,落潮调,On the Ebb
+STORY_RECORD_LOW_WINTER_LIGHT,冬日薄光,Low Winter Light
+STORY_RECORD_WRACK_BALLAD,浮木礁湾歌谣,Wrack Cove Ballad
