@@ -12,6 +12,16 @@ internal sealed class BridgeRigVisuals
     private const int FrayStrands = 5;
     private static readonly StringName Airflow = "bridge_airflow";
     private static readonly StringName Phase = "bridge_phase";
+    private static readonly StringName StateUniform = "bridge_state";
+    private static readonly StringName OriginUniform = "bridge_origin";
+    private static readonly StringName RunUniform = "bridge_run";
+    private static readonly StringName SideUniform = "bridge_side";
+    private static readonly StringName BaysUniform = "bridge_bays";
+    private static readonly StringName WidthUniform = "bridge_width";
+    private static readonly StringName FittingsUniform = "bridge_fittings";
+    private static readonly StringName ShoreUniform = "shore_cords";
+    private static readonly StringName RopeDetail = "rope_detail";
+    private static readonly StringName RibbonDetail = "ribbon_detail";
     private static readonly Shader Hemp = GD.Load<Shader>("res://world/island/rope_bridge/hemp.gdshader");
     private static readonly Shader Hitch = GD.Load<Shader>("res://world/island/rope_bridge/bridge_hitch.gdshader");
     private static readonly Shader Ribbon = GD.Load<Shader>("res://world/island/rope_bridge/bridge_ribbon.gdshader");
@@ -52,13 +62,13 @@ internal sealed class BridgeRigVisuals
         var near = new List<Color>(deck);
         BindTails(near, condition.Breaks.Count, Cord.Fray, FrayStrands);
         var cables = deck.FindAll(binding => (Cord)binding.B == Cord.Carrier);
-        yield return () => Batch("RigNear", Tube(10, 6), Material(Hemp, "rope_detail", true), near, 0f, NearRange);
-        yield return () => Batch("RigMiddle", Tube(5, 2), Material(Hemp, "rope_detail", false), deck, NearRange, FarRange);
-        yield return () => Batch("MainCablesFar", Tube(4, 1), Material(Hemp, "rope_detail", false), cables, FarRange, 0f);
+        yield return () => Batch("RigNear", Tube(10, 6), Material(Hemp, RopeDetail, true), near, 0f, NearRange);
+        yield return () => Batch("RigMiddle", Tube(5, 2), Material(Hemp, RopeDetail, false), deck, NearRange, FarRange);
+        yield return () => Batch("MainCablesFar", Tube(4, 1), Material(Hemp, RopeDetail, false), cables, FarRange, 0f);
         yield return () => Batch("CloveHitches", hitch, Material(Hitch), BindHitches(), 0f, NearRange);
         var strips = BindRibbons(condition);
-        yield return () => Batch("CanvasNear", Strip(20), Material(Ribbon, "ribbon_detail", true), strips, 0f, NearRange);
-        yield return () => Batch("CanvasMiddle", Strip(7), Material(Ribbon, "ribbon_detail", false), strips, NearRange, FarRange);
+        yield return () => Batch("CanvasNear", Strip(20), Material(Ribbon, RibbonDetail, true), strips, 0f, NearRange);
+        yield return () => Batch("CanvasMiddle", Strip(7), Material(Ribbon, RibbonDetail, false), strips, NearRange, FarRange);
     }
 
     private void BindShoreCords(List<Color> bindings, List<ShoreCord> shore)
@@ -127,19 +137,19 @@ internal sealed class BridgeRigVisuals
         return strips;
     }
 
-    private ShaderMaterial Material(Shader shader, string detail = "", bool close = false)
+    private ShaderMaterial Material(Shader shader, StringName detail = null, bool close = false)
     {
         var material = new ShaderMaterial { Shader = shader };
-        material.SetShaderParameter("bridge_state", _state.Texture);
-        material.SetShaderParameter("bridge_origin", _start - Origin);
-        material.SetShaderParameter("bridge_run", _run);
-        material.SetShaderParameter("bridge_side", _across);
-        material.SetShaderParameter("bridge_bays", _bays);
-        material.SetShaderParameter("bridge_width", _width);
-        material.SetShaderParameter("bridge_fittings", new Vector4(BridgeJoinery.DeckRopeOffset,
+        material.SetShaderParameter(StateUniform, _state.Texture);
+        material.SetShaderParameter(OriginUniform, _start - Origin);
+        material.SetShaderParameter(RunUniform, _run);
+        material.SetShaderParameter(SideUniform, _across);
+        material.SetShaderParameter(BaysUniform, _bays);
+        material.SetShaderParameter(WidthUniform, _width);
+        material.SetShaderParameter(FittingsUniform, new Vector4(BridgeJoinery.DeckRopeOffset,
             BridgeRopes.CarrierDepth, BridgeRopes.HandrailOutset, BridgeRopes.HandHeight));
-        if (detail.Length != 0) material.SetShaderParameter(detail, close);
-        if (shader == Hemp) material.SetShaderParameter("shore_cords", _shoreCords.Texture);
+        if (detail != null) material.SetShaderParameter(detail, close);
+        if (shader == Hemp) material.SetShaderParameter(ShoreUniform, _shoreCords.Texture);
         if (shader == Ribbon || shader == Hemp) _windMaterials.Add(material);
         return material;
     }

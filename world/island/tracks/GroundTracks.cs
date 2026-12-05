@@ -36,13 +36,13 @@ internal partial class GroundTracks : Node, IEnvironmentPlayback
         var material = receiver.Material;
         if (!_surfaces.TryAdd(receiver.Support, new(receiver, material)))
             throw new InvalidOperationException($"Multiple footprint receivers on {receiver.Support.GetPath()}.");
-        _field.Bind(material);
+        _field.Bind(material, receiver.Tidal);
     }
 
     private void Forget(Node node)
     {
         var body = node is FootprintSurface surface ? surface.GetParent() : node;
-        if (body != null && _surfaces.Remove(body, out var removed)) _field.Unbind(removed.Material);
+        if (body != null && _surfaces.Remove(body, out var removed)) _field.Unbind(removed.Material, removed.Surface.Tidal);
         if (node == _terrain) DisconnectTerrain();
     }
 
@@ -74,9 +74,7 @@ internal partial class GroundTracks : Node, IEnvironmentPlayback
             _blending = _field.Wash(_washClock, _seaHeight);
             _washClock = 0;
         }
-        if (_blending)
-            foreach (var surface in _surfaces.Values)
-                if (surface.Surface.Tidal) surface.Material.SetShaderParameter("sole_wash_fraction", _washClock / WashInterval);
+        if (_blending) _field.SetWashFraction(_washClock / WashInterval);
     }
 
     private void DisconnectTerrain()

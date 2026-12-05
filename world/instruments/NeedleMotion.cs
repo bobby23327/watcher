@@ -82,15 +82,23 @@ public partial class NeedleMotion : Node3D, IEnvironmentPlayback
     {
         if (_response.TimesFault) FaultTime += delta;
         var (gearRatio, vibrating) = _response.GearAt(FaultTime, FaultPause, ReverseRatio);
-        CalibrationHead.Rotation = CalibrationHead.Rotation with { X = vibrating ? Mathf.Sin(FaultTime * SeizedGearVibration) * SeizedGearPlay : 0.0f };
-        OuterAxle.RotateObjectLocal(Vector3.Right, OuterRate * gearRatio * delta);
-        MiddleAxle.RotateObjectLocal(Vector3.Right, -MiddleRate * gearRatio * delta);
-        InnerAxle.RotateObjectLocal(Vector3.Right, InnerRate * gearRatio * delta);
+        var pose = CalibrationHead.Rotation;
+        float angle = vibrating ? Mathf.Sin(FaultTime * SeizedGearVibration) * SeizedGearPlay : 0f;
+        if (pose.X != angle) CalibrationHead.Rotation = pose with { X = angle };
+        RotateAxle(OuterAxle, OuterRate * gearRatio * delta);
+        RotateAxle(MiddleAxle, -MiddleRate * gearRatio * delta);
+        RotateAxle(InnerAxle, InnerRate * gearRatio * delta);
+    }
+
+    private static void RotateAxle(Node3D axle, float angle)
+    {
+        if (angle != 0f) axle.RotateObjectLocal(Vector3.Right, angle);
     }
 
     public void AdvanceCups(float delta)
     {
-        Cups.RotateY(_response.Cups.At(BreezeRate, GaleRate) * delta);
+        float angle = _response.Cups.At(BreezeRate, GaleRate) * delta;
+        if (angle != 0f) Cups.RotateY(angle);
     }
 
     public void AdvanceLights(float delta)

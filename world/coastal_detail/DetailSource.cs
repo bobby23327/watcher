@@ -1,47 +1,125 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+
+[Tool]
+internal partial class DetailSource : Node3D
+{
+    private static readonly ConditionalWeakTable<Mesh, object> ModifiedMeshes = new();
+    internal DetailBinding Binding { get; private set; }
+    internal ulong SourceId { get; private set; }
+    internal Mesh Mesh { get; private set; }
+    internal bool GeometryChanged { get; set; }
+    internal bool MeshModified => Mesh != null && ModifiedMeshes.TryGetValue(Mesh, out _);
+    internal event Action<DetailSource> Invalidated;
+
+    internal void Track(DetailBinding binding)
+    {
+        Binding = binding;
+        SourceId = binding.Node.GetInstanceId();
+        binding.Node.VisibilityChanged += Invalidate;
+        CheckMesh();
+    }
+
+    internal void CheckMesh()
+    {
+        var mesh = Binding.Node.Mesh;
+        if (mesh == Mesh) return;
+        if (Mesh != null) Mesh.Changed -= OnGeometryChanged;
+        Mesh = mesh;
+        if (Mesh != null) Mesh.Changed += OnGeometryChanged;
+        GeometryChanged = true;
+        Invalidate();
+    }
+
+    internal void StopTracking()
+    {
+        if (GodotObject.IsInstanceValid(Binding.Node)) Binding.Node.VisibilityChanged -= Invalidate;
+        if (Mesh != null) Mesh.Changed -= OnGeometryChanged;
+        QueueFree();
+    }
+
+    public override void _Ready()
+    {
+        SetNotifyTransform(true);
+        Invalidate();
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationTransformChanged) Invalidate();
+    }
+
+    private void OnGeometryChanged()
+    {
+        ModifiedMeshes.GetValue(Mesh, static _ => new object());
+        GeometryChanged = true;
+        Invalidate();
+    }
+
+    private void Invalidate() => Invalidated?.Invoke(this);
+}
 
 internal enum CoastRole { Basalt, Apron, Foundation, Steps, Piles, Steel }
-internal readonly record struct DetailInput(CoastRole Role, MeshInstance3D Node, Mesh Mesh, Transform3D Pose, string Finish, string JointFinishes, string SitePath)
+
+internal readonly record struct DetailBinding(MeshInstance3D Node, Node Host, CoastRole Role)
 {
-    public bool SupportsContacts => Role is CoastRole.Basalt or CoastRole.Apron;
-    public Aabb Bounds => Pose * Mesh.GetAabb();
-    public static readonly (string Group, CoastRole Role)[] Roles =
+    private static readonly (StringName Group, CoastRole Role)[] Roles =
     {
         ("detail_basalt", CoastRole.Basalt), ("detail_apron", CoastRole.Apron),
         ("detail_foundation", CoastRole.Foundation), ("detail_steps", CoastRole.Steps),
         ("detail_piles", CoastRole.Piles), ("detail_steel", CoastRole.Steel)
     };
 
-    public static Dictionary<ulong, DetailInput> Discover(Node3D generator)
+    public static Dictionary<ulong, DetailBinding> Discover(Node3D generator)
     {
-        var found = new Dictionary<ulong, DetailInput>();
+        var found = new Dictionary<ulong, DetailBinding>();
         var station = generator.GetParent();
         foreach (var (group, role) in Roles)
             foreach (var host in generator.GetTree().GetNodesInGroup(group))
             {
                 if (!station.IsAncestorOf(host) || host.IsQueuedForDeletion()) continue;
-                string finish = host.GetMeta("detail_finish", "").AsString();
-                string joints = host.GetMeta("detail_joint_finishes", "").AsString();
-                if (host is MeshInstance3D single) Add(single, role, finish, joints, generator, found);
+                if (host is MeshInstance3D single) Add(new(single, host, role), found);
                 else
                     foreach (MeshInstance3D child in host.FindChildren("*", "MeshInstance3D", true, false))
-                        Add(child, role, finish, joints, generator, found);
+                        Add(new(child, host, role), found);
             }
         return found;
     }
 
-    private static void Add(MeshInstance3D node, CoastRole role, string finish, string joints, Node3D generator,
-        Dictionary<ulong, DetailInput> found)
+    private static void Add(DetailBinding binding, Dictionary<ulong, DetailBinding> found)
     {
-        if (node.Mesh == null || !node.IsVisibleInTree() || node.IsQueuedForDeletion()) return;
-        if (role != CoastRole.Steel && finish.Length > 0 && !HasFinish(node.Mesh, finish)) return;
-        var pose = generator.GlobalTransform.AffineInverse() * node.GlobalTransform;
+        if (!found.TryAdd(binding.Node.GetInstanceId(), binding))
+            throw new InvalidOperationException($"Ambiguous coastal detail role at {binding.Node.GetPath()}.");
+    }
+
+    public static DetailBinding? ForAddedMesh(MeshInstance3D mesh, Node station)
+    {
+        DetailBinding? binding = null;
+        for (var host = (Node)mesh; host != station; host = host.GetParent())
+        {
+            if (host != mesh && host is MeshInstance3D) continue;
+            foreach (var (group, role) in Roles)
+            {
+                if (!host.IsInGroup(group)) continue;
+                if (binding.HasValue) throw new InvalidOperationException($"Ambiguous coastal detail role at {mesh.GetPath()}.");
+                binding = new(mesh, host, role);
+            }
+        }
+        return binding;
+    }
+
+    public DetailInput? Read(Node station, Transform3D worldToGenerator, Mesh mesh)
+    {
+        if (mesh == null || !Node.IsVisibleInTree() || Node.IsQueuedForDeletion()) return null;
+        string finish = Host.GetMeta("detail_finish", "").AsString();
+        string joints = Host.GetMeta("detail_joint_finishes", "").AsString();
+        if (Role != CoastRole.Steel && finish.Length > 0 && !HasFinish(mesh, finish)) return null;
+        var pose = worldToGenerator * Node.GlobalTransform;
         if (!pose.IsFinite() || pose.Basis.Determinant() == 0)
-            throw new InvalidOperationException($"Coastal detail source {node.GetPath()} has singular scale.");
-        if (!found.TryAdd(node.GetInstanceId(), new(role, node, node.Mesh, pose, finish, joints, generator.GetParent().GetPathTo(node).ToString())))
-            throw new InvalidOperationException($"Ambiguous coastal detail role at {node.GetPath()}.");
+            throw new InvalidOperationException($"Coastal detail source {Node.GetPath()} has singular scale.");
+        return new(Role, Node, mesh, pose, finish, joints, station.GetPathTo(Node).ToString());
     }
 
     private static bool HasFinish(Mesh mesh, string finish)
@@ -50,6 +128,12 @@ internal readonly record struct DetailInput(CoastRole Role, MeshInstance3D Node,
             if (mesh.SurfaceGetMaterial(i)?.ResourceName == finish) return true;
         return false;
     }
+}
+
+internal readonly record struct DetailInput(CoastRole Role, MeshInstance3D Node, Mesh Mesh, Transform3D Pose, string Finish, string JointFinishes, string SitePath)
+{
+    public bool SupportsContacts => Role is CoastRole.Basalt or CoastRole.Apron;
+    public Aabb Bounds => Pose * Mesh.GetAabb();
 
     public List<DetailFace> Faces(string finish)
     {

@@ -123,13 +123,19 @@ internal sealed class BridgeDeckVisuals
 
         internal void Capture(BridgeDeckBay[] bays, bool reset)
         {
-            for (int i = 0; i < _current.Length; i++)
+            int planks = BridgeJoinery.PlanksPerBay;
+            for (int first = 0; first < _current.Length; first += planks)
             {
-                var bay = bays[_firstBay + i / BridgeJoinery.PlanksPerBay];
-                var pose = bay.Transform * bay.BoardPose(i % BridgeJoinery.PlanksPerBay);
-                pose.Origin -= Origin;
-                _previous[i] = reset ? pose : _current[i];
-                _current[i] = pose;
+                var bay = bays[_firstBay + first / planks];
+                var frame = bay.Transform;
+                for (int board = 0; board < planks; board++)
+                {
+                    int index = first + board;
+                    var pose = frame * bay.BoardPose(board);
+                    pose.Origin -= Origin;
+                    _previous[index] = reset ? pose : _current[index];
+                    _current[index] = pose;
+                }
             }
         }
 

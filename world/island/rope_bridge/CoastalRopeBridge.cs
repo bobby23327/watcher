@@ -297,7 +297,8 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
     private void CompleteStreamedMount()
     {
         _deckVisuals.Capture(_bays, reset: true);
-        _rig.PublishPose(_centers, _rolls, _air);
+        _rig.CapturePose(_centers, _rolls, _air);
+        _rig.Present();
         FinishAssembly();
     }
 
@@ -307,7 +308,7 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
         GetNode<Marker3D>("OuterLanding").Position = OuterAnchor;
         _streamingAssembly = false;
         SetPhysicsProcess(!Engine.IsEditorHint());
-        SetProcess(_deckVisuals != null && !Engine.IsEditorHint());
+        SetProcess(!Engine.IsEditorHint());
     }
 
     private void AddLanding(BridgeJoinery joinery, Vector3 at, Vector3 travel, string id,
@@ -333,8 +334,9 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
 
     public override void _Process(double delta)
     {
+        _rig.Present();
         // Skin poses follow the same fractional physics step as the bridge's node transforms.
-        if (IsVisibleInTree())
+        if (_deckVisuals != null && IsVisibleInTree())
             _deckVisuals.Present(IsPhysicsInterpolatedAndEnabled() ? (float)Engine.GetPhysicsInterpolationFraction() : 1f);
     }
 
@@ -408,6 +410,7 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
         }
         _deckVisuals?.Capture(_bays, reset: delta == 0f);
         _rig.Refit(_centers, _banks, _rolls, delta, delta * EnvironmentRate, _wind, _air);
+        if (delta == 0f) _rig.Present();
     }
 
     private void UpdateDeckPath()

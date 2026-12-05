@@ -51,6 +51,8 @@ public partial class BridgeRopes : Node3D
     private float _width;
     private DeformationTexture _state;
     private BridgeRigVisuals _visuals;
+    private Vector3 _airflow;
+    private float _phase;
     internal ImageTexture StateTexture => _state.Texture;
 
     internal void Prepare(BridgeDeckBay[] deck, Vector3[] rest, Vector3 across, float width, BridgeCondition condition)
@@ -104,7 +106,7 @@ public partial class BridgeRopes : Node3D
     {
         for (int bay = 0; bay < _deck.Length; bay++)
             RefitBay(bay, centers, banks, delta, windDelta, wind, air);
-        PublishPose(centers, rolls, air);
+        CapturePose(centers, rolls, air);
     }
 
     internal void RefitBay(int bay, Vector3[] centers, Vector3[] banks, float delta, float windDelta,
@@ -119,10 +121,16 @@ public partial class BridgeRopes : Node3D
         }
     }
 
-    internal void PublishPose(Vector3[] centers, float[] rolls, BridgeAerodynamics air)
+    internal void CapturePose(Vector3[] centers, float[] rolls, BridgeAerodynamics air)
     {
         WriteDeck(centers, rolls);
-        _visuals.Wind(air.Airflow, air.Phase);
+        _airflow = air.Airflow;
+        _phase = air.Phase;
+    }
+
+    internal void Present()
+    {
+        _visuals.Wind(_airflow, _phase);
         _state.Upload();
     }
 

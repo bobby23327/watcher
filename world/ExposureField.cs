@@ -10,6 +10,8 @@ public partial class ExposureField : Node
     private const uint TerrainCollisionMask = 1;
     private const float CoverReachMeters = 8f;
     private const float FullCoverDistanceMeters = 0.4f;
+    private static readonly Godot.Collections.Array<Rid> NoExclusions = new();
+    [ThreadStatic] private static PhysicsRayQueryParameters3D _terrainProbe;
     private readonly List<TowerShelter> _zones = new();
     private Func<Vector3, AirConditions, float> _offshoreRainAccess;
     internal IReadOnlyList<TowerShelter> Zones => _zones;
@@ -61,15 +63,17 @@ public partial class ExposureField : Node
         var heading = air.Heading;
         var upwind = new Vector3(-heading.X, 0f, -heading.Y);
         var towardRainSource = (upwind * air.WindSpeed + Vector3.Up * Weather.RainFallSpeed).Normalized();
-        return (Clearance(space, worldPosition, upwind, collisionMask, exclude),
-            Clearance(space, worldPosition, towardRainSource, collisionMask, exclude));
+        var query = _terrainProbe ??= new();
+        query.From = worldPosition;
+        query.CollisionMask = collisionMask;
+        query.Exclude = exclude ?? NoExclusions;
+        return (Clearance(space, query, worldPosition, upwind), Clearance(space, query, worldPosition, towardRainSource));
     }
 
-    private static float Clearance(PhysicsDirectSpaceState3D space, Vector3 origin, Vector3 direction,
-        uint collisionMask, Godot.Collections.Array<Rid> exclude)
+    private static float Clearance(PhysicsDirectSpaceState3D space, PhysicsRayQueryParameters3D query,
+        Vector3 origin, Vector3 direction)
     {
-        using var query = PhysicsRayQueryParameters3D.Create(origin, origin + direction * CoverReachMeters,
-            collisionMask, exclude);
+        query.To = origin + direction * CoverReachMeters;
         using var hit = space.IntersectRay(query);
         return hit.Count == 0 ? 1f :
             Mathf.SmoothStep(FullCoverDistanceMeters, CoverReachMeters, origin.DistanceTo(hit["position"].AsVector3()));

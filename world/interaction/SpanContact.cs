@@ -8,6 +8,7 @@ public partial class SpanContact : CollisionShape3D, IPlayerContactReceiver
     private float _diameter;
     private float _publishedHeight;
     private Transform3D _publishedPose = Transform3D.Identity;
+    private (Vector3 Start, Vector3 End)? _lastFit;
 
     public FlexibleSpan Span { private get; set; }
 
@@ -25,24 +26,27 @@ public partial class SpanContact : CollisionShape3D, IPlayerContactReceiver
 
     internal void FitDrivenCapsule(Vector3 a, Vector3 b)
     {
-        // The chain or rope exclusively publishes these capsule dimensions and local poses.
-        float height = a.DistanceTo(b) + _diameter;
+        if (_lastFit == (a, b)) return;
+        _lastFit = (a, b);
+        var chord = b - a;
+        float length = chord.Length();
+        float height = length + _diameter;
         if (Mathf.Abs(_publishedHeight - height) > HeightRebuildToleranceM)
         {
             _drivenCapsule.Height = height;
             _publishedHeight = height;
         }
-        var pose = ContactPose(a, b);
+        var axis = length > 0f ? chord / length : Vector3.Zero;
+        var pose = ContactPose(axis, (a + b) * 0.5f);
         if (_publishedPose.IsEqualApprox(pose)) return;
         Transform = pose;
         _publishedPose = pose;
     }
 
-    private static Transform3D ContactPose(Vector3 a, Vector3 b)
+    private static Transform3D ContactPose(Vector3 axis, Vector3 center)
     {
-        var axis = a.DirectionTo(b);
         var reference = Mathf.Abs(axis.Y) < 0.91f ? Vector3.Up : Vector3.Right;
         var x = axis.Cross(reference).Normalized();
-        return new Transform3D(new Basis(x, axis, x.Cross(axis)), (a + b) * 0.5f);
+        return new Transform3D(new Basis(x, axis, x.Cross(axis)), center);
     }
 }
