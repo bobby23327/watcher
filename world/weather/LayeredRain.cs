@@ -31,6 +31,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private ShaderMaterial _beam;
     private ShaderMaterial _shelfMist;
     private Vector2 _wind, _bandDrift;
+    private OffshoreBeam _publishedBeacon;
     private double _bandSeconds;
     private Vector3? _lastEye;
     private float _dropRate = -1f;
@@ -40,6 +41,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private readonly float[] _heights = new float[ExposureField.MaxShelters];
     private int _publishedCount = -1;
     public float EnvironmentRate { set => SpeedScale = _near.SpeedScale = value; }
+    internal Vector2 BandDrift => _bandDrift;
 
     public override void _Ready()
     {
@@ -59,6 +61,15 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
 
     private static ShaderMaterial DrawMaterial(GpuParticles3D pool) =>
         (ShaderMaterial)((PrimitiveMesh)pool.DrawPass1).Material;
+
+    internal void PublishBeacon(OffshoreBeam beam)
+    {
+        if (!Emitting) beam = default;
+        if (beam == _publishedBeacon) return;
+        beam.Apply(_midStreaks);
+        beam.Apply(_nearStreaks);
+        _publishedBeacon = beam;
+    }
 
     internal void SetLaunchCover(Transform3D boatPose)
     {

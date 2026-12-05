@@ -61,8 +61,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     private Ocean _sea;
     internal Ocean Sea => _sea;
     internal void BindOffshoreBeacon(LighthouseBeacon beacon, Func<float, OffshoreBeam> capture = null) =>
-        _air.BindOffshoreBeacon(beacon, _sea, capture);
-    internal void BindOffshoreSignal(Func<float, OffshoreBeam> capture) => _air.BindOffshoreSignal(capture, _sea);
+        _air.BindOffshoreBeacon(beacon, _sea, Rain, capture);
+    internal void BindOffshoreSignal(Func<float, OffshoreBeam> capture) => _air.BindOffshoreSignal(capture, _sea, Rain);
     internal void BindOffshorePaint(OilPaintEffect paint) => _air.BindPainterlyFinish(paint);
     internal Gulls Birds => _gulls;
     public float OffshoreRiseMeters => _sea.OffshoreRiseMeters;

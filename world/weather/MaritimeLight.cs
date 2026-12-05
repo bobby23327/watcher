@@ -209,25 +209,27 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     private Func<float, OffshoreBeam> _captureOffshore;
     private ShaderMaterial _offshoreWater;
     private Ocean _offshoreSea;
+    private LayeredRain _offshoreRain;
     private OffshoreBeam _publishedBeam;
     private bool _offshoreHandoff;
-    private static readonly StringName CloudClockKey = "cloud_clock";
     internal OilPaintEffect OffshorePaint { private get; set; }
 
-    internal void BindOffshoreBeacon(LighthouseBeacon beacon, Ocean sea, Func<float, OffshoreBeam> capture)
+    internal void BindOffshoreBeacon(LighthouseBeacon beacon, Ocean sea, LayeredRain rain, Func<float, OffshoreBeam> capture)
     {
         _beacon = beacon ?? throw new ArgumentNullException(nameof(beacon));
-        BindOffshoreSignal(capture ?? beacon.CaptureOffshore, sea);
+        BindOffshoreSignal(capture ?? beacon.CaptureOffshore, sea, rain);
     }
 
-    internal void BindOffshoreSignal(Func<float, OffshoreBeam> capture, Ocean sea)
+    internal void BindOffshoreSignal(Func<float, OffshoreBeam> capture, Ocean sea, LayeredRain rain)
     {
         ArgumentNullException.ThrowIfNull(capture);
         ArgumentNullException.ThrowIfNull(sea);
+        ArgumentNullException.ThrowIfNull(rain);
         _offshoreWater = sea.MaterialOverride as ShaderMaterial
             ?? throw new InvalidOperationException("The offshore beam requires the sea's shader material.");
         _captureOffshore = capture;
         _offshoreSea = sea;
+        _offshoreRain = rain;
     }
 
     internal OffshoreBeam CaptureOffshore() => _captureOffshore?.Invoke(_offshoreSea.GlobalPosition.Y + _offshoreSea.TideLevel) ?? default;
@@ -245,7 +247,9 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
             beam.Apply(_offshoreWater);
             _publishedBeam = beam;
         }
-        OffshorePaint?.PublishBeam(beam, Clouds.GetShaderParameter(CloudClockKey).AsSingle());
+        _offshoreRain?.PublishBeacon(beam);
+        if (beam.Active) beam = beam with { RainDrift = _offshoreRain.BandDrift };
+        OffshorePaint?.PublishBeam(beam);
     }
 
     private void PublishClouds()

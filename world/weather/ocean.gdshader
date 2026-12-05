@@ -788,7 +788,8 @@ vec3 offshore_glint(vec3 ray, vec3 normal_ws, float foam, float roughness) {
 	vec3 gloss = min(vec3(MAX_SEA_BEACON_GLINT), ggx_reflection(cosines, max(roughness, 0.22),
 		vec3(SEA_NORMAL_INCIDENCE_REFLECTANCE), 0.0));
 	vec3 water_scatter = sea_column_light.rgb * sea_lamp_surface_transfer(cosines.xy);
-	return light * beacon_radiance.rgb * (foam * 2.5 * nl + (gloss + water_scatter) * (1.0 - foam));
+	float crest = smoothstep(0.015, 0.21, nl) * (0.22 + 0.38 * (1.0 - nv));
+	return light * beacon_radiance.rgb * (foam * (2.5 * nl + crest) + (gloss + water_scatter) * (1.0 - foam));
 }
 
 void shade_open_surface(vec3 ray, vec3 normal_ws, vec3 geometric_normal, Whitewater whitewater,

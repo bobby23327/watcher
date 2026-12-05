@@ -97,7 +97,7 @@ public partial class OffshoreBeamSurfaceTest : AsyncSceneTest
 
     private async Task<(float Core, float Halo)> Capture(OffshoreBeam beam)
     {
-        _paint.PublishBeam(beam, 0);
+        _paint.PublishBeam(beam);
         for (int i = 0; i < 4; ++i)
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = SdrReferenceCapture.Read(Root);

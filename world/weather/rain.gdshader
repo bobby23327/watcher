@@ -7,6 +7,7 @@ render_mode skip_vertex_transform, cull_disabled, depth_draw_never;
 #include "squall_sheets.gdshaderinc"
 #include "solar_cloud_projection.gdshaderinc"
 #include "cloud_wall_receiver.gdshaderinc"
+#include "res://world/lighthouse/offshore_profile.gdshaderinc"
 
 uniform vec4 fade_range = vec4(3.2, 7.0, 29.0, 47.0);
 uniform float streak_width_m = 0.018;
@@ -16,6 +17,9 @@ uniform bool grouped = true;
 uniform bool sheltered = false;
 uniform bool rain_solar_lighting = false;
 uniform vec3 solar_direction = vec3(0.0, 1.0, 0.0);
+uniform vec4 beacon_lens = vec4(0.0);
+uniform vec4 beacon_axis = vec4(0.0);
+uniform vec4 beacon_radiance = vec4(0.0);
 
 const float EXPOSURE_SECONDS = 0.014;
 const float FILTER_WIDTH_PX = 2.0;
@@ -29,10 +33,12 @@ const float HEAD_SOFTNESS_UV = 0.18;
 const float TAIL_WIDTH_RATIO = 0.60;
 const vec2 DIRECTIONAL_SCATTER = vec2(0.20, 0.80);
 const vec2 LOCAL_LIGHT_SCATTER = vec2(0.75, 1.30);
+const float BEACON_STREAK_GAIN = 14.0;
 const float MIN_PROJECTED_STREAK_LENGTH = 0.0001;
 const float MIN_DRAWN_WIDTH_M = 0.0001;
 const vec4 CULLED_STREAK_POSITION = vec4(-2.0, -2.0, 0.0, 1.0);
 varying flat vec2 streak_opacity_and_solar_gain;
+varying flat float streak_beacon_scatter;
 
 float rain_visibility(vec3 world, vec3 upstream, float distance_m) {
 	float visibility = smoothstep(fade_range.x, fade_range.y, distance_m)
@@ -64,6 +70,13 @@ float broadened_streak_width(float width_m, float clip_w, float distance_m, floa
 	return length(vec3(width_m, filter_m, defocus_m));
 }
 
+float rain_beacon_scatter(vec3 world, vec3 eye) {
+	float energy = beacon_irradiance(world, beacon_lens, beacon_axis, false);
+	if (energy <= 0.0) return 0.0;
+	float forward = max(0.0, dot(normalize(world - beacon_lens.xyz), normalize(eye - world)));
+	return energy * BEACON_STREAK_GAIN * mix(0.32, 1.0, forward * forward);
+}
+
 void vertex() {
 	vec3 world = MODEL_MATRIX[3].xyz;
 	vec3 point = MODELVIEW_MATRIX[3].xyz;
@@ -71,6 +84,7 @@ void vertex() {
 	vec3 rain_direction = normalize(MODEL_MATRIX[1].xyz);
 	float width_m = streak_width_m * INSTANCE_CUSTOM.x;
 	float alpha = rain_visibility(world, -rain_direction, distance_m) * rain_contrast * opacity;
+	streak_beacon_scatter = alpha > 0.0 && beacon_lens.w > 0.0 ? rain_beacon_scatter(world, CAMERA_POSITION_WORLD) : 0.0;
 	if ((rain_solar_lighting || rain_field_enabled) && !(alpha > 0.0 && width_m > 0.0)) {
 		streak_opacity_and_solar_gain = vec2(0.0, 1.0);
 		POSITION = CULLED_STREAK_POSITION;
@@ -99,6 +113,7 @@ void fragment() {
 	ALBEDO = vec3(0.59, 0.62, 0.64);
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
+	EMISSION = beacon_radiance.rgb * streak_beacon_scatter;
 	ALPHA = clamp(streak_opacity_and_solar_gain.x * profile, 0.0, 1.0);
 }
 

@@ -95,7 +95,7 @@ GPU 回放使用接近水平的夜间掠视和白天混合云层两种机位。
 
 晴空、云墙和雷暴共用一处低云采样调用。按距离遍历雷暴与云墙之间的各段，普通云、碎云和乳状云在同一采样循环内选择各自的步长。这减少了着色器编译器内联时重复生成的密度与照明代码，采样位置和遮挡仍按各段的位置计算。[云带采样](../../world/weather/maritime_sky.gdshaderinc) · [雷暴与云墙排序](../../world/weather/storm_cell_layers.gdshaderinc) · [启动复测](../tasks/startup-shader-compilation-2026-11-28.md)
 
-体积云追踪与合成随工程发布 `cloud_programs.res`。八个 SPIR-V 程序覆盖追踪与合成、MSAA 开关和两种历史纹理格式。着色器包含文件修改后，用作者工具从同一份源码与绑定布局重新烘焙，再执行 `validate.ps1 -Step CloudShaders` 校验源码指纹及所有阶段。D3D12 开发机可另用 `--cache-d3d12` 在 `user://` 下生成该机器的驱动字节码，键包含驱动标识、引擎版本和源码指纹。发行包使用通用 SPIR-V，并由玩家的驱动建立管线。[烘焙器](../../world/weather/cloud_rendering/authoring/BakeCloudShaders.cs) · [编译产物](../../world/weather/cloud_rendering/cloud_programs.res)
+体积云和极光随工程发布 `cloud_programs.res`。八个体积云 SPIR-V 程序覆盖追踪与合成、MSAA 开关和两种历史纹理格式。两个极光追踪程序分别用于单采样和 MSAA。着色器包含文件修改后，用作者工具从同一份源码与绑定布局重新烘焙，再执行 `validate.ps1 -Step CloudShaders` 校验源码指纹及所有阶段。D3D12 开发机可另用 `--cache-d3d12` 在 `user://` 下生成该机器的驱动字节码，键包含驱动标识、引擎版本和源码指纹。发行包使用通用 SPIR-V，并由玩家的驱动建立管线。[烘焙器](../../world/weather/cloud_rendering/authoring/BakeCloudShaders.cs) · [编译产物](../../world/weather/cloud_rendering/cloud_programs.res)
 
 正式巡视开场在读取场景依赖时准备云追踪的驱动着色器和计算管线。加载页等到设备所支持的历史纹理格式下，有多重采样和单样本深度的两套追踪都可用，再交出场景。玩家视口或平面倒影首次使用时接管对应程序；合成管线从实际颜色附件创建。直接打开场景时按实际视口准备。开场审计的 `--render-stages` 分别记录原生字节码生成、着色器对象、计算和合成管线耗时。[启动预备](../../world/weather/cloud_rendering/CloudStartupWarmup.cs) · [视口资源](../../world/weather/cloud_rendering/CloudRenderGpu.cs)
 

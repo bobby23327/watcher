@@ -10,6 +10,7 @@ internal readonly record struct OffshoreBeam(Vector4 Lens, Vector4 Axis, Vector4
     internal bool Active => Lens.W > 0f;
     internal float TraceStartMeters => HasLanternGeometry ? HandoffStartMeters : 0f;
     internal int ResolutionDivisor => (int)Radiance.W;
+    internal Vector2 RainDrift { get; init; }
     internal Vector3 Position => new(Lens.X, Lens.Y, Lens.Z);
     internal Vector3 FaceDirection(int face) =>
         new Vector3(Axis.X, Axis.Y, Axis.Z).Rotated(Vector3.Up, face * Mathf.Tau / Lens.W);

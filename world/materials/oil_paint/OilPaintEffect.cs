@@ -46,11 +46,10 @@ public partial class OilPaintEffect : CompositorEffect
     private Vector3 _strike;
     private Vector4 _storm;
     private OffshoreBeam _beam;
-    private float _cloudSeconds;
 
-    internal void PublishBeam(OffshoreBeam beam, float cloudSeconds)
+    internal void PublishBeam(OffshoreBeam beam)
     {
-        lock (_settingsLock) (_beam, _cloudSeconds) = (beam, cloudSeconds);
+        lock (_settingsLock) _beam = beam;
     }
 
     internal void SetWaterEnvironment(Rid environment, bool submerged)
@@ -105,7 +104,7 @@ public partial class OilPaintEffect : CompositorEffect
         if (size.X == 0 || size.Y == 0)
             return;
         using var camera = data.GetRenderSceneData();
-        var (settings, beam, cloudSeconds, finish, brush) = FrameConstants(camera.GetCamProjection(), camera.GetCamTransform(), size.Y, data.GetEnvironment());
+        var (settings, beam, finish, brush) = FrameConstants(camera.GetCamProjection(), camera.GetCamTransform(), size.Y, data.GetEnvironment());
         bool paint = settings[StrengthSlot] > 0.0f || settings[^6] != 0 || settings[^5] != 0;
         int radius = (int)settings[BrushSlot];
         bool kuwahara = settings[StrengthSlot] > 0f && radius >= 0;
@@ -115,7 +114,7 @@ public partial class OilPaintEffect : CompositorEffect
         for (int view = 0; view < buffers.GetViewCount(); view++)
         {
             // The snapshot and neighborhood statistics both need the shaft-lit scene.
-            var lens = _gpu.Offshore.PrepareView(buffers, camera, (uint)view, beam, cloudSeconds);
+            var lens = _gpu.Offshore.PrepareView(buffers, camera, (uint)view, beam);
             var source = paint ? SceneCopy(buffers, size) : buffers.GetDepthLayer((uint)view, false);
             var specular = BindFinishForView(buffers, view, finish, brush);
             DrawView(buffers, view, source, size, settings, lens, paint, specular, brush, kuwahara);
@@ -166,7 +165,7 @@ public partial class OilPaintEffect : CompositorEffect
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm))
     };
 
-    private (float[] Settings, OffshoreBeam Beam, float CloudSeconds, OilPaintFinishParameters Finish, OilPaintBrushTransition Brush)
+    private (float[] Settings, OffshoreBeam Beam, OilPaintFinishParameters Finish, OilPaintBrushTransition Brush)
         FrameConstants(Projection camera, Transform3D pose, int height, Rid environment)
     {
         var inverse = camera.Inverse();
@@ -177,7 +176,7 @@ public partial class OilPaintEffect : CompositorEffect
             if (!PaintEnabled) frame[StrengthSlot] = 0;
             var brush = GetBrushTransition((int)frame[BrushSlot], height, frame[StrengthSlot]);
             // The submerged view uses light and scattering from its own optical pass.
-            if (_waterEnvironments.Contains(environment)) return (frame, default, _cloudSeconds, FinishConstants() with { NightAdaptation = 0 }, brush);
+            if (_waterEnvironments.Contains(environment)) return (frame, default, FinishConstants() with { NightAdaptation = 0 }, brush);
             if (_storm.X > 0)
             {
                 var light = pose.AffineInverse() * _strike;
@@ -185,7 +184,7 @@ public partial class OilPaintEffect : CompositorEffect
                 frame[^6] = Pair(-light.Z, _storm.X);
             }
             frame[^5] = Pair(_storm.Y, _storm.Z > 0 ? _storm.Z + Mathf.Round(_storm.W * 8) * 2 : 0);
-            return (frame, _beam, _cloudSeconds, FinishConstants(), brush);
+            return (frame, _beam, FinishConstants(), brush);
         }
     }
 

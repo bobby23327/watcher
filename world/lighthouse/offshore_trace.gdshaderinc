@@ -4,9 +4,10 @@ layout(set=0,binding=0) uniform sampler2DMS scene_depth;
 #else
 layout(set=0,binding=0) uniform sampler2D scene_depth;
 #endif
-layout(set=0,binding=1,rg16f) uniform writeonly image2D shaft;
+layout(set=0,binding=1,rgba16f) uniform writeonly image2D shaft;
 layout(set=0,binding=2) uniform sampler2D gobo;
 layout(set=0,binding=3) uniform sampler2D blue_noise;
+layout(set=0,binding=4) uniform sampler2D marine_mist;
 
 const vec2 VIEW_EXTINCTION_PER_M = vec2(0.00008, 0.00085);
 const float STORM_CORE_SLOPE = 0.024;
@@ -14,6 +15,8 @@ const float STORM_CORE_SCATTER = 5.25;
 const vec2 SCATTER_GAIN = vec2(0.007, 0.012);
 const float RESIDENT_LAUNCH_GAIN = 72.0;
 const float RESIDENT_LAUNCH_FALLOFF_M = 32.0;
+const float MIST_DETAIL_METRES = 380.0;
+const float SHELF_MIST_HEIGHT_M = 14.0;
 
 float nearest_depth(ivec2 pixel) {
 #ifdef OFFSHORE_MULTISAMPLE_DEPTH
@@ -50,25 +53,36 @@ vec2 shaft_pupil_and_gain(float along) {
 	return vec2(pupil, mix(near_gain, 1.0, handoff) * flux * flux);
 }
 
-float scatter_sample(vec3 local, vec3 direction, vec3 right, vec3 up, float storm) {
+float storm_mist(vec3 local, float height, float stride, float storm) {
+	if (storm <= 0.0) return 1.0;
+	vec2 flow = local.xz - beam.shaft.zw;
+	vec2 sheet = vec2(dot(flow, vec2(0.011, -0.016)), dot(flow, vec2(0.023, 0.015)));
+	sheet += local.y * vec2(0.012, -0.009);
+	float folds = sin(sheet.x + 0.85 * sin(sheet.y));
+	vec2 uv = (flow + local.y * vec2(2.1, -1.6)) / MIST_DETAIL_METRES + vec2(0.43, 0.71);
+	float detail = textureLod(marine_mist, uv, clamp(log2(max(1.0, stride * 0.11)), 0.0, 8.0)).r;
+	float curtain = smoothstep(-0.70, 0.80, 0.62 * folds + (detail - 0.5) * 1.5);
+	float shelf = 1.0 - smoothstep(0.0, SHELF_MIST_HEIGHT_M, height);
+	return mix(1.0, mix(0.46, 2.75, curtain) + 0.85 * shelf, storm);
+}
+
+vec2 scatter_sample(vec3 local, vec3 direction, vec3 right, vec3 up, float storm, float stride) {
 	float along = dot(local, direction);
 	vec2 lateral = vec2(dot(local, right), dot(local, up));
 	float perpendicular_sq = dot(lateral, lateral);
 	vec2 optics = shaft_pupil_and_gain(along);
 	float pupil = optics.x;
 	float radius = pupil + BEAM_HALO_SLOPE * along;
-	float profile = beacon_profile(along, perpendicular_sq, pupil);
+	vec2 lobes = beacon_profile_lobes(along, perpendicular_sq, pupil);
 	float azimuth = atan(lateral.y, lateral.x + 0.000001) / 6.2831853 + 0.5;
 	float cut = textureLod(gobo, vec2(azimuth, clamp(length(lateral)/radius, 0.01, 0.99)), 0.0).r;
-	vec3 world = local + beam.lens.xyz;
-	vec2 sheet = vec2(dot(world.xz, vec2(0.011, -0.016)), dot(world.xz, vec2(0.023, 0.015)));
-	sheet += world.y * vec2(0.012, -0.009) + beam.motion.x * vec2(0.17, -0.11);
-	float curtain = smoothstep(-0.73, 0.75, sin(sheet.x + 0.85 * sin(sheet.y)));
-	float mist = 0.42 + 0.58 * exp(-max(0.0, world.y - beam.motion.w) * 0.009);
-	float veil = profile * mix(1.0, mix(0.62, 2.75, curtain), storm);
+	float height = max(0.0, local.y + beam.lens.y - beam.motion.w);
+	float mist = 0.42 + 0.58 * exp(-height * 0.009);
+	float vapor = storm_mist(local, height, stride, storm);
+	lobes *= mix(vec2(1.0), vec2(1.0, 2.05), storm) * vapor;
 	float core_radius = pupil + STORM_CORE_SLOPE * along;
-	float core = STORM_CORE_SCATTER * storm * exp(-perpendicular_sq / (core_radius * core_radius));
-	return (veil + core) * cut * mist * beacon_transmission(along, storm) * optics.y;
+	lobes.x += STORM_CORE_SCATTER * storm * exp(-perpendicular_sq / (core_radius * core_radius)) * (0.72 + 0.28 * vapor);
+	return lobes * (cut * mist * beacon_transmission(along, storm) * optics.y);
 }
 
 vec2 shaft_interval(vec3 local, vec3 ray, vec3 direction, float limit) {
@@ -79,7 +93,7 @@ vec2 shaft_interval(vec3 local, vec3 ray, vec3 direction, float limit) {
 	return beam_interval(local - direction * start, ray, direction, shape, limit);
 }
 
-float integrate_scatter(vec3 local, vec3 ray, vec3 direction, vec2 hit, float cosine, float jitter) {
+vec2 integrate_scatter(vec3 local, vec3 ray, vec3 direction, vec2 hit, float cosine, float jitter) {
 	int steps = beam.radiance.w > 2.0 || abs(cosine) > 0.965 ? 12 : 14;
 	float stride = (hit.y - hit.x) / float(steps);
 	float first = cosine > 0.0 ? hit.y : hit.x;
@@ -92,31 +106,31 @@ float integrate_scatter(vec3 local, vec3 ray, vec3 direction, vec2 hit, float co
 	float orientation = cosine > 0.0 ? -1.0 : 1.0;
 	vec3 right = normalize(cross(direction, vec3(0,1,0)));
 	vec3 up = cross(right, direction);
-	float total = 0.0;
+	vec2 total = vec2(0.0);
 	for (int i = 0; i < steps; ++i) {
 		float t = first + orientation * jitter * width;
-		total += width * scatter_sample(local + ray * t, direction, right, up, beam.axis.w);
+		total += width * scatter_sample(local + ray * t, direction, right, up, beam.axis.w, width);
 		first += orientation * width;
 		width += growth;
 	}
 	return total;
 }
 
-float integrate_face(vec3 origin, vec3 ray, vec3 direction, float limit, float jitter) {
+vec2 integrate_face(vec3 origin, vec3 ray, vec3 direction, float limit, float jitter) {
 	vec3 local = origin - beam.lens.xyz;
 	vec2 hit = shaft_interval(local, ray, direction, limit);
-	if (hit.y <= hit.x) return 0.0;
+	if (hit.y <= hit.x) return vec2(0.0);
 	float cosine = dot(-ray, direction);
-	float total = integrate_scatter(local, ray, direction, hit, cosine, jitter);
+	vec2 total = integrate_scatter(local, ray, direction, hit, cosine, jitter);
 	float phase = mix(phase_lobe(cosine, 0.35), min(phase_lobe(cosine, 0.86), 15.0), 0.42);
 	float view_transmission = exp(-mix(VIEW_EXTINCTION_PER_M.x, VIEW_EXTINCTION_PER_M.y, beam.axis.w) * (hit.x+hit.y)*0.5);
-	float scatter = total * phase * view_transmission * mix(SCATTER_GAIN.x, SCATTER_GAIN.y, beam.axis.w);
+	vec2 scatter = total * (phase * view_transmission * mix(SCATTER_GAIN.x, SCATTER_GAIN.y, beam.axis.w));
 	// Looking up the shaft can integrate kilometres of lit mist behind a single pixel.
 	const vec2 FORWARD_SCATTER_LIMITS = vec2(0.045, 0.27);
 	float forward = smoothstep(0.60, 0.965, cosine);
 	float core = smoothstep(0.965, 0.999, cosine);
 	float capacity = mix(FORWARD_SCATTER_LIMITS.x, FORWARD_SCATTER_LIMITS.y, core) * mix(1.0, 1.55, beam.axis.w);
-	return scatter / (1.0 + forward * scatter / capacity);
+	return scatter / (1.0 + forward * (scatter.x + scatter.y) / capacity);
 }
 
 void main() {
@@ -137,9 +151,9 @@ void main() {
 	int slice = int(beam.motion.z) & 15;
 	ivec2 tile = ivec2(slice & 3, slice >> 2)*32;
 	float jitter = texelFetch(blue_noise,tile+(cell & 31),0).r;
-	float total = 0.0;
+	vec2 total = vec2(0.0);
 	for (int face = 0; face < int(beam.lens.w); ++face)
 		total += integrate_face(origin,ray,beacon_face(beam.axis.xyz,face,int(beam.lens.w)),limit,jitter);
 	// Reverse depth scaled into half precision, independent of the camera's far plane.
-	imageStore(shaft, cell, vec4(total, z*1024.0, 0.0, 0.0));
+	imageStore(shaft, cell, vec4(total, z*1024.0, 0.0));
 }

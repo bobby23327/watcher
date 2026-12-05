@@ -41,16 +41,17 @@ internal sealed class OffshoreBeamGpu
     // The texture's high-level resource owns its rendering texture.
     private static readonly Texture2D GoboResource = GD.Load<Texture2D>("res://world/lighthouse/prism_gobo.png");
     private static readonly Texture2D NoiseResource = GD.Load<Texture2D>("res://world/lighthouse/beam_jitter.png");
+    private static readonly Texture2D MistResource = GD.Load<Texture2D>("res://world/weather/marine_noise.tres");
 
-    internal Rid PrepareView(RenderSceneBuffersRD buffers, RenderSceneData scene, uint layer, OffshoreBeam beam, float wind)
+    internal Rid PrepareView(RenderSceneBuffersRD buffers, RenderSceneData scene, uint layer, OffshoreBeam beam)
     {
         Rid depth = buffers.GetDepthLayer(layer, false);
         Span<float> values = stackalloc float[CameraFloats];
         var size = buffers.GetInternalSize();
         var low = beam.Active ? Divide(size, beam.ResolutionDivisor) : Vector2I.One;
-        var region = WriteView(values, scene, layer, beam, wind, low, size.Y);
+        var region = WriteView(values, scene, layer, beam, low, size.Y);
         bool drawShaft = region.HasArea();
-        Rid shaft = drawShaft ? Target(buffers, Shaft, low, RenderingDevice.DataFormat.R16G16Sfloat) : default;
+        Rid shaft = drawShaft ? Target(buffers, Shaft, low, RenderingDevice.DataFormat.R16G16B16A16Sfloat) : default;
         Rid star = depth;
         var pupilImage = PupilImage(layer);
         if (beam.Active && values[35] <= 0 && buffers.HasTexture(Context, pupilImage)) {
@@ -72,7 +73,7 @@ internal sealed class OffshoreBeamGpu
         return _pupilImages[(int)view];
     }
 
-    private static Rect2I WriteView(Span<float> values, RenderSceneData scene, uint layer, OffshoreBeam beam, float wind,
+    private static Rect2I WriteView(Span<float> values, RenderSceneData scene, uint layer, OffshoreBeam beam,
         Vector2I low, int height)
     {
         var pose = scene.GetCamTransform().TranslatedLocal(scene.GetViewEyeOffset(layer));
@@ -87,7 +88,7 @@ internal sealed class OffshoreBeamGpu
         CloudShaderSource.Copy(values[28..], beam.Radiance);
         var pupil = ProjectPupil(beam, eye, clip);
         CloudShaderSource.Copy(values[32..], pupil);
-        CloudShaderSource.Copy(values[36..], new(wind, Time.GetTicksMsec() * 0.001f, Engine.GetFramesDrawn() & 15, beam.SeaLevel));
+        CloudShaderSource.Copy(values[36..], new(0f, Time.GetTicksMsec() * 0.001f, Engine.GetFramesDrawn() & 15, beam.SeaLevel));
         float pupilPadding = PupilPadding(beam, projection, clip, height);
         Rect2I region = default;
         for (int face = 0; face < (int)beam.Lens.W; ++face) {
@@ -96,7 +97,7 @@ internal sealed class OffshoreBeamGpu
         }
         CloudShaderSource.Copy(values[40..], new(region.Position.X, region.Position.Y, region.End.X, region.End.Y));
         CloudShaderSource.Copy(values[44..], ProjectSignal(beam, pose, projection, clip, height));
-        CloudShaderSource.Copy(values[48..], new(beam.TraceStartMeters, pupilPadding, 0f, 0f));
+        CloudShaderSource.Copy(values[48..], new(beam.TraceStartMeters, pupilPadding, beam.RainDrift.X, beam.RainDrift.Y));
         return region;
     }
 
@@ -226,7 +227,9 @@ internal sealed class OffshoreBeamGpu
         ref var kernel = ref _trace[msaa ? 1 : 0];
         if (!kernel.Pipeline.IsValid) kernel = LoadKernel(msaa ? "offshore_trace_msaa" : "offshore_trace");
         var depth = buffers.GetDepthLayer(layer, msaa);
-        Run(kernel, Set(Inputs.Shaft, kernel.Shader, depth, shaft), size, Inputs.ShaftCamera);
+        // NoiseTexture2D can replace its rendering texture when generation finishes.
+        Rid mist = RenderingServer.TextureGetRdTexture(MistResource.GetRid());
+        Run(kernel, Set(Inputs.Shaft, kernel.Shader, depth, shaft, mist), size, Inputs.ShaftCamera);
     }
 
     private Rid Star(RenderSceneBuffersRD buffers, uint layer, Rid depth, StringName pupilImage)
@@ -276,6 +279,7 @@ internal sealed class OffshoreBeamGpu
             bindings.Add(Uniform(1, RenderingDevice.UniformType.Image, second));
             bindings.Add(Uniform(2, RenderingDevice.UniformType.SamplerWithTexture, _gpu.Repeat, _gobo));
             bindings.Add(Sample(3, _noise));
+            bindings.Add(Uniform(4, RenderingDevice.UniformType.SamplerWithTexture, _gpu.Repeat, third));
         }
         if (slot is Inputs.ShaftComposite or Inputs.Highlight or Inputs.Horizontal or Inputs.Vertical) {
             bindings.Add(Sample(0, first));
