@@ -43,6 +43,7 @@ public partial class Main
         if (IsInstanceValid(DebugCamera)) DebugCamera.TreeExiting -= OnDebugCameraExiting;
         DebugConsole = null;
         DebugCamera = null;
+        _performanceOverlay = null;
         DebugLocations = null;
         _sceneLocationScan = null;
         _sceneLocationsReady = false;
@@ -112,8 +113,18 @@ public partial class Main
     {
         if (_performanceOverlay == null)
         {
-            _performanceOverlay = new RuntimePerformanceOverlay { Name = nameof(RuntimePerformanceOverlay) };
-            AddChild(_performanceOverlay);
+            var overlay = new RuntimePerformanceOverlay { Name = nameof(RuntimePerformanceOverlay) };
+            try
+            {
+                AddChild(overlay);
+                overlay.Bind(Station);
+            }
+            catch
+            {
+                overlay.Free();
+                throw;
+            }
+            _performanceOverlay = overlay;
         }
         _performanceOverlay.Toggle();
     }
