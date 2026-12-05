@@ -58,6 +58,31 @@ class QuickRecordingTest(unittest.TestCase):
         self.assertEqual(reloaded.settings['cues']['en/cue_a']['context'], '他在门后。')
         self.assertNotIn('test-key', reloaded.settings_path.read_text(encoding='utf-8'))
 
+    def test_character_card_is_shared_across_cues_and_languages(self):
+        self.project.update({'cast': 'A', 'voice': 'voice_lena_test', 'personality': '说话克制。'})
+        with patch('voicebench.providers.live', return_value=(WAV, {})) as generate:
+            self.project.start(['en/cue_a', 'zh-CN/cue_a', 'en/cue_b'], 'test-key')
+            self.wait_for_batch()
+        self.assertEqual(generate.call_count, 3)
+        for call in generate.call_args_list:
+            spec = call.args[0]
+            session = providers.live_start_event(spec)['session']
+            same_character = spec['text'] != 'Wait for me.'
+            voice = {'id': 'voice_lena_test'} if same_character else quick_project.DEFAULT_VOICE
+            self.assertEqual(session['audio']['output']['voice'], voice)
+            self.assertEqual('说话克制' in session['instructions'], same_character)
+            self.assertNotIn('说话克制', json.dumps(session['input'], ensure_ascii=False))
+
+    def test_existing_voices_are_kept_when_saving_character_card(self):
+        self.project.settings_path.write_text(json.dumps({'voices': {'A': 'cedar', 'B': 'marin'}}), encoding='utf-8')
+        reopened = quick_project.Project(self.root, self.default)
+        reopened.update({'cast': 'A', 'personality': '慢条斯理。'})
+        reopened.import_sheet(SHEET)
+        saved = quick_project.Project(self.root, self.default)
+        self.assertEqual(saved.settings['characters'], {
+            'A': {'voice': 'cedar', 'personality': '慢条斯理。'}, 'B': {'voice': 'marin'},
+        })
+
     def test_error_does_not_replace_saved_wav_or_retry(self):
         self.project.key = 'test-key'
         with patch('voicebench.providers.live', return_value=(WAV, {})):

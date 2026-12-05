@@ -32,6 +32,30 @@ function options(items) {
     return items.map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join('');
 }
 
+function characterCard(cast, speaker) {
+    const key = escapeHtml(cast), name = escapeHtml(speaker);
+    const card = project.settings.characters[cast] || {};
+    const voice = escapeHtml(card.voice || project.default_voice);
+    return `<article class="character-card" id="character-${key}" data-cast="${key}">
+      <div><h3>${name}</h3><span class="cue">角色 ID ${key}</span></div>
+      <label class="field">GPT‑Live 音色 ID<input name="voice" value="${voice}" list="voice-presets" spellcheck="false" autocomplete="off"></label>
+      <label class="field">性格与说话习惯<textarea name="personality" rows="3" maxlength="4000" placeholder="例如，沉着寡言，着急时语速会加快。">${escapeHtml(card.personality)}</textarea></label>
+      <small class="card-status" role="status" hidden></small>
+    </article>`;
+}
+
+function showCharacters(open, cast) {
+    $('show-characters').setAttribute('aria-expanded', String(open));
+    $('character-panel').hidden = !open;
+    if (cast) $(`character-${cast}`).querySelector('[name=voice]').focus();
+}
+
+function syncCueVoice() {
+    if (!focused) return;
+    const card = project.settings.characters[byId.get(focused).cast];
+    $('cue-voice').textContent = card?.voice || project.default_voice;
+}
+
 function filtered() {
     const locale = $('locale').value, cast = $('cast').value, query = $('search').value.trim().toLowerCase();
     return project.cues.filter(cue => cue.locale === locale && (!cast || cue.cast === cast) &&
@@ -95,11 +119,7 @@ function focusCue(id) {
     if (!cue) return;
     $('speaker').textContent = cue.speaker;
     $('line').textContent = cue.text;
-    const voice = project.settings.voices[cue.cast] || project.default_voice;
-    const customVoice = !project.presets.includes(voice);
-    $('voice').value = customVoice ? '_custom' : voice;
-    $('custom-field').hidden = !customVoice;
-    $('custom-voice').value = customVoice ? voice : '';
+    syncCueVoice();
     const director = project.settings.cues[id] || {};
     for (const field of ['direction', 'context']) $(field).value = director[field] ?? cue[field];
     renderTake();
@@ -118,7 +138,9 @@ function install(data) {
     state = {jobs: {}, files: {}, active: false};
     const actors = new Map(data.cues.map(cue => [cue.cast, cue.speaker]));
     $('cast').innerHTML = options([['', '全部演员'], ...actors]);
-    $('voice').innerHTML = options([...data.presets.map(voice => [voice, voice]), ['_custom', '自定义音色 ID']]);
+    $('voice-presets').innerHTML = options(data.presets.map(voice => [voice, voice]));
+    $('character-cards').innerHTML = actors.size ? Array.from(actors, ([id, name]) => characterCard(id, name)).join('') :
+        '<p class="empty">导入配音表后，会为每个演员批次建立角色卡。</p>';
     $('model').innerHTML = options(data.models.map(model => [model, model]));
     $('model').value = data.settings.model;
     $('guidance').value = data.settings.guidance;
@@ -129,9 +151,10 @@ function install(data) {
     renderList();
 }
 
-function save(values) {
+function save(values, reportError = true) {
     saving = saving.catch(() => {}).then(() => request('settings', values));
-    saving.catch(error => message(error.message, true));
+    if (reportError) saving.catch(error => message(error.message, true));
+    return saving;
 }
 
 function saveCue(reset = false) {
@@ -142,10 +165,27 @@ function saveCue(reset = false) {
     if (reset) focusCue(focused);
 }
 
-function saveVoice(voice) {
-    const cast = byId.get(focused).cast;
-    project.settings.voices[cast] = voice;
-    save({cast, voice});
+function saveCharacter(input) {
+    if (!['voice', 'personality'].includes(input.name)) return;
+    const element = input.closest('[data-cast]');
+    const {cast} = element.dataset;
+    const status = element.querySelector('.card-status');
+    const value = input.value.trim();
+    const update = {[input.name]: value};
+    const settings = project.settings;
+    input.removeAttribute('aria-invalid');
+    status.textContent = '保存中…';
+    status.classList.remove('error');
+    status.hidden = false;
+    save({cast, ...update}, false).then(() => {
+        settings.characters[cast] = {...settings.characters[cast], ...update};
+        status.textContent = '已保存';
+        syncCueVoice();
+    }, error => {
+        if (input.value.trim() === value) input.setAttribute('aria-invalid', 'true');
+        status.classList.add('error');
+        status.textContent = error.message;
+    });
 }
 
 async function refresh() {
@@ -165,17 +205,17 @@ async function refresh() {
 
 async function generate(ids) {
     if (!ids.length || busy || state.active) return;
-    if (focused && $('voice').value === '_custom' && !$('custom-voice').value.trim() &&
-        ids.some(id => byId.get(id).cast === byId.get(focused).cast)) {
-        message('请填写自定义音色 ID，或选择 GPT‑Live 预设音色', true);
-        $('custom-voice').focus();
-        return;
-    }
     busy = true;
     renderList();
     renderTake();
     try {
         await saving;
+        const invalid = ids.map(id => $(`character-${byId.get(id).cast}`).querySelector('[aria-invalid=true]')).find(Boolean);
+        if (invalid) {
+            showCharacters(true);
+            invalid.focus();
+            throw Error('请先修正所选台词的角色卡。');
+        }
         const key = $('key').value.trim();
         await request('generate', {ids, key});
         $('key').value = '';
@@ -233,12 +273,9 @@ function bind() {
     $('rows').onclick = handleRow;
     $('model').onchange = () => save({model: $('model').value});
     $('guidance').onchange = () => save({guidance: $('guidance').value});
-    $('voice').onchange = () => {
-        $('custom-field').hidden = $('voice').value !== '_custom';
-        if ($('custom-field').hidden) saveVoice($('voice').value);
-        else $('custom-voice').focus();
-    };
-    $('custom-voice').onchange = () => saveVoice($('custom-voice').value.trim());
+    $('show-characters').onclick = () => showCharacters($('character-panel').hidden);
+    $('edit-character').onclick = () => showCharacters(true, byId.get(focused).cast);
+    $('character-cards').onchange = event => saveCharacter(event.target);
     for (const field of ['direction', 'context']) $(field).onchange = () => saveCue();
     $('reset').onclick = () => saveCue(true);
     $('record-line').onclick = () => generate([focused]);

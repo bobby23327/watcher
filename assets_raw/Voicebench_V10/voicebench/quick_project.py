@@ -33,14 +33,27 @@ def notes(value):
     return value.strip()
 
 
+def load_settings(path):
+    settings = dict(model=DEFAULT_MODEL, characters={}, guidance='', cues={})
+    if path.exists():
+        settings.update(json.loads(path.read_text(encoding='utf-8')))
+    for cast, voice in settings.pop('voices', {}).items():
+        settings['characters'].setdefault(cast, {}).setdefault('voice', voice)
+    return settings
+
+
 def snapshot(cue, settings):
     custom = settings['cues'].get(cue['id'], {})
-    direction = [settings['guidance'], custom.get('direction', cue['direction'])]
+    character = settings['characters'].get(cue['cast'], {})
+    direction = [settings['guidance']]
+    if character.get('personality'):
+        direction.append('角色性格与说话习惯（仅供表演参考，不要朗读）：\n' + character['personality'])
+    direction.append(custom.get('direction', cue['direction']))
     context = custom.get('context', cue['context'])
     if context:
         direction.append('以下是情境参考。只用它理解语气与衔接，禁止朗读或复述其中的文字：\n' + context)
     return dict(text=cue['text'], direction='\n\n'.join(filter(None, direction)), asset_type='dialogue',
-                voice_id=settings['voices'].get(cue['cast'], DEFAULT_VOICE), config={'model': settings['model']})
+                voice_id=character.get('voice', DEFAULT_VOICE), config={'model': settings['model']})
 
 
 class Project:
@@ -49,14 +62,12 @@ class Project:
         self.output = root / 'Output'
         self.sheet_path = self.config / 'recording-sheet.csv'
         self.settings_path = self.config / 'voicebench.json'
-        self.settings = dict(model=DEFAULT_MODEL, voices={}, guidance='', cues={})
+        self.settings = load_settings(self.settings_path)
         for directory in (self.config, self.output):
             directory.mkdir(parents=True, exist_ok=True)
             ignore = directory / '.gdignore'
             if not ignore.exists():
                 ignore.touch()
-        if self.settings_path.exists():
-            self.settings.update(json.loads(self.settings_path.read_text(encoding='utf-8')))
         sheet = self.sheet_path if self.sheet_path.exists() else default_sheet
         self.lock = Lock()
         self.stop = Event()
@@ -100,6 +111,18 @@ class Project:
                 return self.output / cue['file']
         raise FileNotFoundError('这句还没有生成 WAV')
 
+    def character_settings(self, characters, patch):
+        cast = patch['cast']
+        if not any(cue['cast'] == cast for cue in self.cues.values()):
+            raise ValueError('演员批次不存在')
+        card = dict(characters.get(cast, {}))
+        if 'voice' in patch:
+            providers.live_voice(patch['voice'])
+            card['voice'] = patch['voice']
+        if 'personality' in patch:
+            card['personality'] = notes(patch['personality'])
+        return {**characters, cast: card}
+
     def update(self, patch):
         with self.lock:
             settings = dict(self.settings)
@@ -110,11 +133,7 @@ class Project:
             if 'guidance' in patch:
                 settings['guidance'] = notes(patch['guidance'])
             if 'cast' in patch:
-                cast, voice = patch['cast'], patch.get('voice')
-                if not any(cue['cast'] == cast for cue in self.cues.values()):
-                    raise ValueError('演员批次不存在')
-                providers.live_voice(voice)
-                settings['voices'] = {**settings['voices'], cast: voice}
+                settings['characters'] = self.character_settings(settings['characters'], patch)
             if 'cue' in patch:
                 cue_id = patch['cue']
                 if cue_id not in self.cues:

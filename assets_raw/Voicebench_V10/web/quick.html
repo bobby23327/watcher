@@ -13,6 +13,7 @@
     <div class="wrap topbar-inner">
       <div class="brand"><span class="mark" aria-hidden="true">▮▍▮</span>Voicebench<span class="engine">GPT‑Live</span></div>
       <div class="actions">
+        <button id="show-characters" type="button" aria-controls="character-panel" aria-expanded="false">角色卡</button>
         <button id="open-output" type="button">打开 Output</button>
         <label for="import" class="button">导入 CSV</label>
         <input id="import" class="file-input" type="file" accept=".csv,text/csv">
@@ -32,6 +33,11 @@
       </div>
     </details>
     <p id="feedback" class="feedback" role="status" hidden></p>
+    <section id="character-panel" class="surface character-panel" aria-labelledby="character-title" hidden>
+      <div class="character-heading"><h2 id="character-title">角色人物卡</h2><small>修改后自动保存。中英文台词共用一张卡。</small></div>
+      <div id="character-cards" class="character-cards"></div>
+      <datalist id="voice-presets"></datalist>
+    </section>
     <div class="desk">
       <section class="surface" aria-label="台词列表">
         <div class="filters">
@@ -53,8 +59,7 @@
         <div id="director-form" hidden>
           <div class="quote"><span id="speaker"></span><p id="line"></p></div>
           <div class="director-fields">
-            <label class="field">角色音色<select id="voice"></select></label>
-            <label id="custom-field" class="field" hidden>自定义音色 ID<input id="custom-voice" placeholder="voice_…" spellcheck="false"></label>
+            <div class="character-link"><span>角色音色 <code id="cue-voice"></code></span><button id="edit-character" class="quiet" type="button">编辑角色卡</button></div>
             <label class="field">本句演法<textarea id="direction" rows="3" maxlength="4000"></textarea></label>
             <label class="field">情境和前后文<textarea id="context" rows="4" maxlength="4000" placeholder="输入给 GPT‑Live 参考的情境。"></textarea></label>
             <small>生成时只朗读本句，演法和前后文用于指导表演。</small>
