@@ -55,6 +55,8 @@ if ($record.containers.Count -gt 0) {
 
 单路线验证可以使用上面的原始缓存输入。多路线正式合包时，在同一份源包上为每个用例生成 `shader-cache-capture.json`，再按发行指南用 `-CaptureManifest` 和 `-BaselineReleaseDirectory` 合并。该入口校验包身份、缓存哈希和发行体积预算，并要求保留旧岛覆盖。游戏着色器或引擎更新后从更新后的包重新捕获。 [多路线合包](performance.md#release-正式开场) · [打包工具](../../tools/bundle_opening_shader_cache.ps1)
 
+从执行图形导出的同一 worktree 调用正式合包脚本。验包通过后，脚本会将 PCK 中的 D3D12 ShaderRD 缓存自动合入该 worktree 的 `.godot/shader_cache`，供后续 F5 使用。同步会补齐缺失变体并保留已有变体。原始缓存输入用于单路线诊断，自动同步使用带构建身份的捕获清单。 [已合包文件的单独安装](../../tools/native_startup/README.md#正式发行模板)
+
 发行前用 `capture_opening_shader_cache.ps1 -RuntimeCatalog` 加载这份清单，逐个创建真实的 D3D12 材质，并让高级空间变体参与缓存查询。探针与正式路线分别使用空应用目录。将探针生成的捕获清单和正式路线的清单一起合包，再用 `-RuntimeCatalog -RequireBaked` 复跑。保留正式路线验收以覆盖运行时生成的 StandardMaterial3D、派发条件和首次绘制。 [材质探针](../../tools/shader_bake_probe/runtime_shader_probe.gd)
 
 ## 回归

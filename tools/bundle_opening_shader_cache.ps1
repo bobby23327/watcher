@@ -339,7 +339,10 @@ function Publish-OpeningBundle([string] $Build, [string] $Target, [hashtable] $P
         }
         Write-OpeningJson (Join-Path $staging $openingReportName) $manifest
         $size = Get-OpeningBundleBytes $staging
-        if ($Plan.Verified) { Assert-OpeningBudget $size $Plan.Baseline.bytes }
+        if ($Plan.Verified) {
+            Assert-OpeningBudget $size $Plan.Baseline.bytes
+            Install-OpeningEditorCache $staging (Split-Path -Parent $PSScriptRoot)
+        }
         Move-OpeningStagingDirectory $staging $Target
         "Packed $($result.Added) D3D12 ShaderRD containers into $Target ($size bytes)"
     } finally {
