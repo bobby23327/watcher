@@ -3,107 +3,89 @@ using System;
 
 internal sealed class VoyageBuoyLight
 {
-    private const double FlashSpacing = 0.68;
+    internal const float LensHeight = 0.19f;
+    internal const float CapHeight = 0.055f;
     private const double ShortFlash = 0.31;
-    private const float LensHeight = 0.19f;
-    private const float CapHeight = 0.055f;
-    private const float BillboardCullMargin = 64f;
-    private static readonly StringName FogDensity = "fog_density";
-    private readonly record struct Flash(Color Color, int Count, double Period, double Duration);
-    private readonly Flash _flash;
+    private const float OpticUpdateEpsilon = 0.004f;
+    private static readonly StringName OpticSignal = "optic_signal";
+    private static readonly StringName OpticGeometry = "optic_geometry";
+
+    private readonly BuoyPulse _pulse;
     private readonly double _phase;
-    private readonly StandardMaterial3D _optic;
-    private readonly OmniLight3D _spill;
-    private float _fogDensity = -1f;
+    private readonly MeshInstance3D _lens;
+    private float _publishedIntensity = -1f;
 
-    private MeshInstance3D Glow { get; }
-
-    internal VoyageBuoyLight(AnimatableBody3D body, VoyageBuoyPlacement placement, float phaseFraction, Shader signalShader)
+    internal VoyageBuoyLight(AnimatableBody3D body, VoyageBuoyPlacement placement, float phaseFraction,
+        VoyageBuoyLightSystem lights)
     {
-        _flash = placement.Kind switch
+        _pulse = placement.Kind switch
         {
             VoyageBuoyKind.BellLight => new(placement.SignalColor, placement.FlashCount, placement.FlashPeriod, ShortFlash),
             VoyageBuoyKind.WhistleSpar => new(new Color("#e3ac34"), 3, 4.5, ShortFlash),
             VoyageBuoyKind.MooringDrum => new(new Color("#fff1cb"), 1, 5, 0.60),
             _ => throw new ArgumentOutOfRangeException(nameof(placement))
         };
-        _phase = phaseFraction * _flash.Period;
-        var lens = placement.Kind == VoyageBuoyKind.BellLight ? body.GetNode<MeshInstance3D>("Lamp") :
-            FitLantern(body, placement.Kind == VoyageBuoyKind.WhistleSpar);
-        _optic = PrepareOptic(lens, _flash.Color);
-        Glow = MakeGlow(lens.Position, _flash.Color, signalShader);
-        _spill = new OmniLight3D
+        _phase = phaseFraction * _pulse.Period;
+        (float opticRadius, float candela, float halfHeight, float rings) = placement.Kind switch
         {
-            Name = "NavigationSpill", Position = lens.Position, Visible = false, LightColor = _flash.Color,
-            LightEnergy = 0.65f, OmniRange = 2.8f * VoyageBuoyPlacement.ModelScale, OmniAttenuation = 1.7f,
-            DistanceFadeEnabled = true, DistanceFadeBegin = VoyageBuoyVisuals.DetailFadeStart,
-            DistanceFadeLength = VoyageBuoyVisuals.DetailFadeEnd - VoyageBuoyVisuals.DetailFadeStart
+            VoyageBuoyKind.BellLight => (0.56f, 1.00f, 0.120f, 7.0f),
+            VoyageBuoyKind.WhistleSpar => (0.34f, 0.78f, 0.095f, 5.5f),
+            VoyageBuoyKind.MooringDrum => (0.38f, 0.58f, 0.095f, 5.5f),
+            _ => throw new ArgumentOutOfRangeException(nameof(placement))
         };
-        var mount = lens.GetParent<Node3D>();
-        mount.AddChild(Glow);
-        mount.AddChild(_spill);
+        CandelaScale = candela;
+        SpillColor = _pulse.Color;
+        LinearSignalColor = BuoyPulse.NormalizeSignalLinear(_pulse.Color);
+        OpticCustomData = new(opticRadius, candela, phaseFraction, 0f);
+
+        _lens = placement.Kind == VoyageBuoyKind.BellLight
+            ? body.GetNode<MeshInstance3D>("Lamp")
+            : FitLantern(body, placement.Kind == VoyageBuoyKind.WhistleSpar, lights);
+        _lens.MaterialOverride = lights.OpticMaterial;
+        _lens.SetInstanceShaderParameter(OpticGeometry, new Vector4(halfHeight, rings, phaseFraction, 0f));
+        SyncOptic(0f, inOpticRange: true);
+        lights.Register(this);
     }
 
-    internal void Present(double time, float fogDensity)
+    internal Color SpillColor { get; }
+    internal Color LinearSignalColor { get; }
+    internal Color OpticCustomData { get; }
+    internal float CandelaScale { get; }
+    internal float Intensity { get; private set; }
+    internal bool IsLit => Intensity > 0f;
+    internal bool NeedsOpticReset => _publishedIntensity > 0f;
+    internal bool SignalHiddenForTest { get; set; }
+    internal Vector3 WorldPosition => _lens.GlobalPosition;
+
+    internal float Evaluate(double time)
     {
-        double cycle = (time + _phase) % _flash.Period;
-        int pulse = (int)(cycle / FlashSpacing);
-        bool lit = pulse < _flash.Count && cycle - pulse * FlashSpacing < _flash.Duration;
-        if (Glow.Visible != lit)
-        {
-            Glow.Visible = lit;
-            _optic.EmissionEnabled = lit;
-            _spill.Visible = lit;
-        }
-        if (lit && _fogDensity != fogDensity)
-        {
-            _fogDensity = fogDensity;
-            Glow.SetInstanceShaderParameter(FogDensity, fogDensity);
-        }
+        Intensity = _pulse.Evaluate(time, _phase);
+        return Intensity;
     }
 
-    private static StandardMaterial3D PrepareOptic(MeshInstance3D lens, Color color)
+    internal void SyncOptic(float intensity, bool inOpticRange)
     {
-        var original = lens.GetActiveMaterial(0) as StandardMaterial3D ??
-            throw new InvalidOperationException("A buoy lantern lens needs a standard material.");
-        var optic = (StandardMaterial3D)original.Duplicate();
-        optic.AlbedoColor = color.Darkened(0.35f);
-        optic.Emission = color;
-        optic.EmissionEnergyMultiplier = 5f;
-        optic.EmissionEnabled = false;
-        lens.MaterialOverride = optic;
-        return optic;
+        float target = inOpticRange ? intensity : 0f;
+        if (Mathf.Abs(target - _publishedIntensity) < OpticUpdateEpsilon && (target > 0f || _publishedIntensity == 0f))
+            return;
+        _publishedIntensity = target;
+        _lens.SetInstanceShaderParameter(OpticSignal,
+            new Vector4(LinearSignalColor.R, LinearSignalColor.G, LinearSignalColor.B, target));
     }
 
-    private static MeshInstance3D MakeGlow(Vector3 position, Color color, Shader shader)
-    {
-        var material = new ShaderMaterial
-        {
-            Shader = shader,
-            // Draw after the transparent sea surface so its depth can mask the signal.
-            RenderPriority = 2
-        };
-        material.SetShaderParameter("signal_color", color);
-        return new MeshInstance3D
-        {
-            Name = "NavigationGlow", Mesh = new QuadMesh { Size = new(2f, 2f) },
-            MaterialOverride = material, Position = position, Visible = false,
-            ExtraCullMargin = BillboardCullMargin, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        };
-    }
-
-    private static MeshInstance3D FitLantern(AnimatableBody3D body, bool onSpar)
+    private static MeshInstance3D FitLantern(AnimatableBody3D body, bool onSpar, VoyageBuoyLightSystem lights)
     {
         var mount = body.GetNode<Marker3D>(onSpar ? "SparUpper/BeaconMount" : "BeaconMount");
         float poleHeight = onSpar ? 0.085f : 0.53f;
         float radius = onSpar ? 0.092f : 0.12f;
         float poleRadius = radius * 0.55f;
-        var iron = new StandardMaterial3D { AlbedoColor = new("#45382c"), Metallic = 0.54f, Roughness = 0.79f };
-        var glass = new StandardMaterial3D { Roughness = 0.28f };
-        AddCylinder(mount, "LampPost", poleHeight * 0.5f, poleRadius, poleHeight, iron);
-        AddCylinder(mount, "LampFoot", CapHeight * 0.5f, radius, CapHeight, iron);
-        var lens = AddCylinder(mount, "Lamp", poleHeight + LensHeight * 0.5f, radius, LensHeight, glass);
-        AddCylinder(mount, "LampCap", poleHeight + LensHeight + CapHeight * 0.5f, radius * 1.14f, CapHeight, iron);
+        var (postMesh, footMesh, lensMesh, capMesh) = lights.HardwareFor(onSpar);
+        AddPart(mount, "LampPost", poleHeight * 0.5f, postMesh, lights.IronMaterial);
+        AddPart(mount, "LampFoot", CapHeight * 0.5f, footMesh, lights.IronMaterial);
+        var lens = AddPart(mount, "Lamp", poleHeight + LensHeight * 0.5f, lensMesh, lights.OpticMaterial);
+        lens.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        AddPart(mount, "LampCap", poleHeight + LensHeight + CapHeight * 0.5f, capMesh, lights.IronMaterial);
+
         var pose = onSpar ? mount.GetParent<Node3D>().Transform * mount.Transform : mount.Transform;
         AddLanternContact(body, "LampPostContact", pose, poleHeight * 0.5f, poleRadius, poleHeight);
         AddLanternContact(body, "LampHousingContact", pose, poleHeight + (LensHeight + CapHeight) * 0.5f,
@@ -111,13 +93,11 @@ internal sealed class VoyageBuoyLight
         return lens;
     }
 
-    private static MeshInstance3D AddCylinder(Node3D mount, string name, float center, float radius,
-        float height, Material material)
+    private static MeshInstance3D AddPart(Node3D mount, string name, float center, Mesh geometry, Material material)
     {
         var mesh = new MeshInstance3D
         {
-            Name = name, Position = Vector3.Up * center, MaterialOverride = material,
-            Mesh = new CylinderMesh { TopRadius = radius, BottomRadius = radius, Height = height, RadialSegments = 12 }
+            Name = name, Position = Vector3.Up * center, MaterialOverride = material, Mesh = geometry
         };
         mount.AddChild(mesh);
         return mesh;

@@ -6,8 +6,13 @@ using System.Threading.Tasks;
 
 public partial class VoyageBuoysTest
 {
-    private const float SignalDistance = 2000f;
+    private const float NearSignalDistance = 18f;
+    private const float MidSignalDistance = 350f;
+    private const float FarSignalDistance = 1200f;
+    private const float HorizonSignalDistance = 2000f;
     private const uint LodTestLayer = 1u << 16;
+
+    private readonly record struct SignalMeasurement(int BrightPixels, float PeakDelta, float TotalDelta);
 
     private async Task CheckRenderedSignals(VoyageBuoys marks, VoyageBuoyLayout layout)
     {
@@ -25,9 +30,11 @@ public partial class VoyageBuoysTest
         Directory.CreateDirectory(directory);
         try
         {
-            foreach (double hour in new[] { 12d, 23d })
             foreach (var mark in layout.Placements.DistinctBy(placement => placement.Kind))
-                await CheckRenderedSignal(camera, marks, mark, hour, directory);
+                await CheckMarkSignalProfile(camera, marks, mark, directory);
+
+            var primary = layout.Placements.First(placement => placement.Kind == VoyageBuoyKind.BellLight);
+            await CheckSquallExtinction(camera, marks, primary, directory);
 
             Game.Voyage.SetPhysicsProcess(false);
             IsolateLodGeometry(camera);
@@ -40,6 +47,82 @@ public partial class VoyageBuoysTest
             Player.Lens.MakeCurrent();
             camera.QueueFree();
         }
+    }
+
+    private async Task CheckMarkSignalProfile(Camera3D camera, VoyageBuoys marks, VoyageBuoyPlacement mark, string directory)
+    {
+        // Close-up night frame for visual inspection of the Fresnel optic, mist halo and local spill.
+        await CaptureSignalView(camera, marks, mark, NearSignalDistance, 23d, 0f, $"{mark.Id}-near-23.png", directory, measure: false);
+
+        var midNight = await CaptureSignalView(camera, marks, mark, MidSignalDistance, 23d, 18f, $"{mark.Id}-mid-23.png", directory);
+        var midNoon = await CaptureSignalView(camera, marks, mark, MidSignalDistance, 12d, 18f, $"{mark.Id}-mid-12.png", directory);
+        var farNight = await CaptureSignalView(camera, marks, mark, FarSignalDistance, 23d, 48f, $"{mark.Id}-far-23.png", directory);
+        var horizonNight = await CaptureSignalView(camera, marks, mark, HorizonSignalDistance, 23d, 80f, $"{mark.Id}-23.png", directory);
+        var horizonNoon = await CaptureSignalView(camera, marks, mark, HorizonSignalDistance, 12d, 80f, $"{mark.Id}-12.png", directory);
+
+        Require(midNight.BrightPixels >= 4 && midNight.PeakDelta >= 0.25f,
+            $"Night channel signal at {mark.Id} ({MidSignalDistance} m) is too weak: {midNight}.");
+        Require(farNight.TotalDelta < midNight.TotalDelta * 0.85f,
+            $"Far night signal at {mark.Id} did not attenuate with distance: mid={midNight}, far={farNight}.");
+        Require(horizonNight.TotalDelta < farNight.TotalDelta * 0.85f && horizonNight.BrightPixels <= 36,
+            $"Horizon night signal at {mark.Id} remained oversized or unattenuated: far={farNight}, horizon={horizonNight}.");
+        Require(midNoon.TotalDelta < midNight.TotalDelta * 0.70f,
+            $"Noon daylight masking at {mark.Id} ({MidSignalDistance} m) was too weak: noon={midNoon}, night={midNight}.");
+        Require(horizonNoon.BrightPixels <= 12 && horizonNoon.PeakDelta < 0.35f,
+            $"Horizon noon signal at {mark.Id} ({HorizonSignalDistance} m) stayed overly bright in daylight: {horizonNoon}.");
+    }
+
+    private async Task CheckSquallExtinction(Camera3D camera, VoyageBuoys marks, VoyageBuoyPlacement mark, string directory)
+    {
+        const float CheckDistance = 800f;
+        var clear = await CaptureSignalView(camera, marks, mark, CheckDistance, 23d, 32f, $"{mark.Id}-clear-800-23.png", directory);
+        Require(Station.SetWeatherPreset(WeatherPreset.Squall) == Error.Ok, "Cannot switch to squall for extinction check.");
+        Station.Ocean.SetRainOverride(28f);
+        SignalMeasurement squall;
+        try
+        {
+            await WaitForRender();
+            squall = await CaptureSignalView(camera, marks, mark, CheckDistance, 23d, 32f, $"{mark.Id}-squall-800-23.png", directory);
+        }
+        finally
+        {
+            Station.Ocean.SetRainOverride(0f);
+            Require(Station.SetWeatherPreset(WeatherPreset.SeaBreeze) == Error.Ok, "Cannot restore fair weather after squall check.");
+        }
+        Require(squall.TotalDelta < clear.TotalDelta * 0.75f,
+            $"Squall rain/mist did not attenuate buoy signal at {CheckDistance} m: clear={clear}, squall={squall}.");
+    }
+
+    private async Task<SignalMeasurement> CaptureSignalView(Camera3D camera, VoyageBuoys marks, VoyageBuoyPlacement mark,
+        float distance, double hour, float lateralLookOffset, string filename, string directory, bool measure = true)
+    {
+        var light = LightOf(marks, mark);
+        var (_, period) = ExpectedCycle(mark);
+        double offset = new Random(mark.VariantSeed).NextSingle() * period;
+        Station.Clock.RestoreVoyageClock(hour, period - offset + 0.14d);
+        Station.Ocean.Atmosphere.InvalidateCloudHistory();
+        var focus = light.WorldPosition;
+        float eyeHeight = distance <= 30f ? focus.Y - 0.8f : Station.Ocean.Sea.TideLevel + 1.8f;
+        camera.GlobalPosition = (focus + Vector3.Right * distance) with { Y = eyeHeight };
+        camera.LookAt(focus + Vector3.Back * lateralLookOffset);
+        await WaitForRender(10);
+        Require(light.IsLit, $"Expected a lit pulse at {mark.Id}.");
+        Require(Root.GetCamera3D() == camera, "The signal review camera is not active.");
+        using var lit = Root.GetTexture().GetImage();
+        var path = Path.Combine(directory, filename);
+        Require(lit.SavePng(path) == Error.Ok, $"Cannot capture {path}.");
+        if (!measure) return default;
+
+        var pixel = camera.UnprojectPosition(light.WorldPosition) / Root.GetVisibleRect().Size * (Vector2)lit.GetSize();
+        light.SignalHiddenForTest = true;
+        await WaitForRender();
+        using var dark = Root.GetTexture().GetImage();
+        light.SignalHiddenForTest = false;
+        var result = MeasureSignalDelta(lit, dark, pixel);
+        var atmosphere = Station.Ocean.SampleNavigationLightAtmosphere(camera.GlobalPosition);
+        GD.Print($"{mark.Id} @ {distance:F0} m, h={hour:00} (ext={atmosphere.ExtinctionPerMetre:F5}, day={atmosphere.Daylight:F2}, haze={atmosphere.HazeScatter:F2}): " +
+            $"pixels={result.BrightPixels}, peak={result.PeakDelta:F3}, sum={result.TotalDelta:F2}.");
+        return result;
     }
 
     private static void IsolateLodGeometry(Camera3D camera)
@@ -61,7 +144,7 @@ public partial class VoyageBuoysTest
         Station.Clock.RestoreVoyageClock(12d, 1.8d * period - offset);
         var body = marks.GetNode<AnimatableBody3D>("Buoy_" + mark.Label);
         var parts = body.FindChildren("*", "MeshInstance3D", recursive: true, owned: false).OfType<MeshInstance3D>()
-            .Where(mesh => mesh.VisibilityRangeEnd == 0f && mesh.Name != "NavigationGlow")
+            .Where(mesh => mesh.VisibilityRangeEnd == 0f)
             .Select(mesh => (Mesh: mesh, Layers: mesh.Layers, Material: mesh.MaterialOverride)).ToArray();
         using var matte = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, DisableFog = true };
         try
@@ -130,52 +213,30 @@ public partial class VoyageBuoysTest
         GD.Print($"{id}: silhouette covers {visible} pixels, {changes} changed across {BeforeOldSwitch}–{BeyondOldSwitch} m in the fixed view.");
     }
 
-    private async Task CheckRenderedSignal(Camera3D camera, VoyageBuoys marks, VoyageBuoyPlacement mark,
-        double hour, string directory)
+    private async Task WaitForRender(int frames = 4)
     {
-        var glow = GlowOf(marks, mark);
-        var (_, period) = ExpectedCycle(mark);
-        double offset = new Random(mark.VariantSeed).NextSingle() * period;
-        Station.Clock.RestoreVoyageClock(hour, period - offset + 0.10d);
-        var focus = glow.GlobalPosition;
-        camera.GlobalPosition = (focus + Vector3.Right * SignalDistance) with { Y = Station.Ocean.Sea.TideLevel + 1.8f };
-        camera.LookAt(focus + Vector3.Back * 80f);
-        await WaitForRender();
-        Require(glow.IsVisibleInTree(), $"Expected a lit pulse at {mark.Id}.");
-        Require(Root.GetCamera3D() == camera, "The signal review camera is not active.");
-        using var lit = Root.GetTexture().GetImage();
-        var pixel = camera.UnprojectPosition(glow.GlobalPosition) / Root.GetVisibleRect().Size * (Vector2)lit.GetSize();
-        marks.SetProcess(false);
-        glow.Hide();
-        await WaitForRender();
-        using var dark = Root.GetTexture().GetImage();
-        marks.SetProcess(true);
-        int points = BrighterPixels(lit, dark, pixel);
-        var path = Path.Combine(directory, $"{mark.Id}-{hour:00}.png");
-        Require(lit.SavePng(path) == Error.Ok, $"Cannot capture {path}.");
-        GD.Print($"Signal sample at {pixel} in {lit.GetSize()}, fog {Station.Ocean.Atmosphere.Environment.FogDensity:F5} m^-1.");
-        Require(points >= 4, $"Flash at {mark.Id} yielded only {points} bright pixels at {SignalDistance} m, hour {hour}.");
-        GD.Print($"{mark.Id}, hour {hour}: {points} brighter pixels at {SignalDistance} m.");
-    }
-
-    private async Task WaitForRender()
-    {
-        for (int frame = 0; frame < 4; frame++)
+        for (int frame = 0; frame < frames; frame++)
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
     }
 
-    private static int BrighterPixels(Image lit, Image dark, Vector2 center)
+    private static SignalMeasurement MeasureSignalDelta(Image lit, Image dark, Vector2 center)
     {
-        const int sampleRadius = 6;
+        const int sampleRadius = 10;
         int x = Mathf.RoundToInt(center.X);
         int y = Mathf.RoundToInt(center.Y);
+        int width = lit.GetWidth(), height = lit.GetHeight();
         int count = 0;
-        for (int i = x - sampleRadius; i <= x + sampleRadius; i++)
-        for (int j = y - sampleRadius; j <= y + sampleRadius; j++)
+        float peak = 0f, sum = 0f;
+        for (int i = Math.Max(0, x - sampleRadius); i <= Math.Min(width - 1, x + sampleRadius); i++)
+        for (int j = Math.Max(0, y - sampleRadius); j <= Math.Min(height - 1, y + sampleRadius); j++)
         {
             Color difference = lit.GetPixel(i, j) - dark.GetPixel(i, j);
-            if (Mathf.Max(difference.R, Mathf.Max(difference.G, difference.B)) >= 0.07f) count++;
+            float channel = Mathf.Max(difference.R, Mathf.Max(difference.G, difference.B));
+            if (channel <= 0.015f) continue;
+            sum += channel;
+            if (channel > peak) peak = channel;
+            if (channel >= 0.07f) count++;
         }
-        return count;
+        return new(count, peak, sum);
     }
 }

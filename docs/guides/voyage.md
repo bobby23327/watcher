@@ -46,7 +46,7 @@ WATCH 至 Kittiwake、WATCH 至 LEGACY 各有一条往返航线，出海口共�
 
 远近共用浮体、塔架、护舷和灯座的模型。渲染器按屏幕上的大小选择烘焙网格的减面层级，编号牌、藤壶和链条在约 **125–175 米**渐隐。离开 **200 米**和主声源范围中的较大者后，浮态再经过 **160 米**逐渐回到锚位的静止姿态。[网格烘焙](../../world/voyage/marks/models/authoring/pack_buoys.gd)
 
-镜头距离和投影决定光晕尺寸，远处保留可辨认的周期闪灯。光点随雾量衰减，岛体与浪峰仍可遮挡。近处的镜片发光同时照亮周围少量部件。闪灯和声源分别按环境时钟和各自的有效距离更新。[灯质](../../game/voyage/buoys/VoyageBuoyLight.cs) · [远距光晕](../../game/voyage/buoys/buoy_signal.gdshader)
+灯芯按热丝起亮与余辉包络随环境时钟周期闪动，并按光度平衡各支线灯色。近距由共享菲涅耳透镜着色器表现棱镜环纹与热色芯边，并复用最多 **2** 盏 **95 米**内激活的无阴影点光补亮周边部件；中远距由单个 `MultiMesh` 批次提交全部点亮浮标信号，结合距离光通量衰减、海雾／暴雨／云墙／异象消光与白昼适应压制，随距离自然收束为油画质感细芒并在约 **2–2.5 公里**外隐没，同时保留岛体与浪峰深度遮挡。[热丝灯质](../../game/voyage/buoys/BuoyPulse.cs) · [批处理调度](../../game/voyage/buoys/VoyageBuoyLightSystem.cs) · [透镜着色器](../../game/voyage/buoys/buoy_optic.gdshader) · [远距信号](../../game/voyage/buoys/buoy_signal.gdshader)
 
 ```powershell
 & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/BakeNorthReachBuoys.cs

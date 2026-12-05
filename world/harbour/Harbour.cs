@@ -22,6 +22,7 @@ public partial class Harbour : Node3D
     {
         ArgumentNullException.ThrowIfNull(surface);
         _buoy.BindHeightSampler(surface.SampleHeight);
+        _buoy.BindAtmosphere(surface);
         _station.BindWind(surface);
     }
 

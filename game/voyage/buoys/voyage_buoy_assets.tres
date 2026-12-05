@@ -8,6 +8,7 @@
 [ext_resource type="Texture2D" path="res://world/harbour/materials/salt.png" id="salt"]
 [ext_resource type="Shader" path="res://game/voyage/buoys/buoy_reflector.gdshader" id="reflector"]
 [ext_resource type="Shader" path="res://game/voyage/buoys/buoy_signal.gdshader" id="signal"]
+[ext_resource type="Shader" path="res://game/voyage/buoys/buoy_optic.gdshader" id="optic"]
 
 [resource]
 script = ExtResource("buoys")
@@ -18,3 +19,4 @@ Paint = ExtResource("paint")
 SaltGrain = ExtResource("salt")
 Reflector = ExtResource("reflector")
 Signal = ExtResource("signal")
+Optic = ExtResource("optic")

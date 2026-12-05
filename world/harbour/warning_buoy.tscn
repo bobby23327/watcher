@@ -2,15 +2,13 @@
 
 [ext_resource type="PackedScene" path="res://world/harbour/models/warning_buoy.gltf" id="1"]
 [ext_resource type="Script" path="res://world/harbour/Buoy.cs" id="2"]
-[ext_resource type="Shader" path="res://world/harbour/halo.gdshader" id="3"]
+[ext_resource type="Shader" path="res://game/voyage/buoys/buoy_optic.gdshader" id="optic"]
+[ext_resource type="Shader" path="res://game/voyage/buoys/buoy_signal.gdshader" id="signal"]
 [ext_resource type="Script" path="res://world/weather/WaterContactVolume.cs" id="contact"]
 
-[sub_resource type="StandardMaterial3D" id="SignalGlass"]
+[sub_resource type="ShaderMaterial" id="SignalGlass"]
 resource_local_to_scene = true
-albedo_color = Color(0.39, 0.038, 0.024, 1)
-emission_enabled = true
-emission = Color(1, 0.028, 0.014, 1)
-emission_energy_multiplier = 3.4
+shader = ExtResource("optic")
 
 [sub_resource type="CylinderMesh" id="FresnelLens"]
 top_radius = 0.16
@@ -20,12 +18,12 @@ radial_segments = 16
 rings = 1
 
 [sub_resource type="ShaderMaterial" id="Glow"]
-shader = ExtResource("3")
-shader_parameter/halo_color = Color(1, 0.085, 0.02, 0.77)
+resource_local_to_scene = true
+render_priority = 2
+shader = ExtResource("signal")
 
 [sub_resource type="QuadMesh" id="GlowPanel"]
-material = SubResource("Glow")
-size = Vector2(3.7, 3.7)
+size = Vector2(2, 2)
 
 [sub_resource type="ConvexPolygonShape3D" id="HullPlating"]
 points = PackedVector3Array(0.42, -1.05, 0, 0.388, -1.05, 0.1607, 0.297, -1.05, 0.297, 0.1607, -1.05, 0.388, 0, -1.05, 0.42, -0.1607, -1.05, 0.388, -0.297, -1.05, 0.297, -0.388, -1.05, 0.1607, -0.42, -1.05, 0, -0.388, -1.05, -0.1607, -0.297, -1.05, -0.297, -0.1607, -1.05, -0.388, 0, -1.05, -0.42, 0.1607, -1.05, -0.388, 0.297, -1.05, -0.297, 0.388, -1.05, -0.1607, 1.02, -0.08, 0, 0.9424, -0.08, 0.3903, 0.7212, -0.08, 0.7212, 0.3903, -0.08, 0.9424, 0, -0.08, 1.02, -0.3903, -0.08, 0.9424, -0.7212, -0.08, 0.7212, -0.9424, -0.08, 0.3903, -1.02, -0.08, 0, -0.9424, -0.08, -0.3903, -0.7212, -0.08, -0.7212, -0.3903, -0.08, -0.9424, 0, -0.08, -1.02, 0.3903, -0.08, -0.9424, 0.7212, -0.08, -0.7212, 0.9424, -0.08, -0.3903, 1.043, 0.28, 0, 0.9636, 0.28, 0.3991, 0.7375, 0.28, 0.7375, 0.3991, 0.28, 0.9636, 0, 0.28, 1.043, -0.3991, 0.28, 0.9636, -0.7375, 0.28, 0.7375, -0.9636, 0.28, 0.3991, -1.043, 0.28, 0, -0.9636, 0.28, -0.3991, -0.7375, 0.28, -0.7375, -0.3991, 0.28, -0.9636, 0, 0.28, -1.043, 0.3991, 0.28, -0.9636, 0.7375, 0.28, -0.7375, 0.9636, 0.28, -0.3991, 0.99, 0.38, 0, 0.9146, 0.38, 0.3789, 0.7, 0.38, 0.7, 0.3789, 0.38, 0.9146, 0, 0.38, 0.99, -0.3789, 0.38, 0.9146, -0.7, 0.38, 0.7, -0.9146, 0.38, 0.3789, -0.99, 0.38, 0, -0.9146, 0.38, -0.3789, -0.7, 0.38, -0.7, -0.3789, 0.38, -0.9146, 0, 0.38, -0.99, 0.3789, 0.38, -0.9146, 0.7, 0.38, -0.7, 0.9146, 0.38, -0.3789, 0.63, 0.65, 0, 0.582, 0.65, 0.2411, 0.4455, 0.65, 0.4455, 0.2411, 0.65, 0.582, 0, 0.65, 0.63, -0.2411, 0.65, 0.582, -0.4455, 0.65, 0.4455, -0.582, 0.65, 0.2411, -0.63, 0.65, 0, -0.582, 0.65, -0.2411, -0.4455, 0.65, -0.4455, -0.2411, 0.65, -0.582, 0, 0.65, -0.63, 0.2411, 0.65, -0.582, 0.4455, 0.65, -0.4455, 0.582, 0.65, -0.2411)
@@ -96,7 +94,9 @@ material_override = SubResource("SignalGlass")
 mesh = SubResource("FresnelLens")
 
 [node name="SeaMistHalo" type="MeshInstance3D" parent="FloatingHull/FlashingBeacon"]
+material_override = SubResource("Glow")
 cast_shadow = 0
+extra_cull_margin = 4.0
 mesh = SubResource("GlowPanel")
 
 [node name="BellAnchor" type="Marker3D" parent="FloatingHull"]

@@ -8,6 +8,9 @@ public partial class Weather
     private Vector3 ToWeatherChartPoint(Vector3 worldPosition) =>
         worldPosition + new Vector3(_voyageOrigin.X, 0f, _voyageOrigin.Y);
 
+    internal NavigationLightAtmosphere SampleNavigationLightAtmosphere(Vector3 observer) =>
+        _air.SampleNavigationLightAtmosphere(RainRateAt(observer), _weatherBlend.Y);
+
     internal void PrepareVoyageView(Camera3D observer)
     {
         _sea.UpdateSurfaceObserver(observer);

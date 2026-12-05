@@ -3,6 +3,19 @@ using System;
 
 public partial class Buoy : Node3D, IEnvironmentPlayback
 {
+    private const float LensHalfHeight = 0.165f;
+    private const float LensRings = 6.0f;
+    private const float OpticRadiusMeters = 0.24f;
+    private const float CandelaScale = 0.72f;
+    private const float IntensityEpsilon = 0.004f;
+    private static readonly Color WarningSignalSrgb = new("#d63a26");
+    private static readonly StringName OpticSignal = "optic_signal";
+    private static readonly StringName OpticGeometry = "optic_geometry";
+    private static readonly StringName OpticEnvironment = "optic_environment";
+    private static readonly StringName SingleSignalColor = "single_signal_color";
+    private static readonly StringName SingleOpticParams = "single_optic_params";
+    private static readonly StringName AtmosphereSignal = "atmosphere_signal";
+
     public float EnvironmentRate { private get; set; } = 1;
     [Export(PropertyHint.Range, "0.1,12.0,0.1")]
     public float FlashPeriodSeconds { get; set; } = 2.6f;
@@ -14,10 +27,18 @@ public partial class Buoy : Node3D, IEnvironmentPlayback
     public float HullSampleRadius { get; set; } = 0.9f;
 
     private AnimatableBody3D _hull;
-    private Node3D _halo;
-    private StandardMaterial3D _signalGlass;
+    private MeshInstance3D _halo;
+    private MeshInstance3D _lens;
+    private ShaderMaterial _haloMaterial;
+    private ShaderMaterial _opticMaterial;
     private Func<Vector2, float> _sampleHeight;
-    private float _elapsed;
+    private Weather _weather;
+    private Color _linearSignal;
+    private Vector4 _publishedAtmosphere = new(-1f, -1f, -1f, -1f);
+    private Vector4 _publishedOpticEnv = new(-1f, -1f, -1f, -1f);
+    private float _publishedIntensity = -1f;
+    private double _elapsed;
+    private double _clockSeconds;
 
     public override void _Ready()
     {
@@ -30,7 +51,13 @@ public partial class Buoy : Node3D, IEnvironmentPlayback
         _hull = GetNode<AnimatableBody3D>("FloatingHull");
         var beacon = _hull.GetNode<Node3D>("FlashingBeacon");
         _halo = beacon.GetNode<MeshInstance3D>("SeaMistHalo");
-        _signalGlass = (StandardMaterial3D)beacon.GetNode<MeshInstance3D>("FresnelLens").MaterialOverride;
+        _lens = beacon.GetNode<MeshInstance3D>("FresnelLens");
+        _haloMaterial = (ShaderMaterial)_halo.MaterialOverride;
+        _opticMaterial = (ShaderMaterial)_lens.MaterialOverride;
+        _linearSignal = BuoyPulse.NormalizeSignalLinear(WarningSignalSrgb);
+        _lens.SetInstanceShaderParameter(OpticGeometry, new Vector4(LensHalfHeight, LensRings, 0.37f, 0f));
+        _halo.SetInstanceShaderParameter(SingleOpticParams, new Vector4(OpticRadiusMeters, CandelaScale, 0.37f, 0f));
+        ApplyIntensity(0f);
         if (_sampleHeight != null)
             FollowWave();
     }
@@ -43,18 +70,55 @@ public partial class Buoy : Node3D, IEnvironmentPlayback
             FollowWave();
     }
 
+    internal void BindAtmosphere(Weather weather)
+    {
+        ArgumentNullException.ThrowIfNull(weather);
+        _weather = weather;
+    }
+
     public override void _Process(double deltaSeconds)
     {
-        _elapsed = (_elapsed + (float)deltaSeconds * EnvironmentRate) % FlashPeriodSeconds;
-        bool lit = _elapsed < FlashPeriodSeconds * FlashDuty;
-        if (_halo.Visible != lit)
-        {
-            _halo.Visible = lit;
-            _signalGlass.EmissionEnabled = lit;
-        }
+        double step = deltaSeconds * EnvironmentRate;
+        _clockSeconds += step;
+        _elapsed = (_elapsed + step) % FlashPeriodSeconds;
+        float intensity = BuoyPulse.EvaluateSingle(_elapsed, FlashPeriodSeconds * FlashDuty, _clockSeconds);
+        ApplyIntensity(intensity);
+        if (intensity > 0f) PublishAtmosphere();
         // The FFT advances on render frames. The plating and its physics body share that sample.
         if (_sampleHeight != null)
             FollowWave();
+    }
+
+    private void ApplyIntensity(float intensity)
+    {
+        bool visible = intensity > 0f;
+        if (_halo.Visible != visible) _halo.Visible = visible;
+        if (Mathf.Abs(intensity - _publishedIntensity) < IntensityEpsilon && (visible || _publishedIntensity == 0f))
+            return;
+        _publishedIntensity = intensity;
+        var packed = new Vector4(_linearSignal.R, _linearSignal.G, _linearSignal.B, intensity);
+        _lens.SetInstanceShaderParameter(OpticSignal, packed);
+        if (visible) _halo.SetInstanceShaderParameter(SingleSignalColor, packed);
+    }
+
+    private void PublishAtmosphere()
+    {
+        Vector3 cameraPos = GetViewport()?.GetCamera3D()?.GlobalPosition ?? GlobalPosition;
+        var atmosphere = _weather != null
+            ? _weather.SampleNavigationLightAtmosphere(cameraPos)
+            : new NavigationLightAtmosphere(0.00032f, 0f, 0.25f);
+        var packed = new Vector4(atmosphere.ExtinctionPerMetre, atmosphere.Daylight, atmosphere.HazeScatter, 0f);
+        if (packed.DistanceSquaredTo(_publishedAtmosphere) >= 1e-10f)
+        {
+            _publishedAtmosphere = packed;
+            _haloMaterial.SetShaderParameter(AtmosphereSignal, packed);
+        }
+        var opticEnv = new Vector4(atmosphere.Daylight, atmosphere.HazeScatter, 0f, 0f);
+        if (opticEnv.DistanceSquaredTo(_publishedOpticEnv) >= 1e-8f)
+        {
+            _publishedOpticEnv = opticEnv;
+            _opticMaterial.SetShaderParameter(OpticEnvironment, opticEnv);
+        }
     }
 
     private void FollowWave()

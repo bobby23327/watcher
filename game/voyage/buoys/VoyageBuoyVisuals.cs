@@ -17,7 +17,8 @@ internal sealed partial class VoyageBuoyVisuals
     private readonly float _list;
     private readonly float _draft;
 
-    internal VoyageBuoyVisuals(AnimatableBody3D body, VoyageBuoyPlacement placement, VoyageBuoyAssets assets)
+    internal VoyageBuoyVisuals(AnimatableBody3D body, VoyageBuoyPlacement placement, VoyageBuoyAssets assets,
+        VoyageBuoyLightSystem lights)
     {
         _placement = placement;
         var random = new Random(placement.VariantSeed);
@@ -27,9 +28,11 @@ internal sealed partial class VoyageBuoyVisuals
         if (placement.Kind == VoyageBuoyKind.BellLight) _clapper = body.GetNode<Node3D>("Clapper");
         else if (placement.Kind == VoyageBuoyKind.WhistleSpar) _flowVane = body.GetNode<Node3D>("FlowVane");
         ApplyVariation(body, random, assets);
-        _light = new VoyageBuoyLight(body, placement, flashOffset, assets.Signal);
+        _light = new VoyageBuoyLight(body, placement, flashOffset, lights);
         _chain = new VoyageBuoyChain(body);
     }
+
+    internal VoyageBuoyLight Light => _light;
 
     internal static void FadeSmallDetail(GeometryInstance3D detail)
     {
@@ -37,8 +40,6 @@ internal sealed partial class VoyageBuoyVisuals
         detail.VisibilityRangeEndMargin = (DetailFadeEnd - DetailFadeStart) * 0.5f;
         detail.VisibilityRangeFadeMode = GeometryInstance3D.VisibilityRangeFadeModeEnum.Self;
     }
-
-    internal void PresentLight(double time, float fogDensity) => _light.Present(time, fogDensity);
 
     internal Transform3D Trim(Transform3D pose) => new(pose.Basis * new Basis(Vector3.Back, _list),
         pose.Origin + Vector3.Up * _draft);

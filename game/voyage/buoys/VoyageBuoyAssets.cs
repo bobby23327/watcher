@@ -11,6 +11,7 @@ public partial class VoyageBuoyAssets : Resource
     [Export] public Texture2D SaltGrain { get; set; }
     [Export] public Shader Reflector { get; set; }
     [Export] public Shader Signal { get; set; }
+    [Export] public Shader Optic { get; set; }
 
     internal void Validate()
     {
@@ -21,6 +22,7 @@ public partial class VoyageBuoyAssets : Resource
         ArgumentNullException.ThrowIfNull(SaltGrain);
         ArgumentNullException.ThrowIfNull(Reflector);
         ArgumentNullException.ThrowIfNull(Signal);
+        ArgumentNullException.ThrowIfNull(Optic);
     }
 
     internal PackedScene ModelFor(VoyageBuoyKind kind) => kind switch
