@@ -72,6 +72,40 @@ internal sealed class PlayerRemarks
 
     internal bool TryEmit(PlayerRemarkKind kind, TensionReading tension = default)
     {
+        var rotation = RequireRotation(kind);
+        if (_activeSeconds < rotation.ReadyAt) return false;
+        var group = rotation.Group;
+        var line = SelectLine(group, group.CalmLines[rotation.NextLine], tension);
+        CommitEmit(kind, rotation, line, (rotation.NextLine + 1) % group.CalmLines.Length);
+        return true;
+    }
+
+    internal bool TryEmitLine(PlayerRemarkKind kind, string textKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(textKey);
+        var rotation = RequireRotation(kind);
+        var line = RequireLine(rotation.Group, textKey);
+        if (_activeSeconds < rotation.ReadyAt) return false;
+        CommitEmit(kind, rotation, line, rotation.NextLine);
+        return true;
+    }
+
+    internal bool TryEmitFrom(PlayerRemarkKind kind, ReadOnlySpan<string> candidateTextKeys)
+    {
+        if (candidateTextKeys.IsEmpty)
+            throw new ArgumentException("At least one candidate text key is required.", nameof(candidateTextKeys));
+        var rotation = RequireRotation(kind);
+        // Validate every candidate eagerly so typos fail fast even during cooldown.
+        for (int i = 0; i < candidateTextKeys.Length; i++) RequireLine(rotation.Group, candidateTextKeys[i]);
+        if (_activeSeconds < rotation.ReadyAt) return false;
+        int picked = rotation.NextLine % candidateTextKeys.Length;
+        var line = RequireLine(rotation.Group, candidateTextKeys[picked]);
+        CommitEmit(kind, rotation, line, (picked + 1) % candidateTextKeys.Length);
+        return true;
+    }
+
+    private Rotation RequireRotation(PlayerRemarkKind kind)
+    {
         if (_explicitCatalog == null && !ReferenceEquals(_boundCatalog, InvestigationJournal.ActiveCatalog))
             Bind(InvestigationJournal.ActiveCatalog);
         if (!_rotations.TryGetValue(kind, out var rotation))
@@ -79,13 +113,23 @@ internal sealed class PlayerRemarks
             if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
             throw new InvalidOperationException($"The narrative catalog has no remarks for '{kind}'.");
         }
-        if (_activeSeconds < rotation.ReadyAt) return false;
-        var group = rotation.Group;
-        var line = SelectLine(group, group.CalmLines[rotation.NextLine], tension);
-        int nextLine = (rotation.NextLine + 1) % group.CalmLines.Length;
-        _rotations[kind] = new(group, _activeSeconds + group.CooldownSeconds, nextLine);
+        return rotation;
+    }
+
+    private void CommitEmit(PlayerRemarkKind kind, Rotation rotation, RemarkLineDefinition line, int nextLine)
+    {
+        _rotations[kind] = new(rotation.Group, _activeSeconds + rotation.Group.CooldownSeconds, nextLine);
         Emitted?.Invoke(new(kind, line.Id, line.TextKey, line.TransmissionId));
-        return true;
+    }
+
+    private static RemarkLineDefinition RequireLine(RemarkGroupDefinition group, string textKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(textKey);
+        foreach (var line in group.CalmLines)
+            if (string.Equals(line.TextKey, textKey, StringComparison.Ordinal)) return line;
+        if (group.InjuredLine is { } injured && string.Equals(injured.TextKey, textKey, StringComparison.Ordinal)) return injured;
+        if (group.StoryUrgentLine is { } urgent && string.Equals(urgent.TextKey, textKey, StringComparison.Ordinal)) return urgent;
+        throw new InvalidOperationException($"Remark group '{group.Kind}' does not contain text key '{textKey}'.");
     }
 
     private static RemarkLineDefinition SelectLine(RemarkGroupDefinition group, RemarkLineDefinition calm, TensionReading tension)

@@ -3,7 +3,7 @@ using System;
 using Godot;
 using Watcher.Domain.Keeper;
 
-internal sealed class EvacuationSelfTalk : IDisposable
+internal sealed partial class EvacuationSelfTalk : IDisposable
 {
     private const float HighTension = 0.65f;
     private const float WaveSlamMinStrength = 0.35f;
@@ -38,6 +38,7 @@ internal sealed class EvacuationSelfTalk : IDisposable
     private float _cruiseElapsed;
     private float _climbRungAccumulator;
     private float _lastClimbPhase;
+    private bool _statePrimed;
     private bool _sheltered;
     private bool _wasSquall;
     private bool _wasDark;
@@ -46,6 +47,8 @@ internal sealed class EvacuationSelfTalk : IDisposable
     private bool _wasWading;
     private bool _wasScrubbing;
     private bool _disposed;
+
+    internal bool IsDarkForBlackout => IsDarkForBlackoutLantern(SampleLightEnvironment());
 
     internal EvacuationSelfTalk(WatchStation station, PatrolPlayer player, VoyageRuntime voyage,
         KeeperVocalSfx sfx, Func<EvacuationPhase> phase, Action onDebrisImpact)
@@ -70,7 +73,6 @@ internal sealed class EvacuationSelfTalk : IDisposable
         _voyage.Boat.Grounded += OnBoatGrounded;
         _voyage.AnchorChanged += OnAnchorChanged;
         _voyage.SoundingMeasured += OnSoundingMeasured;
-        _voyage.SearchlightToggled += OnSearchlightToggled;
         _voyage.PunchClockSaved += OnPunchClockSaved;
         _voyage.KeeperRested += OnKeeperRested;
         RustedBox.AnyBoxOpened += OnRustedBoxOpened;
@@ -79,12 +81,14 @@ internal sealed class EvacuationSelfTalk : IDisposable
     internal void Step(float delta, bool gameplayActive, bool radioBusy)
     {
         if (_disposed || !gameplayActive) return;
+        if (!_statePrimed) { PrimeState(); return; }
         var tension = EffectiveTension();
+        var air = _station.Ocean.SampleAt(_player.GlobalPosition);
         _sfx.StepBreathing(delta, tension.Level, _player.Vitals.Health, _sheltered);
-        StepBodyMotion(delta, tension);
-        StepWater(delta, tension);
+        StepBodyMotion(delta, tension, air.WindSpeed);
+        StepWater(delta);
         StepBoatState(delta, tension, radioBusy);
-        StepEnvironment(delta, tension);
+        StepEnvironment(tension, air);
     }
 
     internal void PlayStoryEffort(bool heavy) =>
@@ -95,6 +99,23 @@ internal sealed class EvacuationSelfTalk : IDisposable
     internal void PlayEndExhaustedSigh() => _sfx.TryPlay("sfx.keeper.exhausted_sigh_end", volumeDb: -9f);
     internal void PlayTsk() => _sfx.TryPlay("sfx.keeper.tsk_frustration_tense", volumeDb: -8f);
     internal void PlayAckHum() => _sfx.TryPlay("sfx.keeper.hum_ack_normal", volumeDb: -12f);
+
+    private void PrimeState()
+    {
+        _statePrimed = true;
+        _sheltered = _station.Exposure.Sample(_player.Lens.GlobalPosition).Sheltered;
+        var air = _station.Ocean.SampleAt(_player.GlobalPosition);
+        _wasSquall = !_sheltered && air.WindSpeed >= SquallWindMetersPerSecond;
+        _wasDark = SampleLightEnvironment().IsDark;
+        _wasLanternLit = IsLanternLit();
+        _wasPushingDoor = _player.PushingDoor;
+        _wasWading = false;
+        _wasScrubbing = _player.Piloting && _voyage.Boat.GroundScrubStrength >= GroundScrubThreshold;
+        _lastMedium = _player.CurrentMedium;
+        _lastHealth = _player.Vitals.Health;
+        _lastFaultStage = _voyage.Boat.HazardFault.Stage;
+        _lastEngineMode = _voyage.Boat.Engine.Mode;
+    }
 
     private TensionReading EffectiveTension()
     {
@@ -108,7 +129,32 @@ internal sealed class EvacuationSelfTalk : IDisposable
         return new TensionReading(Mathf.Max(current.Level, 0.85f), source);
     }
 
-    private void StepBodyMotion(float delta, TensionReading tension)
+    private LightEnvironment SampleLightEnvironment()
+    {
+        float wallCover = _station.Ocean.CloudWallActive ? _station.Ocean.CloudWallCoverAt(_player.GlobalPosition) : 0f;
+        return new LightEnvironment(
+            SunElevation: _station.Clock.Daylight.SunDirection.Y,
+            CloudWallCover: wallCover,
+            CloudWallActive: _station.Ocean.CloudWallActive,
+            Sheltered: _sheltered,
+            TowerBasePower: _station.TowerGridPower.BasePower,
+            BeaconPowered: _station.BeaconPowered,
+            Phase: _phase());
+    }
+
+    private bool IsLanternLit() =>
+        _player.Hands.GetHeld(KeeperHand.Left) is HurricaneLanternItem { Lit: true } ||
+        _player.Hands.GetHeld(KeeperHand.Right) is HurricaneLanternItem { Lit: true };
+
+    private bool IsStandingOnBoat()
+    {
+        Vector3 feet = _player.GlobalPosition;
+        return _voyage.Boat.SupportsDeckStance(feet) ||
+            (_voyage.Boat.WithinDeckContactRange(feet) && _player.HasCurrentFloor &&
+             FootContacts.TryFloor(_player, out var floor) && floor.Collider == _voyage.Boat);
+    }
+
+    private void StepBodyMotion(float delta, TensionReading tension, float windSpeed)
     {
         if (_player.CurrentMovement == PatrolPlayer.Movement.Sprinting) _sprintElapsed += delta;
         else if (_sprintElapsed >= SprintRecoverSeconds)
@@ -125,7 +171,7 @@ internal sealed class EvacuationSelfTalk : IDisposable
         if (pushing && !_wasPushingDoor)
         {
             _sfx.TryPlay(IsTense(tension) ? "sfx.keeper.effort_heavy_tense" : "sfx.keeper.effort_light_normal");
-            Emit(PlayerRemarkKind.PhysicalExertion, tension);
+            EmitLineIfAny(PlayerRemarkKind.PhysicalExertion, SelectDoorPushKey(IsTense(tension), windSpeed));
         }
         _wasPushingDoor = pushing;
     }
@@ -140,10 +186,10 @@ internal sealed class EvacuationSelfTalk : IDisposable
         if (_climbRungAccumulator < 2.2f) return;
         _climbRungAccumulator = 0f;
         _sfx.TryPlay(IsTense(tension) ? "sfx.keeper.effort_climb_rung_tense" : "sfx.keeper.effort_climb_rung_normal", volumeDb: -12f);
-        Emit(PlayerRemarkKind.PhysicalExertion, tension);
+        EmitLine(PlayerRemarkKind.PhysicalExertion, SelectClimbKey(IsTense(tension)));
     }
 
-    private void StepWater(float delta, TensionReading tension)
+    private void StepWater(float delta)
     {
         var medium = _player.CurrentMedium;
         if (medium != _lastMedium)
@@ -151,7 +197,7 @@ internal sealed class EvacuationSelfTalk : IDisposable
             if (_lastMedium == SurveyWalker.Medium.Land && medium != SurveyWalker.Medium.Land)
             {
                 _sfx.TryPlay("sfx.keeper.water_plunge_gasp", volumeDb: -7f);
-                Emit(PlayerRemarkKind.WaterCold, new TensionReading(Mathf.Max(tension.Level, 0.85f), TensionSource.WaterEntry));
+                EmitLine(PlayerRemarkKind.WaterCold, KeyWaterPlungeCold);
             }
             else if (_lastMedium == SurveyWalker.Medium.Diving && medium == SurveyWalker.Medium.Surface)
             {
@@ -166,26 +212,26 @@ internal sealed class EvacuationSelfTalk : IDisposable
             {
                 _swimElapsed = 0f;
                 _sfx.TryPlay("sfx.keeper.cold_shiver_tense", volumeDb: -10f);
-                Emit(PlayerRemarkKind.WaterCold, new TensionReading(Mathf.Max(tension.Level, 0.85f), TensionSource.WaterEntry));
+                EmitLine(PlayerRemarkKind.WaterCold, KeyWaterStiff);
             }
+            _wasWading = false;
+            return;
         }
-        else
-        {
-            _swimElapsed = 0f;
-            StepShallowWade(tension);
-        }
+        _swimElapsed = 0f;
+        StepShallowWade();
     }
 
-    private void StepShallowWade(TensionReading tension)
+    private void StepShallowWade()
     {
-        if (_player.Piloting) { _wasWading = false; return; }
+        var candidates = SelectShallowWadeKeys(_player.Piloting, _sheltered, IsStandingOnBoat());
+        if (candidates.IsEmpty) { _wasWading = false; return; }
         Vector3 pos = _player.GlobalPosition;
         float submergence = _station.Ocean.Sea.SampleVoyageHeight(new(pos.X, pos.Z)) - pos.Y;
         bool wading = submergence >= ShallowWadeMinMeters && submergence <= ShallowWadeMaxMeters;
         if (wading && !_wasWading)
         {
             _sfx.TryPlay("sfx.keeper.water_wade_cold_normal", volumeDb: -11f);
-            Emit(PlayerRemarkKind.WaterCold, tension);
+            EmitFrom(PlayerRemarkKind.WaterCold, candidates);
         }
         _wasWading = wading;
     }
@@ -193,26 +239,26 @@ internal sealed class EvacuationSelfTalk : IDisposable
     private void StepBoatState(float delta, TensionReading tension, bool radioBusy)
     {
         var fault = _voyage.Boat.HazardFault.Stage;
-        if (fault == VoyageBoatFaultStage.Stalled && _lastFaultStage != VoyageBoatFaultStage.Stalled)
+        if (_player.Piloting && fault == VoyageBoatFaultStage.Stalled && _lastFaultStage != VoyageBoatFaultStage.Stalled)
         {
             _sfx.TryPlay("sfx.keeper.tsk_frustration_tense", volumeDb: -8f);
-            Emit(PlayerRemarkKind.EngineStall, new TensionReading(Mathf.Max(tension.Level, 0.85f), TensionSource.Story));
+            EmitLine(PlayerRemarkKind.EngineStall, SelectEngineStallKey());
         }
         _lastFaultStage = fault;
 
         var engineMode = _voyage.Boat.Engine.Mode;
         if (engineMode == BoatEngineMode.Running && _lastEngineMode == BoatEngineMode.Off && _player.Piloting)
-            Emit(PlayerRemarkKind.EngineStall, tension);
+            EmitFrom(PlayerRemarkKind.EngineStall, SelectEngineStartKeys(IsTense(tension)));
         _lastEngineMode = engineMode;
 
-        if (_player.Piloting && _voyage.BilgeLiters >= BilgeWarnLiters)
-            Emit(PlayerRemarkKind.BilgeWater, tension);
+        if (_player.Piloting)
+            EmitFromIfAny(PlayerRemarkKind.BilgeWater, SelectBilgeKeys(_voyage.BilgeLiters, _voyage.BilgePumpRunning, IsTense(tension)));
 
         bool scrubbing = _player.Piloting && _voyage.Boat.GroundScrubStrength >= GroundScrubThreshold;
         if (scrubbing && !_wasScrubbing)
         {
             _sfx.TryPlay("sfx.keeper.tsk_frustration_tense", volumeDb: -8f);
-            Emit(PlayerRemarkKind.ShallowWater, new TensionReading(Mathf.Max(tension.Level, 0.85f), TensionSource.Story));
+            EmitLine(PlayerRemarkKind.ShallowWater, SelectBottomScrapeKey());
         }
         _wasScrubbing = scrubbing;
 
@@ -228,29 +274,32 @@ internal sealed class EvacuationSelfTalk : IDisposable
         else _cruiseElapsed = 0f;
     }
 
-    private void StepEnvironment(float delta, TensionReading tension)
+    private void StepEnvironment(TensionReading tension, AirConditions air)
     {
-        var air = _station.Ocean.SampleAt(_player.GlobalPosition);
-        float wind = air.Velocity.Length();
-        bool squall = wind >= SquallWindMetersPerSecond;
-        if (squall && !_wasSquall) Emit(PlayerRemarkKind.WeatherShift, tension);
+        float wind = air.WindSpeed;
+        bool squall = !_sheltered && wind >= SquallWindMetersPerSecond;
+        if (squall && !_wasSquall)
+            EmitFromIfAny(PlayerRemarkKind.WeatherShift,
+                SelectWeatherShiftKeys(wind, air.RainRate, _sheltered, _player.Piloting, IsTense(tension)));
         _wasSquall = squall;
 
         if (_player.Piloting && _station.Ocean.Sea.WaveRmsMeters <= DeadCalmWaveRms && wind <= DeadCalmWind)
             Emit(PlayerRemarkKind.DeadCalm, tension);
 
-        if (_station.Ocean.CloudWallActive &&
+        if (!_sheltered && _station.Ocean.CloudWallActive &&
             (_station.Ocean.CloudWallDistanceAt(_player.GlobalPosition) <= CloudWallRemarkMeters ||
              _station.Ocean.CloudWallCoverAt(_player.GlobalPosition) >= 0.25f))
             Emit(PlayerRemarkKind.CloudWall, tension);
 
-        bool dark = _station.Clock.Daylight.SunDirection.Y < -0.02f || _phase() == EvacuationPhase.BlackoutBypass;
-        if (dark && !_wasDark) Emit(PlayerRemarkKind.DarknessLight, tension);
-        _wasDark = dark;
+        var light = SampleLightEnvironment();
+        bool lanternLit = IsLanternLit();
+        if (light.IsDark && !_wasDark)
+            EmitFromIfAny(PlayerRemarkKind.DarknessLight,
+                SelectDarknessOnsetKeys(light, lanternLit, _voyage.Boat.Panel.Powered, _player.Piloting, IsTense(tension)));
+        _wasDark = light.IsDark;
 
-        bool lanternLit = _player.Hands.GetHeld(KeeperHand.Left) is HurricaneLanternItem { Lit: true } ||
-            _player.Hands.GetHeld(KeeperHand.Right) is HurricaneLanternItem { Lit: true };
-        if (lanternLit && !_wasLanternLit) Emit(PlayerRemarkKind.DarknessLight, tension);
+        if (lanternLit && !_wasLanternLit)
+            EmitLineIfAny(PlayerRemarkKind.DarknessLight, SelectLanternLitKey(light, _player.Piloting));
         _wasLanternLit = lanternLit;
 
         if (!_sheltered && wind >= 6f && _player.CurrentMedium == SurveyWalker.Medium.Land)
@@ -276,33 +325,30 @@ internal sealed class EvacuationSelfTalk : IDisposable
     {
         if (!_player.Piloting) return;
         _sfx.TryPlay("sfx.keeper.tsk_frustration_tense", volumeDb: -8f);
-        Emit(PlayerRemarkKind.ShallowWater, new TensionReading(Mathf.Max(EffectiveTension().Level, 0.9f), TensionSource.Story));
+        EmitLine(PlayerRemarkKind.ShallowWater, SelectBottomScrapeKey());
     }
-
-    private void OnSearchlightToggled(bool powered) => Emit(PlayerRemarkKind.DarknessLight, EffectiveTension());
 
     private void OnRustedBoxOpened()
     {
         var tension = EffectiveTension();
         _sfx.TryPlay(IsTense(tension) ? "sfx.keeper.effort_heavy_tense" : "sfx.keeper.effort_pull_heavy_normal", volumeDb: -9f);
-        Emit(PlayerRemarkKind.PhysicalExertion, tension);
+        EmitLine(PlayerRemarkKind.PhysicalExertion, SelectRustedBoxKey());
     }
 
     private void OnAnchorChanged(bool lowered)
     {
         var tension = EffectiveTension();
+        float wind = _station.Ocean.SampleAt(_player.GlobalPosition).WindSpeed;
         _sfx.TryPlay(IsTense(tension) ? "sfx.keeper.effort_heavy_tense" : "sfx.keeper.effort_pull_heavy_normal", volumeDb: -10f);
-        Emit(PlayerRemarkKind.AnchorOp, tension);
+        EmitLine(PlayerRemarkKind.AnchorOp, SelectAnchorKey(lowered, IsTense(tension), wind));
     }
 
     private void OnSoundingMeasured(float depth)
     {
-        if (depth > ShallowDepthMeters) return;
-        var tension = depth <= GroundingDepthMeters
-            ? new TensionReading(Mathf.Max(EffectiveTension().Level, 0.85f), TensionSource.Story)
-            : EffectiveTension();
+        var candidates = SelectSoundingKeys(depth);
+        if (candidates.IsEmpty) return;
         if (depth <= GroundingDepthMeters) _sfx.TryPlay("sfx.keeper.tsk_frustration_tense", volumeDb: -8f);
-        Emit(PlayerRemarkKind.ShallowWater, tension);
+        EmitFrom(PlayerRemarkKind.ShallowWater, candidates);
     }
 
     private void OnThunderAccented(float strength)
@@ -325,10 +371,13 @@ internal sealed class EvacuationSelfTalk : IDisposable
     {
         bool entered = sheltered && !_sheltered;
         _sheltered = sheltered;
-        if (!entered) return;
+        if (!_statePrimed || !entered) return;
         var tension = EffectiveTension();
+        var air = _station.Ocean.SampleAt(_player.GlobalPosition);
+        var candidates = SelectShelterEntryKeys(air.WindSpeed, air.RainRate, IsTense(tension));
+        if (candidates.IsEmpty) return;
         _sfx.TryPlay(IsTense(tension) ? "sfx.keeper.breath_sprint_pant_tense" : "sfx.keeper.exhale_relief_normal", volumeDb: -11f);
-        Emit(PlayerRemarkKind.ShelterTransition, tension);
+        EmitFrom(PlayerRemarkKind.ShelterTransition, candidates);
     }
 
     private void OnHealthChanged(float health)
@@ -339,8 +388,7 @@ internal sealed class EvacuationSelfTalk : IDisposable
         if (health <= 0f) { _sfx.TryPlay("sfx.keeper.defeat_collapse", volumeDb: -6f); return; }
         bool heavy = health < 60f || drop >= 18f;
         _sfx.TryPlay(heavy ? "sfx.keeper.hurt_heavy" : "sfx.keeper.hurt_light", volumeDb: -7f);
-        var tension = heavy ? new TensionReading(Mathf.Max(EffectiveTension().Level, 0.9f), TensionSource.Injury) : EffectiveTension();
-        Emit(PlayerRemarkKind.InjuryVitals, tension);
+        EmitFromIfAny(PlayerRemarkKind.InjuryVitals, SelectInjuryKeys(health, drop, _player.Piloting, _player.CurrentMedium));
     }
 
     private void OnLanded(float impactSpeed)
@@ -358,10 +406,23 @@ internal sealed class EvacuationSelfTalk : IDisposable
     private void OnKeeperRested()
     {
         _sfx.TryPlay("sfx.keeper.exhale_relief_normal", volumeDb: -11f);
-        Emit(PlayerRemarkKind.SolitudeDuty, default);
+        EmitLine(PlayerRemarkKind.SolitudeDuty, SelectRestDutyKey(IsTense(EffectiveTension())));
     }
 
     private void Emit(PlayerRemarkKind kind, TensionReading tension) => _voyage.Remarks.TryEmit(kind, tension);
+    private void EmitLine(PlayerRemarkKind kind, string textKey) => _voyage.Remarks.TryEmitLine(kind, textKey);
+    private void EmitFrom(PlayerRemarkKind kind, ReadOnlySpan<string> keys) => _voyage.Remarks.TryEmitFrom(kind, keys);
+
+    private void EmitLineIfAny(PlayerRemarkKind kind, string? textKey)
+    {
+        if (textKey != null) _voyage.Remarks.TryEmitLine(kind, textKey);
+    }
+
+    private void EmitFromIfAny(PlayerRemarkKind kind, ReadOnlySpan<string> keys)
+    {
+        if (!keys.IsEmpty) _voyage.Remarks.TryEmitFrom(kind, keys);
+    }
+
     private static bool IsTense(TensionReading tension) => tension.Level >= HighTension;
 
     public void Dispose()
@@ -390,7 +451,6 @@ internal sealed class EvacuationSelfTalk : IDisposable
             }
             _voyage.AnchorChanged -= OnAnchorChanged;
             _voyage.SoundingMeasured -= OnSoundingMeasured;
-            _voyage.SearchlightToggled -= OnSearchlightToggled;
             _voyage.PunchClockSaved -= OnPunchClockSaved;
             _voyage.KeeperRested -= OnKeeperRested;
         }

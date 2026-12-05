@@ -156,7 +156,8 @@ internal sealed partial class EvacuationDirector
             _radio.Play("evac.act2.wall_pressure", interrupt: false);
         }
         if (_player.Piloting && !_voyage.WiperActive && !_voyage.Boat.Panel.Powered &&
-            (_station.Clock.Daylight.SunDirection.Y < 0.08f || _station.Ocean.Sea.WaveRmsMeters >= 0.85f))
+            EvacuationSelfTalk.ShouldSuggestStormHelmGear(
+                _station.Clock.Daylight.SunDirection.Y, _station.Ocean.SampleAt(_player.GlobalPosition).RainRate))
             _hints.EmitTip("EVAC_TIP_STORM_HELM_GEAR");
     }
 
@@ -239,7 +240,11 @@ internal sealed partial class EvacuationDirector
 
     private void StepBlackoutBeats(float dt)
     {
-        if (_player.Piloting || IsPlayerLanternLit()) return;
+        if (_player.Piloting || IsPlayerLanternLit() || !_selfTalk.IsDarkForBlackout)
+        {
+            _blackoutOnFootElapsed = 0f;
+            return;
+        }
         _blackoutOnFootElapsed += dt;
         if (_blackoutOnFootElapsed < 3f) return;
         _hints.EmitTip("EVAC_TIP_USE_LANTERN");
