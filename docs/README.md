@@ -22,7 +22,7 @@
 | 改巡视、运行时调试、输入交互、站点装配、接触或设备 | [巡视与站点](guides/runtime.md) |
 | 改主线剧情、调查线索、值班簿、多语种字幕或英文干声配音 | [叙事配置与本地化](guides/narrative-data.md) · [主线剧情与解谜](gdd/narrative.md) · [英文配音导演手册](voice-direction.md) |
 | 改工作艇驾驶、海图流送、近岸细浪、原点迁移或导出 | [群岛航行](guides/voyage.md) |
-| 改环境混音、交互声音、室内和水下听感 | [音频与声场](guides/audio.md) · [音频搜集](audio-sourcing.md) |
+| 改环境混音、交互声音、室内和水下听感 | [音频与声场](guides/audio.md) · [非人声音效需求](sfx-requirements-guide.md) · [音频搜集](audio-sourcing.md) |
 | 改地形、建筑、巡检线、悬索桥、接地细节、风暴设施或海鸥 | [岛体与资产](guides/assets.md) · [音频搜集](audio-sourcing.md) |
 | 用 Tripo 制作静态模型，选择运行时贴图、实例化与远景方案 | [Tripo 资产制作与性能验收](guides/asset-pipeline.md) |
 | 改自动天气、剧情接管、预览、时钟或局地风雨采样 | [天气与云](weather-and-volumetric-clouds.md) · [天气过程与采样](guides/weather-runtime.md) |
