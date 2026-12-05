@@ -36,14 +36,14 @@ public partial class LiquidModalTest : AsyncSceneTest
         var cfg = InkModalConfig.ModalDefault;
         Require(Mathf.IsEqualApprox(cfg.OpenDuration, 1.35f), "OpenDuration must default to 1.35s.");
         Require(Mathf.IsEqualApprox(cfg.CloseDuration, 0.65f), "CloseDuration must default to 0.65s.");
-        Require(Mathf.IsEqualApprox(cfg.Turbulence, 2.20f), "Turbulence must default to 2.20.");
-        Require(Mathf.IsEqualApprox(cfg.FlowSpeed, 1.20f), "FlowSpeed must default to 1.20.");
-        Require(Mathf.IsEqualApprox(cfg.BleedRadius, 120.0f), "BleedRadius must default to 120.0.");
-        Require(Mathf.IsEqualApprox(cfg.Splatter, 1.50f), "Splatter must default to 1.50.");
+        Require(Mathf.IsEqualApprox(cfg.Turbulence, 1.70f), "Turbulence must default to 1.70.");
+        Require(Mathf.IsEqualApprox(cfg.FlowSpeed, 0.60f), "FlowSpeed must default to 0.60.");
+        Require(Mathf.IsEqualApprox(cfg.BleedRadius, 76.0f), "BleedRadius must default to 76.0.");
+        Require(Mathf.IsEqualApprox(cfg.Splatter, 0.85f), "Splatter must default to 0.85.");
         Require(Mathf.IsEqualApprox(cfg.MaxDpr, 1.50f), "MaxDpr must default to 1.50.");
 
-        float reach = InkModalConfig.MaxReachPixels(120f, 2.20f, 1.0f);
-        float expectedReach = 120f * (0.95f * 2.20f + 0.35f) + (32f * 2.20f + 48f);
+        float reach = InkModalConfig.MaxReachPixels(76f, 1.70f, 1.0f);
+        float expectedReach = 76f * (0.95f * 1.70f + 0.35f) + (32f * 1.70f + 48f);
         Require(Mathf.IsEqualApprox(reach, expectedReach), $"MaxReach mismatch: {reach} vs {expectedReach}.");
 
         for (int i = 0; i <= 100; i++)

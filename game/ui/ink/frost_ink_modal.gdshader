@@ -13,12 +13,12 @@ uniform float u_corner_radius = 6.0;
 // Locked Frostpunk dynamic ink parameters.
 uniform float u_progress : hint_range(0.0, 1.0) = 0.0;
 uniform float u_time = 0.0;
-uniform float u_turbulence = 2.20;
-uniform float u_flow_speed = 1.20;
-uniform float u_bleed_px = 120.0;
-uniform float u_splatter = 1.50;
+uniform float u_turbulence = 1.70;
+uniform float u_flow_speed = 0.60;
+uniform float u_bleed_px = 76.0;
+uniform float u_splatter = 0.85;
 uniform float u_scale = 1.0;
-uniform float u_max_reach = 411.2;
+uniform float u_max_reach = 251.74;
 
 // Decision shockwave burst (0 -> 1 over 0.55s).
 uniform float u_burst : hint_range(0.0, 1.0) = 0.0;
@@ -134,8 +134,8 @@ void fragment() {
 
 	float bleed_ref = (u_bleed_px / safe_scale) * mix(0.28, 1.0, p_clamped);
 	float reach_ref = u_max_reach / safe_scale;
-	float splat_band = (u_splatter > 0.05) ? min(bleed_ref * 0.92 + 18.0, max(24.0, reach_ref - 16.0)) : 0.0;
-	float tendril_outer_ref = 0.78 * bleed_ref * u_turbulence + 16.0 * u_turbulence + 28.0;
+	float splat_band = (u_splatter > 0.05) ? min(bleed_ref * 0.64 + 10.0, max(20.0, reach_ref - 16.0)) : 0.0;
+	float tendril_outer_ref = 0.72 * bleed_ref * u_turbulence + 14.0 * u_turbulence + 26.0;
 	float effective_outer_ref = min(reach_ref, tendril_outer_ref + splat_band);
 
 	// Early-Out #1: cheap Box SDF discard outside tight effective reach when not bursting.
@@ -153,8 +153,8 @@ void fragment() {
 	float dither = (dither_hash(FRAGCOORD.xy) - 0.5) / 255.0;
 
 	// Early-Out #2: deep interior solid core skips full domain-warped edge & splatter evaluation.
-	// Guaranteed C1-continuous across dist_ref == -48.0 because organic_offset_ref >= -18.0
-	// ensures warped_dist_ref < -30.0 (ink_alpha == 1, edge_pool == 0, droplets == 0) and
+	// Guaranteed C1-continuous across dist_ref == -48.0 because organic_offset_ref >= -12.0
+	// ensures warped_dist_ref < -36.0 (ink_alpha == 1, edge_pool == 0, droplets == 0) and
 	// outer smoke blends smoothly into core_col over [-48.0, -14.0].
 	if (p_clamped >= 0.05 && burst <= 0.001 && dist_ref < -48.0) {
 		float core_n = snoise01(p_ref * 0.0085 + vec2(t * 0.08, -t * 0.06) + u_wind_offset * 0.35);
@@ -162,33 +162,33 @@ void fragment() {
 		core_col = max(vec3(0.0), core_col + vec3(dither));
 		COLOR = vec4(paper_light(core_col), clamp(0.97 * u_ink_opacity, 0.0, 1.0));
 	} else {
-		// Double-layer domain warping aligned with reference demo (isotropic simplex fBm).
-		vec2 uv = p_ref * 0.0068;
+		// Double-layer domain warping with calm sculptural lobe frequency (isotropic simplex fBm).
+		vec2 uv = p_ref * 0.0054;
 		vec2 q = vec2(
 			fbm3(uv + vec2(t * 0.22, -t * 0.16) + u_wind_offset),
 			fbm3(uv + vec2(5.2 - t * 0.18, 1.3 + t * 0.20) + u_wind_offset)
 		);
-		float warp_strength = u_quality == 0 ? 1.80 : 2.15;
-		float f = fbm5(uv * 1.42 + warp_strength * q + vec2(t * 0.11));
+		float warp_strength = u_quality == 0 ? 1.55 : 1.85;
+		float f = fbm5(uv * 1.32 + warp_strength * q + vec2(t * 0.11));
 
 		float fine = 0.45;
 		if ((dist_ref > -48.0 && dist_ref < tendril_outer_ref) || burst > 0.001) {
-			fine = fbm3(p_ref * 0.024 - vec2(t * 0.32, t * 0.14) + u_wind_offset * 1.2);
+			fine = fbm3(p_ref * 0.020 - vec2(t * 0.32, t * 0.14) + u_wind_offset * 1.2);
 		}
 
 		// Low-frequency macro wave breaks any rectangular silhouette envelope along long panel sides.
-		float macro = snoise01(p_ref * 0.0026 + vec2(t * 0.045, -t * 0.032) + u_wind_offset * 0.25);
-		float macro_reach = 0.62 + 0.76 * macro;
+		float macro = snoise01(p_ref * 0.0024 + vec2(t * 0.045, -t * 0.032) + u_wind_offset * 0.25);
+		float macro_reach = 0.64 + 0.62 * macro;
 
 		// Peak tearing during mid-expansion, smooth organic settling at rest.
 		float mid_surge = sin(p_clamped * PI);
-		float spread_tear = mid_surge * 30.0;
-		float raw_offset_ref = ((f - 0.36) * bleed_ref * u_turbulence * macro_reach)
-			+ ((fine - 0.48) * 26.0 * u_turbulence)
+		float spread_tear = mid_surge * 24.0;
+		float raw_offset_ref = ((f - 0.43) * bleed_ref * u_turbulence * macro_reach)
+			+ ((fine - 0.48) * 16.0 * u_turbulence)
 			- spread_tear * (0.55 - f);
 
 		// CRITICAL safe-zone anti-erosion clamp: inner content area never gets carved by high turbulence.
-		float organic_offset_ref = max(raw_offset_ref, -18.0);
+		float organic_offset_ref = max(raw_offset_ref, -12.0);
 		float warped_dist_ref = dist_ref - organic_offset_ref;
 
 		// Soft guard near u_max_reach (strictly edge0 < edge1 for D3D12/SPIR-V correctness!).

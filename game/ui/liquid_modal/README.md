@@ -4,11 +4,11 @@
 
 ## 引擎架构与锁定参数
 
-- **核心着色器**：[frost_ink_modal.gdshader](../ink/frost_ink_modal.gdshader)（纯程序化各向同性 2D Simplex 梯度噪声、`fbm3` 双层域扭曲 + `fbm5` 轮廓 + 宏观波形防矩形边界 + 基于扭曲距离的有机飞溅墨滴 + 安全区 `-18 px` 防侵蚀钳制 + 外界/深核双 Early-Out）与 [frost_ink_aperture.gdshader](../ink/frost_ink_aperture.gdshader)（设置页 3D 灯塔预览的动态撕裂墨孔遮罩）。
+- **核心着色器**：[frost_ink_modal.gdshader](../ink/frost_ink_modal.gdshader)（纯程序化各向同性 2D Simplex 梯度噪声、`fbm3` 双层域扭曲 + `fbm5` 轮廓 + 宏观波形防矩形边界 + 基于扭曲距离的有机飞溅墨滴 + 安全区 `-12 px` 防侵蚀钳制 + 外界/深核双 Early-Out）与 [frost_ink_aperture.gdshader](../ink/frost_ink_aperture.gdshader)（设置页 3D 灯塔预览的动态撕裂墨孔遮罩）。
 - **核心组件**：[InkModalConfig.cs](../ink/InkModalConfig.cs)（预设与主题调色板 `Abyssal` / `Charcoal` / `Frost` / `Crimson`）、[InkModalRenderer.cs](../ink/InkModalRenderer.cs)（紧凑动态包围盒渲染、信号驱动矩形缓存、高 DPI 自动 `SubViewport` 分辨率封顶、休眠零绘制）、[InkModalController.cs](../ink/InkModalController.cs)（公开 API `OpenModal` / `TriggerBurst` / `CloseModal` / `ResetImmediate` / `SetTheme` / `SetQuality` / `SetAppearance` / `SetWind`）、[InkUiTheme.cs](../ink/InkUiTheme.cs)（统一现代高清晰深海控件主题）。
 - **锁定动效规格**：
   - 展开：`1.35s easeOutQuart`，关闭：`0.65s easeInQuart`（非阻塞异步消散，按下取消立即隐藏交互并交还控制权）。
-  - 参数：`turbulence = 2.20`、`flowSpeed = 1.20`、`bleedRadius = 120.0`（按 1080p 短边自适应缩放）、`splatter = 1.50`、`maxDpr = 1.5`。
+  - 参数：`turbulence = 1.70`、`flowSpeed = 0.60`、`bleedRadius = 76.0`（按 1080p 短边自适应缩放）、`splatter = 0.85`、`maxDpr = 1.5`。
   - 错峰内容显现：`progress >= 0.45` 或 `t >= 0.14` 触发 `380 ms ease-out` 淡入与上移归位；确认/备选抉择触发 `0.55s` 向外撕裂墨水冲击波（`TriggerBurst`）。
   - 语义主题：常规确认使用 `Abyssal` 深海墨；危机弹窗（`KeeperRestore` / `VoyageExit` / `SettingsReset`）自动切换 `Crimson`。
 

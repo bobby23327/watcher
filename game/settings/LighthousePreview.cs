@@ -133,7 +133,7 @@ public partial class LighthousePreview : SubViewport
         if (_motion && _apertureMaterial != null)
         {
             _apertureTime += dt;
-            _windOffset += _windDir * (dt * (0.2f + _gale) * 0.08f);
+            _windOffset += _windDir * (dt * (0.2f + _gale) * 0.04f);
             _apertureMaterial.SetShaderParameter(TimeUniform, _apertureTime);
             _apertureMaterial.SetShaderParameter(WindOffsetUniform, _windOffset);
         }

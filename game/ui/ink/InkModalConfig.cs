@@ -106,10 +106,10 @@ public readonly record struct InkModalConfig
     public const float DefaultOpenDuration = 1.35f;
     public const float DefaultCloseDuration = 0.65f;
     public const float DefaultBurstDuration = 0.55f;
-    public const float DefaultTurbulence = 2.20f;
-    public const float DefaultFlowSpeed = 1.20f;
-    public const float DefaultBleedRadius = 120.0f;
-    public const float DefaultSplatter = 1.50f;
+    public const float DefaultTurbulence = 1.70f;
+    public const float DefaultFlowSpeed = 0.60f;
+    public const float DefaultBleedRadius = 76.0f;
+    public const float DefaultSplatter = 0.85f;
     public const float DefaultMaxDpr = 1.50f;
     public const float DefaultRevealProgress = 0.45f;
     public const float DefaultRevealNormalizedTime = 0.14f;
@@ -154,17 +154,18 @@ public readonly record struct InkModalConfig
 
     public static InkModalConfig FloatingPanel { get; } = ModalDefault with
     {
-        BleedRadius = 72.0f,
+        BleedRadius = 46.0f,
+        Splatter = 0.72f,
     };
 
     public static InkModalConfig HudCaption { get; } = ModalDefault with
     {
         OpenDuration = 0.28f,
         CloseDuration = 0.24f,
-        Turbulence = 1.55f,
-        FlowSpeed = 1.05f,
-        BleedRadius = 32.0f,
-        Splatter = 0.55f,
+        Turbulence = 1.25f,
+        FlowSpeed = 0.525f,
+        BleedRadius = 22.0f,
+        Splatter = 0.30f,
         RevealProgress = 0.0f,
         RevealNormalizedTime = 0.0f,
         ContentFadeDuration = 0.08f,
@@ -175,10 +176,10 @@ public readonly record struct InkModalConfig
     {
         OpenDuration = 0.35f,
         CloseDuration = 0.25f,
-        Turbulence = 1.50f,
-        FlowSpeed = 0.95f,
-        BleedRadius = 30.0f,
-        Splatter = 0.45f,
+        Turbulence = 1.20f,
+        FlowSpeed = 0.475f,
+        BleedRadius = 20.0f,
+        Splatter = 0.25f,
         RevealProgress = 0.0f,
         RevealNormalizedTime = 0.0f,
         ContentFadeDuration = 0.12f,

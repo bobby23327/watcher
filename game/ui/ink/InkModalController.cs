@@ -10,7 +10,7 @@ using System;
 [GlobalClass]
 public partial class InkModalController : Control
 {
-    private const float WindDriftScale = 0.085f;
+    private const float WindDriftScale = 0.0425f;
     private const float BurstCloseDelaySeconds = 0.16f;
 
     public event Action Opened;
