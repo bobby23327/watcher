@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://4opaup8ow2hj"
+
+[deps]
+
+files=["res://game/narrative/data/story_text.zh_CN.translation", "res://game/narrative/data/story_text.en.translation"]
+
+source_file="res://game/narrative/data/story_text.csv"
+dest_files=["res://game/narrative/data/story_text.zh_CN.translation", "res://game/narrative/data/story_text.en.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

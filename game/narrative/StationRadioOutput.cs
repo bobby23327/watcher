@@ -2,6 +2,7 @@
 using System;
 using System.Buffers.Binary;
 using Godot;
+using Watcher.Domain.Investigation;
 
 public partial class StationRadioOutput : Node3D
 {
@@ -11,10 +12,10 @@ public partial class StationRadioOutput : Node3D
     internal AudioStreamPlayer3D Speech { get; private set; } = null!;
     internal AudioStreamPlayer3D Carrier { get; private set; } = null!;
 
-    internal readonly record struct Transmission(AudioStreamWav Voice, float CueStartSeconds)
+    internal readonly record struct Transmission(string Id, string SpeakerKey, AudioStream Voice, VoiceTrackDefinition Track)
     {
         internal StationRadioCaption? CaptionAt(double seconds) =>
-            seconds >= CueStartSeconds ? new("RADIO_STATION_07_RADIO_CHECK") : null;
+            Track.CueAt(seconds) is { } cue ? new(SpeakerKey, cue.TextKey) : null;
     }
 
     internal void RouteThrough(StringName bus)
@@ -24,23 +25,35 @@ public partial class StationRadioOutput : Node3D
         Carrier = GetNode<AudioStreamPlayer3D>("Carrier");
         Speech.Bus = Carrier.Bus = bus;
         Carrier.Stream = CreateCarrier();
-        ValidateVoice(English, EnglishCueStartSeconds);
     }
 
-    internal Transmission ChooseVoice(string locale) => locale switch
+    internal Transmission LoadTransmission(TransmissionDefinition definition, string locale, string defaultVoiceLocale)
     {
-        // The initial transmission has one licensed voice recording for both settings.
-        "en" or "en-US" or "en_US" or "zh" or "zh-CN" or "zh_CN" => new(English, EnglishCueStartSeconds),
-        _ => throw new ArgumentOutOfRangeException(nameof(locale), locale, "Unsupported Station Seven voice locale."),
+        var track = definition.ResolveVoice(locale, defaultVoiceLocale);
+        if (track.Status != VoiceAssetStatus.InUse || string.IsNullOrWhiteSpace(track.AudioPath))
+            throw new InvalidOperationException($"Transmission '{definition.Id}' has no recorded voice for '{track.Locale}'.");
+        var voice = English is { } english && track.AudioPath == english.ResourcePath
+            ? english
+            : GD.Load<AudioStream>(track.AudioPath) ?? throw new InvalidOperationException($"Cannot load voice '{track.AudioPath}'.");
+        if (IsLooping(voice))
+            throw new InvalidOperationException($"Transmission voice '{track.AudioPath}' must finish after one play.");
+        NarrativeCatalogLoader.ValidateCueBounds(track, voice);
+        return new(definition.Id, definition.SpeakerKey, voice, track);
+    }
+
+    internal Transmission ChooseVoice(string locale)
+    {
+        var catalog = NarrativeCatalog.Default;
+        return LoadTransmission(catalog.RequireTransmission(StationRadio.DefaultTransmissionId), locale, catalog.DefaultVoiceLocale);
+    }
+
+    private static bool IsLooping(AudioStream voice) => voice switch
+    {
+        AudioStreamWav wav => wav.LoopMode != AudioStreamWav.LoopModeEnum.Disabled,
+        AudioStreamOggVorbis ogg => ogg.Loop,
+        AudioStreamMP3 mp3 => mp3.Loop,
+        _ => throw new InvalidOperationException($"Voice '{voice.ResourcePath}' must be a WAV, Ogg Vorbis, or MP3 recording."),
     };
-
-    private static void ValidateVoice(AudioStreamWav stream, float cueStart)
-    {
-        ArgumentNullException.ThrowIfNull(stream);
-        if (stream.LoopMode != AudioStreamWav.LoopModeEnum.Disabled ||
-            !(cueStart > 0f && cueStart < stream.GetLength()))
-            throw new InvalidOperationException($"Invalid Station Seven cue timing in '{stream.ResourcePath}'.");
-    }
 
     private static AudioStreamWav CreateCarrier()
     {

@@ -5,14 +5,9 @@ using Watcher.Domain.Investigation;
 
 public partial class Main
 {
-    private readonly record struct LogEntryDefinition(StringName Title, StringName Source, StringName Body, string ArtPath);
-    private static readonly System.Collections.Generic.Dictionary<string, LogEntryDefinition> LogEntries = new()
-    {
-        [InvestigationJournal.StationSevenCallSignId] = new("UI_STATION_SEVEN_FACT_TITLE", "UI_STATION_SEVEN",
-            "UI_STATION_SEVEN_FACT_BODY", "res://game/ui/story/station_no_7.webp"),
-    };
     private void BindStationReceiver()
     {
+        NarrativeCatalogLoader.Load();
         _receiver = new() { Name = "StationReceiver" };
         AddChild(_receiver);
         _receiver.Bind(Station, Player, _investigation);
@@ -38,7 +33,7 @@ public partial class Main
     private void OnRadioCaption(StationRadioCaption? caption)
     {
         if (caption is not { } cue) _presentation.Story.ClearCaption();
-        else _presentation.Story.SetCaption(UiText.Label("UI_STATION_SEVEN"), UiText.Subtitle(cue.TranslationKey), _receiver.SignalIntegrity);
+        else _presentation.Story.SetCaption(UiText.Label(cue.SpeakerKey), UiText.Subtitle(cue.TranslationKey), _receiver.SignalIntegrity);
     }
 
     private void OnListeningChanged(bool listening) => _environmentCaptions.SetPresenting(!listening &&
@@ -47,8 +42,9 @@ public partial class Main
     private void OnDiscovered(InvestigationFactDiscovered occurrence)
     {
         var fact = occurrence.Fact;
+        var entry = NarrativeCatalogLoader.Load().RequireFact(fact.Id);
         string text = string.Format(CultureInfo.InvariantCulture, UiText.Label("UI_FACT_NOTE"),
-            FormatTime(fact.StoryMinuteOfDay), UiText.Label(LogEntries[fact.Id].Title));
+            FormatTime(fact.StoryMinuteOfDay), UiText.Label(entry.TitleKey));
         _presentation.Story.QueueNote(text);
     }
 
@@ -72,9 +68,9 @@ public partial class Main
 
     internal static UiLogEntry PresentFact(InvestigationFact fact)
     {
-        var entry = LogEntries[fact.Id];
-        return new(fact.Id, UiText.Label(entry.Title), UiText.Label(entry.Source), FormatTime(fact.StoryMinuteOfDay),
-            UiText.Label(entry.Body), SeaInkAssets.Load<Texture2D>(entry.ArtPath));
+        var entry = NarrativeCatalogLoader.Load().RequireFact(fact.Id);
+        return new(fact.Id, UiText.Label(entry.TitleKey), UiText.Label(entry.SourceKey), FormatTime(fact.StoryMinuteOfDay),
+            UiText.Label(entry.BodyKey), SeaInkAssets.Load<Texture2D>(entry.ArtPath));
     }
 
     private static string FormatTime(int minuteOfDay) =>

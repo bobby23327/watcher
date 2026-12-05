@@ -43,6 +43,7 @@ public partial class VoyageOpeningPlan : Node
 
     internal static Departure Read(string savePath, VoyageChart chart, bool streamRegions)
     {
+        NarrativeCatalogLoader.Load();
         var storage = new VoyageStorage(VoyageRuntime.SavePathForLayout(savePath, chart.BuoyLayout, chart.ObstacleRevision),
             chart, VoyageStorage.BoatFormat.AnchorOnly);
         var saved = storage.Load();

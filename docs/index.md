@@ -7,6 +7,7 @@
 | 代码目录 | 负责内容与核心所有者 | 现行专题 | 主要回归入口 |
 | --- | --- | --- | --- |
 | `game/` | 正式启动 [startup.tscn](../game/startup.tscn)、主控 [Main.cs](../game/Main.cs)、访问装配 [IslandVisit.cs](../game/IslandVisit.cs)、玩家与接触 | [巡视与站点](guides/runtime.md) | [PlayerPatrol](../tests/PlayerPatrol.cs) · [StationSmoke](../tests/StationSmoke.cs) |
+| `game/narrative/` · `game/ui/story/` | 叙事配置表、固定接收机播报、多语种字幕、守望员自语与值班簿 | [叙事配置与本地化](guides/narrative-data.md) · [英文配音导演手册](voice-direction.md) | [NarrativeCatalogTest](../tests/NarrativeCatalogTest.cs) · [StationRadioTest](../tests/StationRadioTest.cs) |
 | `game/locomotion/` · `game/footsteps/` | 第一人称步态、攀爬、阶梯探测、镜头视点与脚步声 | [巡视与站点](guides/runtime.md) | [PatrolLocomotionTest](../tests/PatrolLocomotionTest.cs) · [PlayerContactTest](../tests/PlayerContactTest.cs) |
 | `game/gym/` | 3C 通行白盒 [3C_Metrics_Gym.tscn](../game/gym/3C_Metrics_Gym.tscn) 与楼梯度量 | [巡视与站点](guides/runtime.md) · [3C 计划](tasks/first-person-3c.md) | [PatrolGymRoute](../tests/PatrolGymRoute.cs) |
 | `game/settings/` | 画质/显示设置页、持久化与设置预览 `LighthousePreview` | [渲染链路](rendering.md#画质设置) · [巡视与站点](guides/runtime.md) | [PatrolSettingsTest](../tests/PatrolSettingsTest.cs) |
@@ -67,6 +68,7 @@
 | 专题 | 核心覆盖范围 | 对应历史任务索引 |
 | --- | --- | --- |
 | [巡视与站点](guides/runtime.md) | F5 入口、调试控制台、出生点、`WatchStation` 装配、`fixture_id`、接触、场景风与 `Watcher.Domain` | [巡视与站点任务](tasks/index/runtime.md) |
+| [叙事配置与本地化](guides/narrative-data.md) | 四张数据表 Schema、中英字幕与英文干声回退、值班簿事实前置、零代码内容更新与校验回归 | [主线设计](gdd/narrative.md) · [英文配音导演手册](voice-direction.md) |
 | [群岛航行](guides/voyage.md) | 工作艇驾驶、海图流送、6 项场景 LRU、1,024 m 原点迁移、近镜头细浪与 `Windows Voyage` 导出 | [巡视与站点任务](tasks/index/runtime.md#群岛航行) |
 | [岛体与资产](guides/assets.md) | 双岛地形、建筑、巡检线、悬索桥、接地装饰、风暴设施、设备海况响应与海鸥模拟 | [岛体与资产任务](tasks/index/assets.md) |
 | [Tripo 资产制作与性能验收](guides/asset-pipeline.md) | Studio MCP、Smart Mesh P2、智能 UV、PBR、Godot 贴图实测和资产分档 | [岛体与资产任务](tasks/index/assets.md) |

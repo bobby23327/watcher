@@ -3,11 +3,12 @@ using System;
 using Godot;
 using Watcher.Domain.Investigation;
 
-internal readonly record struct StationRadioCaption(string TranslationKey);
+internal readonly record struct StationRadioCaption(string SpeakerKey, string TranslationKey);
 
 internal sealed class StationRadio : IDisposable
 {
     internal const string ReceiverPath = "LighthouseSite/Quarters/WatchRoom/ObservationDesk/Receiver";
+    internal const string DefaultTransmissionId = "station-07.radio-check";
     private const string PlaybackScene = "res://game/narrative/station_radio_output.tscn";
     private const float CarrierNormalDb = -39f;
     private const float CarrierSagDb = -28f;
@@ -15,8 +16,10 @@ internal sealed class StationRadio : IDisposable
     private readonly StationRadioOutput _output;
     private readonly Node _station;
     private readonly InvestigationJournal _journal;
+    private readonly NarrativeCatalog _catalog;
     private readonly Func<int> _storyMinute;
     private readonly Func<string> _voiceLocale;
+    private TransmissionDefinition _currentDefinition;
     private StationRadioOutput.Transmission _transmission;
     private Node3D? _source;
     private double _outputLatency, _heardSeconds;
@@ -24,9 +27,11 @@ internal sealed class StationRadio : IDisposable
     private bool _listenedCompletely, _paused, _disposed;
 
     internal bool IsListening => _source != null;
-    internal bool ReadyToRecord => _listenedCompletely && !IsListening && !_journal.Contains(InvestigationJournal.StationSevenCallSignId);
+    internal bool ReadyToRecord => RecordableFactId != null;
     internal StationRadioCaption? Caption { get; private set; }
     internal event Action<StationRadioCaption?>? CaptionChanged;
+    private string? RecordableFactId => _listenedCompletely && !IsListening &&
+        _currentDefinition.FactOnComplete is { } id && !_journal.Contains(id) && _journal.ArePrerequisitesMet(id) ? id : null;
 
     internal float SignalStrength
     {
@@ -39,11 +44,19 @@ internal sealed class StationRadio : IDisposable
     }
 
     internal StationRadio(ImmersionAudio mix, InvestigationJournal journal, Func<int> storyMinute, Func<string> voiceLocale)
+        : this(mix, journal, storyMinute, voiceLocale, journal?.Catalog ?? throw new ArgumentNullException(nameof(journal)), DefaultTransmissionId)
+    {
+    }
+
+    internal StationRadio(ImmersionAudio mix, InvestigationJournal journal, Func<int> storyMinute, Func<string> voiceLocale,
+        NarrativeCatalog catalog, string transmissionId)
     {
         _mix = mix ?? throw new ArgumentNullException(nameof(mix));
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
+        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _storyMinute = storyMinute ?? throw new ArgumentNullException(nameof(storyMinute));
         _voiceLocale = voiceLocale ?? throw new ArgumentNullException(nameof(voiceLocale));
+        _currentDefinition = _catalog.RequireTransmission(transmissionId);
         _station = mix.GetParent().GetParent();
         var scene = GD.Load<PackedScene>(PlaybackScene) ?? throw new InvalidOperationException($"Missing {PlaybackScene}.");
         _output = scene.Instantiate<StationRadioOutput>();
@@ -52,11 +65,19 @@ internal sealed class StationRadio : IDisposable
         mix.AddChild(_output);
     }
 
+    internal void SelectTransmission(string transmissionId)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (IsListening) throw new InvalidOperationException("Cannot change transmissions during receiver playback.");
+        _currentDefinition = _catalog.RequireTransmission(transmissionId);
+        _listenedCompletely = false;
+    }
+
     internal bool TryListen(Node3D receiver)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_paused || IsListening || !IsReceiver(receiver)) return false;
-        _transmission = _output.ChooseVoice(_voiceLocale());
+        _transmission = _output.LoadTransmission(_currentDefinition, _voiceLocale(), _catalog.DefaultVoiceLocale);
         _source = receiver;
         _heardSeconds = 0d;
         _outputLatency = AudioServer.GetOutputLatency();
@@ -69,8 +90,11 @@ internal sealed class StationRadio : IDisposable
         return true;
     }
 
-    internal bool TryRecord(Node3D receiver) =>
-        !_paused && ReadyToRecord && IsReceiver(receiver) && _journal.RecordStationSeven(_storyMinute());
+    internal bool TryRecord(Node3D receiver)
+    {
+        if (_paused || RecordableFactId is not { } id || !IsReceiver(receiver)) return false;
+        return _journal.RecordFact(id, _currentDefinition.SourceId ?? InvestigationJournal.WatchReceiverSource, _storyMinute());
+    }
 
     internal void SetPaused(bool paused)
     {

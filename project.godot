@@ -204,7 +204,7 @@ survey_fast={
 
 [internationalization]
 
-locale/translations=PackedStringArray("res://game/ui/ui_text.zh_CN.translation", "res://game/ui/ui_text.en.translation")
+locale/translations=PackedStringArray("res://game/ui/ui_text.zh_CN.translation", "res://game/ui/ui_text.en.translation", "res://game/narrative/data/story_text.zh_CN.translation", "res://game/narrative/data/story_text.en.translation")
 locale/fallback="zh_CN"
 
 [layer_names]

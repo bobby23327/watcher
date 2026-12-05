@@ -1,35 +1,47 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using Watcher.Domain.Investigation;
 using Watcher.Domain.Keeper;
 
-internal enum PlayerRemarkKind { VoyageBoundary = 1, MagneticAnomaly = 2 }
+internal enum PlayerRemarkKind { VoyageBoundary = 1, MagneticAnomaly = 2, DeadCalm = 3, CloudWall = 4 }
 
-internal readonly record struct PlayerRemark(PlayerRemarkKind Kind, string LineId, string TranslationKey);
+internal readonly record struct PlayerRemark(PlayerRemarkKind Kind, string LineId, string TranslationKey, string? TransmissionId = null);
 
 internal sealed class PlayerRemarks
 {
-    private const double CooldownSeconds = 90d;
     private const float HighTension = .65f;
-    private readonly record struct Line(string Id, string TranslationKey);
-    private static readonly Line[] VoyageBoundaryLines =
-    [
-        new("voyage-boundary.01", "UI_KEEPER_REMARK_BOUNDARY_CALM"),
-        new("voyage-boundary.02", "UI_KEEPER_REMARK_BOUNDARY_CALM_2"),
-        new("voyage-boundary.03", "UI_KEEPER_REMARK_BOUNDARY_CALM_3"),
-    ];
-    private static readonly Line[] MagneticAnomalyLines =
-    [
-        // Reserved hook for future magnetic anomaly dialogue; empty TranslationKey suppresses UI subtitles until authored.
-        new("magnetic-anomaly.01", ""),
-        new("magnetic-anomaly.02", ""),
-    ];
-    private static readonly Line BoundaryInjured = new("voyage-boundary.injured", "UI_KEEPER_REMARK_BOUNDARY_HURT");
-    private static readonly Line BoundaryUrgent = new("voyage-boundary.urgent", "UI_KEEPER_REMARK_BOUNDARY_STORY");
-    private readonly Dictionary<PlayerRemarkKind, (double ReadyAt, int NextLine)> _rotations = new();
+    private static readonly PlayerRemarkKind[] Kinds = Enum.GetValues<PlayerRemarkKind>();
+    private readonly record struct Rotation(RemarkGroupDefinition Group, double ReadyAt, int NextLine);
+    private readonly NarrativeCatalog? _explicitCatalog;
+    private readonly Dictionary<PlayerRemarkKind, Rotation> _rotations = new(Kinds.Length);
+    private NarrativeCatalog _boundCatalog = null!;
     private double _activeSeconds;
 
     internal event Action<PlayerRemark>? Emitted;
+
+    internal PlayerRemarks(NarrativeCatalog? catalog = null)
+    {
+        _explicitCatalog = catalog;
+        Bind(catalog ?? InvestigationJournal.ActiveCatalog);
+    }
+
+    private void Bind(NarrativeCatalog catalog)
+    {
+        _boundCatalog = catalog;
+        foreach (var kind in Kinds)
+        {
+            if (!catalog.RemarkGroups.TryGetValue(kind.ToString(), out var group))
+            {
+                _rotations.Remove(kind);
+                continue;
+            }
+            if (_rotations.TryGetValue(kind, out var existing))
+                _rotations[kind] = new(group, existing.ReadyAt, existing.NextLine % group.CalmLines.Length);
+            else
+                _rotations.Add(kind, new(group, 0d, 0));
+        }
+    }
 
     internal void Advance(double activeSeconds)
     {
@@ -41,27 +53,29 @@ internal sealed class PlayerRemarks
 
     internal bool TryEmit(PlayerRemarkKind kind, TensionReading tension = default)
     {
-        var lines = kind switch
+        if (_explicitCatalog == null && !ReferenceEquals(_boundCatalog, InvestigationJournal.ActiveCatalog))
+            Bind(InvestigationJournal.ActiveCatalog);
+        if (!_rotations.TryGetValue(kind, out var rotation))
         {
-            PlayerRemarkKind.VoyageBoundary => VoyageBoundaryLines,
-            PlayerRemarkKind.MagneticAnomaly => MagneticAnomalyLines,
-            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
-        };
-        if (_rotations.TryGetValue(kind, out var rotation) && _activeSeconds < rotation.ReadyAt) return false;
-        var line = SelectLine(kind, lines[rotation.NextLine], tension);
-        var remark = new PlayerRemark(kind, line.Id, line.TranslationKey);
-        _rotations[kind] = (_activeSeconds + CooldownSeconds, (rotation.NextLine + 1) % lines.Length);
-        Emitted?.Invoke(remark);
+            if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
+            throw new InvalidOperationException($"The narrative catalog has no remarks for '{kind}'.");
+        }
+        if (_activeSeconds < rotation.ReadyAt) return false;
+        var group = rotation.Group;
+        var line = SelectLine(group, group.CalmLines[rotation.NextLine], tension);
+        int nextLine = (rotation.NextLine + 1) % group.CalmLines.Length;
+        _rotations[kind] = new(group, _activeSeconds + group.CooldownSeconds, nextLine);
+        Emitted?.Invoke(new(kind, line.Id, line.TextKey, line.TransmissionId));
         return true;
     }
 
-    private static Line SelectLine(PlayerRemarkKind kind, Line calm, TensionReading tension)
+    private static RemarkLineDefinition SelectLine(RemarkGroupDefinition group, RemarkLineDefinition calm, TensionReading tension)
     {
         if (tension.Level < HighTension) return calm;
-        return (kind, tension.DominantSource) switch
+        return tension.DominantSource switch
         {
-            (PlayerRemarkKind.VoyageBoundary, TensionSource.Injury) => BoundaryInjured,
-            (PlayerRemarkKind.VoyageBoundary, TensionSource.Story) => BoundaryUrgent,
+            TensionSource.Injury => group.InjuredLine ?? calm,
+            TensionSource.Story => group.StoryUrgentLine ?? calm,
             _ => calm,
         };
     }
