@@ -4,6 +4,7 @@ const TERRAIN := "res://world/voyage/legacy_watch/terrain/"
 const ECOLOGY := "res://world/voyage/legacy_watch/ecology/"
 const MESH_LODS := preload("legacy_mesh_lods.gd")
 const HABITAT_ANCHORS := preload("legacy_habitat_anchors.gd")
+const HABITAT_SURFACE := preload("legacy_habitat_surface.gd")
 const GRASS_CELL_METRES := 14.0
 const GRASS_FINE_METRES := 12.0
 const GRASS_VISIBLE_METRES := 45.0
@@ -23,6 +24,7 @@ func _initialize() -> void:
 	bake_woodland(woodland)
 	save_scene(woodland, TERRAIN + "woodland_render.scn")
 	var habitat := instantiate(ECOLOGY + "dressing.scn")
+	filter_buried_specimens(habitat)
 	bake_specimens(habitat)
 	save_scene(habitat, ECOLOGY + "dressing_render.scn")
 	quit()
@@ -155,6 +157,17 @@ func bake_specimens(habitat: Node3D) -> void:
 			specimen.visibility_range_end = COAST_SPECIMEN_DISTANCE[species]
 			specimen.visibility_range_end_margin = COAST_SPECIMEN_MARGIN_METRES
 	print("LEGACY habitat: discarded ", removed, " specimens without rock contact.")
+
+
+func filter_buried_specimens(habitat: Node3D) -> void:
+	var exposure = HABITAT_SURFACE.build()
+	var removed := 0
+	for specimen: MultiMeshInstance3D in habitat.get_children():
+		var species := String(specimen.name).get_slice("_", 0)
+		if species in ["Barnacle", "Mussel", "Kelp", "Shell", "Starfish", "Urchin"]:
+			removed += keep_specimens(specimen, func(pose: Transform3D) -> bool:
+				return exposure.IsExposed(pose.origin, pose.basis.y.normalized()))
+	print("LEGACY habitat: discarded ", removed, " buried specimens.")
 
 
 func keep_specimens(specimen: MultiMeshInstance3D, keep: Callable) -> int:

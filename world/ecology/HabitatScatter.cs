@@ -8,10 +8,14 @@ internal sealed class HabitatScatter(HabitatBakePlan plan, HabitatGrid grid, Hab
     private readonly Vector2 _swell = FftSeaSpectrum.OffshoreSwellHeading(plan.PrevailingWind, 0);
     private readonly Random _random = new(plan.Seed);
     private readonly HabitatBatches _batches = new();
+    private readonly HabitatExposure _exposure = new();
     private readonly List<(Vector3 Normal, Vector3 Point)> _poolSites = [], _strandSites = [];
 
     public HabitatMotion Build(HabitatGeometry geometry)
     {
+        foreach (var (host, face) in geometry.Faces)
+            if (host is HabitatHost.Rock or HabitatHost.Shore)
+                _exposure.Add(face);
         foreach (var (host, face) in geometry.Faces)
         {
             if (face.Normal.Y < -0.5f || Mathf.Max(face.A.Y, Mathf.Max(face.B.Y, face.C.Y)) < -3) continue;
@@ -172,6 +176,8 @@ internal sealed class HabitatScatter(HabitatBakePlan plan, HabitatGrid grid, Hab
         var x = normal.Cross(reference).Normalized();
         if (kind != HabitatSpecies.Kelp) x = x.Rotated(normal, Range(0, Mathf.Tau));
         var basis = new Basis(x, normal, x.Cross(normal)).Scaled(Vector3.One * size);
+        if (kind is (HabitatSpecies.Barnacle or HabitatSpecies.Mussel or HabitatSpecies.Kelp) &&
+            !_exposure.IsExposed(p, normal)) return;
         var data = new Color(exposure, p.Y, grid.Bed.OffshoreRiseAt(SiteLayout.Horizontal(p), 1), size);
         _batches.Place(kind, new(basis, p), data);
     }

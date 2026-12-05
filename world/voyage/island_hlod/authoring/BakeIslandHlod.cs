@@ -10,7 +10,15 @@ public partial class BakeIslandHlod : SceneTree
     private const string ScratchRoot = "res://.godot/island_hlod_bake/";
     private const string LegacyWatch = "legacy_watch";
     private const string ShoalTornNetShader = "res://world/voyage/shoal_kit/materials/shoal_torn_net.gdshader";
-    private static readonly string[] Islands = ["watch_station", LegacyWatch, "kittiwake", "spit_shoal", "wrack_cove", "shoal_atoll"];
+    private const string Watch = "watch_station";
+    private const string Kittiwake = "kittiwake";
+    private const string ShoalAtoll = "shoal_atoll";
+    private const float FarBatchMeters = 128f;
+    private const float MidBatchMeters = 64f;
+    private const float LargeCellScale = 2f;
+    private const float WatchSubmergedLodDepthMeters = -5f;
+    private const float MinimumFarErrorMeters = 0.001f;
+    private static readonly string[] Islands = [Watch, LegacyWatch, Kittiwake, "spit_shoal", "wrack_cove", ShoalAtoll];
     private enum BakeMode { Bake, Check, Inspect }
 
     public override void _Initialize() => Callable.From(Run).CallDeferred();
@@ -70,32 +78,61 @@ public partial class BakeIslandHlod : SceneTree
         Directory.CreateDirectory(ProjectSettings.GlobalizePath(ScratchRoot));
         string farTemp = ScratchRoot + Path.GetFileName(farPath);
         string midTemp = ScratchRoot + Path.GetFileName(midPath);
+        string profilePath = $"{AssetRoot}{island}_profile.tres";
+        string profileTemp = ScratchRoot + Path.GetFileName(profilePath);
         try
         {
             far.Save(farTemp);
             mid.Save(midTemp);
             var farBounds = IslandHlodScene.Check(farTemp, IslandHlodTier.Far);
             var midBounds = IslandHlodScene.Check(midTemp, IslandHlodTier.Mid);
+            var bounds = farBounds.Merge(midBounds);
+            SaveProfile(island, profileTemp, farPath, midPath, bounds, far, mid);
             Publish(farTemp, farPath);
             Publish(midTemp, midPath);
+            Publish(profileTemp, profilePath);
             far.Report(farPath);
             mid.Report(midPath);
-            return farBounds.Merge(midBounds);
+            return bounds;
         }
         finally
         {
             File.Delete(ProjectSettings.GlobalizePath(farTemp));
             File.Delete(ProjectSettings.GlobalizePath(midTemp));
+            File.Delete(ProjectSettings.GlobalizePath(profileTemp));
         }
+    }
+
+    private static void SaveProfile(string island, string path, string farPath, string midPath,
+        Aabb bounds, IslandHlodScene.Stage far, IslandHlodScene.Stage mid)
+    {
+        float middleError = Math.Max(mid.MeshError, mid.FeatureError);
+        float farError = Math.Max(far.MeshError, far.FeatureError);
+        using var profile = new IslandHlodProfile
+        {
+            MiddleScene = midPath,
+            VisualBounds = bounds,
+            MiddleErrorMeters = middleError,
+            FarErrorMeters = Math.Max(MinimumFarErrorMeters, Math.Max(middleError, farError)),
+        };
+        profile.Validate(island, farPath);
+        var result = ResourceSaver.Save(profile, path);
+        if (result != Error.Ok) throw new IOException($"Could not save HLOD profile {path}: {result}.");
     }
 
     private IslandHlodScene.Stage BuildStage(string island, IslandHlodTier tier)
     {
         using var source = new IslandHlodSources(Root);
         using var pigments = new IslandHlodPigments();
-        float farCell = island == "shoal_atoll" ? 256f : 128f;
-        float midCell = island == "shoal_atoll" ? 128f : 64f;
-        var batches = new IslandHlodBatches(tier, farCell, midCell);
+        float cellMeters = tier == IslandHlodTier.Far ? FarBatchMeters : MidBatchMeters;
+        if (island is Kittiwake or ShoalAtoll) cellMeters *= LargeCellScale;
+        var structures = island switch
+        {
+            Watch when tier == IslandHlodTier.Far => IslandHlodStructureGrouping.CombinedExceptTower,
+            Watch or LegacyWatch or Kittiwake => IslandHlodStructureGrouping.Combined,
+            _ => IslandHlodStructureGrouping.ByPart,
+        };
+        var batches = new IslandHlodBatches(cellMeters, structures);
         StandardMaterial3D marker = null;
         foreach (var section in source.For(island, tier))
         {
@@ -111,7 +148,7 @@ public partial class BakeIslandHlod : SceneTree
         StandardMaterial3D marker = null;
         foreach (var surface in IslandHlodMeshSource.Read(input))
         {
-            if (island == "kittiwake" && tier == IslandHlodTier.Far && IsLandingFender(surface))
+            if (island == Kittiwake && tier == IslandHlodTier.Far && IsLandingFender(surface))
             {
                 batches.RecordOmittedFender(surface);
                 continue;
@@ -122,7 +159,9 @@ public partial class BakeIslandHlod : SceneTree
             }
             if (surface.Part == IslandHlodPart.Marker)
                 marker = (StandardMaterial3D)surface.Material.Duplicate();
-            batches.Add(surface.Part, IslandHlodGeometry.Capture(surface, tier, pigments));
+            batches.Add(surface.Part, IslandHlodGeometry.Capture(surface, tier, pigments,
+                requireClosedShell: island != LegacyWatch,
+                submergedHeight: island == Watch ? WatchSubmergedLodDepthMeters : null));
         }
         return marker;
     }

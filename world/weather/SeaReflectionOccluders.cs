@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 internal sealed class SeaReflectionOccluders : IDisposable
 {
     internal static readonly StringName Group = "sea_reflection_occluder";
+    private static readonly StringName IgnoreBaseCap = "sea_reflection_ignore_base_cap";
     private const double CaptureBudgetMilliseconds = 0.75;
     private const int MaximumCapturesPerSlice = 4;
 
@@ -48,21 +49,31 @@ internal sealed class SeaReflectionOccluders : IDisposable
 
         public Lazy<SeaReflectionRaster> Capture()
         {
-            Raster = Capture(_mesh, _pose);
+            Raster = Capture(_mesh, _pose, CaptureCutoff());
             _dirty = false;
             return Raster;
         }
 
         private void Invalidate() => _dirty = true;
 
-        private static Lazy<SeaReflectionRaster> Capture(Mesh mesh, Transform3D pose)
+        private float CaptureCutoff()
+        {
+            for (Node branch = Node; branch != null; branch = branch.GetParent())
+            {
+                if (branch.GetMeta(IgnoreBaseCap, false).AsBool())
+                    return _mesh.GetAabb().Position.Y;
+            }
+            return float.NegativeInfinity;
+        }
+
+        private static Lazy<SeaReflectionRaster> Capture(Mesh mesh, Transform3D pose, float cutoff)
         {
             if (!pose.IsFinite()) throw new InvalidOperationException("A sea reflection caster needs a finite pose.");
             var triangles = mesh.GetFaces();
             return new Lazy<SeaReflectionRaster>(() =>
             {
                 var raster = new SeaReflectionRaster();
-                raster.Add(triangles, pose);
+                raster.Add(triangles, pose, cutoff);
                 return raster;
             });
         }

@@ -10,10 +10,10 @@ internal readonly record struct IslandHlodCell(IslandHlodPart Part, Vector2I Ind
     internal string Label => Part == IslandHlodPart.Marker ? "PassiveLamp" : $"{Part}_{Index.X}_{Index.Y}";
 }
 
-internal sealed class IslandHlodBatches(IslandHlodTier tier, float farCellMeters = 128f, float midCellMeters = 64f)
+internal enum IslandHlodStructureGrouping { ByPart, Combined, CombinedExceptTower }
+
+internal sealed class IslandHlodBatches(float cellMeters, IslandHlodStructureGrouping structures)
 {
-    private readonly float _farCellMeters = farCellMeters;
-    private readonly float _midCellMeters = midCellMeters;
     private readonly Dictionary<IslandHlodCell, IslandHlodBatch> _cells = [];
 
     internal int InputTriangles { get; private set; }
@@ -26,7 +26,6 @@ internal sealed class IslandHlodBatches(IslandHlodTier tier, float farCellMeters
     {
         var vertices = geometry.Vertices;
         var triangles = geometry.Triangles;
-        var remaps = new Dictionary<IslandHlodCell, Dictionary<int, int>>();
         for (int start = 0; start < triangles.Length; start += 3)
         {
             var center = (vertices[triangles[start]].Position + vertices[triangles[start + 1]].Position
@@ -34,9 +33,7 @@ internal sealed class IslandHlodBatches(IslandHlodTier tier, float farCellMeters
             var cell = Cell(part, center);
             if (!_cells.TryGetValue(cell, out var batch))
                 _cells.Add(cell, batch = new IslandHlodBatch());
-            if (!remaps.TryGetValue(cell, out var remap))
-                remaps.Add(cell, remap = []);
-            batch.Add(vertices, triangles.AsSpan(start, 3), remap);
+            batch.Add(vertices, triangles.AsSpan(start, 3));
         }
         if (part is IslandHlodPart.Marker or IslandHlodPart.Reflection) return;
         InputTriangles += geometry.SourceTriangles.Length / 3;
@@ -55,8 +52,10 @@ internal sealed class IslandHlodBatches(IslandHlodTier tier, float farCellMeters
     private IslandHlodCell Cell(IslandHlodPart part, Vector3 position)
     {
         if (part is IslandHlodPart.Reflection or IslandHlodPart.Marker) return new(part, Vector2I.Zero);
-        float meters = tier == IslandHlodTier.Far ? _farCellMeters : _midCellMeters;
-        return new(part, new Vector2I(Mathf.FloorToInt(position.X / meters), Mathf.FloorToInt(position.Z / meters)));
+        if (part != IslandHlodPart.Land && structures != IslandHlodStructureGrouping.ByPart
+            && !(structures == IslandHlodStructureGrouping.CombinedExceptTower && part == IslandHlodPart.Tower))
+            part = IslandHlodPart.Structures;
+        return new(part, new Vector2I(Mathf.FloorToInt(position.X / cellMeters), Mathf.FloorToInt(position.Z / cellMeters)));
     }
 }
 
@@ -64,16 +63,18 @@ internal sealed class IslandHlodBatch
 {
     private readonly List<IslandHlodVertex> _vertices = [];
     private readonly List<int> _indices = [];
+    private readonly Dictionary<IslandHlodVertex, int> _remap = [];
 
-    internal void Add(IslandHlodVertex[] vertices, Span<int> triangle, Dictionary<int, int> remap)
+    internal void Add(IslandHlodVertex[] vertices, Span<int> triangle)
     {
         foreach (int vertex in triangle)
         {
-            if (!remap.TryGetValue(vertex, out int mapped))
+            var sample = vertices[vertex];
+            if (!_remap.TryGetValue(sample, out int mapped))
             {
                 mapped = _vertices.Count;
-                remap.Add(vertex, mapped);
-                _vertices.Add(vertices[vertex]);
+                _remap.Add(sample, mapped);
+                _vertices.Add(sample);
             }
             _indices.Add(mapped);
         }

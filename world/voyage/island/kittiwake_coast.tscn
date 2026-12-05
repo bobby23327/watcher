@@ -53,6 +53,7 @@ position = Vector3(-20, 0, -131)
 metadata/coastal_sound_material = 0
 
 [node name="BakedCoastalRelief" parent="." groups=["sea_reflection_occluder"] instance=ExtResource("mesh")]
+metadata/sea_reflection_ignore_base_cap = true
 
 [node name="CoastalHabitat" parent="." instance=ExtResource("habitat")]
 

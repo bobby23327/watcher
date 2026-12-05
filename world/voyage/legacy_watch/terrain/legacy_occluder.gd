@@ -1,6 +1,7 @@
 extends RefCounted
 
 const MIN_CLIFF_FACE_AREA_M2 := 0.12
+const COLUMN_FOOT_METRES := -4.0
 
 
 static func from_cliff_sections(sections: Node3D) -> ArrayOccluder3D:
@@ -16,6 +17,8 @@ static func append_cliff_faces(target: PackedVector3Array, source: PackedVector3
 		var a := pose * source[i]
 		var b := pose * source[i + 1]
 		var c := pose * source[i + 2]
+		if maxf(a.y, maxf(b.y, c.y)) <= COLUMN_FOOT_METRES:
+			continue
 		if (b - a).cross(c - a).length() * 0.5 <= MIN_CLIFF_FACE_AREA_M2:
 			continue
 		target.append_array(PackedVector3Array([a, b, c]))

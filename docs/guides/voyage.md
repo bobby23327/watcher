@@ -214,9 +214,9 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 | 原点迁移与主岛暂停 | 玩家离局部原点超过 **1,024 米**时迁移物理坐标，站点、已装配代理和灯光锚点同步迁移。WATCH 在主站 520 米范围和近岸交互范围内使用原有外观。离岸后选择中远景代理，近景资源仍常驻。离岸驾驶时暂停岸物物理，背对主岛出航时减少画面外的岸沫和飞沫更新。 |
 | 共享海面网格 | 主海面使用海图固定的十二级分块，最近格距 **0.22 米**。浮力以固定尺度取样，镜头水线使用可见三角形，两者共用水丘与四带 FFT。[主海面分块](coast.md#主海面分块) |
 
-旧双岛岩体保留外露岩柱的原顶点和材质记录，烘焙时裁去已被接缝封住的面。阴影网格保留外缘和堵住光线的岩柱高差，在封闭接缝处接合相邻冠顶。海床按屏幕尺寸选择网格层级。草甸保留原草皮顶面，远处省去薄泥炭边。草叶、海藻和岸生小物件按区块与镜头距离剔除，远处松树使用同一枝干和低面数针叶。码头刚体直接登记原形状及局部变换。[地形烘焙](../../world/voyage/legacy_watch/terrain/bake_render_sections.gd) · [生态烘焙](../../world/voyage/legacy_watch/terrain/bake_detail_rendering.gd) · [航区与落位回归](../../world/voyage/authoring/VoyageContentTest.cs)
+旧双岛岩体保留岩柱的原顶点和材质。岩柱侧壁和底面围成连续封闭网格，六侧用同一组高度环减面，冠顶和埋缝仍取自存档网格。海床按屏幕尺寸选择网格层级，各块固定共边。阴影网格保留外缘和堵住光线的岩柱高差。草甸保留原草皮顶面，远处省去薄泥炭边。草叶、海藻和岸生小物件按区块与镜头距离剔除。生态烘焙会去掉埋在岩石或海床中的潮间带实例。远处松树使用同一枝干和低面数针叶。码头刚体直接登记原形状及局部变换。[地形烘焙](../../world/voyage/legacy_watch/terrain/bake_render_sections.gd) · [生态烘焙](../../world/voyage/legacy_watch/terrain/bake_detail_rendering.gd) · [航区与落位回归](../../world/voyage/authoring/VoyageContentTest.cs)
 
-三岛的中远景从现有地形和建筑外部烘焙。中景为望远镜保留可辨的塔窗、桥、桅杆、码头或信号站。远景保留岛形和信号。每岛最多挂载一份远景和一份中景，各档的稳态与过渡网格共用同一资源。修改源外观后重新烘焙，按日志更新该岛配置的局部包围盒和误差，并复测材质与交接。[代理烘焙](../../world/voyage/island_hlod/authoring/README.md) · [代理内容校验](../../tests/IslandHlodContentTest.cs)
+三岛的中远景从现有地形和建筑外部烘焙。中景为望远镜保留可辨的塔窗、桥、桅杆、码头或信号站。远景保留岛形和信号。每岛最多挂载一份远景和一份中景，各档的稳态与过渡网格共用同一资源。修改源外观后重新烘焙，局部包围盒和误差随代理一同更新，再复测材质与交接。[代理烘焙](../../world/voyage/island_hlod/authoring/README.md) · [代理内容校验](../../tests/IslandHlodContentTest.cs)
 
 旧双岛的岩壁和海床使用航行场景实际提供的雨湿、生态贴图与日照参数。岩壁保留测深遮蔽和背光，海床随岛屿坐标重定位。WATCH 主岛单独驱动的浪膜、泡沫反射、潮池、焦散及脚印使用主岛材质。[旧岛岩壁](../../world/voyage/legacy_watch/materials/basalt.gdshader) · [旧岛海床](../../world/voyage/legacy_watch/materials/sediment.gdshader)
 

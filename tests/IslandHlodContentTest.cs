@@ -7,6 +7,7 @@ public partial class IslandHlodContentTest : SceneTree
 {
     private const int FarDrawLimit = 25;
     private const int MiddleDrawLimit = 80;
+    private const string MaterialRoot = "res://world/voyage/island_hlod/";
 
     public override void _Initialize() => Callable.From(Run).CallDeferred();
 
@@ -45,6 +46,8 @@ public partial class IslandHlodContentTest : SceneTree
             if (steady.Count != dither.Count)
                 throw new InvalidDataException($"Steady and dither branches have different geometry in {path}.");
             int surfaces = CountSurfaces(steady, dither, path);
+            CheckSharedMaterial(steady, "steady");
+            CheckSharedMaterial(dither, tier == IslandVisualTier.Mid ? "dither_mid" : "dither_far");
             var marker = root.GetNodeOrNull<Node3D>("Marker");
             if (marker != null)
                 foreach (var mesh in ReadMeshes(marker, bounds)) surfaces += mesh.Mesh.GetSurfaceCount();
@@ -53,6 +56,15 @@ public partial class IslandHlodContentTest : SceneTree
             return surfaces;
         }
         finally { root.Free(); }
+    }
+
+    private static void CheckSharedMaterial(List<MeshInstance3D> meshes, string name)
+    {
+        string path = $"{MaterialRoot}{name}.tres";
+        foreach (var mesh in meshes)
+            if (mesh.MaterialOverride is not ShaderMaterial material ||
+                material.ResourceLocalToScene || material.ResourcePath != path)
+                throw new InvalidDataException($"Proxy {mesh.Name} must use the shared material {path}.");
     }
 
     private static List<MeshInstance3D> ReadMeshes(Node3D branch, Aabb bounds)

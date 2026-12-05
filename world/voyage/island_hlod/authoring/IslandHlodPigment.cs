@@ -41,6 +41,8 @@ internal sealed class IslandHlodPigments : IDisposable
         "res://world/island/window_station/limestone.gdshader" => Limestone(material),
         "res://world/lighting/skylight/vertex_pigment.gdshader" => VertexTint(0.84f),
         "res://world/lighthouse/plaster.gdshader" => Solid(new Color(0.74f, 0.73f, 0.66f).SrgbToLinear() * 0.82f, 0.76f),
+        "res://world/lighthouse/patina.gdshader" => LighthouseFinish(material),
+        "res://world/materials/painted_finish.gdshader" => PaintedFinish(material),
         Legacy + "basalt.gdshader" => new(new(0.86f, 0.03f), Basalt),
         Legacy + "masonry.gdshader" => VertexTint(0.78f, 0.82f),
         Legacy + "debris.gdshader" => VertexTint(0.73f, 0.99f),
@@ -74,12 +76,40 @@ internal sealed class IslandHlodPigments : IDisposable
         });
     }
 
+    private static IslandHlodPigment LighthouseFinish(ShaderMaterial material)
+    {
+        const float AverageNoise = 0.5f;
+        var pigment = UniformColor(material, "pigment");
+        var deposit = UniformColor(material, "deposit");
+        float metal = UniformFactor(material, "metalness");
+        float stain = Mathf.SmoothStep(0.37f, 0.64f, AverageNoise) * UniformFactor(material, "pitting");
+        var albedo = (pigment * (0.70f + 0.48f * AverageNoise)).Lerp(deposit, stain);
+        float roughness = Mathf.Lerp(Mathf.Lerp(0.68f, 0.25f, metal), 0.88f, stain);
+        return new(new(roughness, Mathf.Lerp(metal, 0.02f, stain)), vertex => albedo * vertex.Color);
+    }
+
+    private IslandHlodPigment PaintedFinish(ShaderMaterial material)
+    {
+        var pigment = ReadShaderImage(material, "pigment_map");
+        var finish = new Vector2(UniformFactor(material, "rough_factor"), UniformFactor(material, "metal_factor"));
+        return new(finish, vertex => SampleImage(pigment, vertex.Uv, true));
+    }
+
     private static Color UniformColor(ShaderMaterial material, StringName name)
     {
         using var value = material.GetShaderParameter(name);
         if (value.VariantType != Variant.Type.Color)
             throw new InvalidDataException($"Missing HLOD pigment {name} on {material.ResourcePath}.");
         return value.AsColor().SrgbToLinear();
+    }
+
+    private static float UniformFactor(ShaderMaterial material, StringName name)
+    {
+        using var value = material.GetShaderParameter(name);
+        float factor = value.AsSingle();
+        if (value.VariantType != Variant.Type.Float || !float.IsFinite(factor) || factor < 0f || factor > 1f)
+            throw new InvalidDataException($"Expected HLOD material factor {name} in [0, 1] for {material.ResourceName}.");
+        return factor;
     }
 
     private static Color Basalt(IslandHlodSample vertex)

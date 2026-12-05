@@ -55,13 +55,16 @@ internal sealed class SeaReflectionRaster
         }
     }
 
-    internal void Add(Vector3[] faces, Transform3D pose)
+    internal void Add(Vector3[] faces, Transform3D pose, float localDepthCutoff = float.NegativeInfinity)
     {
         ArgumentNullException.ThrowIfNull(faces);
         if (!pose.IsFinite()) throw new ArgumentException("Reflection geometry requires a finite transform.", nameof(pose));
         if (faces.Length % 3 != 0) throw new ArgumentException("Reflection geometry needs complete triangles.", nameof(faces));
         for (int i = 0; i < faces.Length; i += 3)
+        {
+            if (Mathf.Max(faces[i].Y, Mathf.Max(faces[i + 1].Y, faces[i + 2].Y)) <= localDepthCutoff) continue;
             Rasterize(pose * faces[i], pose * faces[i + 1], pose * faces[i + 2]);
+        }
     }
 
     internal void Merge(SeaReflectionRaster source)
