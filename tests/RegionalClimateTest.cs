@@ -27,7 +27,8 @@ public partial class RegionalClimateTest : AsyncSceneTest
         WithWeather(scene, VerifyDirectorControls);
         WithWeather(scene, VerifyVoyageOrigin);
         WithWeather(scene, VerifyEvacuation);
-        GD.Print("Regional wind, shower capacity, director controls, evacuation, rebasing and swell passed.");
+        WithWeather(scene, VerifyBaselineEscalation);
+        GD.Print("Regional wind, shower capacity, director controls, evacuation, baseline escalation, rebasing and swell passed.");
         Quit();
         return Task.CompletedTask;
     }
@@ -227,6 +228,43 @@ public partial class RegionalClimateTest : AsyncSceneTest
         Require(IsFiniteClimate(forecast.Current, forecast.LocalWind) &&
             IsFiniteClimate(forecast.Ahead, forecast.AheadLocalWind) && forecast.Ahead.ClimateHours > forecast.Current.ClimateHours,
             $"The approaching cloud wall must yield a finite current reading and future forecast ({forecast}).");
+    }
+
+    private static void VerifyBaselineEscalation(Weather weather)
+    {
+        var process = GD.Load<WeatherProcess>(EvacuationProcessPath)
+            ?? throw new InvalidOperationException($"Missing evacuation process {EvacuationProcessPath}.");
+        weather.PlayProcess(process);
+        weather.SetBaselineEscalation(StormEscalationProfile.Evacuation);
+        var atStart = weather.SampleAt(WatchPosition);
+        Advance(weather, 360d);
+        var at6Min = weather.SampleAt(WatchPosition);
+        Advance(weather, 360d);
+        var at12Min = weather.SampleAt(WatchPosition);
+        Advance(weather, 360d);
+        var at18Min = weather.SampleAt(WatchPosition);
+
+        Require(at6Min.WindSpeed > atStart.WindSpeed && at12Min.WindSpeed > at6Min.WindSpeed && at18Min.WindSpeed > at12Min.WindSpeed,
+            $"Baseline wind must grow over time: {atStart.WindSpeed:F2} -> {at6Min.WindSpeed:F2} -> {at12Min.WindSpeed:F2} -> {at18Min.WindSpeed:F2}.");
+        Require(at6Min.RainRate > atStart.RainRate && at12Min.RainRate > at6Min.RainRate && at18Min.RainRate > at12Min.RainRate,
+            $"Baseline rain must grow over time: {atStart.RainRate:F2} -> {at6Min.RainRate:F2} -> {at12Min.RainRate:F2} -> {at18Min.RainRate:F2}.");
+        Require(at18Min.WindSpeed >= StormEscalationProfile.DefaultPeakWindSpeed - 0.1f &&
+            at18Min.RainRate >= StormEscalationProfile.DefaultPeakRainRate - 0.1f,
+            $"Peak baseline escalation was not reached at 18 min ({at18Min.WindSpeed:F2} m/s, {at18Min.RainRate:F2} mm/h).");
+
+        weather.SetRainUpgrade(RainUpgradeFeatures.SharedField);
+        float sharedRain = weather.RainRateAt(WatchPosition);
+        Require(Mathf.Abs(sharedRain - at18Min.RainRate) < 0.25f,
+            $"Shared rain field ({sharedRain:F2}) diverged from escalated SampleAt ({at18Min.RainRate:F2}).");
+
+        weather.SetWindOverride(90f, 3f);
+        weather.SetRainOverride(0f);
+        var manual = weather.SampleAt(WatchPosition);
+        Require(Mathf.IsEqualApprox(manual.WindSpeed, 3f) && Mathf.IsEqualApprox(manual.RainRate, 0f),
+            $"Manual weather override must take precedence over baseline escalation ({manual}).");
+
+        weather.ClearBaselineEscalation();
+        Require(weather.BaselineEscalation == null, "ClearBaselineEscalation did not reset active escalation profile.");
     }
 
     private static bool IsFiniteClimate(SynopticState synoptic, WindReading wind) =>

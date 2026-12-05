@@ -70,6 +70,7 @@ public partial class EvacuationRunTest : WatchStartupTest
         Require(Math.Abs(IslandClock.DaySeconds - 720f) < 0.01f, $"Expected 12-minute day cycle, got {IslandClock.DaySeconds}.");
         Require(Math.Abs(Station.Clock.Hour - 16.0) < 0.15, $"Expected 16:00 opening hour, got {Station.Clock.Hour:F2}.");
         Require(Station.Ocean.CurrentProcess != null, "Expected evacuation_superstorm weather process to be running.");
+        Require(Station.Ocean.BaselineEscalation != null, "Expected evacuation baseline wind/rain escalation to be active.");
         Require(Station.Ocean.CloudWallActive && Station.Ocean.CloudWallStrength >= 0.99f,
             "Cold open must begin with a mature Cloud Wall.");
         Require(Math.Abs(Station.Ocean.CloudWallFromDegrees - 225f) < 0.1f,
@@ -111,13 +112,35 @@ public partial class EvacuationRunTest : WatchStartupTest
         await Tap("patrol_interact");
         await WaitFor(() => Evac.Phase == EvacuationPhase.WakeHarbourDiesel, "Pulling lantern clutch lever did not advance to Act 1b.");
 
-        // Now start harbour diesel -> tower wakes up!
+        // Now start harbour diesel -> staggered tower wake climax!
         await WaitTicksForDieselCooldown();
         diesel.Operate();
         await WaitFor(() => Evac.Phase == EvacuationPhase.RetrieveCores, "Starting harbour diesel after clutch did not wake tower.");
         Require(Station.BeaconPowered && Station.TowerGridPower.BasePower >= 0.99f,
             "Tower grid and Fresnel beacon must be powered after Act 1 wake sequence.");
-        GD.Print("Act 1 verified: debris disposed, lever-before-diesel order enforced, WATCH lighthouse awakened.");
+        Require(Station.TowerWakeActive && Station.BeaconSignal.BeamGain < 0.1f,
+            $"Tower wake sequence must ramp up instead of snapping immediately (active={Station.TowerWakeActive}, beam={Station.BeaconSignal.BeamGain:F2}).");
+
+        await Ticks((int)(PhysicsFps * 1.6f));
+        Require(Station.CurrentTowerWake.HarbourDieselLight >= 0.95f && Station.CurrentTowerWake.PorchAndBaseLight > 0.05f,
+            $"Harbour diesel and lower tower tiers did not light in stage 1/2 ({Station.CurrentTowerWake}).");
+        Require(Station.BeaconSignal.BeamGain < 0.05f,
+            $"Beacon beam lit too early before tower climb finished (beam={Station.BeaconSignal.BeamGain:F2}).");
+        if (_capture && RenderingServer.GetRenderingDevice() != null) await CaptureTowerWakeFrame("evac-wake-1-tiers.png", diesel.GlobalPosition);
+
+        await Ticks((int)(PhysicsFps * 2.0f));
+        Require(Station.BeaconSignal.BeamGain > 0.25f && Station.BeaconSignal.ColorWarmth > 0.45f &&
+            Station.BeaconSignal.RotorSpeedFraction > 0.10f,
+            $"Beacon thermal ignition and rotor spin-up did not engage ({Station.CurrentTowerWake}).");
+        Require(Evac.Radio.IsPlaying, "Beacon-lit dialogue did not trigger with tower ignition strike.");
+        if (_capture && RenderingServer.GetRenderingDevice() != null) await CaptureTowerWakeFrame("evac-wake-2-strike.png", diesel.GlobalPosition);
+
+        await WaitFor(() => !Station.TowerWakeActive, "Tower wake sequence did not settle to steady state.");
+        Require(Station.BeaconSignal.BeamGain >= 0.99f && Station.BeaconSignal.ColorWarmth >= 0.99f &&
+            Station.BeaconSignal.RotorSpeedFraction >= 0.99f,
+            $"Beacon did not settle to full steady optics after wake ({Station.CurrentTowerWake}).");
+        if (_capture && RenderingServer.GetRenderingDevice() != null) await CaptureTowerWakeFrame("evac-wake-3-full.png", diesel.GlobalPosition);
+        GD.Print("Act 1 verified: debris disposed, lever-before-diesel order enforced, staggered WATCH lighthouse wake completed.");
     }
 
     private async Task CheckAct2CoresAndInterference()
@@ -265,8 +288,8 @@ public partial class EvacuationRunTest : WatchStartupTest
         freeRoam.EmitSignal(BaseButton.SignalName.Pressed);
         await Ticks(3);
         Require(Evac.Phase == EvacuationPhase.FreeRoam && Station.BeaconPowered && !Station.Ocean.CloudWallActive &&
-            Station.Ocean.ControlMode == WeatherControlMode.Automatic,
-            "Free Roam did not restore tower power, clear the Cloud Wall, and resume automatic weather.");
+            Station.Ocean.BaselineEscalation == null && Station.Ocean.ControlMode == WeatherControlMode.Automatic,
+            "Free Roam did not restore tower power, clear the Cloud Wall/escalation, and resume automatic weather.");
         Require(Player.HasControlInput, "Free Roam did not return player control.");
     }
 
@@ -376,6 +399,20 @@ public partial class EvacuationRunTest : WatchStartupTest
         img.SavePng(System.IO.Path.Combine(dir, fileName));
     }
 
+    private async Task CaptureTowerWakeFrame(string fileName, Vector3 dieselWorld)
+    {
+        var eye = Player.Lens;
+        var cam = new Camera3D { Fov = eye.Fov, Far = eye.Far, Near = eye.Near, Environment = eye.Environment, Compositor = eye.Compositor };
+        Game.AddChild(cam);
+        Vector3 beacon = Station.Beacon.GlobalPosition;
+        Vector3 stand = dieselWorld + new Vector3(-8f, 3.5f, 12f);
+        cam.LookAtFromPosition(stand, beacon - Vector3.Up * 5.0f, Vector3.Up);
+        cam.MakeCurrent();
+        await CaptureViewport(fileName);
+        eye.MakeCurrent();
+        cam.QueueFree();
+    }
+
     private async Task CheckReloadedAct2ToEnd()
     {
         await WaitFor(() => !Game.Voyage.IsPlacing && Player.HasControlInput, "Saved Act 2 reload did not settle.");
@@ -383,6 +420,8 @@ public partial class EvacuationRunTest : WatchStartupTest
             $"Expected RetrieveCores with 2/3 cores after cold reload, got {Evac.Phase} ({Evac.CollectedCoreCount}/3).");
         Require(Station.BeaconPowered && Station.TowerGridPower.BasePower >= 0.99f,
             "Reloaded Act 2 tower must stay awake.");
+        Require(Station.Ocean.BaselineEscalation != null,
+            "Reloaded Act 2 must restore evacuation baseline wind/rain escalation.");
         float reloadedInterference = Station.MagneticField.SampleAtWorld(Game.Voyage.LocalPosition(new(-560f, 2f, 1260f))).ElectromagneticInterference;
         Require(reloadedInterference is > 0.10f and < 0.55f,
             $"Expected 1/3 remaining electromagnetic interference after cold reload, got {reloadedInterference:F2}.");

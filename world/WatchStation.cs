@@ -80,11 +80,14 @@ public partial class WatchStation : Node3D
     {
         FixtureCircuit.ValidateGridPower(basePower, overloadJitter);
         TowerGridPower = (basePower, overloadJitter);
+        if (basePower <= 0.001f && _wakeActive) CancelTowerWake();
         GetNodeOrNull<StormFixtures>("StormFixtures")?.ApplyTowerGridPower(basePower, overloadJitter);
+        SyncHarbourDieselSteadyState();
     }
 
     public void SetBeaconPowered(bool powered)
     {
+        if (!powered && _wakeActive) CancelTowerWake();
         if (_initialized) BeaconPowered = powered;
         else _pendingBeaconPower = powered;
     }
@@ -126,6 +129,7 @@ public partial class WatchStation : Node3D
         SyncDial(Clock.StoryMinuteOfDay);
         SyncSolarDirection(Clock.Daylight.SunDirection);
         PublishWeather(Ocean.CurrentWeather);
+        SyncHarbourDieselSteadyState();
         SetProcess(true);
     }
 
@@ -176,6 +180,7 @@ public partial class WatchStation : Node3D
 
     public override void _ExitTree()
     {
+        DisposeTowerWake();
         MagneticField.DetachFromTree(GetTree());
         _details?.Pause(GetTree());
         _regions?.Pause(GetTree());
@@ -297,6 +302,7 @@ public partial class WatchStation : Node3D
     public override void _Process(double delta)
     {
         MagneticField.AdvanceFallbackClock(delta);
+        AdvanceTowerWake((float)delta);
         var listener = GetViewport().GetCamera3D();
         if (listener == null)
             return;

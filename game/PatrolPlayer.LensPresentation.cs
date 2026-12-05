@@ -13,6 +13,8 @@ public partial class PatrolPlayer
     private const float ExposureStopTolerance = .002f;
     private const float NightFillEnergy = .28f, DayFillEnergy = .69f;
     private const float NightShelterStops = .28f, DayShelterStops = .58f, FresnelStops = -.62f;
+    private const float BeaconIgnitionGlareStops = -.26f, BeaconIgnitionGlareDecaySeconds = .85f;
+    private const float BeaconIgnitionMaxDistanceMeters = 180f, BeaconIgnitionFacingCosine = .22f;
     private const float FresnelFullRangeMeters = 2.3f, FresnelFadeRangeMeters = 4.25f;
     private const float FresnelFullHeightMeters = .9f, FresnelFadeHeightMeters = 1.7f;
     private const float FresnelGazeOuterCosine = .90f, FresnelGazeInnerCosine = .99f;
@@ -27,7 +29,7 @@ public partial class PatrolPlayer
     private LensInspection _lensInspection;
     private LensFocus _telescopeBodyFocus;
     private float _telescopeBodyWeight, _telescopeFieldWeight;
-    private float _exposureSampleIn, _targetExposureStops, _exposureStops;
+    private float _exposureSampleIn, _targetExposureStops, _exposureStops, _ignitionGlareStops;
     private bool _lensSupportsDof, _lensReducedFlashes;
 
     private void BindLensPresentation(WatchStation station)
@@ -49,7 +51,7 @@ public partial class PatrolPlayer
     private void ResetLensPresentation()
     {
         ResetLensFocus();
-        _exposureSampleIn = _targetExposureStops = _exposureStops = 0f;
+        _exposureSampleIn = _targetExposureStops = _exposureStops = _ignitionGlareStops = 0f;
         RestoreLensAttributes();
     }
 
@@ -69,6 +71,7 @@ public partial class PatrolPlayer
         if (_lensReducedFlashes == reduced) return;
         _lensReducedFlashes = reduced;
         _exposureSampleIn = 0f;
+        _ignitionGlareStops = 0f;
         if (!reduced || _exposureStops >= 0f) return;
         _exposureStops = 0f;
         _localLensAttributes.ExposureMultiplier = _authoredLensAttributes.ExposureMultiplier;
@@ -204,12 +207,38 @@ public partial class PatrolPlayer
     private static float FocusDistance(float from, float to, float weight) =>
         1f / Mathf.Lerp(1f / from, 1f / to, weight);
 
+    internal void TriggerBeaconIgnitionGlare()
+    {
+        if (_lensStation == null || _lensReducedFlashes || Comfort.ReducedMotion || HandExposure.Sheltered) return;
+        Vector3? beaconWorld = _lensStation.Beacon is { } beacon && IsInstanceValid(beacon)
+            ? beacon.GlobalPosition
+            : _lensStation.ResidentBeacon is { } resident && IsInstanceValid(resident)
+                ? resident.GlobalPosition
+                : null;
+        if (beaconWorld is not { } target) return;
+        var eye = Lens.GetCameraTransform();
+        var toBeacon = target - eye.Origin;
+        float distance = toBeacon.Length();
+        if (distance <= 0.1f || distance > BeaconIgnitionMaxDistanceMeters) return;
+        float facing = (-eye.Basis.Z).Dot(toBeacon / distance);
+        if (facing < BeaconIgnitionFacingCosine) return;
+        float weight = Mathf.SmoothStep(BeaconIgnitionFacingCosine, 0.78f, facing) *
+            (1f - Mathf.SmoothStep(45f, BeaconIgnitionMaxDistanceMeters, distance));
+        _ignitionGlareStops = Mathf.Min(_ignitionGlareStops, BeaconIgnitionGlareStops * Mathf.Max(0.45f, weight));
+        _exposureSampleIn = 0f;
+    }
+
     private void AdvanceEyeAdaptation(float delta, bool nativeAutoExposure)
     {
         if (nativeAutoExposure)
         {
-            _exposureStops = 0f;
+            _exposureStops = _ignitionGlareStops = 0f;
             return;
+        }
+        if (_ignitionGlareStops < 0f)
+        {
+            _ignitionGlareStops *= Mathf.Exp(-delta / BeaconIgnitionGlareDecaySeconds);
+            if (_ignitionGlareStops > -ExposureStopTolerance) _ignitionGlareStops = 0f;
         }
         _exposureSampleIn -= delta;
         if (_exposureSampleIn <= 0f)
@@ -217,11 +246,12 @@ public partial class PatrolPlayer
             _targetExposureStops = MeterExposure();
             _exposureSampleIn = ExposureMeterSeconds;
         }
-        if (_exposureStops == _targetExposureStops) return;
-        float response = _targetExposureStops < _exposureStops ? BrightAdaptationSeconds : DarkAdaptationSeconds;
-        _exposureStops = Mathf.Lerp(_exposureStops, _targetExposureStops, 1f - Mathf.Exp(-delta / response));
-        if (Mathf.Abs(_exposureStops - _targetExposureStops) <= ExposureStopTolerance)
-            _exposureStops = _targetExposureStops;
+        float target = _targetExposureStops + _ignitionGlareStops;
+        if (_exposureStops == target) return;
+        float response = target < _exposureStops ? BrightAdaptationSeconds : DarkAdaptationSeconds;
+        _exposureStops = Mathf.Lerp(_exposureStops, target, 1f - Mathf.Exp(-delta / response));
+        if (Mathf.Abs(_exposureStops - target) <= ExposureStopTolerance)
+            _exposureStops = target;
     }
 
     private float MeterExposure()

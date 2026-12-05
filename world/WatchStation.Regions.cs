@@ -104,6 +104,7 @@ public partial class WatchStation
         RefreshFixtureCatalog();
         if (instance is WindowTowerSite) PublishSummit();
         RegionActorAdded?.Invoke(instance);
+        SyncHarbourDieselSteadyState();
         QueueStormFixtures();
     }
 

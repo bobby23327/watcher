@@ -76,7 +76,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     public event Action<AirConditions> ConditionsChanged;
     public event Action<AirConditions> TargetConditionsChanged;
     internal const float RainFallSpeed = 14;
-    private AirConditions BackgroundAir => new(_atmosphere.Current);
+    private AirConditions BackgroundAir => new(EscalateAir(_atmosphere.Current));
     private double _seaElapsed;
     private Vector2 _seaStart, _seaDestination;
     private bool _blendingSea;
@@ -105,6 +105,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     public LayeredRain Rain { get; private set; }
     private Gulls _gulls;
     public SeaState CurrentWeather { get; private set; } = SeaState.BlueHour;
+    private Vector2 _stageWeatherBlend = Vector2.Zero;
     private Vector2 _weatherBlend = Vector2.Zero;
     private float _weatherClock = 0.0f;
     private double _cloudClock;
@@ -218,7 +219,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     {
         CurrentWeather = state;
         var target = state.AtmosphereBlend();
-        _seaStart = _weatherBlend;
+        _seaStart = _stageWeatherBlend;
         _seaDestination = target;
         _seaElapsed = 0;
         _blendingSea = _seaStart != target;
@@ -329,11 +330,12 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     private AirConditions SampleLegacyAir(Vector3 worldPosition)
     {
         var baseline = _atmosphere.Current;
-        var climate = BlendRegionalClimateWind(baseline.Wind, worldPosition);
+        var climate = EscalateWind(BlendRegionalClimateWind(baseline.Wind, worldPosition));
         var wind = ApplyConvectiveWind(new HorizontalWind(climate.FromDegrees, climate.Speed), worldPosition);
+        float baselineRain = EscalateRain(baseline.RainRate);
         float rain = CellRain
-            ? Mathf.Max(baseline.RainRate, ConvectiveRainAt(worldPosition * WeatherKilometresPerMetre, RegionalAir.Velocity))
-            : baseline.RainRate;
+            ? Mathf.Max(baselineRain, ConvectiveRainAt(worldPosition * WeatherKilometresPerMetre, RegionalAir.Velocity))
+            : baselineRain;
         return _influences.Sample(ApplyCloudWallAir(new(wind.FromDegrees, wind.Speed, rain), worldPosition), worldPosition);
     }
 
@@ -482,6 +484,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         Wind.SetMotionTime(_weatherClock);
         AdvanceTransitions(seconds);
         AdvanceAirEnvelope(seconds);
+        UpdateBaselineEscalation();
         _influences.Advance(seconds);
         AdvanceCloudWall(seconds);
         AdvanceClimateBlend(seconds);
@@ -626,8 +629,10 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         _sea.UpdateScattering(_air.Sun, _air.Environment, _air.Moon);
     }
 
-    private void ApplyWeather(Vector2 blend)
+    private void ApplyWeather(Vector2 stageBlend)
     {
+        _stageWeatherBlend = stageBlend;
+        var blend = EffectiveWeatherBlend(stageBlend);
         _weatherBlend = blend;
         _sea.SetSeaState(blend);
         CloudShaderSource.Set(_air.Clouds, UniformSquall, blend.X);

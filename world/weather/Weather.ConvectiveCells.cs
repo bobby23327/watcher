@@ -23,7 +23,7 @@ public partial class Weather
     public HorizontalWind WindAt(Vector3 worldPosition)
     {
         if (!worldPosition.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldPosition));
-        var reading = BlendRegionalClimateWind(_atmosphere.Current.Wind, worldPosition);
+        var reading = EscalateWind(BlendRegionalClimateWind(_atmosphere.Current.Wind, worldPosition));
         var wind = new HorizontalWind(reading.FromDegrees, reading.Speed);
         if (NaturalWindVaries)
             wind = ApplyCloudWallWind(ApplyConvectiveWind(wind, worldPosition), worldPosition);

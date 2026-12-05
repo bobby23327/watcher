@@ -31,6 +31,9 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
     private AudioStreamPlayer3D _surfPortal, _windPortal;
     private AudioStreamPlayer3D _bell;
     private AudioStreamPlayer3D _diesel;
+    private float _dieselBaseLinear = 1f;
+    private float _dieselGain = 1f;
+    private float _dieselPitch = 1f;
     private ShoreAcoustics _shore;
     private readonly List<ScopedSceneNodes> _sourceScopes = new();
     private BuoyClapper _clapper;
@@ -62,6 +65,7 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         _windward = GetNode<AudioStreamPlayer>("Windward");
         _bell = GetNode<AudioStreamPlayer3D>("BuoyBell");
         _diesel = GetNode<AudioStreamPlayer3D>("Diesel");
+        _dieselBaseLinear = Mathf.DbToLinear(_diesel.VolumeDb);
         _surf.Bus = _wind.Bus = _diesel.Bus = _immersion.AmbienceBus;
         _bell.Bus = _immersion.WorldEffectsBus;
         _windward.Bus = _immersion.WindBus;
@@ -109,6 +113,23 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
 
     internal void TrackRemoteShore(Node scope) => _shore?.TrackRemote(scope);
 
+    internal void SetDieselOutput(float gain, float pitchScale = 1f)
+    {
+        _dieselGain = Mathf.Clamp(gain, 0f, 1.5f);
+        _dieselPitch = Mathf.Clamp(pitchScale, 0.4f, 1.4f);
+        if (_diesel == null) return;
+        _diesel.PitchScale = _dieselPitch;
+        if (_dieselGain <= 0.001f)
+        {
+            _diesel.VolumeLinear = 0f;
+            if (_immersion != null) _immersion.Voices.Stop(_diesel);
+            return;
+        }
+        _diesel.VolumeLinear = _dieselBaseLinear * _dieselGain;
+        if (_clockRate != 0 && AcousticPlayback.Enabled && !_diesel.Playing && _immersion != null)
+            _immersion.Voices.Play(_diesel, AcousticVoiceClass.Bed, loop: true);
+    }
+
     private void StartBeds()
     {
         if (_clockRate == 0) return;
@@ -116,7 +137,17 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         if (!_wind.Playing) _immersion.Voices.Play(_wind, AcousticVoiceClass.Bed, loop: true);
         if (!_windward.Playing)
             _immersion.Voices.Play(_windward, AcousticVoiceClass.Bed, loop: true, offset: (float)_wind.Stream.GetLength() * 0.36f);
-        if (!_diesel.Playing) _immersion.Voices.Play(_diesel, AcousticVoiceClass.Bed, loop: true);
+        if (_dieselGain > 0.001f)
+        {
+            _diesel.VolumeLinear = _dieselBaseLinear * _dieselGain;
+            _diesel.PitchScale = _dieselPitch;
+            if (!_diesel.Playing) _immersion.Voices.Play(_diesel, AcousticVoiceClass.Bed, loop: true);
+        }
+        else
+        {
+            _diesel.VolumeLinear = 0f;
+            _immersion.Voices.Stop(_diesel);
+        }
     }
 
     private void UpdateEmitters()

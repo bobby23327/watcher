@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using Watcher.Domain.Stations;
 
 public partial class StormFixtures : Node3D, IEnvironmentPlayback
 {
@@ -25,6 +26,9 @@ public partial class StormFixtures : Node3D, IEnvironmentPlayback
     internal void ApplyTowerGridPower(float basePower, float overloadJitter) =>
         _circuit?.SetGridPower(basePower, overloadJitter);
 
+    internal void ApplyTowerWake(TowerWakeSample sample) =>
+        _circuit?.SetWakeSample(sample);
+
     public override void _Ready()
     {
         var station = _station = GetParent<WatchStation>();
@@ -42,6 +46,7 @@ public partial class StormFixtures : Node3D, IEnvironmentPlayback
         _thunder.PressureArrived += Pressure;
         var (basePower, overloadJitter) = station.TowerGridPower;
         ApplyTowerGridPower(basePower, overloadJitter);
+        ApplyTowerWake(station.CurrentTowerWake);
     }
 
     private void Discharged(Vector3 source, int sequence)

@@ -57,6 +57,11 @@ public partial class PatrolPlayer
         if (Piloting && _controlsEnabled) _storm?.FeelHelmKick(strength);
     }
 
+    internal void FeelMechanicalPulse(float strength)
+    {
+        if (_controlsEnabled) _storm?.FeelMechanicalPulse(strength);
+    }
+
     internal void TakeHelm(Marker3D helm, float yaw, float pitch)
     {
         ArgumentNullException.ThrowIfNull(helm);

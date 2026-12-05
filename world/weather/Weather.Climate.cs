@@ -338,9 +338,10 @@ public partial class Weather
     private AirConditions BlendSynopticAir(AirReading baseline)
     {
         float weight = RegionalClimateWindWeight;
-        if (weight <= 0f || _climateField == null) return new(baseline);
-        var wind = baseline.Wind.BlendTo(CurrentSynopticState.PrevailingWind, weight);
-        return new(wind.FromDegrees, wind.Speed, baseline.RainRate);
+        var blended = weight <= 0f || _climateField == null
+            ? baseline
+            : new AirReading(baseline.Wind.BlendTo(CurrentSynopticState.PrevailingWind, weight), baseline.RainRate);
+        return new(EscalateAir(blended));
     }
 
     private bool ClimateWindVariesWithin(Vector2 center, float radiusMetres)

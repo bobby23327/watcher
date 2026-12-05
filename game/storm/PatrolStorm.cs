@@ -262,6 +262,15 @@ public partial class PatrolStorm : Node
 
     internal void FeelHelmKick(float strength) => VibrateOnImpact(strength * .28f);
 
+    internal void FeelMechanicalPulse(float strength)
+    {
+        if (!_controlled || _water.IsSubmerged || strength <= 0f) return;
+        float clamped = Mathf.Clamp(strength, 0f, 1f);
+        _pad.Strike(clamped);
+        if (!_player.Comfort.ReducedMotion && clamped >= 0.22f)
+            _head.Pressure(clamped * 0.28f);
+    }
+
     private void DoorSlam(float strength)
     {
         if (_controlled) _pad.Strike(strength);

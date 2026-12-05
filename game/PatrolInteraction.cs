@@ -143,12 +143,14 @@ internal sealed partial class PatrolInteraction : IDisposable
     private Action<PatrolInteractionKind> _executeRadio;
     private FacilityBench _focusedBench;
     private FacilityBench _activeBench;
-    private KeeperHand _workingHand, _doorHand;
+    private HandControl _activeLever;
+    private KeeperHand _workingHand, _doorHand, _leverHand;
     private KeeperContactPose _benchPose;
     private bool _gripping, _wasPushing;
     private bool _hasFocusSample, _interactionClaimedClimbPress;
-    private float _returnTime, _pendingControlTravel;
+    private float _returnTime, _leverReturnTime, _pendingControlTravel;
     private const float ContactSeconds = .85f;
+    private const float LeverContactSeconds = .55f;
     private const float TravelPerRadian = 2.2f;
     private const float PreferredBenchHandMargin = .22f;
 
@@ -360,7 +362,15 @@ internal sealed partial class PatrolInteraction : IDisposable
             _player.BeginStackClimb(ladder);
         else if (choice.IsRadio) _executeRadio(choice.Kind);
         else if (choice.Kind is PatrolInteractionKind.PullLanternLever or PatrolInteractionKind.ExtractClimateData or PatrolInteractionKind.ToggleEmergencyBreaker)
+        {
+            if (choice.Kind == PatrolInteractionKind.PullLanternLever && choice.Target is HandControl lever)
+            {
+                _activeLever = lever;
+                _leverHand = FreeHand(lever.GlobalPosition);
+                _leverReturnTime = LeverContactSeconds;
+            }
             _evacuation?.ExecuteInteraction(choice.Kind, choice.StableId);
+        }
         else if (choice.Target is FacilityBench bench) StartBench(bench, held);
         else if (PatrolBoxSalvage.Handles(choice)) _boxes.Execute(choice);
         else _voyage.ExecuteInteraction(choice.Kind, choice.Target);
@@ -412,6 +422,12 @@ internal sealed partial class PatrolInteraction : IDisposable
 
     private void UpdateHandContacts(float dt)
     {
+        if (_activeLever != null)
+        {
+            _leverReturnTime -= dt;
+            if (_leverReturnTime <= 0f || !GodotObject.IsInstanceValid(_activeLever) || _activeLever.IsQueuedForDeletion())
+                _activeLever = null;
+        }
         if (_storm.PushingDoor && !_wasPushing) _doorHand = FreeHand(_storm.DoorGripPosition);
         _wasPushing = _storm.PushingDoor;
         if (_activeBench == null) return;
@@ -457,6 +473,11 @@ internal sealed partial class PatrolInteraction : IDisposable
         if (_voyage?.TryBoatHookContact(hand, out contact) == true) return true;
         if (_voyage?.TryPunchContact(hand, out contact) == true) return true;
         if (_storm.PushingDoor && hand == _doorHand) return _storm.DoorContact(hand, out contact);
+        if (_activeLever != null && GodotObject.IsInstanceValid(_activeLever) && !_activeLever.IsQueuedForDeletion() && hand == _leverHand)
+        {
+            contact = _activeLever.Contact(hand, 0.72f);
+            return true;
+        }
         if (_activeBench == null || !GodotObject.IsInstanceValid(_activeBench) || _activeBench.IsQueuedForDeletion() || hand != _workingHand)
             return false;
         contact = _activeBench.Contact(hand, _benchPose);
@@ -529,6 +550,8 @@ internal sealed partial class PatrolInteraction : IDisposable
         _hasFocusSample = false;
         _interactionClaimedClimbPress = false;
         ClearBench();
+        _activeLever = null;
+        _leverReturnTime = 0f;
         _boxes.Cancel();
         _voyage?.CancelBoatHookAttempt();
         _wasPushing = false;

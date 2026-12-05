@@ -11,7 +11,7 @@
 
 ## 灯源与光学职责
 
-灯塔的光学状态包含供电、滤色和主灯转速。默认 **2.2 RPM**，旋转按站点环境秒推进。正式开场的常驻航标通过灯口坐标发布海上信号。灯室接入时继承当前光学状态和相位，再使用实体窗框的透射率。棱镜、灯芯、方向性灯口、高低聚光和海雾光束沿用这组状态。昼光增强时向下扫光与灯口的额外闪光逐渐收敛。[常驻航标](../../world/lighthouse/ResidentLighthouseBeacon.cs) · [光学状态](../../world/lighthouse/LighthouseSignal.cs) · [菲涅耳灯口](../../world/lighthouse/lens_aperture.gdshader) · [灯芯](../../world/lighting/hdr/arc_filament.gdshader)
+灯塔的光学状态包含供电、滤色和主灯转速。默认 **2.2 RPM**，旋转按站点环境秒推进。正式开场的常驻航标通过灯口坐标发布海上信号。灯室接入时继承当前光学状态和相位，再使用实体窗框的透射率。棱镜、灯芯、方向性灯口、高低聚光和海雾光束沿用这组状态。昼光增强时向下扫光与灯口的额外闪光逐渐收敛。撤离主线 Act 1 点亮黑塔时，站点通过 `TriggerTowerWakeSequence()` 执行 **5.2 秒**分阶段复明交响：码头柴油机点火建压与门灯微闪（`0–1.55 s`）→ 塔基门廊、二层书房窗、三层灯室自下而上逐层通电（`1.45–3.05 s`）→ 菲涅耳炭弧灯丝由暗红到暖橙再到炽白过冲热启、转子惯性起转并先对准港口方向扫出首道体积光柱（`2.45–5.20 s`），同步联动近远光束与室外仰望时的短时瞳孔适应脉冲；常规开关、读档与断电保持即时稳态切换。[常驻航标](../../world/lighthouse/ResidentLighthouseBeacon.cs) · [光学状态](../../world/lighthouse/LighthouseSignal.cs) · [复明包络](../../architecture/Watcher.Domain/Stations/TowerWakeSequence.cs) · [站点复明编排](../../world/WatchStation.Wake.cs) · [菲涅耳灯口](../../world/lighthouse/lens_aperture.gdshader) · [灯芯](../../world/lighting/hdr/arc_filament.gdshader)
 
 WATCH 新航程从港湾开场时用轻量外观保留灯塔轮廓。靠近塔区后实体灯塔接替外观，碰撞就绪后开放通行。续档开场装入实体灯塔，保留灯室光学表现。岛屿远景由常驻航标按当前转子姿态、供电、滤色与天气发布灯口和扫光。进入近景后恢复实体光路和窗框透射。LEGACY 的塔身和宿舍随对应岸区流送。[开场落位](../../game/Main.Opening.cs) · [WATCH 近景切换](../../game/voyage/WatchIslandVisuals.cs) · [航区流送](voyage.md#流送缓存与原点迁移)
 

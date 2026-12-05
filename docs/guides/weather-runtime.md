@@ -86,7 +86,7 @@ flowchart TD
 
 `WeatherStage` 的 `RegionalClimateWindWeight` 与 `RegionalClimateShowerWeight` 分别控制风场和阵雨，`-1` 采用当前模式默认权重，`RegionalClimateTransitionSeconds` 指定过渡时长。导演可调用 `SetDirectorClimateBlend` 平滑调整两路权重，通过 `ClearDirectorClimateBlend` 交还阶段控制。天气快照立即静默气候，手动风雨设置分别接管自己的通道。 [阶段配置](../../world/weather/processes/WeatherStage.cs)
 
-终局云墙使锋前局地风向朝低压入流方向收敛，阵雨选址避开云墙覆盖区，夜间绕开北侧极光视野。撤离前三个阶段的气候权重目标为 0，进入「晴空待风」后将风场、阵雨权重分别渐增至 1 和 0.55。 [撤离过程](../../world/weather/processes/evacuation_superstorm.tres) · [终局云墙](#终局云墙)
+终局云墙使锋前局地风向朝低压入流方向收敛，阵雨选址避开云墙覆盖区，夜间绕开北侧极光视野。撤离前三个阶段的气候权重目标为 0，进入「晴空待风」后将风场、阵雨权重分别渐增至 1 和 0.55。撤离战役运行期间同步启用基于 `IslandClock.PlaybackSeconds` 的时间渐强基础风雨地板（`SetBaselineEscalation(StormEscalationProfile.Evacuation)`），在 18 分钟进程内将基础风速地板由 **5.5 → 26.0 m/s**、基础雨量地板由 **0 → 52.0 mm/h**、大气暴雨权重地板由 **0 → 0.85** 持续单调抬升，并将主导风逐步牵引向西南 225° 锋面来向；同时覆盖常规采样、海面区域天气与统一雨场，保留手动风雨覆盖优先级，读档自动按已保存的环境时钟无缝衔接，进入自由巡航时自动清除。 [撤离过程](../../world/weather/processes/evacuation_superstorm.tres) · [时间渐强曲线](../../architecture/Watcher.Domain/Weather/StormEscalation.cs) · [天气接入](../../world/weather/Weather.Escalation.cs) · [终局云墙](#终局云墙)
 
 海风开场沿用编排的双涌，常态远涌随大尺度主导风跨小时慢变，近处短浪、细纹、白沫和飞沫随观察者位置的局地风平滑调整。 [海面响应](../../world/weather/Ocean.cs)
 

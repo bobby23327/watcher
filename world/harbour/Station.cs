@@ -9,6 +9,8 @@ public partial class Station : Node3D, IEnvironmentPlayback
     public float GustPeriodSeconds { get; set; } = 1.9f;
     private Node3D _coat;
     private GpuParticles3D _exhaust;
+    private OmniLight3D _doorLight;
+    private float _doorLightBaseEnergy = 1.1f;
     private const float BreezeOilskinTwistDegrees = 4f;
     private float _twistDegrees = BreezeOilskinTwistDegrees;
     private float _phase = 0.0f;
@@ -16,6 +18,9 @@ public partial class Station : Node3D, IEnvironmentPlayback
     private Weather _weather;
     private Vector3 _restAngles;
     private float _exhaustRate = 1;
+    private float _gridExhaustScale = 1f;
+    private bool _gridPowered = true;
+    private float _doorLightGain = 1f;
     private float _environmentRate = 1;
     public float EnvironmentRate
     {
@@ -31,6 +36,9 @@ public partial class Station : Node3D, IEnvironmentPlayback
         _coat = GetNode<Node3D>("Clothesline/Oilskin");
         _restAngles = _coat.Rotation;
         _exhaust = GetNode<GpuParticles3D>("ExhaustOutlet/Steam");
+        _doorLight = GetNodeOrNull<OmniLight3D>("DoorLight");
+        if (_doorLight != null) _doorLightBaseEnergy = _doorLight.LightEnergy;
+        ApplyGridVisuals();
         UpdateSteamSpeed();
     }
 
@@ -45,9 +53,30 @@ public partial class Station : Node3D, IEnvironmentPlayback
 
     internal void BindWind(Weather weather) => _weather = weather;
 
+    internal void ApplyGridPower(bool powered, float exhaustScale = 1f, float doorLightGain = 1f)
+    {
+        _gridPowered = powered;
+        _gridExhaustScale = Mathf.Max(0f, exhaustScale);
+        _doorLightGain = Mathf.Clamp(doorLightGain, 0f, 1.5f);
+        if (_exhaust == null) return;
+        ApplyGridVisuals();
+        UpdateSteamSpeed();
+    }
+
+    private void ApplyGridVisuals()
+    {
+        bool emitting = _gridPowered && _gridExhaustScale > 0.001f;
+        if (_exhaust.Emitting != emitting) _exhaust.Emitting = emitting;
+        if (_doorLight == null) return;
+        bool lit = _gridPowered && _doorLightGain > 0.001f;
+        if (_doorLight.Visible != lit) _doorLight.Visible = lit;
+        if (lit && _doorLightGain < 0.999f) _doorLight.LightEnergy = _doorLightBaseEnergy * _doorLightGain;
+        else if (lit && _doorLight.LightEnergy < _doorLightBaseEnergy * 0.99f) _doorLight.LightEnergy = _doorLightBaseEnergy;
+    }
+
     private void UpdateSteamSpeed()
     {
-        float speed = _exhaustRate * _environmentRate;
+        float speed = _exhaustRate * _gridExhaustScale * _environmentRate;
         if (_exhaust.SpeedScale != speed) _exhaust.SpeedScale = speed;
     }
 

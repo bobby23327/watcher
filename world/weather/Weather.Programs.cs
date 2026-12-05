@@ -243,6 +243,7 @@ public partial class Weather
         SetStageSwell(stage.Swell);
         SetSea(stage.Sea);
         BeginStageClimate(stage, first, initial);
+        UpdateBaselineEscalation();
     }
 
     private void ReleaseStageEffects()

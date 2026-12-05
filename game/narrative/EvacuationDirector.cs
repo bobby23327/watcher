@@ -2,6 +2,8 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using Watcher.Domain.Investigation;
+using Watcher.Domain.Stations;
+using Watcher.Domain.Weather;
 using Kind = PatrolInteractionKind;
 
 internal enum EvacuationPhase
@@ -59,6 +61,8 @@ internal sealed partial class EvacuationDirector : Node
     private double _elapsedSeconds;
     private float _sampleElapsed;
     private float _telegraphHoldSeconds;
+    private float _wakeDialogueRemaining;
+    private bool _wakeDialoguePending;
     private bool _gameplayStarted;
     private bool _freshRun;
     private bool _broadcastAudioStarted;
@@ -95,6 +99,7 @@ internal sealed partial class EvacuationDirector : Node
         var sectors = voyage.GetNode<VoyageStreaming>("Sectors");
         _interactables = new EvacuationInteractables(station, sectors, journal, () => Phase);
         _interactables.DieselOperated += OnDieselOperated;
+        _station.BeaconIgnitionStruck += OnBeaconIgnitionStruck;
         _voyage.SavedStateRestored += SyncFromSavedJournal;
         InitializeAudioAndHints();
         player.AttachEvacuation(this);
@@ -165,6 +170,7 @@ internal sealed partial class EvacuationDirector : Node
     {
         Phase = EvacuationPhase.FreeRoam;
         _station.Ocean.ClearCloudWall();
+        _station.Ocean.ClearBaselineEscalation();
         _station.Ocean.ResumeAutomatic();
         ClearMagneticOverrides();
         _station.SetTowerGridPower(1f, 0f);
@@ -177,6 +183,7 @@ internal sealed partial class EvacuationDirector : Node
         if (_station == null || !IsInstanceValid(_player)) return;
         float dt = (float)delta;
         if (_gameplayStarted && Phase != EvacuationPhase.Epilogue) _elapsedSeconds += delta;
+        StepTowerWakeDialogue(dt);
         _interactables.Flush();
         _interactables.StepVisuals(dt, _player.Lens.GlobalPosition, Phase);
         if (Phase == EvacuationPhase.OverloadBroadcast && !_broadcastAudioStarted)
@@ -198,6 +205,7 @@ internal sealed partial class EvacuationDirector : Node
             throw new InvalidOperationException($"Cannot set evacuation clock to {OpeningHour}.");
         _station.Ocean.PlayProcess(process);
         _station.Ocean.StartCloudWallFrom(WallFromDegrees, OpeningWallDistanceMeters, WallSpeedMetersPerSecond, mature: true);
+        _station.Ocean.SetBaselineEscalation(StormEscalationProfile.Evacuation);
         _station.SetTowerGridPower(0f, 0f);
         _station.SetBeaconPowered(false);
         _voyage.TuneBeaconToHome();
@@ -211,11 +219,13 @@ internal sealed partial class EvacuationDirector : Node
         {
             Phase = EvacuationPhase.FreeRoam;
             _station.Ocean.ClearCloudWall();
+            _station.Ocean.ClearBaselineEscalation();
             _station.Ocean.ResumeAutomatic();
             ClearMagneticOverrides();
             _interactables.SyncExtractedStates(Phase);
             return;
         }
+        _station.Ocean.SetBaselineEscalation(StormEscalationProfile.Evacuation);
         if (CountCollectedCores() == 3)
         {
             Phase = EvacuationPhase.RaceToWatch;
@@ -263,8 +273,10 @@ internal sealed partial class EvacuationDirector : Node
     private void PullLanternLever()
     {
         if (Phase != EvacuationPhase.WakeLanternLever) return;
+        if (_interactables.LanternLever is { } lever) _station.PlayLanternClutchFeedback(lever.GlobalPosition);
         _interactables.SetLeverEngaged(true);
         Phase = EvacuationPhase.WakeHarbourDiesel;
+        _player.FeelMechanicalPulse(0.28f);
         _selfTalk.PlayStoryEffort(heavy: false);
         _radio.Play("evac.act1.clutch_engaged", interrupt: true);
         QueueHint("EVAC_HINT_START_DIESEL");
@@ -282,10 +294,36 @@ internal sealed partial class EvacuationDirector : Node
         if (Phase != EvacuationPhase.WakeHarbourDiesel) return;
         _station.SetTowerGridPower(1f, 0f);
         _station.SetBeaconPowered(true);
+        _station.TriggerTowerWakeSequence();
+        _player.FeelMechanicalPulse(0.38f);
         _journal.RecordFact(FactTowerAwake, "watch-04.evac-wake", _station.Clock.StoryMinuteOfDay);
         Phase = EvacuationPhase.RetrieveCores;
         _logbookTipArmed = true;
         ApplyElectromagneticState();
+        _wakeDialoguePending = true;
+        _wakeDialogueRemaining = TowerWakeSequence.BeaconLitDialogueDelaySeconds;
+    }
+
+    private void OnBeaconIgnitionStruck()
+    {
+        if (!IsInstanceValid(_player)) return;
+        _player.TriggerBeaconIgnitionGlare();
+        _player.FeelMechanicalPulse(0.22f);
+    }
+
+    private void StepTowerWakeDialogue(float dt)
+    {
+        if (!_wakeDialoguePending) return;
+        if (Phase != EvacuationPhase.RetrieveCores || !_station.BeaconPowered)
+        {
+            _wakeDialoguePending = false;
+            _wakeDialogueRemaining = 0f;
+            return;
+        }
+        _wakeDialogueRemaining -= dt;
+        if (_wakeDialogueRemaining > 0f) return;
+        _wakeDialoguePending = false;
+        _wakeDialogueRemaining = 0f;
         _radio.Play("evac.act1.beacon_lit", interrupt: true);
         _radio.Play("evac.act1.wake_brief", interrupt: false);
         QueueHint("EVAC_HINT_RELAY_CORES");
@@ -514,6 +552,9 @@ internal sealed partial class EvacuationDirector : Node
             _interactables.Dispose();
             _interactables = null;
         }
+        if (IsInstanceValid(_station)) _station.BeaconIgnitionStruck -= OnBeaconIgnitionStruck;
+        if (IsInstanceValid(_station?.Ocean)) _station.Ocean.ClearBaselineEscalation();
+        _wakeDialoguePending = false;
         _station = null;
         _player = null;
         _voyage = null;
