@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Watcher.Domain.Keeper;
@@ -7,160 +8,188 @@ using Watcher.Domain.Keeper;
 public partial class KeeperDefeatTest : WatchStartupTest
 {
     private const string ClockPath = "LighthouseSite/Quarters/WatchRoom/ObservationDesk/SavePunchClock";
-    private const string BreezePath = "res://world/weather/processes/sea_breeze.tres";
-    private const int TimeLimitSeconds = 12;
-    private const float BlockedLandingWidth = 1.2f;
-    private const float BlockedLandingHeight = 2.4f;
+    private const int TimeLimitSeconds = 20;
+    private const float FallHeightMeters = 15f;
     private readonly bool _fallOnly = OS.GetCmdlineUserArgs().Contains("--fall-only");
+    private readonly bool _closeDuringDefeat = OS.GetCmdlineUserArgs().Contains("--close-during-defeat");
+    protected override bool UseEvacuationCampaign => true;
+    private EvacuationDirector Evac => Game.Evacuation;
 
     protected override async Task RunTest()
     {
+        if (_closeDuringDefeat)
+        {
+            await CheckWindowCloseDuringDefeat();
+            return;
+        }
         try
         {
-            await OpenFromStartup();
+            await OpenFromStartup(waitForHome: false);
             await WaitFor(() => Player.HasControlInput, "The opening did not release the keeper.");
-            var opening = Game.Voyage.GlobalPlayerPosition;
-            var openingFeet = Player.GlobalPosition;
-            await DefeatAndRestore(KeeperVitals.FullHealth, opening, checkCamera: true);
-            await CheckWalkingAfterRecovery();
-            await CheckFallRecovery(opening, openingFeet);
+            VerifyFreshColdOpen();
             if (!_fallOnly)
             {
-                await RetryBlockedCheckpoint();
-                await CheckPunchCheckpoint();
+                await CheckOffshoreDefeatRestart();
+                await CheckPunchedSaveDefeatRestart();
             }
+            await CheckFallDefeatRestart();
         }
         finally { await ClosePatrol(); }
-        GD.Print(_fallOnly ? "Keeper defeat passed repeated falls and recovery at the opening dock." :
-            "Keeper defeat passed on the opening and punch checkpoints, with first-person eyelids and free-exit separation.");
+        GD.Print(_fallOnly
+            ? "Keeper defeat passed lethal fall and full restart to fresh evacuation cold open."
+            : "Keeper defeat passed offshore, punched-save, and lethal-fall full restarts with save deletion and first-person eyelids.");
         Quit();
     }
 
-    private async Task RetryBlockedCheckpoint()
+    private async Task CheckOffshoreDefeatRestart()
     {
-        var landing = Game.Voyage.LocalPosition(Game.Voyage.Chart.HomeBerth.LandingFeet);
-        var obstruction = BlockCheckpointLanding(landing);
-        var prompt = LiquidPromptTestInput.Find(Game);
+        string saveFile = SaveFileOnDisk();
+        Require(Game.Voyage.SaveNow() && File.Exists(saveFile), "Could not write an offshore save before defeat.");
+        await DefeatAndVerifyRestart(
+            () => Player.Vitals.ApplyDamage(KeeperVitals.FullHealth),
+            checkHeadFollow: false,
+            saveFile);
+    }
+
+    private async Task CheckPunchedSaveDefeatRestart()
+    {
+        await MoveToWatchHarbour();
+        var clock = await StandAtPunchClock();
+        Station.Ocean.ReplayPreview(WeatherPreset.DeadCalm);
+        Player.Vitals.ApplyDamage(30f);
+        await Tap("patrol_interact");
+        await WaitFor(() => !Game.Voyage.IsSaveInFlight, "The duty clock save did not finish.");
+        Require(clock.Stamping && Game.Voyage.Supplies.SaveCards == VoyageSupplyState.StarterCards - 1,
+            "The duty clock did not commit a punched save.");
+        string saveFile = SaveFileOnDisk();
+        Require(File.Exists(saveFile), "The punched save file was not written.");
+        Require(Game.Voyage.SaveNow() && File.Exists(saveFile + ".bak"),
+            "The follow-up exit save did not create a backup file.");
+        await DefeatAndVerifyRestart(
+            () => Player.Vitals.ApplyDamage(KeeperVitals.FullHealth),
+            checkHeadFollow: true,
+            saveFile);
+    }
+
+    private async Task CheckFallDefeatRestart()
+    {
+        await MoveToWatchHarbour();
+        var dockFeet = Game.Voyage.LocalPosition(Game.Voyage.Chart.HomeBerth.LandingFeet);
+        Player.PlaceVoyager(dockFeet, 0f, 0f, Vector3.Zero);
+        await ToSignal(this, SignalName.PhysicsFrame);
+        string saveFile = SaveFileOnDisk();
+        Require(Game.Voyage.SaveNow() && File.Exists(saveFile), "Could not write a harbour save before fall defeat.");
+        await DefeatAndVerifyRestart(
+            () => Player.PlaceVoyager(dockFeet + Vector3.Up * FallHeightMeters, 0f, 0f, Vector3.Zero),
+            checkHeadFollow: false,
+            saveFile);
+    }
+
+    private async Task CheckWindowCloseDuringDefeat()
+    {
+        string saveFile = null;
         try
         {
-            await WaitFor(() => !Player.HasStandingRoom(landing), "The obstruction did not reach the berth.");
+            await OpenFromStartup(waitForHome: false);
+            await WaitFor(() => Player.HasControlInput, "The opening did not release the keeper.");
+            saveFile = SaveFileOnDisk();
+            Require(Game.Voyage.SaveNow() && File.Exists(saveFile), "Could not create a save before mid-defeat exit.");
             Player.Vitals.ApplyDamage(KeeperVitals.FullHealth);
-            await WaitFor(() => prompt.Kind == LiquidPromptKind.KeeperRestore, "Blocked recovery never offered a retry.");
-            await LiquidPromptTestInput.WaitForReveal(prompt, LiquidPromptKind.KeeperRestore);
-            Require(prompt.ButtonFor(LiquidPromptSlot.Confirm).HasFocus() && !Player.HasControlInput,
-                "Blocked recovery did not focus retry with patrol input suspended.");
-            LiquidPromptTestInput.Press(Root, Key.Escape);
-            Require(prompt.Kind == LiquidPromptKind.KeeperRestore, "Escape dismissed a required checkpoint retry.");
-            LiquidPromptTestInput.Choose(prompt, LiquidPromptSlot.Confirm);
-            Require(prompt.Kind == null && Game.Voyage.IsPlacing, "Retry did not return to placement.");
+            await WaitFor(() => Player.DefeatRagdoll.Active, "Zero health failed to start the defeat ragdoll.");
+            Root.EmitSignal(Window.SignalName.CloseRequested);
+            Require(!File.Exists(saveFile) && !File.Exists(saveFile + ".bak"),
+                "Closing the window during defeat did not clear the voyage save files.");
+            GD.Print("Closing the window during defeat cleared the voyage save files before quitting.");
         }
-        finally { obstruction.Free(); }
-        await WaitFor(() => Player.HasControlInput && prompt.Kind == null, "Retry did not release the recovered keeper.");
+        finally
+        {
+            if (saveFile != null)
+            {
+                File.Delete(saveFile);
+                File.Delete(saveFile + ".bak");
+            }
+        }
+        await WaitFor(() => false, "Closing the window during defeat did not quit the game.");
     }
 
-    private StaticBody3D BlockCheckpointLanding(Vector3 feet)
+    private async Task DefeatAndVerifyRestart(Action triggerDefeat, bool checkHeadFollow, string saveFile)
     {
-        var obstacle = new StaticBody3D { Position = feet + Vector3.Up * (BlockedLandingHeight * 0.5f),
-            CollisionLayer = Player.CollisionMask };
-        var shape = new BoxShape3D { Size = new(BlockedLandingWidth, BlockedLandingHeight, BlockedLandingWidth) };
-        obstacle.AddChild(new CollisionShape3D { Shape = shape });
-        Root.AddChild(obstacle);
-        return obstacle;
+        var eyes = Game.GetNode<KeeperHealthOverlay>("KeeperHealthOverlay").Eyes;
+        await AwaitRestartFromStartup(async () =>
+        {
+            triggerDefeat();
+            await WaitFor(() => Player.DefeatRagdoll.Active, "Defeat failed to start the ragdoll.");
+            Require(!Player.HasControlInput && Player.Lens.Current,
+                "Defeat did not preserve the first-person lens or suspend patrol input.");
+            if (checkHeadFollow) await CheckVisibleHeadFollow(eyes);
+            await WaitFor(() => eyes.IsClosed, "The keeper's eyes never closed before restarting.");
+        }, waitForHome: false);
+        await WaitFor(() => Player.HasControlInput, "Restarted shift did not release patrol control.");
+        VerifyCleanRestart(saveFile);
     }
 
-    private async Task CheckPunchCheckpoint()
+    private void VerifyCleanRestart(string saveFile)
+    {
+        var eyes = Game.GetNode<KeeperHealthOverlay>("KeeperHealthOverlay").Eyes;
+        Require(!Paused && !Root.Disable3D, "Restart after defeat left the tree paused or 3D disabled.");
+        Require(!File.Exists(saveFile) && !File.Exists(saveFile + ".bak"),
+            "Restart after defeat did not delete the voyage save and backup files.");
+        Require(eyes.IsOpen && !Player.DefeatRagdoll.Active,
+            "Restarted shift opened with closed eyes or an active ragdoll.");
+        Require(Player.Vitals.Health == KeeperVitals.FullHealth,
+            $"Restarted shift restored {Player.Vitals.Health} health instead of {KeeperVitals.FullHealth}.");
+        Require(Game.Voyage.Supplies.SaveCards == VoyageSupplyState.StarterCards,
+            $"Restarted shift has {Game.Voyage.Supplies.SaveCards} save cards instead of {VoyageSupplyState.StarterCards}.");
+        VerifyFreshColdOpen();
+    }
+
+    private void VerifyFreshColdOpen()
+    {
+        Require(Evac != null && Evac.Phase == EvacuationPhase.OffshoreEscape,
+            $"Expected fresh OffshoreEscape after defeat restart, got {Evac?.Phase}.");
+        Require(Game.OpeningLanding == Main.OpeningRoute.Offshore && Game.Voyage.OpenedAtSea,
+            $"Expected Offshore cold open after defeat restart, got {Game.OpeningLanding}.");
+        Require(Player.Piloting && Game.Voyage.Boat.Mooring == BoatMooring.Free,
+            "Fresh cold open must place the keeper at the helm with the anchor raised.");
+        var start = Game.Voyage.GlobalPlayerPosition;
+        var startXz = new Vector2((float)start.X, (float)start.Z);
+        Require(startXz.DistanceTo(new(-420f, 680f)) < 25f, $"Unexpected offshore start position {startXz}.");
+        Require(Math.Abs(Station.Clock.Hour - EvacuationDirector.OpeningHour) < 0.15,
+            $"Expected 16:00 opening clock after defeat restart, got {Station.Clock.Hour:F2}.");
+        Require(Station.Ocean.CloudWallActive && Station.Ocean.CloudWallStrength >= 0.99f,
+            "Defeat restart did not spawn a mature Cloud Wall.");
+        float wallDist = Station.Ocean.CloudWallDistanceAt(Station.GlobalPosition);
+        Require(wallDist is > 14200f and < 15200f, $"Expected ~15 km wall distance after defeat restart, got {wallDist:F0} m.");
+        Require(!Station.BeaconPowered && Station.TowerGridPower.BasePower == 0f,
+            "WATCH tower did not reset to dormant after defeat restart.");
+        Require(Game.Voyage.OpeningDebrisActive, "Opening debris corridor did not reset after defeat restart.");
+    }
+
+    private async Task MoveToWatchHarbour()
+    {
+        var local = Game.Voyage.LocalPosition(new(-42f, 0f, 62f));
+        local.Y = Station.SeaHeightAt(new(local.X, local.Z));
+        Game.Voyage.Boat.Place(local, 0f, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);
+        if (!Player.Piloting) Player.TakeHelm(Game.Voyage.Boat.Seat, 0f, 0f);
+        await WaitFor(() => Evac.Phase == EvacuationPhase.WakeLanternLever,
+            "Moving to WATCH harbour did not advance the evacuation phase.");
+        var berth = Game.Voyage.Chart.HomeBerth.Land;
+        var sectors = Game.Voyage.GetNode<VoyageStreaming>("Sectors");
+        await WaitFor(() => sectors.RequiredReady(new(berth.X, berth.Z)), "WATCH home berth did not stream in.");
+    }
+
+    private async Task<SavePunchClock> StandAtPunchClock()
     {
         Station.RequestFacility(ClockPath);
         await WaitFor(() => Station.HasNode(ClockPath), "The duty clock did not load.");
         var clock = Station.GetNode<SavePunchClock>(ClockPath);
-        var eye = clock.GlobalPosition + clock.GlobalBasis.Z * .47f;
-        eye.Y = clock.GetParent().GetParent<Node3D>().GlobalPosition.Y + Player.PostureHeight + .06f;
-        Player.PlaceEye(eye);
+        var feet = clock.GlobalPosition + clock.GlobalBasis.Z * .47f;
+        feet.Y = clock.GetParent().GetParent<Node3D>().GlobalPosition.Y + .06f;
+        Player.PlaceVoyager(feet, 0f, 0f, Vector3.Zero);
         await AimAt(clock.Aim.GlobalPosition);
-        await WaitFor(() => Player.InteractionFocus.Kind == PatrolInteractionKind.PunchSaveClock, "The duty clock could not be punched.");
-        Require(Station.Clock.SetRateMultiplier(0d) == Error.Ok, "The fixture could not hold the saved weather stage time.");
-        var weather = Station.Ocean;
-        var automatic = new OffshoreWeatherResume(BreezePath, 0, 23.5d, 47210, OffshoreWeatherMode.Automatic);
-        weather.RestoreFormalResume(automatic);
-        Player.Vitals.ApplyDamage(30f);
-        await Tap("patrol_interact");
-        await WaitFor(() => !Game.Voyage.IsSaveInFlight, "The duty clock save did not finish.");
-        Require(clock.Stamping, "The duty clock did not save.");
-        var position = Game.Voyage.GlobalPlayerPosition;
-        Player.Vitals.TryHeal(KeeperVitals.FullHealth);
-        weather.ReplayPreview(WeatherPreset.DeadCalm);
-        Require(Game.Voyage.SaveNow(), "The free resume save failed.");
-        await DefeatAndRestore(70f, position);
-        Require(weather.ControlMode == WeatherControlMode.Automatic && weather.CaptureFormalResume() == automatic,
-            "Defeat did not restore the punched weather program, placement seed and exact remaining stage time.");
-        await CheckPreviewCheckpoint(clock, automatic);
-    }
-
-    private async Task CheckPreviewCheckpoint(SavePunchClock clock, OffshoreWeatherResume automatic)
-    {
-        var weather = Station.Ocean;
-        var preset = weather.Preset;
-        weather.ReplayPreview(preset);
-        await AimAt(clock.Aim.GlobalPosition);
-        await WaitFor(() => !clock.Stamping && Player.InteractionFocus.Kind == PatrolInteractionKind.PunchSaveClock,
-            "The duty clock did not offer a second punch.");
-        await Tap("patrol_interact");
-        await WaitFor(() => !Game.Voyage.IsSaveInFlight, "The preview checkpoint save did not finish.");
-        Require(clock.Stamping, "The preview checkpoint did not save.");
-        var position = Game.Voyage.GlobalPlayerPosition;
-        weather.RestoreFormalResume(automatic);
-        Require(weather.Preset == preset && weather.ControlMode == WeatherControlMode.Automatic,
-            "The fixture did not return to automatic weather with the same preset.");
-        await DefeatAndRestore(70f, position);
-        Require(weather.Preset == preset && weather.ControlMode == WeatherControlMode.PresetPreview,
-            "Defeat kept automatic weather when the punched checkpoint used the same preset in preview mode.");
-    }
-
-    private async Task DefeatAndRestore(float health, VoyagePosition position, bool checkCamera = false)
-    {
-        Player.Vitals.ApplyDamage(KeeperVitals.FullHealth);
-        await CheckRecovery(health, position, checkCamera);
-    }
-
-    private async Task CheckFallRecovery(VoyagePosition position, Vector3 feet)
-    {
-        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
-        int pelvis = KeeperBody.RequireBone(rig, "Pelvis");
-        void SeedStalePelvis(float _)
-        {
-            Player.Landed -= SeedStalePelvis;
-            rig.SetBonePoseScale(pelvis, new Vector3(1.04f, 1.12f, 1.04f));
-        }
-        foreach (float height in new[] { 12f, 15f })
-        {
-            Player.Landed += SeedStalePelvis;
-            try
-            {
-                Player.PlaceEye(feet + Vector3.Up * (SurveyWalker.EyeHeight + height));
-                await CheckRecovery(KeeperVitals.FullHealth, position, checkCamera: false);
-            }
-            finally { Player.Landed -= SeedStalePelvis; }
-            await CheckWalkingAfterRecovery();
-            GD.Print($"Keeper returned to walking after a {height:F0} m fall onto the main dock.");
-        }
-    }
-
-    private async Task CheckRecovery(float health, VoyagePosition position, bool checkCamera)
-    {
-        var eyes = Game.GetNode<KeeperHealthOverlay>("KeeperHealthOverlay").Eyes;
-        await WaitFor(() => Player.DefeatRagdoll.Active, "Zero health failed to start the ragdoll.");
-        Require(!Player.HasControlInput && Player.Lens.Current, "Defeat did not preserve the first-person lens or stop input.");
-        if (checkCamera) await CheckVisibleHeadFollow(eyes);
-        await WaitFor(() => eyes.IsClosed, "The keeper's eyes never closed.");
-        if (checkCamera) await SimulateStaleLegPose();
-        await WaitFor(() => eyes.Closure < .60f, "The keeper's eyes never began to open after placement.");
-        CheckRecoveredLegs();
-        await WaitFor(() => Player.HasControlInput, "The checkpoint did not hand control back.");
-        Require(eyes.IsOpen && !Player.DefeatRagdoll.Active, "Control resumed with the eyes closed or the ragdoll active.");
-        Require(Player.Vitals.Health == health, $"Restored {Player.Vitals.Health} health instead of {health}.");
-        var restored = Game.Voyage.GlobalPlayerPosition;
-        var offset = new Vector3((float)(restored.X - position.X), restored.Y - position.Y, (float)(restored.Z - position.Z));
-        Require(offset.Length() < .55f, "Defeat did not return to the last checkpoint.");
+        await WaitFor(() => Player.InteractionFocus.Kind == PatrolInteractionKind.PunchSaveClock,
+            "The duty clock could not be punched.");
+        return clock;
     }
 
     private async Task CheckVisibleHeadFollow(EyeTransition eyes)
@@ -172,73 +201,8 @@ public partial class KeeperDefeatTest : WatchStartupTest
         Require(eyes.IsOpen, "The eyes began closing before the first-person camera followed the falling head.");
     }
 
-    private async Task SimulateStaleLegPose()
-    {
-        await WaitFor(() => !Player.DefeatRagdoll.Active, "The ragdoll did not release its skeleton behind closed eyes.");
-        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
-        int shin = KeeperBody.RequireBone(rig, "ShinL");
-        // Live gait only writes joint rotation, so a leftover local offset would survive every step.
-        rig.SetBonePosePosition(shin, rig.GetBoneRest(shin).Origin + Vector3.Back * .12f);
-        rig.SetBonePoseScale(shin, Vector3.One * 1.12f);
-    }
-
-    private void CheckRecoveredLegs()
-    {
-        const float MaximumStandingBootLift = .045f;
-        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
-        int pelvis = KeeperBody.RequireBone(rig, "Pelvis");
-        Require(rig.GetBonePoseScale(pelvis).IsEqualApprox(rig.GetBoneRest(pelvis).Basis.Scale),
-            "The recovered legs still inherited the pre-defeat pelvis scale.");
-        Require(!Player.HasControlInput && !Player.Piloting && Player.CurrentMedium == SurveyWalker.Medium.Land,
-            "The recovery fixture did not land on foot with controls still locked.");
-        foreach (string name in new[] { "BootL", "BootR" })
-        {
-            int bone = KeeperBody.RequireBone(rig, name);
-            float lift = rig.GetBoneGlobalPose(bone).Origin.Y - rig.GetBoneGlobalRest(bone).Origin.Y;
-            Require(lift <= MaximumStandingBootLift, $"{name} still used the airborne pose as the eyes opened ({lift:F3} m lift).");
-        }
-    }
-
-    private async Task CheckWalkingAfterRecovery()
-    {
-        const float MinimumStride = .065f;
-        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
-        int left = KeeperBody.RequireBone(rig, "BootL"), right = KeeperBody.RequireBone(rig, "BootR");
-        int[] bones = [KeeperBody.RequireBone(rig, "ThighL"), KeeperBody.RequireBone(rig, "ShinL"), left,
-            KeeperBody.RequireBone(rig, "ThighR"), KeeperBody.RequireBone(rig, "ShinR"), right];
-        float leftLead = 0f, rightLead = 0f;
-        bool shapePreserved = true;
-        void Observe()
-        {
-            if (!Player.HasCurrentFloor || Player.GetRealVelocity().Slide(Vector3.Up).Length() < .2f) return;
-            shapePreserved &= LegShapeMatchesRest(rig, bones);
-            float separation = rig.GetBoneGlobalPose(right).Origin.Z - rig.GetBoneGlobalPose(left).Origin.Z;
-            leftLead = Mathf.Max(leftLead, separation);
-            rightLead = Mathf.Max(rightLead, -separation);
-        }
-        rig.SkeletonUpdated += Observe;
-        Input.ActionPress("survey_forward");
-        try
-        {
-            await WaitFor(() => !shapePreserved || (leftLead >= MinimumStride && rightLead >= MinimumStride),
-                "The recovered keeper did not take alternating steps on the dock.");
-        }
-        finally { Input.ActionRelease("survey_forward"); rig.SkeletonUpdated -= Observe; }
-        Require(shapePreserved, "The rendered legs retained altered bone lengths or scales while walking after recovery.");
-    }
-
-    private static bool LegShapeMatchesRest(Skeleton3D rig, int[] bones)
-    {
-        const float Tolerance = .002f;
-        foreach (int bone in bones)
-        {
-            var rest = rig.GetBoneRest(bone);
-            var pose = rig.GetBonePose(bone);
-            if (rest.Origin.DistanceTo(pose.Origin) > Tolerance ||
-                rest.Basis.Scale.DistanceTo(pose.Basis.Scale) > Tolerance) return false;
-        }
-        return true;
-    }
+    private string SaveFileOnDisk() => ProjectSettings.GlobalizePath(
+        VoyageRuntime.SavePathForLayout(SavePath, Game.Voyage.Chart.BuoyLayout, Game.Voyage.Chart.ObstacleRevision));
 
     private async Task WaitFor(Func<bool> ready, string failure, bool sampleRenderedFrames = false)
     {

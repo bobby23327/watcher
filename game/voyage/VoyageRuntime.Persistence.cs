@@ -11,21 +11,15 @@ internal sealed partial class VoyageRuntime
     private const float RestoreWarningSeconds = 8f;
     private VoyageStorage _storage;
     private InvestigationJournal _investigation;
-    private enum PlacementIntent { Resume, ResumeAtBerth, Recovery, KeeperCheckpoint, KeeperCheckpointAtBerth, EvacuationColdOpen }
+    private enum PlacementIntent { Resume, ResumeAtBerth, Recovery, EvacuationColdOpen }
     private enum SavePayment { Free, Card }
     internal enum SaveOutcome { Saved, AwaitingPlacement, NoCards, FutureVersion, Oversized, Failed }
-    private sealed record Placement(VoyageSnapshot Snapshot, PlacementIntent Intent, VoyageSaveSource? Source = null)
-    {
-        internal bool RestoresKeeperCheckpoint => Intent is PlacementIntent.KeeperCheckpoint or PlacementIntent.KeeperCheckpointAtBerth;
-    }
-    private sealed record KeeperRestorePreparation(ulong ProcessFrame, PatrolBoxSalvage.RestorePlan Equipment);
+    private sealed record Placement(VoyageSnapshot Snapshot, PlacementIntent Intent, VoyageSaveSource? Source = null);
     private sealed record SaveWrite(Task<VoyageKeeperCheckpoint> Work, SavePayment Payment, Action<SaveOutcome> Receipt);
     private readonly record struct HullMotion(Vector3 Linear, Vector3 Angular, bool Frozen);
     private Placement _pending;
-    private KeeperRestorePreparation _keeperRestore;
     private VoyageKeeperCheckpoint _keeperCheckpoint;
     private SaveWrite _saveWrite;
-    private bool _keeperRestoreAfterSave;
     private HullMotion? _departureMotion;
     private float _loadingSeconds;
     private bool _openingAtDefaultQuay;
@@ -169,30 +163,10 @@ internal sealed partial class VoyageRuntime
     {
         if (_saveWrite is { Work.IsCompleted: false }) return;
         if (_saveWrite != null) FinishSave();
-        if (!_keeperRestoreAfterSave) return;
-        _keeperRestoreAfterSave = false;
-        RestoreKeeperCheckpoint();
     }
 
     private VoyageKeeperCheckpoint RequireKeeperCheckpoint() => _keeperCheckpoint ??
         throw new InvalidOperationException("The voyage has no opening or punched keeper checkpoint.");
-
-    internal void RestoreKeeperCheckpoint()
-    {
-        if (_pending != null) throw new InvalidOperationException("The voyage already has a pending placement.");
-        if (_saveWrite != null)
-        {
-            _keeperRestoreAfterSave = true;
-            return;
-        }
-        BeginPlacement(new(RequireKeeperCheckpoint().Snapshot, PlacementIntent.KeeperCheckpoint));
-    }
-
-    internal bool KeeperCheckpointNeedsRetry => _pending?.RestoresKeeperCheckpoint == true &&
-        _loadingSeconds >= RestoreWarningSeconds;
-
-    internal string KeeperCheckpointBlockReason() => KeeperCheckpointNeedsRetry ? PlacementBlockReason() :
-        throw new InvalidOperationException("The keeper checkpoint is not awaiting a placement retry.");
 
     internal void RetrySavePlacement()
     {
@@ -346,12 +320,8 @@ internal sealed partial class VoyageRuntime
 
     private void PlaceAtSafeBerth(Placement placement)
     {
-        var intent = placement.Intent switch
-        {
-            PlacementIntent.Recovery => PlacementIntent.Recovery,
-            PlacementIntent.KeeperCheckpoint or PlacementIntent.KeeperCheckpointAtBerth => PlacementIntent.KeeperCheckpointAtBerth,
-            _ => PlacementIntent.ResumeAtBerth,
-        };
+        var intent = placement.Intent == PlacementIntent.Recovery
+            ? PlacementIntent.Recovery : PlacementIntent.ResumeAtBerth;
         BeginPlacement(placement with { Snapshot = AtSafeBerth(placement.Snapshot), Intent = intent });
     }
 
@@ -373,7 +343,6 @@ internal sealed partial class VoyageRuntime
 
     private void BeginPlacement(Placement placement)
     {
-        DiscardKeeperRestore();
         CancelBoatHookAttempt();
         _pending = placement;
         _loadingSeconds = 0f;
@@ -383,7 +352,6 @@ internal sealed partial class VoyageRuntime
     private bool AdvancePlacement(float delta)
     {
         if (_pending == null) return false;
-        if (_keeperRestore?.ProcessFrame == Engine.GetProcessFrames()) return true;
         var target = PlacementFocus(_pending.Snapshot);
         var chartTarget = _frame.ChartPosition(target);
         var focus = _frame.ChartPoint(Xz(target));
@@ -417,27 +385,12 @@ internal sealed partial class VoyageRuntime
             || (deckFeet.HasValue ? HasDeckStandingRoom(hull, feet) : _player.HasStandingRoom(feet));
         if (!hasRoom || SavedHullBlocked(hull))
         {
-            DiscardKeeperRestore();
             HandleBlockedPlacement(placement);
             return;
         }
         var keeperState = placement.Intent == PlacementIntent.Recovery ? _player.CaptureKeeper() : snapshot.Keeper;
-        if (placement.RestoresKeeperCheckpoint && _keeperRestore == null)
-        {
-            // Separate the cold equipment preparation from world changes while the eyes are closed.
-            _keeperRestore = new(Engine.GetProcessFrames(), _player.PrepareKeeper(keeperState));
-            _loadingSeconds = 0f;
-            return;
-        }
-        using var keeper = placement.RestoresKeeperCheckpoint ? _keeperRestore.Equipment : _player.PrepareKeeper(keeperState);
-        _keeperRestore = null;
+        using var keeper = _player.PrepareKeeper(keeperState);
         CommitPlacement(placement, hull, feet, keeper);
-    }
-
-    private void DiscardKeeperRestore()
-    {
-        _keeperRestore?.Equipment?.Dispose();
-        _keeperRestore = null;
     }
 
     private bool HasDeckStandingRoom(Transform3D hull, Vector3 feet)
@@ -474,7 +427,6 @@ internal sealed partial class VoyageRuntime
         keeper?.Apply();
         if (placement.Intent != PlacementIntent.Recovery)
             _player.Vitals.Restore(snapshot.Player.Health ?? KeeperVitals.FullHealth);
-        if (placement.RestoresKeeperCheckpoint) RestoreCheckpointSupplies(snapshot.Supplies);
         if (placement.Intent != PlacementIntent.Resume && placement.Intent != PlacementIntent.EvacuationColdOpen)
             _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
         FinishPlacement(placement);
@@ -490,7 +442,7 @@ internal sealed partial class VoyageRuntime
         _loadingSeconds = 0f;
         ApplyPlayerControl();
         _submersion.CameraRelocated(_player.Lens);
-        if (placement.RestoresKeeperCheckpoint || placement.Intent == PlacementIntent.EvacuationColdOpen) return;
+        if (placement.Intent == PlacementIntent.EvacuationColdOpen) return;
         NotifyPlayer(UiText.Label(placement.Intent switch
         {
             PlacementIntent.Recovery => "UI_VOYAGE_BERTH_RETURNED",
@@ -508,12 +460,7 @@ internal sealed partial class VoyageRuntime
                 GD.PushWarning("The saved player position is obstructed. Resuming the same voyage at its safe berth.");
                 PlaceAtSafeBerth(placement);
                 break;
-            case PlacementIntent.KeeperCheckpoint:
-                GD.PushWarning("The keeper checkpoint is obstructed. Restoring its voyage at the safe berth.");
-                PlaceAtSafeBerth(placement);
-                break;
             case PlacementIntent.ResumeAtBerth:
-            case PlacementIntent.KeeperCheckpointAtBerth:
                 _loadingSeconds = RestoreWarningSeconds;
                 break;
             case PlacementIntent.Recovery:
@@ -578,21 +525,6 @@ internal sealed partial class VoyageRuntime
             velocity = velocity.Rotated(Vector3.Up, turn);
         }
         _player.PlaceVoyager(feet, yaw, state.Pitch, velocity);
-    }
-
-    private void RestoreCheckpointSupplies(VoyageSupplyState state)
-    {
-        var before = Supplies.Capture();
-        Supplies.Restore(state);
-        foreach (var crate in _supplyCrates.Values)
-        {
-            if (crate.IsQueuedForDeletion()) continue;
-            before.Boxes.TryGetValue(crate.SourceId, out var previous);
-            state.Boxes.TryGetValue(crate.SourceId, out var restored);
-            if (previous == restored) continue;
-            crate.Unbind();
-            crate.Bind(Supplies, _supplyTimbers, _station.Audio);
-        }
     }
 
     private VoyageSavePosition SavePosition(Vector3 local)

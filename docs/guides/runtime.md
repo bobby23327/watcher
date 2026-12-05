@@ -35,7 +35,7 @@ WATCH 值班台的机械打卡机提供继续游玩时的手动保存，成功�
 
 Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回窗口时恢复该尺寸。设置中的窗口切换需在 15 秒内确认，超时、返回或原显示区域不可用时回退。返回设置上一级时，未提交的草稿可保存、放弃或继续编辑。损坏的本地设置可从最近可读副本恢复。[首次设置回归](../../tests/StartupSetupTest.cs) · [原生窗口回归](../../tests/PatrolSettingsTest.cs) · [配置读写](../../game/settings/SettingsStorage.cs)
 
-设置确认、回泊、保存退出受阻及倒下后落位重试使用同一个液态海墨弹窗。弹窗持有鼠标和导航输入，展开到可交互阶段后把焦点交给默认选项。可取消时按 Esc、Start 或 B 返回，关闭会交还原界面的焦点。保存退出等待落位时仍可取消或直接退出，等待结束后才重新启用重试。[画面与着色器](../rendering.md#海墨界面与画质预览) · [输入与界面所有者](../../game/ui/liquid_modal/LiquidPrompt.cs)
+设置确认、回泊、重新开始及保存退出受阻使用同一个液态海墨弹窗。弹窗持有鼠标和导航输入，展开到可交互阶段后把焦点交给默认选项。可取消时按 Esc、Start 或 B 返回，关闭会交还原界面的焦点。保存退出等待落位时仍可取消或直接退出，等待结束后才重新启用重试。[画面与着色器](../rendering.md#海墨界面与画质预览) · [输入与界面所有者](../../game/ui/liquid_modal/LiquidPrompt.cs)
 
 「操作」页提供鼠标与手柄视角灵敏度、上下反转、摇杆死区和核心动作绑定。可同时触发的动作才检查冲突。设置捕获和游戏动作共用绑定来源，界面返回入口固定保留。松键后才能在巡视中重新触发已中断的操作。[操作设置](../../game/settings/ControlsSettingsPage.cs)
 
@@ -45,7 +45,7 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 [KeeperTension](../../architecture/Watcher.Domain/Keeper/KeeperTension.cs) 汇总伤势下限、落水余波和剧情输入，输出归一化强度与主因。伤势在 60% 生命以下逐渐增加紧张度，25% 及以下保持拉满。重复落水刷新短暂余波。剧情可以调用 `SetStoryLevel` 设置持续压力。自语按主因选词并沿用原有冷却，持物动作读取强度。[自语](../../game/narrative/PlayerRemarks.cs) · [手部表现](../../game/keeper/KeeperHandMotion.cs)
 
-[KeeperHealthOverlay](../../game/ui/injury/KeeperHealthOverlay.cs) 在健康安静时关闭绘制，受伤时使用一个无需读取屏幕的边缘遮罩。短时血量读数与暂停页采用相同百分比。独立的 [EyeTransition](../../game/ui/injury/EyeTransition.cs) 支持闭眼、保持和睁眼。归零后镜头跟随布娃娃头部移动，用已有的碰撞扫描避开场景几何，跟随转角限制在 12° 内。开启减晕时镜头沿同一路径移动，并保持倒地前的朝向。航程落位后先将整套骨骼恢复到绑定姿势并重建步态，再睁眼并交回控制。落点持续受阻时可重试或不保存并退出。[复活姿势](../../game/keeper/KeeperBody.cs) · [正式流程回归](../../tests/KeeperDefeatTest.cs)
+[KeeperHealthOverlay](../../game/ui/injury/KeeperHealthOverlay.cs) 在健康安静时关闭绘制，受伤时使用一个无需读取屏幕的边缘遮罩。短时血量读数与暂停页采用相同百分比。独立的 [EyeTransition](../../game/ui/injury/EyeTransition.cs) 支持闭眼、保持和睁眼。归零后镜头跟随布娃娃头部移动，用已有的碰撞扫描避开场景几何，跟随转角限制在 12° 内；开启减晕时镜头沿同一路径移动并保持倒地前朝向。闭眼完成后清空当前航程存档及备份（倒地期间关闭窗口也会先清空存档），并经 [startup.tscn](../../game/startup.tscn) 从头完全重开本次值班，系统设置保留。[倒地重开流程](../../game/Main.KeeperVitals.cs) · [正式流程回归](../../tests/KeeperDefeatTest.cs)
 
 ### 玩家交互
 

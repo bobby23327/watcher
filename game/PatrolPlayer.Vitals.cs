@@ -17,13 +17,6 @@ public partial class PatrolPlayer
         GlobalTransform = seated;
     }
 
-    internal void PresentRecoveredKeeper()
-    {
-        // The checkpoint is visible before player physics gets its first chance to report floor contact.
-        if (!Piloting && CurrentMedium == Medium.Land) CurrentMovement = Movement.Standing;
-        _keeper.ResetRecoveryPose();
-    }
-
     protected override bool MeasuresSupportImpact => VitalityEnabled && HasControlInput &&
         !PresentingBoatTransfer && !Vitals.IsDown;
 

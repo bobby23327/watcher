@@ -54,7 +54,7 @@ internal sealed partial class VoyageRuntime : Node3D
     internal VoyageChart Chart => _chart;
     internal Vector2 Origin => _frame.Origin;
     internal VoyagePosition GlobalPlayerPosition => ChartPosition(_player.GlobalPosition);
-    internal bool IsPlacing => _pending != null || _keeperRestoreAfterSave;
+    internal bool IsPlacing => _pending != null;
     internal bool OpenedAtSea => _offshoreOpening != null;
     internal bool OpeningDebrisActive => _openingDebris?.IsActive == true;
     private bool HasPatrolInput => _playerActive && !_player.DebugInputBlocked;
@@ -252,7 +252,6 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         if (_saveWrite != null) FinishSave(present: false);
         _collisions?.Dispose();
-        DiscardKeeperRestore();
         if (IsInstanceValid(_player))
             _player.DetachVoyage(this);
         ReleaseOffshorePresentation();

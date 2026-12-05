@@ -111,7 +111,7 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 继续游玩时的手动保存由 WATCH 值班台打卡机完成。新航程与旧档迁移带两张卡，打卡将扣卡后的余额和航程快照一起写入，写入失败保留卡片与原有存档。退出保存免费，从当前位置续航。航程尚未落位或写入失败时，退出对话框可重试、取消或明确不保存并退出。补给箱耐久、已结算的掉落和领取状态归入同一快照，随海岸流送重新装配。指定箱在同一航程中只结算一次。[打卡入口](../../game/voyage/VoyageRuntime.PunchClock.cs) · [退出流程](../../game/Main.VoyageExit.cs) · [补给状态](../../game/voyage/persistence/VoyageSupplyState.cs)
 
-第 19 版保存角色生命值和正式天气过程，并在同一原子保存中区分续玩快照和倒地恢复点；环境段可选保存开启持久化的剧情磁场覆盖（`MagneticOverrides`）。旧版 v16–v19 档案若缺少手持指南针，读档迁移时自动补放至右外侧胸钩或首个可用挂位/槽位。成功打卡更新两者，免费退出只更新续玩。另一会话打卡后，旧会话的写入会保留已有存档与卡片余额，重新打开航程可继续。新航程先用开场快照。旧档缺少血量时按满血恢复。倒地按恢复点读取血量、装备与补给、调查、天气阶段和船艇状态，等站姿净空和落位检查通过再交回控制。[存档格式](../../game/voyage/persistence/VoyageStorage.KeeperCheckpoint.cs) · [航程恢复](../../game/voyage/VoyageRuntime.Persistence.cs)
+第 19 版保存角色生命值和正式天气过程，并在同一原子保存中兼容续玩快照和打卡快照字段；环境段可选保存开启持久化的剧情磁场覆盖（`MagneticOverrides`）。旧版 v16–v19 档案若缺少手持指南针，读档迁移时自动补放至右外侧胸钩或首个可用挂位/槽位。成功打卡更新两者，免费退出只更新续玩。另一会话打卡后，旧会话的写入会保留已有存档与卡片余额，重新打开航程可继续。新航程先用开场快照。旧档缺少血量时按满血恢复。守望员生命归零倒地并闭眼后，不再场景内回滚检查点，而是一律清空当前航程存档与备份并经 `startup.tscn` 从头完全重新开始（无论此前是否打过卡或保存退出过）。[存档格式](../../game/voyage/persistence/VoyageStorage.KeeperCheckpoint.cs) · [航程恢复](../../game/voyage/VoyageRuntime.Persistence.cs)
 
 调查记录随当前航程保存来源、事实 ID 与剧情时间。返回 WATCH 保留已确认的记录，续档不重放发现批注。[航程快照读写](../../game/voyage/persistence/VoyageStorage.cs) · [值班簿](../../game/ui/story/WatchLogbook.cs)
 

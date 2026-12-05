@@ -42,13 +42,16 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
         finally { NodeAdded -= IsolateVoyage; }
     }
 
-    protected async Task AwaitRestartFromStartup(Action triggerRestart, bool waitForHome = false)
+    protected Task AwaitRestartFromStartup(Action triggerRestart, bool waitForHome = false) =>
+        AwaitRestartFromStartup(() => { triggerRestart(); return Task.CompletedTask; }, waitForHome);
+
+    protected async Task AwaitRestartFromStartup(Func<Task> triggerRestart, bool waitForHome = false)
     {
         var previous = Game;
         NodeAdded += IsolateVoyage;
         try
         {
-            triggerRestart();
+            await triggerRestart();
             var timer = Stopwatch.StartNew();
             while (CurrentScene is not Main { OpeningComplete: true } next || ReferenceEquals(next, previous))
             {
