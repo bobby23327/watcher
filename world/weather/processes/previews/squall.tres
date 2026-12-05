@@ -1,27 +1,26 @@
-[gd_resource type="Resource" script_class="WeatherPreview" format=3]
+[gd_resource type="Resource" script_class="WeatherPreview" format=3 uid="uid://wqhbxftmxndy"]
 
-[ext_resource type="Script" path="res://world/weather/processes/WeatherPreview.cs" id="preview"]
-[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
-[ext_resource type="Script" path="res://world/weather/processes/LightningOpeningCue.cs" id="opening"]
+[ext_resource type="Script" uid="uid://b6ly5dfvn3hux" path="res://world/weather/processes/WeatherStageEffect.cs" id="2_xtwwy"]
+[ext_resource type="Script" uid="uid://bb6ikq2q58dgv" path="res://world/weather/processes/LightningOpeningCue.cs" id="opening"]
+[ext_resource type="Script" uid="uid://bm64jkccq7nof" path="res://world/weather/processes/WeatherPreview.cs" id="preview"]
+[ext_resource type="Script" uid="uid://cy5d3hkugblut" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
 
 [sub_resource type="Resource" id="Opening"]
 script = ExtResource("opening")
 DelaySeconds = 4.5
-Terminal = 0
 BearingsRadians = Vector2(0.31, 0.63)
 DistancesMeters = Vector2(280, 430)
 
 [sub_resource type="Resource" id="Entry"]
 script = ExtResource("stage")
-OpeningDischarge = SubResource("Opening")
 DisplayName = "暴雨"
 Sea = 1
-Cell = 0
+OpeningDischarge = SubResource("Opening")
 
 [resource]
 script = ExtResource("preview")
+Preset = 1
 Completion = 1
 InitialCourseWind = 1
 DisplayName = "暴雨"
-Preset = 1
 Stages = Array[ExtResource("stage")]([SubResource("Entry")])

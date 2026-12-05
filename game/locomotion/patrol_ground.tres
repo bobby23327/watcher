@@ -1,19 +1,19 @@
-[gd_resource type="Resource" script_class="PatrolGroundProfile" format=3]
+[gd_resource type="Resource" script_class="PatrolGroundProfile" format=3 uid="uid://bxfy02b4rujr3"]
 
-[ext_resource type="Script" path="res://game/locomotion/PatrolGroundProfile.cs" id="1"]
+[ext_resource type="Script" uid="uid://c2oc0wh45rfha" path="res://game/locomotion/PatrolGroundProfile.cs" id="1"]
 
 [sub_resource type="Curve" id="Acceleration"]
-max_value = 35.0
+_limits = [0.0, 35.0, 0.0, 1.0]
 _data = [Vector2(0, 10), 0.0, 0.0, 0, 0, Vector2(0.45, 16), 0.0, 0.0, 0, 0, Vector2(1, 13), 0.0, 0.0, 0, 0]
 point_count = 3
 
 [sub_resource type="Curve" id="Braking"]
-max_value = 35.0
+_limits = [0.0, 35.0, 0.0, 1.0]
 _data = [Vector2(0, 19), 0.0, 0.0, 0, 0, Vector2(0.5, 24), 0.0, 0.0, 0, 0, Vector2(1, 26), 0.0, 0.0, 0, 0]
 point_count = 3
 
 [sub_resource type="Curve" id="Turning"]
-max_value = 35.0
+_limits = [0.0, 35.0, 0.0, 1.0]
 _data = [Vector2(0, 12), 0.0, 0.0, 0, 0, Vector2(0.5, 24), 0.0, 0.0, 0, 0, Vector2(1, 29), 0.0, 0.0, 0, 0]
 point_count = 3
 
@@ -28,4 +28,3 @@ UphillLoss = 0.12
 DownhillGain = 0.06
 CrouchHeight = 1.12
 CrouchSpeed = 1.1
-PostureResponse = 22.0

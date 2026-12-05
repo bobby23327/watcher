@@ -1,12 +1,13 @@
-[gd_resource type="Resource" script_class="WeatherProcess" format=3]
+[gd_resource type="Resource" script_class="WeatherProcess" format=3 uid="uid://26grx8u8nugy"]
 
-[ext_resource type="Script" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
-[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
-[ext_resource type="Script" path="res://world/weather/WeatherProfile.cs" id="profile"]
+[ext_resource type="Script" uid="uid://b6ly5dfvn3hux" path="res://world/weather/processes/WeatherStageEffect.cs" id="3_j5m30"]
+[ext_resource type="Script" uid="uid://bwhlxij2h8vo1" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
+[ext_resource type="Script" uid="uid://cxqw63xtlqu2b" path="res://world/weather/WeatherProfile.cs" id="profile"]
+[ext_resource type="Script" uid="uid://cy5d3hkugblut" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
 
 [sub_resource type="Resource" id="wind"]
 script = ExtResource("profile")
-WindSpeed = 9
+WindSpeed = 9.0
 
 [sub_resource type="Resource" id="Stage1"]
 script = ExtResource("stage")

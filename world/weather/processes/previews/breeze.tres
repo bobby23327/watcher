@@ -1,14 +1,13 @@
-[gd_resource type="Resource" script_class="WeatherPreview" format=3]
+[gd_resource type="Resource" script_class="WeatherPreview" format=3 uid="uid://dmd6tsxkirm5u"]
 
-[ext_resource type="Script" path="res://world/weather/processes/WeatherPreview.cs" id="preview"]
-[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
+[ext_resource type="Script" uid="uid://b6ly5dfvn3hux" path="res://world/weather/processes/WeatherStageEffect.cs" id="2_ucgya"]
+[ext_resource type="Script" uid="uid://bm64jkccq7nof" path="res://world/weather/processes/WeatherPreview.cs" id="preview"]
+[ext_resource type="Script" uid="uid://cy5d3hkugblut" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
 [ext_resource type="Resource" path="res://world/weather/processes/swell/sea_breeze.tres" id="swell"]
 
 [sub_resource type="Resource" id="Entry"]
 script = ExtResource("stage")
 DisplayName = "海风"
-Sea = 0
-Cell = 0
 Swell = ExtResource("swell")
 
 [resource]
@@ -16,5 +15,4 @@ script = ExtResource("preview")
 Completion = 1
 InitialCourseWind = 1
 DisplayName = "海风"
-Preset = 0
 Stages = Array[ExtResource("stage")]([SubResource("Entry")])

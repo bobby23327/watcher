@@ -1,15 +1,14 @@
-[gd_resource type="NoiseTexture2D" format=3]
+[gd_resource type="NoiseTexture2D" format=3 uid="uid://cc2n6x3ndbyf7"]
 
 [sub_resource type="FastNoiseLite" id="CloudField"]
 noise_type = 3
 frequency = 0.014
-fractal_octaves = 5
 fractal_lacunarity = 2.12
 fractal_gain = 0.53
 
 [resource]
 width = 384
 height = 384
+noise = SubResource("CloudField")
 seamless = true
 seamless_blend_skirt = 0.18
-noise = SubResource("CloudField")

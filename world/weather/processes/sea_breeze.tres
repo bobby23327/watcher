@@ -1,7 +1,8 @@
-[gd_resource type="Resource" script_class="WeatherProcess" format=3]
+[gd_resource type="Resource" script_class="WeatherProcess" format=3 uid="uid://dnxkq4h2e8xya"]
 
-[ext_resource type="Script" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
-[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
+[ext_resource type="Script" uid="uid://b6ly5dfvn3hux" path="res://world/weather/processes/WeatherStageEffect.cs" id="2_uavty"]
+[ext_resource type="Script" uid="uid://bwhlxij2h8vo1" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
+[ext_resource type="Script" uid="uid://cy5d3hkugblut" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
 [ext_resource type="Resource" path="res://world/weather/processes/swell/sea_breeze.tres" id="swell"]
 
 [sub_resource type="Resource" id="Stage1"]
