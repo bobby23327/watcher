@@ -59,23 +59,23 @@ public partial class KeeperDeviceControlsTest
         ClickPanel(await InspectRow(HelmButton.Defrost, "开启除雾"));
         await Ticks(54);
         Require(pane.Defrost, "The defrost button must start the installed blower.");
-        await CheckPumpButton();
+        await CheckDisabledPumpButton();
         PanelKey(false);
     }
 
-    private async Task CheckPumpButton()
+    private async Task CheckDisabledPumpButton()
     {
         bool held = false;
         void Follow(bool down) => held = down;
         Boat.Panel.ManualPump += Follow;
         try
         {
-            var screen = await InspectRow(HelmButton.Bilge, "手动抽水");
+            var screen = HoverButton(HelmButton.Bilge);
+            Require(Boat.Panel.KeyAt(Player.Lens, screen) != HelmButton.Bilge, "The inactive pump must not be selectable.");
             PanelMouse(screen, true);
             await Ticks(60);
-            Require(held, "Holding the physical pump button must activate the pump.");
+            Require(!held, "Holding the inactive pump button triggered pumping.");
             PanelMouse(screen, false);
-            Require(!held, "Releasing the physical pump button must stop manual pumping.");
         }
         finally { Boat.Panel.ManualPump -= Follow; }
     }
@@ -88,24 +88,11 @@ public partial class KeeperDeviceControlsTest
         await Ticks(PumpReleaseAndRegripTicks);
         var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
         var devices = Boat.DeckDevices;
-        await CheckAimGrip(new(Boat, rig, KeeperHand.Right, devices.AimGrip));
+        Require(devices.GetNodeOrNull("AimStand") == null && devices.GetNodeOrNull("AimPivot") == null,
+            "The old clipping searchlight crank must be removed.");
         await CheckHornGrip(new(Boat, rig, KeeperHand.Left, devices.HornGrip));
         PanelKey(false);
         await Ticks(60);
-    }
-
-    private async Task CheckAimGrip(DeckGripProbe grip)
-    {
-        var screen = HoverDeckGrip(grip.Marker, "转动探照灯");
-        try
-        {
-            await CheckDeckGripApproach(grip, screen);
-            using var drag = new InputEventMouseMotion { Position = screen, ScreenRelative = new(85, -30) };
-            Root.PushInput(drag, true);
-            Require(Boat.DeckDevices.Aim.Length() > 0.05f, "Dragging the crank must turn the live searchlight.");
-            await CheckDeckGripReturn(grip, screen);
-        }
-        finally { PanelMouse(screen, false); }
     }
 
     private async Task CheckHornGrip(DeckGripProbe grip)

@@ -1,23 +1,34 @@
 using Godot;
 using System;
 
-internal enum HelmButton { Searchlight, Sounding, Bearing, Engine, Wiper, Defrost, Bilge, Hydrophone }
+internal enum HelmButton { Searchlight, Sounding, Bearing, Engine, Wiper, Defrost, Bilge, Hydrophone, LeaveHelm }
 
 public partial class HelmPanel : Node3D
 {
     private const float HalfKeyPitch = .0325f;
-    private const float HalfKeyWidth = .030f;
+    private const float AuxHalfKeyPitch = .0315f;
+    private const float HalfKeyWidth = .034f;
+    private const float ExitHalfKeyWidth = .070f;
+    private const float ExitHalfKeyHeight = .024f;
     private const float CapTravel = .008f;
     private const float CapFace = .035f;
-    private const int HydrophoneIconFrame = 3;
+    private const float MinimumBacklightGain = .55f;
 
-    private static readonly Color LegendGlow = new(.49f,.78f,.67f);
-    private static readonly Color FocusGlow = new(.91f,1f,.84f);
+    private static readonly Color LegendGlow = new(.64f, .84f, .74f);
+    private static readonly Color FocusGlow = new(1f, .95f, .80f);
+    private static readonly Color DisabledGlow = new(.30f, .36f, .33f);
+    private static readonly Color ExitLegendGlow = new(.96f, .89f, .76f);
+    private static readonly Color ExitFocusGlow = new(1f, .98f, .88f);
+
     private readonly Key[] _keys = new Key[Enum.GetValues<HelmButton>().Length];
-    private readonly record struct Key(Vector2 Center, MeshInstance3D Cap, MeshInstance3D Lamp, Sprite3D Icon, Label3D Legend);
+    private readonly record struct Key(Vector2 Center, Vector2 HalfSize, MeshInstance3D Cap, MeshInstance3D Lamp, Sprite3D Icon);
     private MeshInstance3D _housingExtension;
+    private HelmButton? _highlighted;
+    private float _backlight = 1f;
+    private bool _bilgeEnabled = true;
     private bool _offshoreInstrumentsVisible = true;
     private bool _recoveredChartVisible;
+
     [Export] public SpotLight3D Searchlight { get; set; }
     [Export] public HydrophoneReel Hydrophone { get; set; }
     [Export] public Node3D RecoveredNavigation { get; set; }
@@ -27,6 +38,17 @@ public partial class HelmPanel : Node3D
     internal event Action<bool> ManualPump;
     internal bool Powered => Searchlight.Visible;
     internal bool HydrophoneDeployed => Hydrophone.Deployed;
+
+    internal bool BilgeEnabled
+    {
+        get => _bilgeEnabled;
+        set
+        {
+            if (_bilgeEnabled == value) return;
+            _bilgeEnabled = value;
+            if (IsNodeReady()) RefreshHighlights();
+        }
+    }
 
     public override void _Ready()
     {
@@ -39,22 +61,21 @@ public partial class HelmPanel : Node3D
         {
             var root = GetNode<Node3D>(key.ToString());
             var cap = root.GetNode<MeshInstance3D>("Cap");
-            var icon = cap.GetNodeOrNull<Sprite3D>("Icon");
-            var legend = icon == null ? cap.GetNode<Label3D>("Legend") : null;
-            if (icon != null) icon.Frame = key == HelmButton.Hydrophone ? HydrophoneIconFrame : (int)key;
-            else legend.Text = key switch
-            {
-                HelmButton.Engine => "ENGINE",
-                HelmButton.Wiper => "WIPER",
-                HelmButton.Defrost => "DEFOG",
-                HelmButton.Bilge => "PUMP",
-                _ => throw new InvalidOperationException($"An icon is required for the {key} key."),
-            };
-            _keys[(int)key] = new(new(root.Position.X, root.Position.Y), cap, cap.GetNode<MeshInstance3D>("Power"), icon, legend);
+            var icon = cap.GetNode<Sprite3D>("Icon");
+            icon.Frame = (int)key;
+            _keys[(int)key] = new(new(root.Position.X, root.Position.Y), HalfSizeFor(key),
+                cap, cap.GetNode<MeshInstance3D>("Power"), icon);
         }
         Highlight(null);
         SetSearchlight(Powered);
     }
+
+    private static Vector2 HalfSizeFor(HelmButton key) => key switch
+    {
+        HelmButton.LeaveHelm => new(ExitHalfKeyWidth, ExitHalfKeyHeight),
+        HelmButton.Engine or HelmButton.Wiper or HelmButton.Defrost or HelmButton.Bilge => new(HalfKeyWidth, AuxHalfKeyPitch),
+        _ => new(HalfKeyWidth, HalfKeyPitch),
+    };
 
     internal Vector2 KeyCenter(HelmButton key) => _keys[(int)key].Center;
 
@@ -69,8 +90,9 @@ public partial class HelmPanel : Node3D
         for (int i = 0; i < _keys.Length; i++)
         {
             if ((HelmButton)i == HelmButton.Hydrophone && !_offshoreInstrumentsVisible) continue;
+            if ((HelmButton)i == HelmButton.Bilge && !_bilgeEnabled) continue;
             var offset = new Vector2(point.X, point.Y) - _keys[i].Center;
-            if (Mathf.Abs(offset.X) <= HalfKeyWidth && Mathf.Abs(offset.Y) <= HalfKeyPitch)
+            if (Mathf.Abs(offset.X) <= _keys[i].HalfSize.X && Mathf.Abs(offset.Y) <= _keys[i].HalfSize.Y)
                 return (HelmButton)i;
         }
         return null;
@@ -78,18 +100,39 @@ public partial class HelmPanel : Node3D
 
     internal void Highlight(HelmButton? key)
     {
+        _highlighted = key;
+        RefreshHighlights();
+    }
+
+    internal void SetBacklight(float voltage)
+    {
+        float gain = Mathf.Clamp(voltage, MinimumBacklightGain, 1f);
+        if (Mathf.IsEqualApprox(_backlight, gain)) return;
+        _backlight = gain;
+        if (IsNodeReady()) RefreshHighlights();
+    }
+
+    private void RefreshHighlights()
+    {
         for (int i = 0; i < _keys.Length; i++)
         {
-            var color = (HelmButton)i == key ? FocusGlow : LegendGlow;
-            if (_keys[i].Icon is { } icon) icon.Modulate = color;
-            else _keys[i].Legend.Modulate = color;
+            var button = (HelmButton)i;
+            var color = IconColor(button, button == _highlighted);
+            _keys[i].Icon.Modulate = new Color(color.R * _backlight, color.G * _backlight, color.B * _backlight, 1f);
         }
     }
+
+    private Color IconColor(HelmButton key, bool focused) => key switch
+    {
+        HelmButton.LeaveHelm => focused ? ExitFocusGlow : ExitLegendGlow,
+        HelmButton.Bilge when !_bilgeEnabled => DisabledGlow,
+        _ => focused ? FocusGlow : LegendGlow,
+    };
 
     internal void Depress(HelmButton key, float travel)
     {
         _keys[(int)key].Cap.Position = new(0f, 0f, .025f - CapTravel * travel);
-        if (key is HelmButton.Sounding or HelmButton.Bearing) SetLamp(key, travel > .5f);
+        if (key is HelmButton.Sounding or HelmButton.Bearing or HelmButton.LeaveHelm) SetLamp(key, travel > .5f);
     }
 
     internal float PadHeight(float pressure) => CapFace - CapTravel * pressure;
@@ -108,6 +151,7 @@ public partial class HelmPanel : Node3D
         HelmButton.Bilge => ControlText.Local("按住手动抽水", "Hold to pump bilge"),
         HelmButton.Hydrophone => HydrophoneDeployed ? ControlText.Local("收回水听器", "Recover hydrophone")
             : ControlText.Local("放下水听器", "Deploy hydrophone"),
+        HelmButton.LeaveHelm => ControlText.Local("离开驾驶位", "Leave the helm"),
         _ => throw new ArgumentOutOfRangeException(nameof(key)),
     };
 

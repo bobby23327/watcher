@@ -68,16 +68,13 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
     private async Task CheckReceiverGrip(Node3D wheel, Node3D lever)
     {
         var receiver = Boat.BearingReceiver;
+        Require(receiver.GetNodeOrNull("Tuner") == null, "The old clipping bearing tuner dial must be removed.");
+        var callsign = receiver.GetNode<Label3D>("Callsign");
+        string before = callsign.Text;
         await Tap(TuneBearing);
         await Ticks(8);
-        CheckAnchor(KeeperHand.Right, receiver.GetNode<Node3D>("Tuner/Travel/Grip"));
+        Require(callsign.Text != before, "Pressing the bearing action must still cycle the receiver callsign.");
         CheckRim(wheel);
-        if (KeeperHandCloseup.Enabled)
-        {
-            await Ticks(16);
-            await KeeperHandCloseup.Capture(this, Player, KeeperHand.Right, "bearing-tuner");
-        }
-        await Ticks(65);
         CheckAnchor(KeeperHand.Right, lever);
     }
 

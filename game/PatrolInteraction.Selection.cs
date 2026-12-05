@@ -37,7 +37,7 @@ internal sealed partial class PatrolInteraction
     }
 
     private static bool CanBrowseChoice(PatrolInteractionChoice choice) => choice.CanPresentFocus || choice.Kind is
-        Kind.ClimbLadder or Kind.TuneBearing or Kind.LeaveHelm or Kind.RetryPlacement or Kind.RetryGeometry;
+        Kind.ClimbLadder or Kind.RetryPlacement or Kind.RetryGeometry;
 
     private bool SelectionAvailable => !_player.InspectingHooks && !_player.UsingHelmPanel && _player.TelescopeRaise <= 0f;
 

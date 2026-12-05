@@ -7,23 +7,23 @@ internal partial class NarrativeOverlay : Control
     private enum Content { None, Caption, Note }
 
     private const float NoteSeconds = 3.5f;
-    private const float RevealSeconds = 0.28f;
-    private const float NoteRecedeSeconds = 0.44f;
-    private const float WindPhaseRate = 0.055f;
     private const float CaptionDriftPixels = 0.9f;
     private const float CaptionDriftRate = 12f;
     private readonly Queue<string> _queuedNotes = new();
     private string _speaker, _caption, _note;
     private Content _shown;
-    private Vector2 _wind, _phase;
+    private Vector2 _wind;
     private float _noteRemaining, _timeVisible, _voltageSag;
     private float _integrity = 1f;
     private float _inkOpacity = 1f;
     private int _noteFontSize = NoteFontSize;
     private CaptionPreferences _captionAppearance = CaptionPreferences.Defaults;
+    private InkQualityTier _inkQuality = InkQualityTier.Balanced;
     private bool _presenting = true;
     private bool _motion = true;
     private bool _stableText = true;
+    private bool _reduceFlashes;
+    private bool _bound;
 
     public override void _Ready()
     {
@@ -36,14 +36,18 @@ internal partial class NarrativeOverlay : Control
         SetProcess(false);
     }
 
-    internal void Bind(ShaderMaterial ink, Shader brass)
+    internal void Bind()
     {
-        ArgumentNullException.ThrowIfNull(ink);
-        ArgumentNullException.ThrowIfNull(brass);
         if (!IsNodeReady()) throw new InvalidOperationException("Add the narrative overlay to the tree before binding.");
-        if (_captionMaterial != null) throw new InvalidOperationException("The narrative overlay is already bound.");
-        if (ink.Shader == null) throw new ArgumentException("A Sea Ink shader is required.", nameof(ink));
-        BindMaterials(ink, brass);
+        if (_bound) throw new InvalidOperationException("The narrative overlay is already bound.");
+        _bound = true;
+        BindInk();
+    }
+
+    internal void SetInkQuality(InkQualityTier quality)
+    {
+        _inkQuality = quality;
+        _ink?.SetQuality(quality);
     }
 
     internal void ApplyAppearance(bool motion, bool stableText, float inkOpacity)
@@ -54,20 +58,21 @@ internal partial class NarrativeOverlay : Control
         _motion = motion;
         _stableText = stableText;
         _inkOpacity = inkOpacity;
+        if (_ink != null) _ink.SetAppearance(EffectiveInkOpacity(), !_motion, _reduceFlashes);
         if (_shown == Content.None) return;
-        if (!_motion) _phase = Vector2.Zero;
         UpdateProcessing();
-        UpdateWeatherUniforms();
-        UpdateInk();
+        UpdateTextDrift();
     }
 
     internal void ApplyAppearance(UiPreferences preferences)
     {
+        _reduceFlashes = preferences.ReduceFlashes;
         ApplyAppearance(preferences.AnimateInterface, preferences.StableSubtitles, preferences.InkOpacity);
         int noteSize = preferences.ScaleFontSize(NoteFontSize);
         if (_captionAppearance == preferences.Captions && _noteFontSize == noteSize) return;
         _captionAppearance = preferences.Captions;
         _noteFontSize = noteSize;
+        if (_ink != null) _ink.SetAppearance(EffectiveInkOpacity(), !_motion, _reduceFlashes);
         if (_shown != Content.None) ShowMessage();
     }
 
@@ -79,12 +84,13 @@ internal partial class NarrativeOverlay : Control
         if (_wind == windInView && _voltageSag == voltageSag) return;
         _wind = windInView;
         _voltageSag = voltageSag;
-        if (_shown != Content.None) UpdateWeatherUniforms();
+        _ink?.SetWind(_wind, _wind.Length());
+        if (_shown == Content.Caption) _signal?.QueueRedraw();
     }
 
     internal void SetCaption(string speaker, string text, float integrity)
     {
-        RequireMaterials();
+        RequireBound();
         ArgumentException.ThrowIfNullOrWhiteSpace(speaker);
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         SetSignalIntegrity(integrity);
@@ -100,7 +106,7 @@ internal partial class NarrativeOverlay : Control
         if (_integrity == integrity) return;
         _integrity = integrity;
         if (_shown != Content.Caption) return;
-        UpdateSignalUniforms();
+        _signal?.QueueRedraw();
         UpdateTextDrift();
     }
 
@@ -114,7 +120,7 @@ internal partial class NarrativeOverlay : Control
 
     internal void QueueNote(string text)
     {
-        RequireMaterials();
+        RequireBound();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         _queuedNotes.Enqueue(text);
         if (TakeNextNote()) Refresh();
@@ -127,17 +133,24 @@ internal partial class NarrativeOverlay : Control
         Refresh();
     }
 
+    internal void ResetImmediate()
+    {
+        _shown = Content.None;
+        _note = null;
+        _caption = null;
+        _queuedNotes.Clear();
+        _ink?.ResetImmediate();
+        Hide();
+        SetProcess(false);
+    }
+
     public override void _Process(double delta)
     {
         float seconds = (float)delta;
         if (_shown == Content.Note && !AdvanceNote(seconds)) return;
         if (!_motion) return;
-
-        bool inkMoves = _shown == Content.Note || _timeVisible < RevealSeconds || _wind != Vector2.Zero;
         _timeVisible += seconds;
-        _phase += _wind * (seconds * WindPhaseRate);
-        if (inkMoves) UpdateInk();
-        else if (!_stableText && _shown == Content.Caption) UpdateTextDrift();
+        if (!_stableText && _shown == Content.Caption) UpdateTextDrift();
     }
 
     private bool AdvanceNote(float seconds)
@@ -162,27 +175,40 @@ internal partial class NarrativeOverlay : Control
         var next = Content.None;
         if (_presenting && _caption != null) next = Content.Caption;
         else if (_presenting && _note != null) next = Content.Note;
-        if (next != _shown || restart)
+        bool changed = next != _shown || restart;
+        if (changed)
         {
             _timeVisible = 0f;
-            _phase = Vector2.Zero;
             _shown = next;
         }
         UpdateProcessing();
-        Visible = _shown != Content.None;
-        if (_shown == Content.None) return;
+        if (_shown == Content.None)
+        {
+            if (_ink != null && _ink.IsOpenOrOpening) _ink.CloseModal(onClosed: HideWhenDormant);
+            else Hide();
+            return;
+        }
+        Show();
         ShowMessage();
-        UpdateWeatherUniforms();
-        UpdateInk();
+        PresentInk(changed);
+    }
+
+    private void HideWhenDormant()
+    {
+        if (_shown == Content.None) Hide();
     }
 
     private void UpdateProcessing() =>
-        SetProcess(_shown == Content.Note || (_shown == Content.Caption && _motion));
+        SetProcess(_shown == Content.Note || (_shown == Content.Caption && _motion && !_stableText));
 
-    private void RequireMaterials()
+    private void RequireBound()
     {
-        if (_captionMaterial == null) throw new InvalidOperationException("Bind the narrative overlay before showing messages.");
+        if (!_bound) throw new InvalidOperationException("Bind the narrative overlay before showing messages.");
     }
+
+    private float EffectiveInkOpacity() => _shown == Content.Caption
+        ? (_captionAppearance.BackgroundOpacity <= 0f ? 0f : Mathf.Clamp(_inkOpacity * (0.45f + 0.55f * _captionAppearance.BackgroundOpacity), 0f, 1.5f))
+        : _inkOpacity;
 
     private static void ValidateUnitInterval(float value, string parameter)
     {

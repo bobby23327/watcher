@@ -33,8 +33,6 @@ public partial class BoatBilgeView : Node3D
         _jetMaterial = (ShaderMaterial)_jet.MaterialOverride;
         _waterMaterial.SetShaderParameter("well_min", Well.Position);
         _waterMaterial.SetShaderParameter("well_max", Well.End);
-        using var sound = PumpLoop();
-        _pump.Stream = sound;
         _surface.Hide();
         _jet.Hide();
         SetProcess(false);
@@ -98,6 +96,11 @@ public partial class BoatBilgeView : Node3D
         {
             _pump.Stop();
             return;
+        }
+        if (_pump.Stream == null)
+        {
+            using var sound = PumpLoop();
+            _pump.Stream = sound;
         }
         _pump.VolumeDb = PumpVolumeDb + Mathf.LinearToDb(scale);
         if (!_pump.Playing) _pump.Play();

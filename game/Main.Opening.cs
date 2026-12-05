@@ -157,13 +157,34 @@ public partial class Main
 
     private Node2D PrepareOpeningUiWarmup()
     {
-        // Draw with the root viewport's Canvas state under the opaque Backdrop.
+        // Draw Frostpunk ink shaders on the root viewport's Canvas state under the opaque opening cover.
         _presentation.Prompts.PreparePipelines();
         var warmup = new Node2D { Name = "OpeningUiWarmup", ZIndex = -1 };
-        foreach (var material in new[] { SeaInkAssets.Ink, new ShaderMaterial { Shader = SeaInkAssets.Brass } })
+        foreach (var shader in new[]
         {
-            var surface = SeaInkAssets.Surface(material);
-            surface.Size = Vector2.One;
+            SeaInkAssets.ModalInk,
+            SeaInkAssets.PreviewAperture,
+            SeaInkAssets.Load<Shader>("res://game/ui/pause_scene.gdshader"),
+        })
+        {
+            var material = new ShaderMaterial { Shader = shader };
+            if (shader == SeaInkAssets.ModalInk)
+            {
+                material.SetShaderParameter("u_progress", 0.75f);
+                material.SetShaderParameter("u_burst", 0.35f);
+                material.SetShaderParameter("u_quad_size", new Vector2(64f, 64f));
+                material.SetShaderParameter("u_rect_center", new Vector2(32f, 32f));
+                material.SetShaderParameter("u_rect_half_size", new Vector2(12f, 12f));
+            }
+            Control surface = shader == SeaInkAssets.PreviewAperture
+                ? new TextureRect
+                {
+                    Material = material,
+                    Texture = new PlaceholderTexture2D { Size = new Vector2(16f, 16f) },
+                    MouseFilter = Control.MouseFilterEnum.Ignore,
+                }
+                : SeaInkAssets.Surface(material);
+            surface.Size = new Vector2(16f, 16f);
             warmup.AddChild(surface);
         }
         _openingCover.AddChild(warmup);

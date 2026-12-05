@@ -27,9 +27,10 @@ internal sealed class BoatPropeller
 
     internal float Load(float throttle) => Grip * BoatDrive.Power(throttle);
 
-    internal void Observe(Transform3D pose, Func<Vector2, float> surfaceHeight, float delta)
+    internal void SetPose(Transform3D pose) => Position = pose * DiscCenter;
+
+    internal void ObserveSubmergence(Func<Vector2, float> surfaceHeight, float delta)
     {
-        Position = pose * DiscCenter;
         float height = surfaceHeight(new(Position.X, Position.Z));
         if (!float.IsFinite(height)) throw new InvalidOperationException("Propeller submergence requires a finite water height.");
         float immersed = Mathf.SmoothStep(FullyVentilatedDepth, BladeTipRadius, height - Position.Y);
@@ -43,10 +44,10 @@ internal sealed class BoatPropeller
         return lever.Cross(force);
     }
 
-    internal BoatWakeInput Wake(Vector2 velocity, BoatWater water, float throttle)
+    internal BoatWakeInput Wake(Vector2 velocity, BoatWater water, float throttle, float foulingCruiseFraction)
     {
         float wash = Grip * Mathf.SmoothStep(MinimumWashThrottle, FullWashThrottle, Mathf.Abs(throttle));
-        wash *= CruiseFraction;
+        wash *= foulingCruiseFraction;
         return new(Position, velocity - water.Flow, water.Flow, water.Wind, throttle, Grip, wash);
     }
 

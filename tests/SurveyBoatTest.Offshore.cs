@@ -148,6 +148,22 @@ public partial class SurveyBoatTest
         await ToSignal(this, SignalName.PhysicsFrame);
     }
 
+    private async Task VerifyHardCollisionWithoutDamage()
+    {
+        _seabed = Seabed.DeepWater;
+        _boat.RestoreOffshoreCondition(SurveyBoat.MaximumHullCondition, 0f);
+        _boat.ApplyWaveSlamWear(1f, 24f);
+        var hits = new List<BoatHullImpact>();
+        _boat.OffshoreHullImpact += hits.Add;
+        var ice = AddIceWall(Vector3.Forward * 8f, 0f);
+        LaunchAt(BoatDrive.CruiseMetersPerSecond);
+        await Drive(120, Ahead);
+        Require(_boat.VelocityXZ.Length() < .1f && hits.Count == 1 && hits[0].Damage == 0 &&
+            _boat.HullCondition == SurveyBoat.MaximumHullCondition, "hard contact stops the hull and reports the impact without damage");
+        _boat.OffshoreHullImpact -= hits.Add;
+        ice.QueueFree();
+    }
+
     private AnimatableBody3D AddIceWall(Vector3 position, float yaw)
     {
         var ice = new AnimatableBody3D { Position = position, Rotation = new(0f, yaw, 0f), SyncToPhysics = false };

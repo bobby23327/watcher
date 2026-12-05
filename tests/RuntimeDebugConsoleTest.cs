@@ -151,6 +151,7 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         Press(Key.F2);
         Require(MenuVisible() && PerformanceOverlay.Visible && Root.GuiGetFocusOwner() == focus,
             "F2 did not show the performance overlay without changing pause menu focus.");
+        await CheckLiveWeatherOverlayUpdates(PerformanceOverlay);
         Press(Key.F2);
         await CheckRecoveryModal();
         await CheckSettingsModal();
@@ -305,6 +306,62 @@ public partial class RuntimeDebugConsoleTest : AsyncSceneTest
         while (readout.Text.Contains('…') && Time.GetTicksMsec() < deadline)
             await ToSignal(this, SignalName.ProcessFrame);
         Require(readout.Text != initial && !readout.Text.Contains('…'), "The frame interval readout did not refresh.");
+        CheckPerformanceWeatherReadout(overlay);
+    }
+
+    private void CheckPerformanceWeatherReadout(RuntimePerformanceOverlay overlay)
+    {
+        var weatherReadout = overlay.FindChild("WeatherReadout", owned: false) as Label
+            ?? throw new InvalidOperationException("The performance overlay has no weather readout.");
+        Require(weatherReadout.Text.Contains("雨量") && weatherReadout.Text.Contains("mm/h") &&
+            weatherReadout.Text.Contains("风速") && weatherReadout.Text.Contains("m/s") &&
+            weatherReadout.Text.Contains("来风") && weatherReadout.Text.Contains("吹向") &&
+            weatherReadout.Text.Contains("阵风") && weatherReadout.Text.Contains("岛时") &&
+            weatherReadout.Text.Contains("天气"), "Weather readouts are missing from the performance overlay.");
+    }
+
+    private async Task CheckLiveWeatherOverlayUpdates(RuntimePerformanceOverlay overlay)
+    {
+        var weatherReadout = overlay.FindChild("WeatherReadout", owned: false) as Label
+            ?? throw new InvalidOperationException("The performance overlay has no weather readout.");
+        var weather = _game.Station.Ocean;
+        var resume = weather.CaptureFormalResume();
+        try { await AssertLiveWeatherOverlayTransitions(weather, weatherReadout); }
+        finally
+        {
+            weather.ClearCloudWall();
+            weather.RestoreFormalResume(resume);
+        }
+    }
+
+    private async Task AssertLiveWeatherOverlayTransitions(Weather weather, Label weatherReadout)
+    {
+        weather.SetWindOverride(90f, 18.5f);
+        weather.SetRainOverride(42.5f);
+        weather.StartCloudWall(3500f);
+        await WaitForReadout(weatherReadout, "42.5 mm/h", "The F2 overlay did not refresh overridden rain and wind.");
+        Require(weatherReadout.Text.Contains("雨量 42.5 mm/h") &&
+            weatherReadout.Text.Contains("风速 18.5 m/s (8级)") &&
+            weatherReadout.Text.Contains("来风 90.0° 东") &&
+            weatherReadout.Text.Contains("吹向 270.0° 西") &&
+            weatherReadout.Text.Contains("手动") &&
+            weatherReadout.Text.Contains("云墙"),
+            $"Unexpected F2 weather readout:\n{weatherReadout.Text}");
+        weather.ClearCloudWall();
+        weather.SetWindOverride(359.96f, 0f);
+        await WaitForReadout(weatherReadout, "来风 0.0° 北", "The F2 overlay did not wrap wind angle near 360 degrees.");
+        Require(weatherReadout.Text.Contains("风速 0.0 m/s (0级)") &&
+            weatherReadout.Text.Contains("吹向 180.0° 南") &&
+            !weatherReadout.Text.Contains("云墙"),
+            $"Unexpected wrapped F2 weather readout:\n{weatherReadout.Text}");
+    }
+
+    private async Task WaitForReadout(Label label, string expected, string failure)
+    {
+        ulong deadline = Time.GetTicksMsec() + RestoreTimeoutMs;
+        while (!label.Text.Contains(expected) && Time.GetTicksMsec() < deadline)
+            await ToSignal(this, SignalName.ProcessFrame);
+        Require(label.Text.Contains(expected), $"{failure}\nActual:\n{label.Text}");
     }
 
     private async Task CheckWeatherSearch()

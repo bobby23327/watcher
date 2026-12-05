@@ -24,13 +24,13 @@ flowchart TD
     E["表面厚涂与场景材质"] --> D
     D --> F["PostTransparent：飞沫或水下光学 → 远光散射 → 油画 → 灯芯与光晕"]
     F --> G["景深、辉光、色调映射与颜色校正"]
-    G --> H["Canvas 层：-2 水线 / -1 暗部颗粒 / 0 离水湿膜 / 1 风雨镜头 / 2 冻结海景 / 3–6 提示与暂停 / 8 设置"]
+    G --> H["Canvas 层：-2 水线 / -1 暗部颗粒 / 0 离水湿膜 / 1 风雨镜头 / 2 冻结雾化海景 / 3–6 提示、值班簿与暂停 / 8–9 设置双岛 / 30 模态弹窗"]
 ```
 
 1. `IslandVisit` 装配站点和相机合成器。F5 从加载场景进入正式巡视，Debug 控制台复用当前岛和相机合成器。设置预览在开启期间使用独立 `SubViewport` 共享世界和合成器。[场景](../game/island_visit.tscn) · [设置预览](../game/settings/LighthousePreview.cs)
 2. Forward+ 在 `PostSky` 合成可见云和远雨。局部岸雾密度交给原生体积雾受光并沿相机深度积分，随场景几何、阴影、海面和透明物进入 HDR 场景颜色。玩家默认镜头 FOV 74°、近裁面 0.06 m、远裁面 2,400 m。调试预设镜头的远裁面为 8,000 m。[玩家场景](../game/player.tscn) · [调试镜头](../game/debug/camera/DebugCamera.cs) · [云合成器](../world/weather/cloud_rendering/CloudRenderEffect.cs) · [岸雾](guides/storm-effects.md#拍岸飞沫与浪尖飞沫)
 3. 空气视图在原生透明阶段绘制近景浪冠、水核和碎滴。若选择半分辨率，`PostTransparent` 按主场景深度叠入低分辨率水帘与柔边。灯塔远光在实体灯室流送前从常驻灯口积分，散射按深度上采样到 HDR 场景，再参与油画。亚像素灯芯、柔光晕与星芒在油画写回时加入。水下视图先用 HDR 颜色和深度做 RGB 吸收与散射，再进行油画合成。随后由引擎处理远焦、辉光、色调映射和颜色校正。[飞沫合成](../world/weather/shore_impact/ShoreSprayHalfView.cs) · [远光上采样](../world/lighthouse/offshore_composite.glsl) · [水下合成器](../world/weather/submersion/UnderwaterOpticsEffect.cs) · [油画合成器](../world/materials/oil_paint/OilPaintEffect.cs)
-4. Canvas 层先画水线 −2、暗部颗粒 −1、离水湿膜 0、风雨镜头 1。冻结世界帧画在层 2，操作、声音和叙事提示画在层 3–5，暂停按钮在层 6，设置在层 8。半浸没在水线层合并两侧。稳定全潜时水下相机直接绘制到主视口，水线层暂停合成。[水线分层](../world/weather/submersion/submersion.tscn) · [会话合成](../game/Main.Presentation.cs)
+4. Canvas 层先画水线 −2、暗部颗粒 −1、离水湿膜 0、风雨镜头 1。冻结雾化世界帧画在层 2，操作、声音、叙事与值班簿墨底画在层 3–5，暂停与墨底画在层 5–6，设置双岛墨底与控件画在层 8–9，全局模态弹窗画在层 30。半浸没在水线层合并两侧。稳定全潜时水下相机直接绘制到主视口，水线层暂停合成。[水线分层](../world/weather/submersion/submersion.tscn) · [会话合成](../game/Main.Presentation.cs)
 
 ## 新增光效的合成顺序
 
@@ -64,13 +64,13 @@ Debug 渲染页通过「保存此组」把油画参数存到本机。下次进�
 
 独立灯塔预览在打开时从站点锚点取景。峰顶分区尚未载入时，预览请求该分区，巡视模拟保持暂停。峰顶就绪、窗口、输出模式或画质变化触发重绘，尺寸上限为 960×540，每次最多连续八帧后保留最后结果。菜单的海墨可继续流动，设置项和预览内容留在稳定的画面平面。对照验收分别记录冻结捕获、UI 合成和独立预览。[预览视口](../game/settings/LighthousePreview.cs) · [GPU 捕获回归](../tests/PauseFrameCaptureTest.cs)
 
-正式流程中的显示试用、未保存设置、重置全部、回泊确认、保存退出受阻和倒下后落位重试共用液态海墨弹窗。墨面、黄铜描边和文字沿同一波前展开和回吸，收起后的残湿短暂保留。风向、风势和网压取自巡视现有事件。可访问性设置控制墨色浓度、字号、减弱动态及闪光。界面动画关闭时立即呈现静态选项。开场并行准备中英文字形，D3D12 在遮罩下预绘根视口的墨面、黄铜和实际界面文字。[液态海墨弹窗](../game/ui/liquid_modal/README.md)
+正式流程中的全套玩家界面（模态弹窗、暂停浮卡、设置双岛、值班簿、首次启动卡及巡视实时字幕/交互提示）统一使用纯程序化深海动态墨迹引擎（2D Simplex 梯度噪声双层域扭曲 `fbm3 + fbm5`、宏观波形调制与有机飞溅墨滴），取代原有离线静态海墨图集与蚀刻黄铜。模态弹窗采用 `1.35s easeOutQuart` 展开、`0.65s easeInQuart` 消散、内容错峰显现与 `0.55s` 确认扩散冲击波，默认深海主色（`Abyssal`），危机确认自动切换 `Crimson`；UI 质量档位自动跟随画质预设，不向玩家暴露独立墨迹调参界面。暂停与设置采用独立底层墨迹 `CanvasLayer` 实现非阻塞异步消散，风向风势取自巡视实时事件，无障碍偏好控制墨色浓度、字号、减弱动态及闪光减弱。开场并行准备中英文字形，D3D12 在开场遮罩下于根视口预绘 `frost_ink_modal`、`frost_ink_aperture`、`pause_scene` 与正式弹窗。[深海动态墨迹弹窗](../game/ui/liquid_modal/README.md) · [墨迹引擎](../game/ui/ink/InkModalController.cs)
 
-界面合成用专用视口配对测量。空闲 Canvas 无绘制，测量使用正式控件、材质与值班簿详情。冻结帧复制、两趟雾化和独立 3D 预览分别计时。[界面预算用例](../tests/SeaInkBudget.cs)
+界面合成用专用视口配对测量。空闲 Canvas 保持 0 次绘制与 0 个 `_Process` 回调，测量使用正式控件、程序化着色器与值班簿详情。冻结帧复制、两趟雾化和独立 3D 预览分别计时。[界面预算用例](../tests/SeaInkBudget.cs)
 
-Windows Release、1920×1080、2× MSAA、HDR 2D、D3D12 RTX 4060 Laptop 的配对 P95 合成增量为微交互与字幕 0.0310 ms、发现暗记 0.0542 ms、暂停 0.2147 ms、最重设置页 0.2598 ms、值班簿详情 0.2302 ms。
+在 RTX 4060 Laptop 上以 D3D12、1920×1080、2× MSAA、HDR 2D 配对测量（经批准的纯程序化着色器 GPU 预算例外，仍保留 >14 ms 60 Hz 帧余量），四对配对 P95 合成增量为：微交互与字幕 `0.4477 ms`、发现暗记 `0.2925 ms`、暂停浮卡 `0.6307 ms`、设置双岛 `0.7338–0.9318 ms`（最重音频/操作页均低于 `1.60 ms`）、操作页叠加三抉择模态弹窗 `+0.7692 ms`（合总 `1.5620 ms`）、值班簿详情 `0.6626 ms`，空闲 Canvas 恒为 `0–0` 绘制。
 
-独立运行的实景 960×540 预览采样 64 帧，GPU P95/P99 为 7.0861/7.7578 ms。2560×1440 的颜色夹具各采样 40 次，帧复制 GPU P95/P99 为 0.1751/0.1761 ms，雾化为 1.5462/2.0326 ms。
+独立运行的实景灯塔 3D 预览（747×420）采样 64 帧，GPU P50/P95/P99 为 `5.2183/6.4584/7.4383 ms`。2560×1440 暂停捕获夹具各采样 40 次，帧复制 GPU P50/P95/P99 为 `0.1618/0.1935/1.0148 ms`，双趟雾化为 `0.6226/1.3804/1.4633 ms`。
 
 ```powershell
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 1920x1080 --script res://tests/PauseFrameCaptureTest.cs '--' --measure

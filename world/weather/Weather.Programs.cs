@@ -19,6 +19,9 @@ public partial class Weather
     public WeatherStage CurrentStage => HasProcess ? _director.CurrentStage : null;
     public WeatherControlMode ControlMode => _director.Mode;
     internal bool HasAirOverrides => _atmosphere.HasOverrides;
+    internal string CurrentProgramLabel => ControlMode == WeatherControlMode.PresetPreview
+        ? _previews[Preset].DisplayName
+        : CurrentProcess == null ? "自动天气" : $"{CurrentProcess.DisplayName} · {CurrentStage.DisplayName}";
     public event Action ProgramChanged;
     private readonly WeatherInfluenceSet _influences = new();
     private readonly MammatusCoverage _coverage = new();

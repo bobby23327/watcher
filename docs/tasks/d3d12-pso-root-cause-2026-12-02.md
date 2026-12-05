@@ -138,7 +138,7 @@ Vulkan 历史配对走同一 PCK，首次与复用应用目录的走动时刻分
 | 放行窗口最长帧，`sea_ink` 图形 PSO ms | 174.037，36.690 | 186.140，30.770 |
 | 登船站稳帧，`etched_brass` 图形 PSO ms | 83.108，45.027 | 103.236，51.276 |
 
-两轮实际走动和登船断言均通过，进程退出码为 0。诊断包日志均保留一条系统证书读取错误和一条 `ObjectDB` 退出时泄漏警告，与旧探针同类。`etched_brass.gdshader` 在根视口通过 `RendererCanvasRenderRD::_get_pipeline_specialization_or_ubershader` 同步请求，专用 Canvas variant 0，RTV HDR、1 样本、无深度附件。A1、温跑主线程各等 **45.237、51.522 ms**。放行后的首帧另等 `sea_ink.gdshader` **36.887、31.026 ms**。两对分别匹配已记录的字节码、根签名与附件状态。Canvas 探针定位到根视口、驱动状态和 shader，具体 CanvasItem 仍需绑定点记录。两帧剩余时长归因待逐阶段采样。 [黄铜 UI 着色器](../../game/ui/skin/etched_brass.gdshader) · [海墨 UI 着色器](../../game/ui/skin/sea_ink.gdshader)
+两轮实际走动和登船断言均通过，进程退出码为 0。诊断包日志均保留一条系统证书读取错误和一条 `ObjectDB` 退出时泄漏警告，与旧探针同类。`etched_brass.gdshader` 在根视口通过 `RendererCanvasRenderRD::_get_pipeline_specialization_or_ubershader` 同步请求，专用 Canvas variant 0，RTV HDR、1 样本、无深度附件。A1、温跑主线程各等 **45.237、51.522 ms**。放行后的首帧另等 `sea_ink.gdshader` **36.887、31.026 ms**。两对分别匹配已记录的字节码、根签名与附件状态。Canvas 探针定位到根视口、驱动状态和 shader，具体 CanvasItem 仍需绑定点记录。两帧剩余时长归因待逐阶段采样。（历史黄铜/海墨着色器 `game/ui/skin/etched_brass.gdshader` 与 `game/ui/skin/sea_ink.gdshader` 后续已由 [液态墨着色器](../../game/ui/ink/frost_ink_modal.gdshader) 取代）
 
 A1 退出后约 7 秒启动温跑。共享应用目录两轮合计生成 0 个 ShaderRD DXIL 文件和 0 个独立云字节码文件。三处系统缓存合计 **421 个文件**，每轮前后均无可见增删、大小或最后写入时间变化。各目录为 Local DXCache **16 个 / 805,851,136 B**、LocalLow DXCache **371 个 / 2,858,187,776 B**、D3DSCache **34 个 / 665,624 B**。A1 开跑快照早于实际启动约 3 分 53 秒，期间仍在等待本机运行名额。温跑快照紧随 A1 退出。两轮进程采样都观测到常驻编辑器约 100 CPU 秒、GPU 累计无增长。慢图形和两条云计算的创建成本仍为秒级，`etched_brass` 的站稳等待复现。文件元数据保持一致的原因及隐式缓存逐键命中率仍不可观测。
 

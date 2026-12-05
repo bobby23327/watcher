@@ -293,8 +293,10 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         return CurrentRainField is { } field ? field.RateAt(worldPosition) : SampleAt(worldPosition).RainRate;
     }
 
-    internal float GustAt(Vector3 worldPosition) =>
-        SampleAt(worldPosition).Wind.GustAt(ToWeatherChartPoint(worldPosition), _weatherClock);
+    internal float GustAt(Vector3 worldPosition) => GustAt(SampleAt(worldPosition).Wind, worldPosition);
+
+    internal float GustAt(HorizontalWind wind, Vector3 worldPosition) =>
+        wind.GustAt(ToWeatherChartPoint(worldPosition), _weatherClock);
 
     private float UpdateRainEmission()
     {

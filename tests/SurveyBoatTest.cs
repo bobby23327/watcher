@@ -31,10 +31,7 @@ public partial class SurveyBoatTest : SceneTree
     {
         try
         {
-            _boat = GD.Load<PackedScene>(BoatScene).Instantiate<SurveyBoat>();
-            Root.AddChild(_boat);
-            _boat.Configure(Sample, Sounding, SurfaceHeight);
-            _boat.ConfigureHazardShoal(IsHazardShoal);
+            _boat = SpawnBoat(BoatSpeedModifiers.All);
             VerifyWaveContinuity();
             VerifyPlaningTransition();
             await VerifyHeaveResponse();
@@ -57,6 +54,9 @@ public partial class SurveyBoatTest : SceneTree
             await VerifyDetachedDrift();
             await VerifyDeck();
             _boat.QueueFree();
+            await ToSignal(this, SignalName.ProcessFrame);
+            await VerifyDisabledSpeedModifiers();
+            _boat.QueueFree();
             await DrainAudio();
             GD.Print("SurveyBoatTest passed: flotation, cruise, reverse, steering, water contact, hull impacts, kelp, shoal, anchor, rebase, remote drift and deck.");
             Quit();
@@ -66,6 +66,41 @@ public partial class SurveyBoatTest : SceneTree
             GD.PushError(ex.ToString());
             Quit(1);
         }
+    }
+
+    private SurveyBoat SpawnBoat(BoatSpeedModifiers modifiers)
+    {
+        var boat = GD.Load<PackedScene>(BoatScene).Instantiate<SurveyBoat>();
+        Root.AddChild(boat);
+        boat.Configure(Sample, Sounding, SurfaceHeight, speedModifiers: modifiers);
+        boat.ConfigureHazardShoal(IsHazardShoal);
+        return boat;
+    }
+
+    private async Task VerifyDisabledSpeedModifiers()
+    {
+        const int FullAheadSeconds = 20;
+        _boat = SpawnBoat(BoatSpeedModifiers.None);
+        var savedFault = new VoyageBoatFault(VoyageBoatFaultStage.Stalled, .5f);
+        _boat.RestoreOffshoreCondition(0, 1f);
+        _boat.RestoreHazardFault(savedFault);
+        _boat.SetOffshoreKelpDensity(1f);
+        _propellerWaterLoss = true;
+        await StepHazardHelm(new(0f, 1f), FullAheadSeconds * 60);
+        Require(Near(_boat.AheadThroughWaterSpeed, BoatDrive.CruiseMetersPerSecond, .3f) && _boat.Telemetry.PropellerGrip == 1f,
+            $"full propulsion with archived damage, fouling and a stall ({_boat.AheadThroughWaterSpeed:F2} m/s)");
+        Require(_boat.HullCondition == 0 && _boat.PropellerFouling == 1f && _boat.HazardFault == savedFault,
+            "suspended speed modifiers preserve their saved values without advancing a fault");
+
+        _propellerWaterLoss = false;
+        _seabed = Seabed.HazardShoal;
+        _boat.Place(new(0f, 0f, 16f), 0f, Vector2.Up * BoatDrive.CruiseMetersPerSecond,
+            BoatMooring.Free, Vector2.Zero, 0f);
+        await Drive(32, Ahead);
+        Require(Near(_boat.GlobalPosition.Z, 13.57f, .03f) && _boat.WakeInput.Throttle == 1f && _boat.HazardFault == savedFault,
+            "a severe shoal still stops hull travel with propulsion available");
+        await VerifyHardCollisionWithoutDamage();
+        GD.Print("Disabled speed modifiers: full cruise with dormant save data, shoal clearance and hard collision verified.");
     }
 
     private BoatWater Sample(Vector2 point)

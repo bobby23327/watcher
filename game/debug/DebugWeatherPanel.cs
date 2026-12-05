@@ -342,18 +342,11 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
         for (int index = 0; index < menu.ItemCount; index++)
             menu.SetItemChecked(index, preview && menu.GetItemId(index) == (int)weather.Preset);
         _resume.Disabled = !weather.HasAirOverrides && weather.ControlMode == WeatherControlMode.Automatic;
-        SetLabel(_weatherStatus, ProgramText(menu, preview));
+        SetLabel(_weatherStatus, weather.CurrentProgramLabel);
         var target = weather.TargetConditions;
         _dial.SetBearing(target.WindFromDegrees);
         SetNumber(_bearing, target.WindFromDegrees);
         SetNumber(_wind, target.WindSpeed);
         SetNumber(_rain, target.RainRate);
-    }
-
-    private string ProgramText(PopupMenu menu, bool preview)
-    {
-        if (preview) return menu.GetItemText(menu.GetItemIndex((int)weather.Preset));
-        return weather.CurrentProcess == null ? "自动天气" :
-            $"{weather.CurrentProcess.DisplayName} · {weather.CurrentStage.DisplayName}";
     }
 }

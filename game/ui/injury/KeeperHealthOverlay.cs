@@ -7,20 +7,24 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
 {
     private const int PresentationLayer = 7;
     private const int FullHealth = (int)KeeperVitals.FullHealth;
+    private const float CrisisHealthThreshold = 45f;
     private const int ReadoutFontSize = 24;
-    private const int ReadoutOutlineSize = 4;
-    private const float ReadoutInsetX = 36f, ReadoutInsetY = 34f;
+    private const int ReadoutOutlineSize = 3;
+    private const float ReadoutInsetX = 40f, ReadoutInsetY = 36f;
     private const float ReadoutSeconds = 2.4f, ReadoutFadeSeconds = 0.3f;
     private const float HitSeconds = 0.44f;
     private const float MaxEchoDamage = 20f;
     private const string ShaderPath = "res://game/ui/injury/keeper_health.gdshader";
     private static readonly StringName TreatmentUniform = "treatment";
     private static readonly StringName ReadoutTheme = "SeaInkTelemetry";
-    private static readonly Color ReadoutInk = new("#e5dbcb");
-    private static readonly Color OutlineInk = new("#11191e");
+    private static readonly Color ReadoutInk = InkThemePalette.Abyssal.TextPrimary;
+    private static readonly Color CrisisInk = InkThemePalette.Crimson.AccentBright;
+    private static readonly Color OutlineInk = new(0.02f, 0.055f, 0.085f, 0.92f);
 
     private ShaderMaterial _material;
     private ColorRect _surface;
+    private InkModalController _badgeInk;
+    private PanelContainer _readoutBox;
     private Label _readout;
     private Vector4 _treatment;
     private float _health = FullHealth;
@@ -31,6 +35,8 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
     private bool _presenting = true;
     private bool _reducedMotion;
     private bool _warmingCanvas;
+    private bool _badgeOpen;
+    private InkQualityTier _inkQuality = InkQualityTier.Balanced;
 
     internal EyeTransition Eyes { get; } = new();
 
@@ -68,20 +74,42 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
 
     private void BuildReadout()
     {
+        _badgeInk = new InkModalController { Name = "HealthBadgeInk" };
+        AddChild(_badgeInk);
+        _badgeInk.Configure(InkModalConfig.HudCard, null, animateContentOffset: false);
+        _badgeInk.Closed += Refresh;
+
+        var style = new StyleBoxEmpty { ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 6, ContentMarginBottom = 6 };
+        _readoutBox = new PanelContainer
+        {
+            Name = "HealthBadge",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        _readoutBox.AddThemeStyleboxOverride("panel", style);
+        AddChild(_readoutBox);
+        _readoutBox.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft);
+        _readoutBox.GrowVertical = Control.GrowDirection.Begin;
+        _readoutBox.OffsetLeft = _readoutBox.OffsetRight = ReadoutInsetX;
+        _readoutBox.OffsetTop = _readoutBox.OffsetBottom = -ReadoutInsetY;
+
         _readout = new Label
         {
-            Name = "HealthReadout", Theme = SeaInkAssets.Theme, ThemeTypeVariation = ReadoutTheme,
+            Name = "HealthReadout",
+            Theme = SeaInkAssets.Theme,
+            ThemeTypeVariation = ReadoutTheme,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         _readout.AddThemeFontSizeOverride("font_size", _readoutFontSize);
         _readout.AddThemeColorOverride("font_color", ReadoutInk);
         _readout.AddThemeColorOverride("font_outline_color", OutlineInk);
         _readout.AddThemeConstantOverride("outline_size", ReadoutOutlineSize);
-        AddChild(_readout);
-        _readout.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft);
-        _readout.GrowVertical = Control.GrowDirection.Begin;
-        _readout.OffsetLeft = _readout.OffsetRight = ReadoutInsetX;
-        _readout.OffsetTop = _readout.OffsetBottom = -ReadoutInsetY;
+        _readoutBox.AddChild(_readout);
+    }
+
+    internal void SetInkQuality(InkQualityTier quality)
+    {
+        _inkQuality = quality;
+        _badgeInk?.SetQuality(quality);
     }
 
     internal void Present(float health, bool showReadout, bool reducedMotion)
@@ -144,10 +172,42 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
         bool readoutVisible = _presenting && Eyes.IsOpen && _readoutRemaining > 0f;
         if (surfaceVisible) ApplyTreatment();
         if (readoutVisible) ApplyReadoutOpacity();
+        SyncBadgeInk(readoutVisible);
         _surface.Visible = surfaceVisible || _warmingCanvas;
-        _readout.Visible = readoutVisible;
-        Visible = surfaceVisible || readoutVisible || _warmingCanvas;
+        _readoutBox.Visible = readoutVisible;
+        Visible = surfaceVisible || readoutVisible || _warmingCanvas ||
+            (_badgeInk != null && _badgeInk.Phase != InkModalPhase.Dormant);
         SetProcess(_presenting && (Eyes.IsMoving || _hitRemaining > 0f || _readoutRemaining > 0f));
+    }
+
+    private void SyncBadgeInk(bool readoutVisible)
+    {
+        if (_badgeInk == null) return;
+        bool crisis = _health < CrisisHealthThreshold;
+        var theme = crisis ? InkThemePreset.Crimson : InkThemePreset.Abyssal;
+        _readout?.AddThemeColorOverride("font_color", crisis ? CrisisInk : ReadoutInk);
+
+        if (readoutVisible)
+        {
+            _badgeInk.SetQuality(_inkQuality);
+            _badgeInk.SetAppearance(0.92f, _reducedMotion, _reducedMotion);
+            if (!_badgeOpen)
+            {
+                _badgeOpen = true;
+                _badgeInk.OpenModal(_readoutBox, new InkOpenOptions(Theme: theme));
+                if (crisis && _hitRemaining > 0f && !_reducedMotion) _badgeInk.TriggerBurst();
+            }
+            else
+            {
+                _badgeInk.SetTheme(theme);
+            }
+        }
+        else if (_badgeOpen)
+        {
+            _badgeOpen = false;
+            if (_reducedMotion || !_presenting) _badgeInk.ResetImmediate();
+            else _badgeInk.CloseModal();
+        }
     }
 
     private void ApplyTreatment()
@@ -186,6 +246,6 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
         float opacity = _reducedMotion ? 1f : Mathf.Min(1f, _readoutRemaining / ReadoutFadeSeconds);
         if (_readoutOpacity == opacity) return;
         _readoutOpacity = opacity;
-        _readout.Modulate = new Color(1f, 1f, 1f, opacity);
+        _readoutBox.Modulate = new Color(1f, 1f, 1f, opacity);
     }
 }

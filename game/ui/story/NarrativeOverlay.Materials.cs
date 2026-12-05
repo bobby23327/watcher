@@ -2,78 +2,36 @@ using Godot;
 
 internal partial class NarrativeOverlay
 {
-    private const int CaptionInkForm = 0;
-    private const int DiscoveryInkForm = 2;
-    private const int RadioSignalMark = 8;
-    private const float StableSignalDisturbance = 0.28f;
-    private static readonly StringName FormUniform = new("form");
-    private static readonly StringName OpacityUniform = new("ink_opacity");
-    private static readonly StringName RevealUniform = new("reveal_progress");
-    private static readonly StringName PhaseUniform = new("phase");
-    private static readonly StringName FlowUniform = new("flow_direction");
-    private static readonly StringName EdgeDepthUniform = new("edge_depth");
-    private static readonly StringName DisturbanceUniform = new("signal_disturbance");
-    private static readonly StringName MarkUniform = new("mark");
-    private static readonly StringName SizePixelsUniform = new("size_pixels");
-    private static readonly StringName ActiveUniform = new("active");
-    private static readonly StringName IntegrityUniform = new("integrity");
-    private static readonly StringName VoltageSagUniform = new("voltage_sag");
-
-    private ShaderMaterial _captionMaterial, _edgeMaterial, _signalMaterial;
-
-    private void BindMaterials(ShaderMaterial ink, Shader brass)
+    private void BindInk()
     {
-        _captionMaterial = (ShaderMaterial)ink.Duplicate();
-        _edgeMaterial = (ShaderMaterial)ink.Duplicate();
-        _signalMaterial = new ShaderMaterial { Shader = brass };
-        _captionMaterial.SetShaderParameter(FormUniform, CaptionInkForm);
-        _edgeMaterial.SetShaderParameter(FormUniform, DiscoveryInkForm);
-        _edgeMaterial.SetShaderParameter(EdgeDepthUniform, EdgeDepth);
-        _signalMaterial.SetShaderParameter(MarkUniform, RadioSignalMark);
-        _signalMaterial.SetShaderParameter(ActiveUniform, true);
-        _ink.Material = _captionMaterial;
-        _discoveryEdge.Material = _edgeMaterial;
-        _signal.Material = _signalMaterial;
+        _ink.Configure(InkModalConfig.HudCaption, _message, animateContentOffset: false);
+        _ink.SetQuality(_inkQuality);
+        _ink.SetAppearance(EffectiveInkOpacity(), !_motion, _reduceFlashes);
     }
 
-    private void UpdateWeatherUniforms()
+    private void PresentInk(bool restarted)
     {
-        Vector2 direction = _motion && _wind != Vector2.Zero ? _wind.Normalized() : Vector2.Right;
-        _captionMaterial.SetShaderParameter(FlowUniform, direction);
-        if (_shown == Content.Note)
+        bool showInk = _shown == Content.Note || _captionAppearance.BackgroundOpacity > 0f;
+        if (!showInk)
         {
-            _edgeMaterial.SetShaderParameter(FlowUniform, direction);
-            _captionMaterial.SetShaderParameter(DisturbanceUniform, 0f);
+            _ink.ResetImmediate();
+            _message.Modulate = Colors.White;
             return;
         }
-        _signalMaterial.SetShaderParameter(VoltageSagUniform, _motion ? _voltageSag : 0f);
-        UpdateSignalUniforms();
-    }
-
-    private void UpdateSignalUniforms()
-    {
-        float disturbance = _motion ? (1f - _integrity) * (_stableText ? StableSignalDisturbance : 1f) : 0f;
-        _captionMaterial.SetShaderParameter(DisturbanceUniform, disturbance);
-        _signalMaterial.SetShaderParameter(IntegrityUniform, _integrity);
-    }
-
-    private void UpdateInk()
-    {
-        float reveal = _motion ? Mathf.SmoothStep(0f, RevealSeconds, _timeVisible) : 1f;
-        if (_shown == Content.Note)
+        var theme = _shown == Content.Note ? InkThemePreset.Frost : InkThemePreset.Abyssal;
+        _ink.SetAppearance(EffectiveInkOpacity(), !_motion, _reduceFlashes);
+        _ink.SetQuality(_inkQuality);
+        _ink.SetWind(_wind, _wind.Length());
+        if (restarted || !_ink.IsOpenOrOpening)
         {
-            if (_motion) reveal *= Mathf.SmoothStep(0f, NoteRecedeSeconds, _noteRemaining);
-            WriteInk(_edgeMaterial, reveal, _inkOpacity);
+            _ink.OpenModal(_backingFrame, new InkOpenOptions(Theme: theme));
+            if (_shown == Content.Note && _motion) _ink.TriggerBurst();
         }
-        WriteInk(_captionMaterial, reveal, _inkOpacity);
+        else
+        {
+            _ink.SetTheme(theme);
+        }
         UpdateTextDrift();
-    }
-
-    private void WriteInk(ShaderMaterial material, float reveal, float opacity)
-    {
-        material.SetShaderParameter(PhaseUniform, _phase);
-        material.SetShaderParameter(RevealUniform, reveal);
-        material.SetShaderParameter(OpacityUniform, opacity);
     }
 
     private void UpdateTextDrift()

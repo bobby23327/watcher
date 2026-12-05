@@ -27,7 +27,7 @@ public partial class Main : IslandVisit
     private bool _ownsTreePause;
     public PatrolPlayer Player { get; private set; }
     public Marker3D Start { get; private set; }
-    private CanvasLayer _breakPanel;
+    private PatrolMenu _breakPanel;
     private SettingsPanel _settings;
     private CoastalSubmersion _submersion;
     private VoyageRuntime _voyage;
@@ -48,7 +48,7 @@ public partial class Main : IslandVisit
     {
         Player = GetNode<PatrolPlayer>("Player");
         Start = GetNode<Marker3D>("PlayerStart");
-        _breakPanel = GetNode<CanvasLayer>("PatrolBreak");
+        _breakPanel = GetNode<PatrolMenu>("PatrolBreak");
         _settings = GetNode<SettingsPanel>("SettingsPanel");
         base._Ready();
         var assets = GetNodeOrNull<ResourcePreloader>("OpeningAssets");
@@ -218,7 +218,10 @@ public partial class Main : IslandVisit
     {
         _session = next;
         UpdateSessionPhysics();
-        _breakPanel.Visible = next == Session.PauseMenu;
+        if (next == Session.PauseMenu)
+            _breakPanel.OpenMenu(_settings.PresentationPreferences, _settings.CurrentInkQuality, _presentation.CurrentWind, _presentation.CurrentGale);
+        else
+            _breakPanel.CloseMenu(immediate: next is Session.Opening or Session.KeeperDefeat);
         if (previous != Session.CapturingPause || next != Session.PauseMenu) ApplyPatrolActivity();
         SyncWorldPause();
         ApplyMouseMode();
@@ -242,8 +245,9 @@ public partial class Main : IslandVisit
     private void ApplyPatrolActivity()
     {
         bool active = !VoyageExitOpen && _session != Session.KeeperDefeat && (_session == Session.Patrol || HasDebugControl);
-        if (_voyage != null) _voyage.SetPlayerActive(active);
-        else Player.SetControlled(active);
+        bool preserveStormOptics = _session == Session.CapturingPause;
+        if (_voyage != null) _voyage.SetPlayerActive(active, preserveStormOptics);
+        else Player.SetControlled(active, preserveStormOptics);
     }
 
     private void SyncWorldPause()
@@ -320,15 +324,8 @@ public partial class Main : IslandVisit
             _ => false,
         };
         bool patrol = available && _session == Session.Patrol && !HasDebugControl;
-        if (patrol && _voyage?.ReceiveHelmExitClick(input) == true)
-        {
-            GetViewport().SetInputAsHandled();
-            return;
-        }
         bool interactionHandled = Player.ReceiveInteractionInput(input, patrol && !sessionHandled);
-        // The helm panel updates the 3D pointer, then controls can update their hover state.
-        bool helmPointerMotion = patrol && Player.UsingHelmPanel && input is InputEventMouseMotion;
-        if (sessionHandled || (interactionHandled && !helmPointerMotion))
+        if (sessionHandled || interactionHandled)
             GetViewport().SetInputAsHandled();
     }
 

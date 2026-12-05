@@ -147,7 +147,7 @@ internal sealed partial class PatrolInteraction : IDisposable
     private KeeperContactPose _benchPose;
     private bool _gripping, _wasPushing;
     private bool _hasFocusSample, _interactionClaimedClimbPress;
-    private float _returnTime, _tuningTime, _pendingControlTravel;
+    private float _returnTime, _pendingControlTravel;
     private const float ContactSeconds = .85f;
     private const float TravelPerRadian = 2.2f;
     private const float PreferredBenchHandMargin = .22f;
@@ -363,11 +363,7 @@ internal sealed partial class PatrolInteraction : IDisposable
             _evacuation?.ExecuteInteraction(choice.Kind, choice.StableId);
         else if (choice.Target is FacilityBench bench) StartBench(bench, held);
         else if (PatrolBoxSalvage.Handles(choice)) _boxes.Execute(choice);
-        else
-        {
-            _voyage.ExecuteInteraction(choice.Kind, choice.Target);
-            if (choice.Kind == PatrolInteractionKind.TuneBearing) _tuningTime = ContactSeconds;
-        }
+        else _voyage.ExecuteInteraction(choice.Kind, choice.Target);
     }
 
     private void StartBench(FacilityBench bench, bool held)
@@ -416,7 +412,6 @@ internal sealed partial class PatrolInteraction : IDisposable
 
     private void UpdateHandContacts(float dt)
     {
-        _tuningTime = _player.Piloting ? Mathf.Max(0, _tuningTime - dt) : 0;
         if (_storm.PushingDoor && !_wasPushing) _doorHand = FreeHand(_storm.DoorGripPosition);
         _wasPushing = _storm.PushingDoor;
         if (_activeBench == null) return;
@@ -462,11 +457,9 @@ internal sealed partial class PatrolInteraction : IDisposable
         if (_voyage?.TryBoatHookContact(hand, out contact) == true) return true;
         if (_voyage?.TryPunchContact(hand, out contact) == true) return true;
         if (_storm.PushingDoor && hand == _doorHand) return _storm.DoorContact(hand, out contact);
-        if (_tuningTime > 0 && _player.Piloting && hand == KeeperHand.Right && _voyage != null)
-            contact = _voyage.Boat.BearingReceiver.TunerContact(hand);
-        else if (_activeBench != null && GodotObject.IsInstanceValid(_activeBench) && !_activeBench.IsQueuedForDeletion() && hand == _workingHand)
-            contact = _activeBench.Contact(hand, _benchPose);
-        else return false;
+        if (_activeBench == null || !GodotObject.IsInstanceValid(_activeBench) || _activeBench.IsQueuedForDeletion() || hand != _workingHand)
+            return false;
+        contact = _activeBench.Contact(hand, _benchPose);
         return true;
     }
 
@@ -539,7 +532,6 @@ internal sealed partial class PatrolInteraction : IDisposable
         _boxes.Cancel();
         _voyage?.CancelBoatHookAttempt();
         _wasPushing = false;
-        _tuningTime = 0;
         _player.ReleaseHelmGrips();
         foreach (var binding in _bindings)
         {

@@ -18,16 +18,19 @@ internal partial class InteractionStackHud : Control
     private const float MorphSeconds = .16f;
     private const float CountSeconds = .13f;
     private const float OptionsSeconds = .16f;
-    private const float PointRadius = 2f, PointOutline = 1f;
+    private const float PointRadius = 2.2f, PointOutline = 1.2f;
     private const float SmallestHandScale = .28f, SmallestPointScale = .74f, TransientPointGain = 2f;
-    private const float HandOutline = 1.45f, HandCuffWidth = 1.15f;
+    private const float HandOutline = 1.5f, HandCuffWidth = 1.3f;
     private const float CountTop = 13f, CountWidth = 88f, CountTravel = 9f;
     private const float OptionWidth = 360f, OptionGap = 4f, LineHeightPerFontPixel = 1.55f;
-    private const float NeighborOpacity = .63f, HintOpacity = .84f, PreviousRevealStart = .66f;
+    private const float NeighborOpacity = .68f, HintOpacity = .90f, PreviousRevealStart = .66f;
     private const int CountFontSize = 14, OptionFontSize = 16, TextOutline = 3;
     private static readonly StringName FontSize = "font_size", FontColor = "font_color", OutlineSize = "outline_size";
     private static readonly StringName OutlineColor = "font_outline_color";
-    private static readonly Color Ink = new("#111b20"), Paper = new("#d9d3c7"), Brass = new("#9e8354"), Ember = new("#f0a858");
+    private static readonly Color Ink = new(0.02f, 0.055f, 0.085f);
+    private static readonly Color Paper = InkThemePalette.Abyssal.TextPrimary;
+    private static readonly Color Accent = InkThemePalette.Abyssal.Accent;
+    private static readonly Color Highlight = InkThemePalette.Abyssal.AccentBright;
     private static readonly Vector2[] HandOutlinePoints =
     [
         new(-3f, -8f), new(-2f, -9f), new(-.6f, -8.9f), new(.3f, -7.8f), new(.3f, -3.4f),
@@ -50,6 +53,8 @@ internal partial class InteractionStackHud : Control
         internal float Progress, Offset;
     }
 
+    private InkModalController _stackInk;
+    private Control _stackBacking;
     private Control _point, _hand;
     private CountLabel _firstCount, _secondCount;
     private Label _previousOption, _selectedOption, _nextOption;
@@ -59,12 +64,21 @@ internal partial class InteractionStackHud : Control
     private float _countLineHeight = CountFontSize * LineHeightPerFontPixel;
     private float _optionLineHeight = OptionFontSize * LineHeightPerFontPixel;
     private float _textScale = UiPreferences.DefaultTextScale;
-    private bool _motion = true, _pointEnabled, _selecting;
+    private float _inkOpacity = 1f;
+    private InkQualityTier _inkQuality = InkQualityTier.Balanced;
+    private bool _motion = true, _reduceFlashes, _pointEnabled, _selecting, _inkVisible;
 
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsAndOffsetsPreset(LayoutPreset.Center);
+        _stackInk = new InkModalController { Name = "StackInk" };
+        AddChild(_stackInk);
+        _stackInk.Configure(InkModalConfig.HudPrompt, null, animateContentOffset: false);
+        _stackInk.Closed += UpdateVisibility;
+        _stackBacking = new Control { Name = "StackBacking", MouseFilter = MouseFilterEnum.Ignore };
+        AddChild(_stackBacking);
+
         _point = AddGlyph("ReticleDot", DrawPoint);
         _hand = AddGlyph("Hand", DrawHand);
         var counts = new Control { Name = "Counts", Position = new(0f, CountTop), MouseFilter = MouseFilterEnum.Ignore };
@@ -96,7 +110,7 @@ internal partial class InteractionStackHud : Control
         glyph.DrawColoredPolygon(HandOutlinePoints, Paper);
         glyph.DrawPolyline(HandOutlinePoints, Ink, HandOutline, antialiased: true);
         glyph.DrawLine(HandOutlinePoints[^1], HandOutlinePoints[0], Ink, HandOutline, antialiased: true);
-        glyph.DrawLine(new(-1.3f, 5.85f), new(4.2f, 5.85f), Brass, HandCuffWidth, antialiased: true);
+        glyph.DrawLine(new(-1.3f, 5.85f), new(4.2f, 5.85f), Highlight, HandCuffWidth, antialiased: true);
     }
 
     private static Label AddLabel(Control parent, string name, float width, int fontSize, string theme = null)
@@ -125,10 +139,21 @@ internal partial class InteractionStackHud : Control
         label.Size = new(width, fontSize * LineHeightPerFontPixel);
     }
 
+    internal void SetInkQuality(InkQualityTier quality)
+    {
+        _inkQuality = quality;
+        _stackInk?.SetQuality(quality);
+    }
+
+    internal void SetWind(Vector2 wind, float gale) => _stackInk?.SetWind(wind, gale);
+
     internal void Apply(UiPreferences preferences)
     {
         _pointEnabled = preferences.CenterPoint;
         _motion = preferences.AnimateInterface;
+        _inkOpacity = preferences.InkOpacity;
+        _reduceFlashes = preferences.ReduceFlashes;
+        _stackInk?.SetAppearance(_inkOpacity * 0.72f, !_motion, _reduceFlashes);
         if (_textScale == preferences.TextScale) return;
         _textScale = preferences.TextScale;
         int countSize = preferences.ScaleFontSize(CountFontSize), optionSize = preferences.ScaleFontSize(OptionFontSize);
@@ -139,6 +164,7 @@ internal partial class InteractionStackHud : Control
         ResizeLabel(_previousOption, OptionWidth, optionSize);
         ResizeLabel(_selectedOption, OptionWidth, optionSize);
         ResizeLabel(_nextOption, OptionWidth, optionSize);
+        if (_inkVisible) SyncInkBacking();
     }
 
     internal void Present(bool enabled, PatrolInteractionStackView view, string hint)
@@ -152,6 +178,8 @@ internal partial class InteractionStackHud : Control
         ChangeReadout(new(view.Count, _selecting ? view.SelectedIndex + 1 : 0));
         if (view.Count > 0)
             ChangeText(_selectedOption, ref _selectedText, _selecting ? view.SelectedLabel : hint);
+        else
+            ChangeText(_selectedOption, ref _selectedText, null);
         if (_selecting)
         {
             ChangeText(_previousOption, ref _previousText, view.PreviousLabel);
@@ -168,6 +196,8 @@ internal partial class InteractionStackHud : Control
         _selecting = false;
         _firstCount.Progress = _secondCount.Progress = 0f;
         _handProgress = _optionsProgress = 0f;
+        _inkVisible = false;
+        _stackInk?.ResetImmediate();
     }
 
     private void ChangeReadout(CountReadout value)
@@ -175,7 +205,6 @@ internal partial class InteractionStackHud : Control
         if (_readout == value) return;
         _readout = value;
         if (value.Total == 0 || _firstCount.Value == value || _secondCount.Value == value) return;
-        // Keeping the stronger readout visible makes a rapid retarget continuous.
         var replacement = _firstCount.Progress <= _secondCount.Progress ? _firstCount : _secondCount;
         replacement.Progress = 0f;
         replacement.Value = value;
@@ -201,8 +230,56 @@ internal partial class InteractionStackHud : Control
         bool moving = _handProgress != handTarget || _optionsProgress != optionTarget || firstMoving || secondMoving;
         PresentGlyphs();
         PresentOptions();
-        Visible = _pointEnabled || _readout.Total > 0 || moving;
+        SyncInkBacking();
         SetProcess(moving);
+        UpdateVisibility();
+    }
+
+    private void UpdateVisibility() =>
+        Visible = _pointEnabled || _readout.Total > 0 || IsProcessing() ||
+            (_stackInk != null && _stackInk.Phase != InkModalPhase.Dormant);
+
+    private void SyncInkBacking()
+    {
+        bool showBacking = _readout.Total > 0 && !string.IsNullOrEmpty(_selectedText);
+        if (!showBacking)
+        {
+            if (!_inkVisible) return;
+            _inkVisible = false;
+            if (_motion) _stackInk.CloseModal();
+            else _stackInk.ResetImmediate();
+            return;
+        }
+        float selection = Ease(_optionsProgress);
+        float rows = Mathf.Lerp(1f, 3f, selection);
+        float top = CountTop + _countLineHeight + OptionGap;
+        float centerY = top + _optionLineHeight * rows * 0.5f;
+        // Frost ink shader adds +14px padding on all sides, so keep the logical target box tight to the glyphs.
+        float height = Mathf.Max(8f, _optionLineHeight * rows - 10f);
+        float singleWidth = MeasurePromptWidth(_selectedText);
+        float width = singleWidth;
+        if (selection > 0.001f)
+        {
+            float stackWidth = Mathf.Max(singleWidth, Mathf.Max(MeasurePromptWidth(_previousText), MeasurePromptWidth(_nextText)));
+            width = Mathf.Lerp(singleWidth, stackWidth, selection);
+        }
+        _stackBacking.Position = new(-width * 0.5f, centerY - height * 0.5f);
+        _stackBacking.Size = new(width, height);
+        if (_inkVisible) return;
+        _inkVisible = true;
+        _stackInk.SetQuality(_inkQuality);
+        _stackInk.SetAppearance(_inkOpacity * 0.72f, !_motion, _reduceFlashes);
+        _stackInk.OpenModal(_stackBacking, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
+    }
+
+    private float MeasurePromptWidth(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return 24f;
+        var font = _selectedOption.GetThemeFont("font");
+        if (font == null) return 64f;
+        int fontSize = _selectedOption.GetThemeFontSize("font_size");
+        float measured = font.GetStringSize(text, fontSize: fontSize).X;
+        return Mathf.Clamp(Mathf.Ceil(measured) + 4f, 24f, OptionWidth);
     }
 
     private float Step(float current, float target, float elapsed, float duration) =>
@@ -240,7 +317,7 @@ internal partial class InteractionStackHud : Control
         float selectedTop = top + _optionLineHeight * selection;
         float previous = Mathf.SmoothStep(PreviousRevealStart, 1f, _optionsProgress);
         PositionOption(_previousOption, _previousText, top, Paper, NeighborOpacity * previous);
-        PositionOption(_selectedOption, _selectedText, selectedTop, Paper.Lerp(Ember, selection),
+        PositionOption(_selectedOption, _selectedText, selectedTop, Paper.Lerp(Highlight, selection),
             Mathf.Lerp(HintOpacity, 1f, selection) * hand);
         PositionOption(_nextOption, _nextText, selectedTop + _optionLineHeight, Paper, NeighborOpacity * selection);
     }

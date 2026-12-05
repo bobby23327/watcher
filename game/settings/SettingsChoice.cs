@@ -13,12 +13,10 @@ public partial class SettingsChoice : HBoxContainer
     private Label _value;
     private Button _previous, _next;
     private bool _disabled;
-    private bool _etchedSelection;
 
     internal event Action ValueChanged;
     internal int SelectedIndex { get; private set; }
     internal int OptionCount => _options.Length;
-    internal Rect2 SegmentBounds => _buttons.Count == 0 ? default : _buttons[SelectedIndex].GetRect();
 
     internal bool Disabled
     {
@@ -37,12 +35,6 @@ public partial class SettingsChoice : HBoxContainer
 
     internal void SetLocalizedOptions(int selectedIndex, params string[] keys) =>
         SetOptions(keys.Select(key => UiText.Label(key)), selectedIndex);
-
-    internal void UseEtchedSelection()
-    {
-        _etchedSelection = true;
-        foreach (var button in _buttons) UseEtchedSelection(button);
-    }
 
     internal void SetOptions(IEnumerable<string> options, int selectedIndex)
     {
@@ -99,15 +91,8 @@ public partial class SettingsChoice : HBoxContainer
             button.AccessibilityName = ContextDescription(button.Text);
             button.ToggleMode = true;
             button.ButtonGroup = group;
-            if (_etchedSelection) UseEtchedSelection(button);
             button.Pressed += () => ChangeSelection(option);
         }
-    }
-
-    private static void UseEtchedSelection(Button button)
-    {
-        button.AddThemeStyleboxOverride("pressed", button.GetThemeStylebox("normal"));
-        button.AddThemeStyleboxOverride("hover_pressed", button.GetThemeStylebox("hover"));
     }
 
     private Button NewButton(string name, string text)
