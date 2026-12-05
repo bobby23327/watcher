@@ -11,6 +11,8 @@
 [ext_resource type="PackedScene" path="res://game/breath_vapor/breath_vapor.tscn" id="breath"]
 [ext_resource type="Script" path="res://game/storm_interaction/PatrolStormInteraction.cs" id="interaction"]
 
+[sub_resource type="StyleBoxEmpty" id="TransparentCard"]
+
 [node name="IslandPatrol" instance=ExtResource("1")]
 script = ExtResource("2")
 EnableVoyage = true
@@ -38,69 +40,84 @@ visible = false
 layer = 6
 
 [node name="Menu" type="CenterContainer" parent="PatrolBreak"]
-anchor_right = 0.42
+anchor_right = 0.44
 anchor_bottom = 1.0
-offset_left = 28.0
-offset_right = -14.0
+offset_left = 72.0
+offset_right = -24.0
 mouse_filter = 2
 
-[node name="Actions" type="VBoxContainer" parent="PatrolBreak/Menu"]
-custom_minimum_size = Vector2(285, 0)
+[node name="Card" type="PanelContainer" parent="PatrolBreak/Menu"]
+custom_minimum_size = Vector2(360, 0)
+mouse_filter = 2
+theme_override_styles/panel = SubResource("TransparentCard")
+
+[node name="Padding" type="MarginContainer" parent="PatrolBreak/Menu/Card"]
+theme_override_constants/margin_left = 34
+theme_override_constants/margin_top = 30
+theme_override_constants/margin_right = 34
+theme_override_constants/margin_bottom = 30
+
+[node name="Actions" type="VBoxContainer" parent="PatrolBreak/Menu/Card/Padding"]
+custom_minimum_size = Vector2(292, 0)
 theme_override_constants/separation = 12
 
-[node name="PauseTitle" type="Label" parent="PatrolBreak/Menu/Actions"]
+[node name="PauseTitle" type="Label" parent="PatrolBreak/Menu/Card/Padding/Actions"]
 unique_name_in_owner = true
 theme_type_variation = &"SeaInkTitle"
 text = "暂停巡视"
 
-[node name="KeeperHealth" type="Label" parent="PatrolBreak/Menu/Actions"]
+[node name="TitleRule" type="HSeparator" parent="PatrolBreak/Menu/Card/Padding/Actions"]
+
+[node name="KeeperHealth" type="Label" parent="PatrolBreak/Menu/Card/Padding/Actions"]
 unique_name_in_owner = true
 visible = false
+theme_type_variation = &"SeaInkTelemetry"
 mouse_filter = 2
 
-[node name="Resume" type="Button" parent="PatrolBreak/Menu/Actions"]
+[node name="Resume" type="Button" parent="PatrolBreak/Menu/Card/Padding/Actions"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(285, 45)
+custom_minimum_size = Vector2(292, 46)
 alignment = 0
 text = "继续巡视"
 
-[node name="Settings" type="Button" parent="PatrolBreak/Menu/Actions"]
+[node name="Settings" type="Button" parent="PatrolBreak/Menu/Card/Padding/Actions"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(285, 45)
+custom_minimum_size = Vector2(292, 46)
 alignment = 0
 text = "设置"
 
-[node name="Logbook" type="Button" parent="PatrolBreak/Menu/Actions"]
+[node name="Logbook" type="Button" parent="PatrolBreak/Menu/Card/Padding/Actions"]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(285, 45)
+custom_minimum_size = Vector2(292, 46)
 alignment = 0
 text = "值班簿"
 
-[node name="Tools" type="Button" parent="PatrolBreak/Menu/Actions"]
+[node name="Tools" type="Button" parent="PatrolBreak/Menu/Card/Padding/Actions"]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(285, 45)
+custom_minimum_size = Vector2(292, 46)
 alignment = 0
 text = "调试控制台"
 
-[node name="SaveAndExit" type="Button" parent="PatrolBreak/Menu/Actions"]
+[node name="SaveAndExit" type="Button" parent="PatrolBreak/Menu/Card/Padding/Actions"]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(285, 45)
+custom_minimum_size = Vector2(292, 46)
 alignment = 0
 text = "保存并退出"
 
-[node name="RecoverVoyage" type="Button" parent="PatrolBreak/Menu/Actions"]
+[node name="RecoverVoyage" type="Button" parent="PatrolBreak/Menu/Card/Padding/Actions"]
 unique_name_in_owner = true
 visible = false
-custom_minimum_size = Vector2(285, 45)
+custom_minimum_size = Vector2(292, 46)
 alignment = 0
 text = "返回 WATCH 起点"
 
-[node name="SaveCardPack" type="Label" parent="PatrolBreak/Menu/Actions"]
+[node name="SaveCardPack" type="Label" parent="PatrolBreak/Menu/Card/Padding/Actions"]
 unique_name_in_owner = true
 visible = false
+theme_type_variation = &"SeaInkTelemetry"
 mouse_filter = 2
 
 [node name="SettingsPanel" parent="." node_paths=PackedStringArray("Shore", "Station") instance=ExtResource("settings")]

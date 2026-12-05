@@ -51,7 +51,8 @@ internal static class BoatDrive
             maximumThrust = Mathf.Min(maximumThrust, cruiseDrag);
         }
         var thrust = forward * (Mathf.Sign(throttle) * maximumThrust * shaftLoad * baseMass);
-        float kelpDrag = KelpDragPerKilogram * kelpDensity * Mathf.Clamp(ahead / FullKelpDragSpeed, -1f, 1f);
+        float kelpDrag = kelpDensity > 0f
+            ? KelpDragPerKilogram * kelpDensity * Mathf.Clamp(ahead / FullKelpDragSpeed, -1f, 1f) : 0f;
         var drag = forward * ((Resistance(ahead, planingBlend) + kelpDrag) * baseMass);
         float sideAcceleration = Mathf.Clamp(-relative.Dot(across) * SideGripPerSecond,
             -MaximumLateralAcceleration, MaximumLateralAcceleration);

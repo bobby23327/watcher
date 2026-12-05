@@ -105,8 +105,8 @@ public partial class SeaInkPatrolTest : WatchStartupTest
     {
         const int refreshes = 8, budgetedFrames = 8, readbackFrames = 6;
         var preview = settings.GetNode<LighthousePreview>("%PreviewViewport");
-        await WaitFor(() => preview.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
-            "The initial preview draw did not settle.");
+        await WaitFor(() => Station.SummitPreviewReady && preview.RenderTargetUpdateMode == SubViewport.UpdateMode.Disabled,
+            "The initial preview draw did not settle.", StreamTimeout);
         var device = RenderingServer.GetRenderingDevice() ?? throw new InvalidOperationException("Preview timing needs Forward+.");
         var rid = preview.GetViewportRid();
         RenderingServer.ViewportSetMeasureRenderTime(rid, true);

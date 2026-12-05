@@ -51,7 +51,7 @@ public partial class Main
         AddChild(_presentation);
         _environmentCaptions = new() { Name = "AudioCaptions" };
         AddChild(_environmentCaptions);
-        _environmentCaptions.UseSeaInk(_presentation.InkTheme, SeaInkAssets.Ink);
+        _environmentCaptions.UseSeaInk(_presentation.InkTheme);
         Station.Audio.AttachCaptions(_environmentCaptions);
         BindPresentationInputs();
         StylePauseMenu();
@@ -64,15 +64,17 @@ public partial class Main
     {
         _settings.UseSessionBackdrop();
         _settings.BindLiquidPrompt(_presentation.Prompts);
-        _settings.ApplySeaInkTheme(_presentation.InkTheme, SeaInkAssets.PreviewAperture, SeaInkAssets.Brass);
+        _settings.ApplySeaInkTheme(_presentation.InkTheme, SeaInkAssets.PreviewAperture);
+        _settings.InkQualityChanged += OnInkQualityChanged;
         Player.InteractionFocusChanged += _presentation.ChangeFocus;
         Player.InteractionStackChanged += _presentation.ChangeInteractionStack;
         _settings.PresentationPreferencesChanged += ApplyInterfacePreferences;
         ApplyInterfacePreferences(_settings.PresentationPreferences);
+        OnInkQualityChanged(_settings.CurrentInkQuality);
         _settings.ControlPreferencesChanged += ApplyControlPreferences;
         ApplyControlPreferences(_settings.ControlPreferences);
         _stormPresentation = GetNode<PatrolStorm>("Storm");
-        _stormPresentation.InterfaceWindSampled += _presentation.SetWind;
+        _stormPresentation.InterfaceWindSampled += OnInterfaceWindSampled;
         Station.FixtureVoltageSagChanged += OnInterfaceVoltageSag;
     }
 
@@ -101,6 +103,8 @@ public partial class Main
     private void ApplyInterfacePreferences(UiPreferences preferences)
     {
         _presentation.Apply(preferences);
+        _breakPanel.ApplyPreferences(preferences);
+        _logbook?.ApplyAppearance(preferences);
         _environmentCaptions.ApplyAppearance(preferences);
         Player.ShowButtonHints = preferences.ShowButtonHints;
         Player.ApplyInterfaceTextSize(preferences);
@@ -108,6 +112,25 @@ public partial class Main
         Player.SetLensReducedFlashes(preferences.ReduceFlashes);
         ApplyKeeperHealthPreferences(preferences);
         Station.Ocean.SetReducedFlashes(preferences.ReduceFlashes);
+    }
+
+    private void OnInkQualityChanged(InkQualityTier quality)
+    {
+        _presentation.SetInkQuality(quality);
+        _breakPanel.SetQuality(quality);
+        _logbook?.SetQuality(quality);
+        _environmentCaptions.SetInkQuality(quality);
+        _keeperHealthOverlay?.SetInkQuality(quality);
+        _voyage?.SetInkQuality(quality);
+    }
+
+    private void OnInterfaceWindSampled(Vector2 wind, float gale)
+    {
+        _presentation.SetWind(wind, gale);
+        _breakPanel.SetWind(wind, gale);
+        _settings.SetWind(wind, gale);
+        _logbook?.SetWind(wind, gale);
+        _environmentCaptions.SetWind(wind, gale);
     }
 
     private void ApplyControlPreferences(ControlPreferences preferences) => Player.ApplyControlPreferences(preferences);
@@ -248,7 +271,8 @@ public partial class Main
         UiText.LanguageChanged -= RefreshPresentationLanguage;
         _settings.PresentationPreferencesChanged -= ApplyInterfacePreferences;
         _settings.ControlPreferencesChanged -= ApplyControlPreferences;
-        _stormPresentation.InterfaceWindSampled -= _presentation.SetWind;
+        _settings.InkQualityChanged -= OnInkQualityChanged;
+        _stormPresentation.InterfaceWindSampled -= OnInterfaceWindSampled;
         Station.FixtureVoltageSagChanged -= OnInterfaceVoltageSag;
         ReleaseStationReceiver();
         EndPauseCapture();

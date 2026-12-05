@@ -77,6 +77,9 @@ public partial class Main
         _logbook = new() { Name = "WatchLogbook" };
         _logbook.BackRequested += CloseLogbookPage;
         _presentation.AddChild(_logbook);
+        _logbook.ApplyAppearance(_settings.PresentationPreferences);
+        _logbook.SetQuality(_settings.CurrentInkQuality);
+        _logbook.SetWind(_presentation.CurrentWind, _presentation.CurrentGale);
     }
 
     internal static UiLogEntry PresentFact(InvestigationFact fact)
@@ -92,7 +95,7 @@ public partial class Main
     private void CloseLogbookPage()
     {
         if (_logbook.GoBack()) return;
-        _logbook.Hide();
+        _logbook.CloseBook();
         SetSession(Session.PauseMenu);
     }
 }

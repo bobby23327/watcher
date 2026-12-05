@@ -1,6 +1,6 @@
-# 海墨 UI 素材
+# 深海动态墨迹 UI 字体与皮肤
 
-在仓库根目录运行 `node game/ui/skin/build_sea_ink_atlas.mjs` 可重建 512 × 512 图集。R 为周期雾团，G 为墨纤维，B 为 `BakeImpasto.cs` 四像素经纬纹的归一化值，A 为周期 void-and-cluster 蓝噪声。四个通道均为线性数据。图集使用无损导入，材质按照帧缓冲像素坐标读取抖动值。
+全套玩家 UI 皮肤已迁移至纯程序化深海动态墨迹引擎（[`game/ui/ink/`](../ink/)），不再使用离线静态海墨图集（旧 `sea_ink_atlas.png` / `sea_ink.gdshader` / `etched_brass.gdshader` 已移除）。全局高清晰现代深海控件主题由 [InkUiTheme.cs](../ink/InkUiTheme.cs) 在运行时构造，深海程序化墨迹由 [frost_ink_modal.gdshader](../ink/frost_ink_modal.gdshader) 与 [frost_ink_aperture.gdshader](../ink/frost_ink_aperture.gdshader) 渲染。
 
 ## 字体
 

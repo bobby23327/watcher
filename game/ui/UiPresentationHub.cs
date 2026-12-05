@@ -12,6 +12,7 @@ internal partial class UiPresentationHub : CanvasLayer
     private PauseBackdrop _backdrop;
     private NarrativeOverlay _story;
     private UiPreferences _preferences = UiPreferences.Defaults;
+    private InkQualityTier _inkQuality = InkQualityTier.Balanced;
     private PatrolFocus _focus;
     private PatrolInteractionStackView _interactionStack;
     private Vector2 _wind;
@@ -23,6 +24,8 @@ internal partial class UiPresentationHub : CanvasLayer
     internal NarrativeOverlay Story => _story;
     internal LiquidPrompt Prompts { get; private set; }
     internal bool HasBackdrop => _hasBackdrop;
+    internal Vector2 CurrentWind => _wind;
+    internal float CurrentGale => _gale;
 
     public override void _Ready()
     {
@@ -37,7 +40,7 @@ internal partial class UiPresentationHub : CanvasLayer
         AddChild(_backdrop);
         _story = new() { Name = "Narrative", Theme = InkTheme };
         AddChild(_story);
-        _story.Bind(SeaInkAssets.Ink, SeaInkAssets.Brass);
+        _story.Bind();
         _story.SetPresenting(false);
         Prompts = new() { Name = "LiquidPrompt" };
         AddChild(Prompts);
@@ -61,16 +64,20 @@ internal partial class UiPresentationHub : CanvasLayer
         _story.ApplyAppearance(preferences);
         Prompts.Apply(preferences);
         RefreshInteraction();
-        SetProcess(_backdrop.Visible && preferences.AnimateInterface);
+        SetProcess(_backdrop.NeedsTick && preferences.AnimateInterface);
+    }
+
+    internal void SetInkQuality(InkQualityTier quality)
+    {
+        _inkQuality = quality;
+        _stackHud?.SetInkQuality(quality);
+        _story?.SetInkQuality(quality);
+        Prompts?.SetQuality(quality);
     }
 
     private void ApplyTextSize(UiPreferences preferences)
     {
-        var source = SeaInkAssets.Theme;
-        InkTheme.DefaultFontSize = preferences.ScaleFontSize(source.DefaultFontSize);
-        foreach (string type in source.GetTypeList())
-        foreach (string item in source.GetFontSizeList(type))
-            InkTheme.SetFontSize(item, type, preferences.ScaleFontSize(source.GetFontSize(item, type)));
+        InkUiTheme.ApplyTextScale(InkTheme, SeaInkAssets.Theme, preferences);
         _focusView.ApplyTextSize(preferences);
     }
 
@@ -174,6 +181,7 @@ internal partial class UiPresentationHub : CanvasLayer
         _gale = gale;
         if (_focusView.Visible) PublishEnvironment();
         _story.ApplyConditions(_wind, _sag);
+        _stackHud.SetWind(_wind, _gale);
         Prompts.SetWeather(_wind, _gale, _sag);
     }
 
@@ -192,7 +200,7 @@ internal partial class UiPresentationHub : CanvasLayer
         _hasBackdrop = true;
         _backdrop.Present(frame, _preferences.AnimateInterface, _preferences.InkOpacity);
         PublishEnvironment();
-        SetProcess(_preferences.AnimateInterface);
+        SetProcess(_backdrop.NeedsTick && _preferences.AnimateInterface);
     }
 
     internal void SetReading(bool reading) => _backdrop.SetReading(reading);
@@ -201,13 +209,13 @@ internal partial class UiPresentationHub : CanvasLayer
     {
         _hasBackdrop = false;
         _backdrop.Clear(retreat && _preferences.AnimateInterface);
-        SetProcess(_backdrop.Visible);
+        SetProcess(_backdrop.NeedsTick);
     }
 
     public override void _Process(double delta)
     {
         _backdrop.Advance((float)delta, _wind, _gale);
-        if (!_backdrop.Visible) SetProcess(false);
+        if (!_backdrop.NeedsTick) SetProcess(false);
     }
 
     private void PublishEnvironment()

@@ -25,6 +25,7 @@ public partial class HelmPanel : Node3D
     internal BoatDeckDevices DeckDevices { get; set; }
     internal event Action<HelmButton> Command;
     internal event Action<bool> ManualPump;
+    internal bool BilgeEnabled { get; set; } = true;
     internal bool Powered => Searchlight.Visible;
     internal bool HydrophoneDeployed => Hydrophone.Deployed;
 
@@ -69,6 +70,7 @@ public partial class HelmPanel : Node3D
         for (int i = 0; i < _keys.Length; i++)
         {
             if ((HelmButton)i == HelmButton.Hydrophone && !_offshoreInstrumentsVisible) continue;
+            if ((HelmButton)i == HelmButton.Bilge && !BilgeEnabled) continue;
             var offset = new Vector2(point.X, point.Y) - _keys[i].Center;
             if (Mathf.Abs(offset.X) <= HalfKeyWidth && Mathf.Abs(offset.Y) <= HalfKeyPitch)
                 return (HelmButton)i;

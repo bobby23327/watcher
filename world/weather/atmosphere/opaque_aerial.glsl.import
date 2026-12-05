@@ -11,3 +11,4 @@ source_file="res://world/weather/atmosphere/opaque_aerial.glsl"
 dest_files=["res://.godot/imported/opaque_aerial.glsl-ed41c216a84fcd8490b9f4b85ec5aeac.res"]
 
 [params]
+
