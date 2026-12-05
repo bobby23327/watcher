@@ -7,7 +7,7 @@
 | 代码目录 | 负责内容与核心所有者 | 现行专题 | 主要回归入口 |
 | --- | --- | --- | --- |
 | `game/` | 正式启动 [startup.tscn](../game/startup.tscn)、主控 [Main.cs](../game/Main.cs)、访问装配 [IslandVisit.cs](../game/IslandVisit.cs)、玩家与接触 | [巡视与站点](guides/runtime.md) | [PlayerPatrol](../tests/PlayerPatrol.cs) · [StationSmoke](../tests/StationSmoke.cs) |
-| `game/narrative/` · `game/ui/story/` | 叙事配置表、固定接收机播报、多语种字幕、守望员自语与值班簿 | [叙事配置与本地化](guides/narrative-data.md) · [英文配音导演手册](voice-direction.md) | [NarrativeCatalogTest](../tests/NarrativeCatalogTest.cs) · [StationRadioTest](../tests/StationRadioTest.cs) |
+| `game/narrative/` · `game/ui/story/` | 叙事配置表、固定接收机播报、多语种字幕、守望员自语与值班簿 | [叙事配置与本地化](guides/narrative-data.md) · [20 分钟撤离篇导演手册](evac-director-brief.md) · [英文配音导演手册](voice-direction.md) | [NarrativeCatalogTest](../tests/NarrativeCatalogTest.cs) · [StationRadioTest](../tests/StationRadioTest.cs) |
 | `game/locomotion/` · `game/footsteps/` | 第一人称步态、攀爬、阶梯探测、镜头视点与脚步声 | [巡视与站点](guides/runtime.md) | [PatrolLocomotionTest](../tests/PatrolLocomotionTest.cs) · [PlayerContactTest](../tests/PlayerContactTest.cs) |
 | `game/gym/` | 3C 通行白盒 [3C_Metrics_Gym.tscn](../game/gym/3C_Metrics_Gym.tscn) 与楼梯度量 | [巡视与站点](guides/runtime.md) · [3C 计划](tasks/first-person-3c.md) | [PatrolGymRoute](../tests/PatrolGymRoute.cs) |
 | `game/settings/` | 画质/显示设置页、持久化与设置预览 `LighthousePreview` | [渲染链路](rendering.md#画质设置) · [巡视与站点](guides/runtime.md) | [PatrolSettingsTest](../tests/PatrolSettingsTest.cs) |
