@@ -262,7 +262,8 @@ public partial class Main : IslandVisit
 
     private void SyncWorldPause()
     {
-        bool freeze = VoyageExitOpen ? !WaitingForExitSettlement : !HasDebugControl &&
+        // Opening needs live physics and weather frames for placement and sky reflection; FinishOpening applies WindowUnfocused afterwards.
+        bool freeze = VoyageExitOpen ? !WaitingForExitSettlement : !HasDebugControl && _session != Session.Opening &&
             (UsesPauseBackdrop(_session) || _session == Session.WindowUnfocused || _mouseCaptureSuspended);
         if (!freeze) ReleaseWorldPause();
         else if (!GetTree().Paused)
