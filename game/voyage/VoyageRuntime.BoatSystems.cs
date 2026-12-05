@@ -22,6 +22,7 @@ internal sealed partial class VoyageRuntime
     internal float BilgeLiters => _bilge.Liters;
     internal bool BilgePumpRunning => _bilge.PumpRunning;
     internal bool WiperActive => _windscreen != null && _windscreen.Mode != WiperMode.Off;
+    internal event System.Action<bool> SearchlightToggled;
 
     private void PrepareBoatSystems()
     {
@@ -173,6 +174,7 @@ internal sealed partial class VoyageRuntime
         {
             case HelmButton.Searchlight:
                 if (_boat.Panel.Powered) _electrical.Trigger(BoatElectricalLoad.Searchlight);
+                SearchlightToggled?.Invoke(_boat.Panel.Powered);
                 break;
             case HelmButton.Engine:
                 if (_boat.ToggleEngine()) _electrical.Trigger(BoatElectricalLoad.Starter);

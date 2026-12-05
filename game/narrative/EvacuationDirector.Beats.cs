@@ -42,8 +42,6 @@ internal sealed partial class EvacuationDirector
     internal KeeperVocalSfx VocalSfx => _vocalSfx;
     internal event Action<SideNoticeKind, string>? SideNoticeRequested;
 
-    internal void PlayOptionalTape(string transmissionId) => _radio.Play(transmissionId, interrupt: true);
-
     private void InitializeAudioAndHints()
     {
         _hints = new EvacuationSideHints(PublishSideNotice);

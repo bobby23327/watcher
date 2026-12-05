@@ -175,7 +175,6 @@ EVAC_EPILOGUE_RESTART,重新值守,Start a New Watch
 EVAC_SPEAKER_LENA,第七海事岸台 · 莱娜,Coast Station Seven · Lena
 EVAC_SPEAKER_LUCAS,守望员 · Lucas,Keeper · Lucas
 EVAC_SPEAKER_CALLUM,贼鸥号 · 卡勒姆船长,MV Skua · Capt. Callum
-EVAC_SPEAKER_HOLT,前任守望员 · 霍尔特,Former Keeper · Holt
 EVAC_ACT0_WALL_INBOUND_01,Lucas，我们监测到气压正在骤降。,"Lucas, we're reading a sharp drop in pressure."
 EVAC_ACT0_WALL_INBOUND_02,立刻全速撤回守望台内港，不要在外海逗留，完毕。,"Make full speed for WATCH harbour now. Don't stay out in open water, over."
 EVAC_ACT0_DEBRIS_SIGHT,他妈的，偏偏在这时候？,Hell... right now?
@@ -185,9 +184,6 @@ EVAC_ACT1_HARBOUR_DARK,进港了——我操，整座灯塔全黑着，柴油机
 EVAC_ACT1_TOWER_OFFLINE_01,Lucas，岸台这边看不见你的灯——塔台处于离线状态。,"Lucas, we can't see your light from here—your station is offline."
 EVAC_ACT1_TOWER_OFFLINE_02,冲上顶层灯室先合主灯离合拉杆，再下码头拉柴油机——快，完毕！,"Get up to the lantern room, engage the clutch first, then fire the harbour diesel—hurry, over."
 EVAC_ACT1_DIESEL_LOCKED,主灯离合还没扣上，现在还不能点火……我得先爬到灯塔拉闸。,The beacon clutch isn't engaged—can't crank it yet... I need to get up the tower first.
-EVAC_OPT_HOLT_WATCH_01,霍尔特，交接留声。接班的，大雷暴一来，外岛自动气象上传肯定最先断掉。,"Holt, handoff note. For whoever's relieving me—when a big storm hits, the offshore weather uplinks always drop out first."
-EVAC_OPT_HOLT_WATCH_02,旧双岛的测风桩、基蒂韦克的气压台、浅滩的水文绞盘，我都改成了可拆密封数据筒——,"I fitted removable sealed canisters on Legacy's anemometer, Kittiwake's barograph, and Spit's hydrograph winch—"
-EVAC_OPT_HOLT_WATCH_03,真碰上大风暴，只能把三份都取回来，在守望台二层合在一起往岸台传。,"If a real storm rolls in, you have to pull all three yourself and upload them together from the upstairs watch room."
 EVAC_ACT1_CLUTCH_ENGAGED,离合已经搞定了，我得去码头打开柴油机……,Clutch is set. I need to get down to the harbour and start the diesel...
 EVAC_ACT1_BEACON_LIT,亮了！主灯已经成功上线……,She's lit... main beacon's back online.
 EVAC_ACT1_WAKE_BRIEF_01,Lucas，听我说，外海还有包括贼鸥号在内的十几条船、几百条人命被困在浓雾里。,"Lucas, listen to me—over a dozen boats, hundreds of lives, including the Skua, are trapped out there in the fog."
@@ -200,8 +196,6 @@ EVAC_ACT2_BEARING_LOST,指南针已经没用了，看来得用双眼目测了…
 EVAC_ACT2_LEGACY_APPROACH,旧双岛到了。测风桩在副岛瞭望坪上——我得穿过那座悬索桥。,Made Legacy. The anemometer post's over on the outer skerry—I'll have to cross that rope bridge.
 EVAC_ACT2_LEGACY_BRIDGE,这横风快把人掀下去了……,This crosswind's nearly blowing me off...
 EVAC_ACT2_LEGACY_CORE,旧双岛的风场数据拿到了……这风速读数不对劲，比预报快得多。先收好，我得回船了。,Got Legacy's wind data... these gust readings aren't right—way faster than forecast. Stowing it; back to the boat.
-EVAC_OPT_HOLT_LEGACY_01,霍尔特，旧双岛。每次大压降扫过西口，测风桩底下的钢柱就会跟着海下震动一起嗡嗡抖——,"Holt, Legacy. Every sharp drop across the west gap, the anemometer's steel post hums with a tremor straight up from the seabed—"
-EVAC_OPT_HOLT_LEGACY_02,这片海的风暴不只在天上。等熬过今晚，把旧灯室那份滤镜单带回守望台对一遍。,"Storms on this sea don't just come from the sky. Once tonight's over, take that old filter sheet back to WATCH and check it."
 EVAC_ACT2_KITTIWAKE_APPROACH,看见北岸那座红顶信号屋了。靠着浮筒下锚，气压台就在里面。,There's the red-roofed signal house on the north shore. Drop anchor by the float—the barograph's inside.
 EVAC_ACT2_KITTIWAKE_CORE,基蒂韦克的气压数据到手了……双盘指针还在往下掉。先收着，尽快去下一处。,Got Kittiwake's barograph data... both needles are still dropping. Packing it—need to get to the next one fast.
 EVAC_ACT2_SPIT_APPROACH,浅滩这边水浅，……水文绞盘就在东边的沙脊上。,Water's shallow off Spit... the hydrograph winch is up on the east bar.

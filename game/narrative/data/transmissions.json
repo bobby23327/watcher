@@ -1571,58 +1571,6 @@
       }
     },
     {
-      "id": "evac.opt.holt_watch_tape",
-      "act": 1,
-      "channel": "field_tape",
-      "speakerKey": "EVAC_SPEAKER_HOLT",
-      "factOnComplete": null,
-      "sourceId": null,
-      "voices": {
-        "en": {
-          "audioPath": "res://game/narrative/voice/en/evac_opt_holt_watch_tape.wav",
-          "status": "planned",
-          "cues": [
-            {
-              "startSeconds": 0.2,
-              "endSeconds": 4.7,
-              "textKey": "EVAC_OPT_HOLT_WATCH_01"
-            },
-            {
-              "startSeconds": 4.95,
-              "endSeconds": 9.65,
-              "textKey": "EVAC_OPT_HOLT_WATCH_02"
-            },
-            {
-              "startSeconds": 9.9,
-              "endSeconds": 14.3,
-              "textKey": "EVAC_OPT_HOLT_WATCH_03"
-            }
-          ]
-        },
-        "zh_CN": {
-          "audioPath": "res://game/narrative/voice/zh_CN/evac_opt_holt_watch_tape.wav",
-          "status": "planned",
-          "cues": [
-            {
-              "startSeconds": 0.2,
-              "endSeconds": 4.7,
-              "textKey": "EVAC_OPT_HOLT_WATCH_01"
-            },
-            {
-              "startSeconds": 4.95,
-              "endSeconds": 9.65,
-              "textKey": "EVAC_OPT_HOLT_WATCH_02"
-            },
-            {
-              "startSeconds": 9.9,
-              "endSeconds": 14.3,
-              "textKey": "EVAC_OPT_HOLT_WATCH_03"
-            }
-          ]
-        }
-      }
-    },
-    {
       "id": "evac.act1.clutch_engaged",
       "act": 1,
       "channel": "keeper_remark",
@@ -1935,48 +1883,6 @@
               "startSeconds": 0.2,
               "endSeconds": 4.9,
               "textKey": "EVAC_ACT2_LEGACY_CORE"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "id": "evac.opt.holt_legacy_tape",
-      "act": 2,
-      "channel": "field_tape",
-      "speakerKey": "EVAC_SPEAKER_HOLT",
-      "factOnComplete": null,
-      "sourceId": null,
-      "voices": {
-        "en": {
-          "audioPath": "res://game/narrative/voice/en/evac_opt_holt_legacy_tape.wav",
-          "status": "planned",
-          "cues": [
-            {
-              "startSeconds": 0.2,
-              "endSeconds": 5.1,
-              "textKey": "EVAC_OPT_HOLT_LEGACY_01"
-            },
-            {
-              "startSeconds": 5.35,
-              "endSeconds": 9.75,
-              "textKey": "EVAC_OPT_HOLT_LEGACY_02"
-            }
-          ]
-        },
-        "zh_CN": {
-          "audioPath": "res://game/narrative/voice/zh_CN/evac_opt_holt_legacy_tape.wav",
-          "status": "planned",
-          "cues": [
-            {
-              "startSeconds": 0.2,
-              "endSeconds": 5.1,
-              "textKey": "EVAC_OPT_HOLT_LEGACY_01"
-            },
-            {
-              "startSeconds": 5.35,
-              "endSeconds": 9.75,
-              "textKey": "EVAC_OPT_HOLT_LEGACY_02"
             }
           ]
         }

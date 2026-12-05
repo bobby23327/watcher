@@ -30,6 +30,8 @@ public partial class SurveyBoat : RigidBody3D
     public IslandBearingReceiver BearingReceiver { get; private set; }
     internal HelmPanel Panel { get; private set; }
     internal BoatFeedback Feedback => _feedback;
+    internal float GroundScrubStrength => _propeller.ScrubStrength;
+    internal event Action Grounded;
 
     private const float RemoteStepSeconds = 0.5f;
     private const float DeckContactSearchMeters = 6f;
@@ -258,6 +260,7 @@ public partial class SurveyBoat : RigidBody3D
     {
         var result = Navigate(pose, relative, velocity, yawRate, input, wind, delta, nearby, out bool grounded);
         if (!grounded) return result;
+        Grounded?.Invoke();
         StallEngine();
         input.Y = 0f;
         ShaftLoad = _propeller.Load(0f);
