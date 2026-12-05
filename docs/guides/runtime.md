@@ -51,7 +51,7 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 默认点按 `F` 执行交互栈首项。按住约 0.22 秒可用鼠标滚轮选择，松开时复核并执行所选目标。附近有可操作目标时，准星过渡成小手，下方显示候选数量，选择时显示当前位置和相邻选项。目标离开可操作范围或被卸载后取消当前确认。打开菜单、设置或调试面板也会取消选择，返回巡视后须松键再按。[交互栈](../../game/PatrolInteraction.Selection.cs) · [准星](../../game/ui/InteractionStackHud.cs)
 
-默认配置也接受 `E` 直接交互和持键操作。`F` 确认风门或锚机后推进动作，离开可操作范围会停止。船上可直接按 `B` 切换测向，也可通过 `F` 的交互栈选择测向。工位接触只占一只手，越过臂展或腕部允许的姿势时会松开。 [玩家交互](../../game/PatrolInteraction.cs) · [船上交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [工位](../../world/island/window_facilities/FacilityBench.cs)
+默认配置也接受 `E` 直接交互和持键操作。`F` 确认风门后推进动作，离开可操作范围会停止。对准锚机点按 `F` 后，锚机会自行完成收放。船上可直接按 `B` 切换测向，也可通过 `F` 的交互栈选择测向。工位接触只占一只手，越过臂展或腕部允许的姿势时会松开。 [玩家交互](../../game/PatrolInteraction.cs) · [船上交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [工位](../../world/island/window_facilities/FacilityBench.cs)
 
 正式玩家使用已绑骨的 Tripo 守望员。制服、左右手套、头和雨帽各自装配。头和雨帽的可见网格随头骨旋转，使用第一人称镜头排除的第 18 层。头和雨帽共用一个随头骨旋转的低模投影代理，位于世界层，只绘制阴影。正式场景与灰模预览共用骨架和模型。[正式装配](../../game/keeper/keeper.tscn) · [投影烘焙](../../game/keeper/authoring/bake_keeper_shadows.gd) · [阴影回归](../../tests/KeeperHeadShadow.gd) · [分件与制作记录](../../prototypes/keeper_models/README.md)
 

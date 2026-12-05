@@ -19,8 +19,7 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
     private const float BoatFocusFacing = 0.5f;
     private enum Priority { Nearby, VoyageState }
     internal bool Offered => Kind != PatrolInteractionKind.None;
-    internal bool OperatesAnchor => Kind is PatrolInteractionKind.LowerAnchor or PatrolInteractionKind.RaiseAnchor;
-    internal bool Sustained => Kind == PatrolInteractionKind.PushDoor || OperatesAnchor;
+    internal bool Sustained => Kind == PatrolInteractionKind.PushDoor;
     internal bool IsRadio => Kind is PatrolInteractionKind.ListenRadio or PatrolInteractionKind.RecordRadio;
     internal bool HasLiveTarget => GodotObject.IsInstanceValid(Target) && Target.IsInsideTree() && !Target.IsQueuedForDeletion();
 
@@ -284,7 +283,7 @@ internal sealed partial class PatrolInteraction : IDisposable
         _facilities.Flush();
         _boxes.Step(delta);
         ReadFocus();
-        foreach (var binding in _bindings) Advance(binding, delta);
+        foreach (var binding in _bindings) Advance(binding);
         AdvanceSelector(delta);
         var doorFocus = _use.PressedSources == 0 ? _use.Focus : _use.Held;
         _storm.PresentInteraction(_use.Held.Kind, doorFocus.Kind == PatrolInteractionKind.PushDoor);
@@ -296,9 +295,9 @@ internal sealed partial class PatrolInteraction : IDisposable
         PublishInteractionStack();
     }
 
-    private void Advance(Binding binding, float delta)
+    private void Advance(Binding binding)
     {
-        AdvanceHeld(binding, delta);
+        AdvanceHeld(binding);
         var pending = binding.SelectOnNextStep ? binding.Focus : binding.Pending;
         binding.SelectOnNextStep = false;
         binding.Pending = default;
@@ -314,22 +313,16 @@ internal sealed partial class PatrolInteraction : IDisposable
         }
     }
 
-    private void AdvanceHeld(Binding binding, float delta)
+    private void AdvanceHeld(Binding binding)
     {
         if (!binding.Held.Offered) return;
-        if (binding.Held.OperatesAnchor)
-        {
-            if (!_voyage.ContinuesAnchorHold(binding.Held) || _voyage.AdvanceAnchorHold(binding.Held.Kind, delta))
-                ClearHeld(binding);
-        }
-        else if (binding == _use && _confirmedHold && _storm.PushComplete) ClearHeld(binding);
+        if (binding == _use && _confirmedHold && _storm.PushComplete) ClearHeld(binding);
         else if (!_player.HasControlInput || !_storm.CanContinue(binding.Held.Kind))
             ClearHeld(binding);
     }
 
     private void ClearHeld(Binding binding)
     {
-        if (binding.Held.OperatesAnchor) _voyage.CancelAnchorHold();
         if (binding.Held.Kind == PatrolInteractionKind.PushDoor) _storm.CancelInteraction();
         binding.Held = default;
         if (binding == _use) _confirmedHold = false;

@@ -11,6 +11,8 @@ public struct HelmDynamics
     private const float ReferenceSpeed = 12f;
     private const float RetainEnter = .28f / ReferenceSpeed;
     private const float RetainExit = .36f / ReferenceSpeed;
+    private const float MidVibrationRate = 18.5f;
+    private const float HighVibrationRate = 41.5f;
 
     private readonly HelmSettings _settings;
     private readonly bool _initialized;
@@ -163,8 +165,8 @@ public struct HelmDynamics
 
     private void PresentSignals(float step, float speedSquared, float water, float kick, float seaState, float tension)
     {
-        _midPhase = AdvancePhase(_midPhase, 37f * step);
-        _highPhase = AdvancePhase(_highPhase, 83f * step);
+        _midPhase = AdvancePhase(_midPhase, MidVibrationRate * step);
+        _highPhase = AdvancePhase(_highPhase, HighVibrationRate * step);
         float amplitude = Math.Min(_settings.MaxVisualJitterDeg, _settings.MaxWheelDegrees *
             (.0015f + .016f * seaState + .009f * tension + .015f * MathF.Abs(RudderAngle) * speedSquared));
         VisualJitterDeg = amplitude * (.60f * MathF.Sin(_midPhase) + .40f * MathF.Sin(_highPhase));

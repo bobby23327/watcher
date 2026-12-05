@@ -135,7 +135,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _boat.Place(afloat, start.Yaw, Vector2.Zero, BoatMooring.Anchored, Xz(afloat), SurveyBoat.ShelteredAnchorSwing);
         _windlass = _boat.GetNode<AnchorWindlass>("Deck/AnchorWindlass");
         _windlass.BindAudio(_station.Audio);
-        CancelAnchorHold();
+        ResetWindlass();
         Sea.BindVoyageHull(_boat);
         PrepareBoatEffects();
     }
@@ -165,6 +165,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _hint.OffsetRight = -PromptInsetPixels;
         _hint.OffsetTop = -62f;
         _hint.OffsetBottom = -PromptInsetPixels;
+        PrepareHelmExitButton();
     }
 
     internal void SetCaptureSuppressed(bool suppressed)
@@ -184,7 +185,12 @@ internal sealed partial class VoyageRuntime : Node3D
     public override void _ExitTree()
     {
         DiscardKeeperRestore();
-        if (IsInstanceValid(_player)) _player.DetachVoyage(this);
+        UiText.LanguageChanged -= RefreshHelmExitLabel;
+        if (IsInstanceValid(_player))
+        {
+            _player.HelmPanelModeChanged -= PresentHelmExitButton;
+            _player.DetachVoyage(this);
+        }
         ReleaseOffshorePresentation();
         ReleaseWhirlpools();
         ReleaseObstacles();
@@ -209,6 +215,7 @@ internal sealed partial class VoyageRuntime : Node3D
             _stationDetail.SetHelm(false);
         }
         ApplyPlayerControl();
+        PresentHelmExitButton();
     }
 
     private void ApplyPlayerControl() => _player.SetControlled(_playerActive && _pending == null && !_approachBlock.IsBlocked);
@@ -252,7 +259,9 @@ internal sealed partial class VoyageRuntime : Node3D
         _buoys.Step(delta, _player.Lens.GlobalPosition, _boat);
         StepOffshore(delta);
         StepWhirlpools(delta);
+        StepHelmExitButton();
         _player.StepInteractions();
+        StepWindlass(delta);
         StepBoatHook(delta);
         AdvanceBoat(delta, block.IsBlocked && _player.Piloting);
         PresentVoyage(playerGlobal, delta);
@@ -462,6 +471,7 @@ internal sealed partial class VoyageRuntime : Node3D
         if (_playerActive) _stationDetail.Update(playerGlobal, _player.Piloting);
         PresentIslandBearing();
         _noticeTime = Mathf.Max(0f, _noticeTime - delta);
+        PresentHelmExitButton();
         SetPrompt();
     }
 

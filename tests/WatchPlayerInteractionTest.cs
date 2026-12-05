@@ -8,7 +8,7 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
 {
     private const int SettleTicks = 6;
     private const int HeldTicks = 24;
-    private const int WindlassHoldTicks = 100;
+    private const int WindlassTimeoutTicks = 100;
     private const int ClimbTimeoutTicks = 280;
     private const float SwimArrivalMeters = .36f;
     private const float SwimmingDepth = SurveyWalker.WaterlineAtChest + 0.16f;
@@ -20,6 +20,7 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
     private SurveyBoat Boat => Game.Voyage.Boat;
     private CanvasLayer VoyagePrompts => Game.Voyage.GetNode<CanvasLayer>("VoyagePrompts");
     private Label VoyageHint => VoyagePrompts.GetChildren().OfType<Label>().Single();
+    private Button HelmExitButton => VoyagePrompts.GetNode<Button>("LeaveHelmButton");
 
     protected override async Task RunTest()
     {
@@ -30,10 +31,11 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
             Require(Station.SetWeatherPreset(WeatherPreset.DeadCalm) == Error.Ok, "Cannot select calm interaction conditions.");
             if (args.Contains("--quay-ladder-only")) await CheckHarbourLadder();
             else if (args.Contains("--moving-helm-only")) await CheckUnderwayHelm();
+            else if (args.Contains("--windlass-only")) await CheckWindlassFromQuay();
             else await CheckPatrolInteractions(args);
         }
         finally { await ClosePatrol(); }
-        GD.Print("F5 interaction holds and menu ownership passed.");
+        GD.Print("F5 interaction checks passed.");
         Quit();
     }
 
@@ -75,13 +77,14 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         var velocity = pose.Basis * Vector3.Forward * BoatDrive.CruiseMetersPerSecond + Vector3.Down * 2f;
         Boat.PlaceHull(pose, velocity, new(.4f, -.35f, .5f), BoatMooring.Free, Vector2.Zero, 0f);
         var departure = Boat.GlobalPosition;
-        TapKey(Key.E);
+        await ClickHelmExitButton();
         await Ticks(2);
-        Require(Player.PresentingBoatTransfer, $"E did not start leaving the moving helm. {VoyageHint.Text}");
+        Require(Player.PresentingBoatTransfer, $"The button did not start leaving the moving helm. {VoyageHint.Text}");
         await FinishBoatTransfer();
         float distance = Boat.GlobalPosition.DistanceTo(departure);
         Require(distance > 3f, $"The launch moved only {distance:F2} m during the helm exit.");
         RequireMovingDeckContact();
+        Require(!HelmExitButton.Visible, "The helm exit button remained visible on deck.");
         for (int i = 0; i < Engine.PhysicsTicksPerSecond; i++)
         {
             await Ticks(1);
@@ -93,7 +96,7 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
     private async Task CheckBlockedMovingHelmExit()
     {
         Player.TakeHelm(Boat.Seat, Boat.Seat.GlobalRotation.Y, 0f);
-        TapKey(Key.E);
+        await ClickHelmExitButton();
         await Ticks(2);
         Require(Player.Piloting && Player.PresentingBoatTransfer,
             "The player must stay attached to the helm while waiting for a safe handoff.");
@@ -104,17 +107,40 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         await FinishBoatTransfer();
         Require(Player.Piloting && VoyageHint.Text == UiText.Label("UI_VOYAGE_DECK_BLOCKED"),
             "An obstacle arriving during the transfer must leave the player seated and prompt a retry.");
-        TapKey(Key.E);
+        await ClickHelmExitButton();
         await Ticks(2);
         Require(Player.Piloting && !Player.PresentingBoatTransfer, "The blocked exit started another transfer.");
 
         blocker.QueueFree();
         await Ticks(SettleTicks);
-        TapKey(Key.E);
+        await ClickHelmExitButton();
         await Ticks(2);
         Require(Player.PresentingBoatTransfer, "The exit could not be retried after clearing the deck.");
         await FinishBoatTransfer();
         RequireMovingDeckContact();
+    }
+
+    private async Task ClickHelmExitButton()
+    {
+        await Ticks(1);
+        Require(HelmExitButton.Visible && HelmExitButton.Disabled, "The helm exit must show the pointer hint while steering.");
+        SendKey(Key.Tab, true);
+        try
+        {
+            await Ticks(2);
+            Require(Player.UsingHelmPanel && !HelmExitButton.Disabled, "Opening the helm pointer must activate the exit button.");
+            var point = HelmExitButton.GetGlobalRect().GetCenter();
+            Require(Root.GetVisibleRect().HasPoint(point), $"The helm exit button is outside the viewport at {point}.");
+            foreach (bool pressed in new[] { true, false })
+            {
+                using var click = new InputEventMouseButton
+                {
+                    ButtonIndex = MouseButton.Left, Position = point, GlobalPosition = point, Pressed = pressed,
+                };
+                Root.PushInput(click, inLocalCoords: true);
+            }
+        }
+        finally { SendKey(Key.Tab, false); }
     }
 
     private void RequireMovingDeckContact()
@@ -200,44 +226,65 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         CheckCaptureSuppression();
     }
 
+    private async Task CheckWindlassFromQuay()
+    {
+        await CheckHarbourLadder();
+        await CheckBoatLadder("PortClimbLadder", swimFromQuay: true);
+        await CheckForedeckPassage();
+    }
+
     private async Task CheckWindlass()
     {
         var windlass = Boat.GetNode<AnchorWindlass>("Deck/AnchorWindlass");
-        await AimAt(windlass.ControlPosition);
+        await AimTowardWindlass(windlass);
         await Ticks(SettleTicks);
-        RequireFocus(PatrolInteractionKind.RaiseAnchor, windlass, "patrol_interact");
-        await TapPad(JoyButton.X);
-        Require(Boat.Mooring == BoatMooring.Anchored, "A short interact press raised the anchor.");
-        await HoldWindlass(BoatMooring.Free);
+        RequireFocus(PatrolInteractionKind.RaiseAnchor, windlass, ControlCatalog.Interact);
+        var foredeck = Boat.ToLocal(Player.GlobalPosition);
+        var anchor = windlass.GetNode<Node3D>("Anchor");
+        float deployedHeight = anchor.Position.Y;
+        TapKey(Key.F);
+        await Ticks(3);
+        Require(anchor.Position.Y > deployedHeight && Boat.Mooring == BoatMooring.Anchored,
+            "A short F press must start raising the chain before the boat is released.");
+        Player.PlaceVoyager(Boat.DeckExit.GlobalPosition, Player.GlobalRotation.Y, 0f, Vector3.Zero);
+        Require(Player.Lens.GlobalPosition.DistanceTo(windlass.ControlPosition) > 1.65f,
+            "The afterdeck must be outside windlass reach.");
+        await FinishWindlass(BoatMooring.Free);
         CheckWindlassLamp(windlass, "Panel/StowedLens");
-        if (_captureTransfer) await CaptureState("anchor-raised");
+
+        Player.PlaceVoyager(Boat.ToGlobal(foredeck), Player.GlobalRotation.Y, 0f, Vector3.Zero);
+        await AimTowardWindlass(windlass);
         await Ticks(SettleTicks);
-        RequireFocus(PatrolInteractionKind.LowerAnchor, windlass, "patrol_interact");
-        await HoldWindlass(BoatMooring.Anchored);
+        if (_captureTransfer) await CaptureState("anchor-raised");
+        RequireFocus(PatrolInteractionKind.LowerAnchor, windlass, ControlCatalog.Interact);
+        TapKey(Key.F);
+        await FinishWindlass(BoatMooring.Anchored);
         CheckWindlassLamp(windlass, "Panel/DeployedLens");
         if (_captureTransfer) await CaptureState("anchor-lowered");
     }
 
-    private async Task HoldWindlass(BoatMooring expected)
+    private Task AimTowardWindlass(AnchorWindlass windlass)
     {
-        SendKey(Key.E, true);
-        try
+        // Keep the marker in the focus cone at a pitch the first-person camera can reach.
+        const float BowAimOffset = .55f;
+        return AimAt(windlass.ControlPosition + Boat.GlobalBasis * Vector3.Forward * BowAimOffset);
+    }
+
+    private async Task FinishWindlass(BoatMooring expected)
+    {
+        for (int tick = 0; tick < WindlassTimeoutTicks; tick++)
         {
-            for (int tick = 0; tick < WindlassHoldTicks; tick++)
-            {
-                var before = Boat.GlobalPosition;
-                await Ticks(1);
-                if (Boat.Mooring != expected) continue;
-                if (expected == BoatMooring.Anchored)
-                    Require(Boat.AnchorXZ.DistanceTo(new(before.X, before.Z)) < .15f,
-                        $"The anchor shifted away from the drop position {before} to {Boat.AnchorXZ}.");
-                await Ticks(WindlassHoldTicks - tick);
-                Require(Boat.Mooring == expected, "The same hold repeated the anchor command.");
-                return;
-            }
-            throw new TimeoutException($"The windlass stayed {Boat.Mooring} when asked for {expected}. Focus {Player.InteractionFocus}.");
+            var before = Boat.GlobalPosition;
+            await Ticks(1);
+            if (Boat.Mooring != expected) continue;
+            if (expected == BoatMooring.Anchored)
+                Require(Boat.AnchorXZ.DistanceTo(new(before.X, before.Z)) < .15f,
+                    $"The anchor shifted away from the drop position {before} to {Boat.AnchorXZ}.");
+            await Ticks(WindlassTimeoutTicks - tick);
+            Require(Boat.Mooring == expected, "The same tap repeated the anchor command.");
+            return;
         }
-        finally { SendKey(Key.E, false); }
+        throw new TimeoutException($"The windlass stayed {Boat.Mooring} when asked for {expected}. Focus {Player.InteractionFocus}.");
     }
 
     private static void CheckWindlassLamp(AnchorWindlass windlass, string path)
@@ -422,6 +469,7 @@ public partial class WatchPlayerInteractionTest : WatchStartupTest
         try
         {
             foreach (var point in route) await WalkDeckTo(point);
+            VoyagePatrol.SetMovement(Vector2.Zero);
             Require(Boat.ToLocal(Player.GlobalPosition).Y > .82f && Player.SupportingBody == Boat,
                 "The player must reach the raised foredeck on foot.");
             await CheckWindlass();

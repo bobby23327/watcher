@@ -9,16 +9,81 @@ internal sealed partial class VoyageRuntime
     private static readonly float HelmBoardingPitch = Mathf.DegToRad(-17f);
     private const float DeckArrivalTolerance = 0.24f;
     private const float InstrumentRange = 5f;
+    private const int HelmExitButtonInset = 22;
+    private const float HelmExitButtonHeight = 40f;
 
     private VoyageBeacon? _tunedBeacon;
+    private Button _helmExitButton;
+    private bool _helmExitRequested;
     private VoyageBeacon BearingTarget => _tunedBeacon ?? _chart.BeaconFrom(_chart.HomeBerth.Id);
     internal bool AllowsInteractionInput => HasPatrolInput &&
         (_pending == null ? _approachBlock.IsBlocked || _player.HasControlInput : _loadingSeconds >= RestoreWarningSeconds);
     internal bool CanRetryGeometry => _approachBlock.State == ApproachState.Retryable;
     internal bool AllowsHandInput => HasPatrolInput && _pending == null && !_approachBlock.IsBlocked && _player.HasControlInput;
 
+    private bool CanLeaveHelm => AllowsHandInput && _player.Piloting && !_player.PresentingBoatTransfer;
+    private bool CanClickHelmExit => CanLeaveHelm && _player.UsingHelmPanel;
+
+    private void PrepareHelmExitButton()
+    {
+        _helmExitButton = new Button
+        {
+            Name = "LeaveHelmButton",
+            FocusMode = Control.FocusModeEnum.None,
+            MouseDefaultCursorShape = Control.CursorShape.PointingHand,
+            GrowHorizontal = Control.GrowDirection.Begin,
+            CustomMinimumSize = new(0f, HelmExitButtonHeight),
+            Disabled = true,
+            Visible = false,
+        };
+        _promptLayer.AddChild(_helmExitButton);
+        RefreshHelmExitLabel();
+        _helmExitButton.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight,
+            Control.LayoutPresetMode.Minsize, HelmExitButtonInset);
+        _player.HelmPanelModeChanged += PresentHelmExitButton;
+        UiText.LanguageChanged += RefreshHelmExitLabel;
+    }
+
+    private void PresentHelmExitButton()
+    {
+        bool visible = CanLeaveHelm;
+        bool disabled = !visible || !_player.UsingHelmPanel;
+        if (_helmExitButton.Visible == visible && _helmExitButton.Disabled == disabled) return;
+        _helmExitButton.Visible = visible;
+        _helmExitButton.Disabled = disabled;
+        RefreshHelmExitLabel();
+    }
+
+    private void RefreshHelmExitLabel()
+    {
+        string label = PatrolInteractionLabel.For(Kind.LeaveHelm, _boat.Seat);
+        if (_helmExitButton.Disabled && _player.ShowButtonHints)
+        {
+            string inspect = ControlPrompt.For(ControlCatalog.Inspect, BindingDevice.KeyboardMouse);
+            label += ControlText.Local($" · 按住 {inspect}", $" · Hold {inspect}");
+        }
+        _helmExitButton.Text = label;
+    }
+
+    internal bool ReceiveHelmExitClick(InputEvent input)
+    {
+        if (input is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } click ||
+            !CanClickHelmExit || !_helmExitButton.IsVisibleInTree() ||
+            !_helmExitButton.GetGlobalRect().HasPoint(click.Position)) return false;
+        _helmExitRequested = true;
+        return true;
+    }
+
+    private void StepHelmExitButton()
+    {
+        if (!_helmExitRequested) return;
+        _helmExitRequested = false;
+        if (CanLeaveHelm) _player.AnimateHelmExit();
+    }
+
     internal void ClearPendingInteraction()
     {
+        _helmExitRequested = false;
         _player.CancelInteractions();
         if (IsInstanceValid(_hint)) _hint.Text = _noticeTime > 0f ? _notice : "";
     }
@@ -107,6 +172,8 @@ internal sealed partial class VoyageRuntime
         {
             case Kind.TakeHelm: TakeHelm(); break;
             case Kind.LeaveHelm: _player.AnimateHelmExit(); break;
+            case Kind.LowerAnchor:
+            case Kind.RaiseAnchor: _windlassCommand = kind; break;
             case Kind.TakeBoatHook: _boatHook.Take(_player.Lens.GlobalTransform); break;
             case Kind.ReturnBoatHook: ReturnBoatHook(); break;
             case Kind.OpenOffshoreCanister: OpenOffshoreCanister(); break;

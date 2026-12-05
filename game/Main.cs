@@ -311,8 +311,15 @@ public partial class Main : IslandVisit
             _ => false,
         };
         bool patrol = available && _session == Session.Patrol && !HasDebugControl;
+        if (patrol && _voyage?.ReceiveHelmExitClick(input) == true)
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         bool interactionHandled = Player.ReceiveInteractionInput(input, patrol && !sessionHandled);
-        if (sessionHandled || interactionHandled)
+        // The helm panel updates the 3D pointer, then controls can update their hover state.
+        bool helmPointerMotion = patrol && Player.UsingHelmPanel && input is InputEventMouseMotion;
+        if (sessionHandled || (interactionHandled && !helmPointerMotion))
             GetViewport().SetInputAsHandled();
     }
 

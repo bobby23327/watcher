@@ -495,7 +495,7 @@ internal sealed partial class VoyageRuntime
         _boat.PlaceHull(hull, new(velocity.X, state.Motion == null ? 0f : velocity.Y, velocity.Z), new(spin.X, spin.Y, spin.Z),
             anchored ? BoatMooring.Anchored : BoatMooring.Free, anchor, state.AnchorLength);
         if (!anchored && state.Motion != null) _boat.RestoreCruisingState();
-        CancelAnchorHold();
+        ResetWindlass();
     }
 
     private void RestorePlayer(VoyagePlayerState state, Vector3 feet, float savedHullYaw)

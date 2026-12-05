@@ -191,8 +191,8 @@ UI_VOYAGE_BERTH_CLEAR_OBSTRUCTION,WATCH 起点的落脚处受阻，请移开障�
 UI_VOYAGE_DECK_BLOCKED,甲板落脚处受阻,The landing on deck is blocked.
 UI_VOYAGE_ANCHOR_LOWERED,已下锚,Anchor lowered.
 UI_VOYAGE_ANCHOR_RAISED,已起锚,Anchor raised.
-UI_WINDLASS_LOWER,长按下锚,Hold to lower anchor
-UI_WINDLASS_RAISE,长按起锚,Hold to raise anchor
+UI_WINDLASS_LOWER,放锚,Lower anchor
+UI_WINDLASS_RAISE,收锚,Raise anchor
 UI_VOYAGE_DESTINATION,目标岛 {0},Destination {0}
 UI_VOYAGE_SOUNDING,回声测深  ·  水深 {0:F1} 米,Echo sounder  ·  Depth {0:F1} m
 UI_KEEPER_HEALTH,生命值 {0}%,Health {0}%

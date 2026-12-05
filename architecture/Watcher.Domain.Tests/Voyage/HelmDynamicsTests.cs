@@ -269,8 +269,8 @@ public sealed class HelmDynamicsTests
 
     private sealed class FrequencyWindow
     {
-        private Sinusoid _mid = new(37d);
-        private Sinusoid _high = new(83d);
+        private Sinusoid _mid = new(18.5d);
+        private Sinusoid _high = new(41.5d);
         private Sinusoid _hand = new(7d);
 
         internal void Add(double jitter, double hand, int frame)

@@ -13,7 +13,7 @@
 
 | 操作 / 流程 | 说明 |
 | --- | --- |
-| 登船与操船 | 首次巡视从 WATCH 内港木泊道开始，工作艇已下锚。面向码头梯按 `F` 抓梯，`W/S` 上下攀爬。下水后游到船尾任一侧舷梯，从水中爬到甲板。船侧锚机认准红、绿状态灯，长按 `E` 约 1.25 秒收锚或放锚。到驾驶座按 `E` 入座或离座。驾驶中 `W/S` 连续推拉油门，`A/D` 转舵。 |
+| 登船与操船 | 首次巡视从 WATCH 内港木泊道开始，工作艇已下锚。面向码头梯按 `F` 抓梯，`W/S` 上下攀爬。下水后游到船尾任一侧舷梯，从水中爬到甲板。对准船首锚机点按 `F` 收锚或放锚。到驾驶座按交互键入座。驾驶时按住 `Tab` 调出指针，点击屏幕右上角的「离开驾驶位」。驾驶中 `W/S` 连续推拉油门，`A/D` 转舵。 |
 | 手柄操作 | `Y` 抓梯，左摇杆前后攀爬。长按 `X` 操作锚机，短按 `X` 在驾驶座入座或离座。左摇杆纵轴推拉油门，横轴转舵。按住查看驾驶台键进入指针模式，右摇杆选取，`A` 操作。 |
 | 旧双岛航线 | 旧双岛位于主站西南约 1.4 公里。驾驶时按 `B` 或手柄左肩键切换测向目标，选 `LEGACY` 后沿指针前往原双岛的码头。靠岸后可沿梯登岸步行登塔、过桥和登上副岛瞭望坪。 |
 | 首条航线 | 由主岛向南约 1.5 公里到 Kittiwake 岛北岸码头。码头西侧沙岸可游上去，岸上路径通往信号瞭望站。驾驶台无线电测向仪默认指向此航段的目标岛。 |
@@ -156,7 +156,7 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 油门杆向船首推为前进，向座椅拉为倒车。短按可微调，持续按键逐步推到底。回到中位会经过机械卡位，换向需经过空挡。鼠标拖动实体油门与键盘、手柄共用同一个杆位。首次登船发动机已运行。按实体 **发动机** 键会切断推力并回空挡，船靠惯性滑行。再次启动后可重新推杆。离座、下锚或读档均回空挡。
 
-按住 **Tab** 或手柄 Back 调出指针。用鼠标左键操作实体按钮，或用右摇杆选择并按手柄 A。松开查看键返回驾驶。这与[胸前挂钩](runtime.md#胸前挂钩)共用一个绑定。面板接管鼠标时会松开油门握杆，关面板后可重新握杆。打开面板期间仍可用键盘和手柄调整油门和转舵。**测深**报出脚下的潮位修正水深，**测向**与 `B` 共用目标选择。平时驾驶，低头可见测向仪，它以船首为零度指示目标相对方位。仪表台中央嵌有向驾驶员微倾的复古黄铜双轴万向节罗经，内含深海青固定刻度盘、重油阻尼红白立体磁针与随船电波动的遮光罩暖色仪表灯，剧烈风浪撞击万向限位时发出轻脆铜碰声，遇磁场异常叠加高频微抖与磁倾偏转；倾角仪与转速、对水航速、电压、燃油及油温表直接反映船的状态。[控制台](../../game/voyage/instruments/HelmPanel.cs) · [船舱仪表](../../game/voyage/instruments/cabin/BoatCabinReadouts.cs) · [船载罗盘](../../game/voyage/instruments/cabin/CabinCompass.cs)
+按住 **Tab** 或手柄 Back 调出指针。用鼠标左键操作实体按钮，或用右摇杆选择并按手柄 A。松开查看键返回驾驶。这与[胸前挂钩](runtime.md#胸前挂钩)共用一个绑定。面板接管鼠标时会松开油门握杆，关面板后可重新握杆。打开面板期间仍可用键盘和手柄调整油门和转舵。鼠标可点击屏幕右上角的「离开驾驶位」。若甲板落脚位置受阻，驾驶员保持就座。**测深**报出脚下的潮位修正水深，**测向**与 `B` 共用目标选择。平时驾驶，低头可见测向仪，它以船首为零度指示目标相对方位。仪表台中央嵌有向驾驶员微倾的复古黄铜双轴万向节罗经，内含深海青固定刻度盘、重油阻尼红白立体磁针与随船电波动的遮光罩暖色仪表灯，剧烈风浪撞击万向限位时发出轻脆铜碰声，遇磁场异常叠加高频微抖与磁倾偏转；倾角仪与转速、对水航速、电压、燃油及油温表直接反映船的状态。[控制台](../../game/voyage/instruments/HelmPanel.cs) · [船舱仪表](../../game/voyage/instruments/cabin/BoatCabinReadouts.cs) · [船载罗盘](../../game/voyage/instruments/cabin/CabinCompass.cs)
 
 | 设备 | 操作与反馈 |
 | --- | --- |
@@ -177,13 +177,13 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 离开驾驶位的角色在船体原点 **6 米**内时，小艇使用逐物理步的离散碰撞。这样浪面托起船体时，甲板和舱顶能载着角色一起上升。角色进入驾驶位或离开该范围后，船体恢复连续碰撞检测。载人和空船共用浮力参数。[船体碰撞](../../game/voyage/boat/SurveyBoat.cs) · [载人随浪回归](../../tests/SurveyBoatTest.WaterContact.cs)
 
-锚机安装在右舷前甲板。红灯表示锚已放下，绿灯表示锚已收回。长按时能看到链轮、链节及锚移动，松手或脱离交互范围可在动作完成前取消。船在任意水域就地下锚，浅水回旋约 0.65 米，深水逐步增至 8 米。锚泊限制水平漂移并切断推进，艇体仍随浪升沉和转动。[锚机](../../game/voyage/boat/anchor_windlass.tscn) · [锚泊规则](../../game/voyage/boat/SurveyBoat.cs)
+锚机安装在右舷前甲板。红灯表示锚已放下，绿灯表示锚已收回。交互确认后，链轮、链节及锚会自行走完约 1.25 秒的行程。移开准星或走出范围后，动作仍会完成。船在任意水域就地下锚，浅水回旋约 0.65 米，深水逐步增至 8 米。锚泊限制水平漂移并切断推进，艇体仍随浪升沉和转动。[锚机](../../game/voyage/boat/anchor_windlass.tscn) · [锚泊规则](../../game/voyage/boat/SurveyBoat.cs)
 
 船首、船侧和舷外机分别测深，依照当前位置和预测轨迹限制触浅。渲染使用刚体插值位姿计算水线，海面在船壳接触处保留少量重叠，并沿随浪移动的外缘生成断续泡沫。[船壳水线](../../world/weather/launch_waterline.gdshaderinc)
 
 螺旋桨按油门、桨盘浸没量和运动方向发出白水。短段局部白水留在桨后，航迹泡沫和水下气泡存入 **128 米见方、256²** 的随动水面纹理，以不超过 **30 Hz** 输运。旧白水在转弯后留在海图位置，过远或消散时停止更新。船首分水读取相对水速并贡献波纹法线。它沿用共享海面的原有高程和 CPU 水线查询。[尾迹调度](../../game/voyage/boat/BoatWake.cs) · [尾迹实现与回归](../tasks/boat-wake.md)
 
-推进力线低于质心，转弯与横风可产生倾侧。船体横摇突变会短暂反推舵轮，偏航使用经过传动虚位和滞后的舵叶角。网格叠加的视觉微抖由海况、紧张度和高速水压决定。桨盘出水会减小推进并升高发动机音调，船首拍浪会压低转速并触发船壳低频震动，飞沫命中前窗时会触发自动雨刮。船板和甲板保留退水湿痕，风速加快排干，积盐处的干湿反差较明显。[操纵与拍浪](../tasks/boat-handling.md) · [船体反馈与遥测](../../game/voyage/boat/SurveyBoat.Helm.cs)
+推进力线低于质心，转弯与横风可产生倾侧。船体横摇突变会短暂反推舵轮，偏航使用经过传动虚位和滞后的舵叶角。网格叠加的视觉微抖由海况、紧张度和高速水压决定，两个抖动分量的周期分别约为 0.34 秒和 0.15 秒。桨盘出水会减小推进并升高发动机音调，船首拍浪会压低转速并触发船壳低频震动，飞沫命中前窗时会触发自动雨刮。船板和甲板保留退水湿痕，风速加快排干，积盐处的干湿反差较明显。[操纵与拍浪](../tasks/boat-handling.md) · [船体反馈与遥测](../../game/voyage/boat/SurveyBoat.Helm.cs)
 
 夜航启用舷灯、尾灯和暖色灯。棚顶探照灯的主灯束射程 **65 米**，连同固定船首补光一起开关。平静水面保留轻微的水体散射灯斑，浪面在合适的角度反出暖白高光。右舷船尾小绿灯每 **2 秒**亮 **0.35 秒**。启动马达、雨刮换向、泵起转和亮灯共用电气负荷，仪表和舱灯短暂变暗后回亮。[电气负荷](../../game/voyage/boat/equipment/BoatElectrical.cs) · [灯束与岸雾](lighting.md#四类空气与散射效果)
 
@@ -281,6 +281,7 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj -c Rel
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyageBoundaryTest.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchPlayerInteractionTest.cs '--' --boarding-only
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchPlayerInteractionTest.cs '--' --windlass-only
 & .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/WatchPlayerInteractionTest.cs '--' --moving-helm-only
 & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x400 --fixed-fps 24 --script res://tests/VoyagePatrol.cs
 & .\tools\godot.ps1 --headless --script res://tests/SurveyBoatTest.cs
