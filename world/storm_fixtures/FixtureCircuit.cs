@@ -4,12 +4,15 @@ using System.Collections.Generic;
 
 internal sealed class FixtureCircuit : IDisposable
 {
-    private readonly List<(Light3D Lamp, float Energy)> _lights = new();
+    private const float FlickerPeriodSeconds = 32f;
+    private readonly List<(Light3D Lamp, float Energy, bool RespondsToLightning)> _lights = new();
     private readonly List<(MeshInstance3D Mesh, int Slot, Material Original, BaseMaterial3D Lamp, float Energy)> _bulbs = new();
     private readonly List<(MeshInstance3D Mesh, float Height)> _tips = new();
     private readonly NeedleMotion _needle;
     private readonly StationDetailModel _porchDetail;
-    private float _age = 3, _gain, _charge, _power = 1, _renderedPower = 1, _renderedCharge, _flickerTime;
+    private float _age = 3, _gain, _charge, _renderedCharge, _flickerTime;
+    private float _lightningPower = 1f, _flashGain = 1f, _voltage = 1f;
+    private float _gridBasePower = 1f, _overloadJitter, _renderedGridPower = 1f, _renderedLampPower = 1f;
     internal event Action<float> VoltageSagChanged;
 
     internal FixtureCircuit(WatchStation station)
@@ -24,6 +27,9 @@ internal sealed class FixtureCircuit : IDisposable
         AddLight(rooms.GetNode<Light3D>("ServiceRoom/ServiceLampPool"));
         AddLight(rooms.GetNode<Light3D>("WatchRoom/ObservationDesk/LampPool"));
         AddLight(rooms.GetNode<Light3D>("LanternControls/ReflectedGlassLight"));
+        AddLight(rooms.GetNode<Light3D>("ServiceRoom/AirlockAmbient"), respondsToLightning: false);
+        AddLight(rooms.GetNode<Light3D>("WatchRoom/WatchRoomBounce"), respondsToLightning: false);
+        AddLight(rooms.GetNode<Light3D>("WatchRoom/HearthLight"), respondsToLightning: false);
         AddBulbs(rooms.GetNode<Node3D>("ServiceRoom/InspectionLamp"));
         AddBulbs(rooms.GetNode<Node3D>("WatchRoom/ObservationDesk/DeskLamp"));
         AddBulbs(rooms.GetNode<Node3D>("LanternControls/Bathometer"));
@@ -49,7 +55,8 @@ internal sealed class FixtureCircuit : IDisposable
         foreach (var mesh in Meshes(root)) _tips.Add((mesh, height));
     }
 
-    private void AddLight(Light3D light) => _lights.Add((light, light.LightEnergy));
+    private void AddLight(Light3D light, bool respondsToLightning = true) =>
+        _lights.Add((light, light.LightEnergy, respondsToLightning));
 
     private void AddBulbs(Node3D root)
     {
@@ -69,7 +76,7 @@ internal sealed class FixtureCircuit : IDisposable
             }
             float unsaggedEnergy = lamp.EmissionEnergyMultiplier;
             _bulbs.Add((mesh, slot, mesh.GetSurfaceOverrideMaterial(slot), lamp, unsaggedEnergy));
-            lamp.EmissionEnergyMultiplier = unsaggedEnergy * _renderedPower;
+            lamp.EmissionEnergyMultiplier = unsaggedEnergy * _renderedLampPower;
             mesh.SetSurfaceOverrideMaterial(slot, lamp);
         }
     }
@@ -84,27 +91,67 @@ internal sealed class FixtureCircuit : IDisposable
     internal void Advance(float seconds, float forecast, float flashGain)
     {
         _age += seconds;
+        _flashGain = flashGain;
         float hold = Mathf.Lerp(0.3f, 0.7f, _gain);
         float flutter = 0.07f * Mathf.Sin(83 * _age) + 0.06f * Mathf.Sin(127 * _age);
-        float power = 1 - (0.87f + flutter) * _gain * (1 - Mathf.SmoothStep(hold * 0.55f, hold + 0.5f, _age));
-        SetPower(power, flashGain);
-        _flickerTime = (_flickerTime + seconds) % 32;
+        _lightningPower = 1 - (0.87f + flutter) * _gain * (1 - Mathf.SmoothStep(hold * 0.55f, hold + 0.5f, _age));
+        _flickerTime = (_flickerTime + seconds) % FlickerPeriodSeconds;
+        PublishPower();
         float charge = forecast * (0.77f + 0.23f * Mathf.Sin(77 * _flickerTime));
         SetCharge(charge, flashGain);
     }
 
-    private void SetPower(float power, float flashGain)
+    internal static void ValidateGridPower(float basePower, float overloadJitter)
     {
-        float visiblePower = Mathf.Lerp(1f, power, flashGain);
-        if (_renderedPower != visiblePower)
+        if (!float.IsFinite(basePower) || basePower is < 0f or > 1f)
+            throw new ArgumentOutOfRangeException(nameof(basePower));
+        if (!float.IsFinite(overloadJitter) || overloadJitter is < 0f or > 1f)
+            throw new ArgumentOutOfRangeException(nameof(overloadJitter));
+    }
+
+    internal void SetGridPower(float basePower, float overloadJitter)
+    {
+        ValidateGridPower(basePower, overloadJitter);
+        if (_gridBasePower == basePower && _overloadJitter == overloadJitter) return;
+        (_gridBasePower, _overloadJitter) = (basePower, overloadJitter);
+        PublishPower();
+    }
+
+    private float OverloadPower()
+    {
+        // Whole-Hz harmonics keep the pulse continuous at the flicker clock's wrap.
+        float phase = _flickerTime * Mathf.Tau;
+        const int MainHz = 17, BeatHz = 11, FlutterHz = 7;
+        float pulse = 0.57f * Mathf.Cos(MainHz * phase) + 0.28f * Mathf.Cos(BeatHz * phase) +
+            0.15f * Mathf.Cos(FlutterHz * phase);
+        return 0.5f + 0.5f * pulse;
+    }
+
+    private void PublishPower()
+    {
+        float grid = _overloadJitter == 0f ? _gridBasePower : Mathf.Lerp(_gridBasePower, OverloadPower(), _overloadJitter);
+        float visibleGrid = Mathf.Lerp(_gridBasePower, grid, _flashGain);
+        float visibleLamps = visibleGrid * Mathf.Lerp(1f, _lightningPower, _flashGain);
+        SetPower(grid * _lightningPower, visibleGrid, visibleLamps);
+    }
+
+    private void SetPower(float voltage, float gridPower, float lampPower)
+    {
+        bool gridChanged = _renderedGridPower != gridPower, lampsChanged = _renderedLampPower != lampPower;
+        if (gridChanged || lampsChanged)
         {
-            _renderedPower = visiblePower;
-            foreach (var light in _lights) light.Lamp.LightEnergy = light.Energy * visiblePower;
-            foreach (var bulb in _bulbs) bulb.Lamp.EmissionEnergyMultiplier = bulb.Energy * visiblePower;
+            (_renderedGridPower, _renderedLampPower) = (gridPower, lampPower);
+            foreach (var light in _lights)
+            {
+                if (light.RespondsToLightning ? lampsChanged : gridChanged)
+                    light.Lamp.LightEnergy = light.Energy * (light.RespondsToLightning ? lampPower : gridPower);
+            }
+            if (lampsChanged)
+                foreach (var bulb in _bulbs) bulb.Lamp.EmissionEnergyMultiplier = bulb.Energy * lampPower;
         }
-        if (_power == power) return;
-        _power = power;
-        VoltageSagChanged?.Invoke(Mathf.Clamp(1f - power, 0f, 1f));
+        if (_voltage == voltage) return;
+        _voltage = voltage;
+        VoltageSagChanged?.Invoke(Mathf.Clamp(1f - voltage, 0f, 1f));
     }
 
     private void SetCharge(float charge, float flashGain)
@@ -123,7 +170,7 @@ internal sealed class FixtureCircuit : IDisposable
     public void Dispose()
     {
         if (_porchDetail != null) _porchDetail.ChildEnteredTree -= RegisterPorchBulbs;
-        SetPower(1f, 1f);
+        SetPower(1f, 1f, 1f);
         SetCharge(0f, 1f);
         foreach (var bulb in _bulbs)
         {

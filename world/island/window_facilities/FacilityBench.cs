@@ -5,6 +5,7 @@ using Watcher.Domain.Acoustics;
 public partial class FacilityBench : Marker3D
 {
     public enum Equipment { Diesel, SoundingLine, Reflector, Mast, Recorder }
+    public event Action<Equipment> Operated;
     private const float ServiceReach = 2.65f;
     private const float FacingThreshold = 0.48f;
     private const float TestDuration = 1.35f;
@@ -131,6 +132,7 @@ public partial class FacilityBench : Marker3D
         _remaining = TestDuration;
         _readout.Text = ApplyTest();
         PlayResult();
+        Operated?.Invoke(Test);
     }
 
     private void PlayResult()
