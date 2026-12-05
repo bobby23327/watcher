@@ -1,11 +1,13 @@
 using Godot;
 using System;
+using System.Threading.Tasks;
 
 internal sealed class LanternFogTransport
 {
     public const float StepSeconds = 1f / 20f;
     private const int FluxSubsteps = 2;
     public const float FluxSeconds = StepSeconds / FluxSubsteps;
+    internal const int CellCount = LanternFlowDomain.Width * LanternFlowDomain.Height * LanternFlowDomain.Depth;
     private const float DissipationPerSecond = 0.055f;
     private readonly LanternFlowDomain _domain = new();
     private readonly LanternAirflow _air;
@@ -27,16 +29,59 @@ internal sealed class LanternFogTransport
         }
     }
 
-    public void Advance(Vector2 ventilation, byte[] output)
+    public void Advance(Vector2 ventilation, byte[] output) => Advance(ventilation, 1, output);
+
+    private void Advance(Vector2 ventilation, int steps, Span<byte> output)
     {
         if (output.Length != _domain.Cells.Length)
             throw new ArgumentException("Density snapshot must match the lantern grid.", nameof(output));
+        for (int i = 0; i < steps; i++) Step(ventilation);
+        for (int n = 0; n < output.Length; n++)
+            output[n] = (byte)Math.Clamp((int)(_density[_domain.Cells[n]] * byte.MaxValue + 0.5f), 0, byte.MaxValue);
+    }
+
+    private void Step(Vector2 ventilation)
+    {
         _time += StepSeconds;
         _air.SetVentilation(_time, ventilation);
         FillBoundary();
         for (int i = 0; i < FluxSubsteps; i++) Transport();
-        for (int n = 0; n < output.Length; n++)
-            output[n] = (byte)Math.Clamp((int)(_density[_domain.Cells[n]] * byte.MaxValue + 0.5f), 0, byte.MaxValue);
+    }
+
+    // The worker can finish a detached chamber's simulation without holding its scene or render resources.
+    internal sealed class Batch
+    {
+        private LanternFogTransport _transport;
+        private byte[] _staging = new byte[CellCount];
+        private Task _work;
+        private bool _discard;
+
+        internal bool IsPending => _work != null;
+
+        internal void Queue(Vector2 ventilation, int steps)
+        {
+            if (_work != null) throw new InvalidOperationException("A lantern fog batch is already running.");
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(steps);
+            _discard = false;
+            _work = Task.Run(() =>
+            {
+                _transport ??= new LanternFogTransport();
+                _transport.Advance(ventilation, steps, _staging);
+            });
+        }
+
+        internal void DiscardPendingPublication() => _discard = true;
+
+        internal bool TryPublish(bool visible, ref byte[] published)
+        {
+            if (_work is not { IsCompleted: true }) return false;
+            var completed = _work;
+            _work = null;
+            completed.GetAwaiter().GetResult();
+            if (!visible || _discard) return false;
+            (published, _staging) = (_staging, published);
+            return true;
+        }
     }
 
     private static float Inlet(Vector3 p, float seconds)

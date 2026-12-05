@@ -9,6 +9,7 @@ internal sealed class FlutterCompute : IDisposable
     private readonly RenderingDevice _device = RenderingServer.GetRenderingDevice();
     private readonly uint _rows;
     private Rid _shader, _pipeline, _spans, _history, _bindings;
+    private bool _disposed;
     internal Texture2Drd Positions { get; } = new();
 
     internal FlutterCompute(StormSpan[] spans)
@@ -42,7 +43,11 @@ internal sealed class FlutterCompute : IDisposable
 
     private static Rid Require(Rid rid) => rid.IsValid ? rid : throw new InvalidOperationException("Invalid flutter GPU resource.");
 
-    internal void Advance(Step step) => RenderingServer.CallOnRenderThread(Callable.From(() => Dispatch(step)));
+    internal void Advance(Step step)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        RenderingServer.CallOnRenderThread(Callable.From(() => Dispatch(step)));
+    }
 
     private void Dispatch(Step step)
     {
@@ -55,13 +60,27 @@ internal sealed class FlutterCompute : IDisposable
         _device.ComputeListEnd();
     }
 
-    public void Dispose() => RenderingServer.CallOnRenderThread(Callable.From(Release));
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        RenderingServer.CallOnRenderThread(Callable.From(Release));
+    }
 
     private void Release()
     {
         Positions.TextureRdRid = default;
         Positions.Dispose();
-        foreach (var rid in new[] { _bindings, _history, _spans, _pipeline, _shader })
-            if (rid.IsValid) _device.FreeRid(rid);
+        Free(ref _bindings);
+        Free(ref _history);
+        Free(ref _spans);
+        Free(ref _pipeline);
+        Free(ref _shader);
+    }
+
+    private void Free(ref Rid rid)
+    {
+        if (rid.IsValid) _device.FreeRid(rid);
+        rid = default;
     }
 }

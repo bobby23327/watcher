@@ -170,7 +170,7 @@ ivec2 quadrant_offset(int index, int radius) {
 }
 
 vec4 quadrant_confidence(ivec2 px, int radius, float device_depth, float depth, vec2 slope) {
-	if (p.depth_guard == 0.0) return vec4(1.0);
+	if (p.depth_guard <= 0.0) return vec4(1.0);
 	ivec2 limit = textureSize(depth_buffer, 0) - 1;
 	float guard = p.depth_guard * p.depth_guard / max(MIN_DEPTH_TOLERANCE_METRES, depth * RELATIVE_DEPTH_TOLERANCE);
 	bool fine = radius != int(p.brush);

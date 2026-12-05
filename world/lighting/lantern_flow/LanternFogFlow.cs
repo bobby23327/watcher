@@ -1,19 +1,16 @@
 using Godot;
 using System;
-using System.Threading.Tasks;
 
 public partial class LanternFogFlow : Node3D, ILanternMistDensity, IEnvironmentPlayback, IWindReceiver
 {
     private const float ClearReach = 29f, StormReach = 36f, CalmReach = 23f;
     private const float TransitionMetres = 6f, BlendSeconds = 0.35f;
-    private const int CellCount = LanternFlowDomain.Width * LanternFlowDomain.Height * LanternFlowDomain.Depth;
     private static readonly StringName DensityGrid = "density_grid", EnableGrid = "enable_grid", MarineAir = "marine_air";
     private FogVolume _volume;
     private ShaderMaterial _fog;
-    private LanternFogTransport _transport;
+    private readonly LanternFogTransport.Batch _simulation = new();
     private LanternDensityTexture _texture;
-    private Task _worker;
-    private byte[] _visible = new byte[CellCount], _staging = new byte[CellCount];
+    private byte[] _visible = new byte[LanternFogTransport.CellCount];
     private float _elapsed;
     private bool _published;
     private HorizontalWind? _measuredWind;
@@ -53,10 +50,10 @@ public partial class LanternFogFlow : Node3D, ILanternMistDensity, IEnvironmentP
             _elapsed = 0;
             return;
         }
-        // At most one step can be outstanding. Long frames cannot cause a simulation backlog.
+        // One batch owns the staging grid until it completes.
         _elapsed = Mathf.Min(_elapsed + delta * EnvironmentRate,
             2f * Mathf.Max(1, EnvironmentRate) * LanternFogTransport.StepSeconds);
-        if (EnvironmentRate > 0 && _worker == null && _elapsed >= LanternFogTransport.StepSeconds)
+        if (EnvironmentRate > 0 && !_simulation.IsPending && _elapsed >= LanternFogTransport.StepSeconds)
             QueueStep(LocalVentilation(weather));
     }
 
@@ -78,22 +75,14 @@ public partial class LanternFogFlow : Node3D, ILanternMistDensity, IEnvironmentP
     {
         int steps = Mathf.FloorToInt(_elapsed / LanternFogTransport.StepSeconds);
         _elapsed -= steps * LanternFogTransport.StepSeconds;
-        var output = _staging;
-        _worker = Task.Run(() =>
-        {
-            _transport ??= new LanternFogTransport();
-            for (int i = 0; i < steps; i++) _transport.Advance(ventilation, output);
-        });
+        _simulation.Queue(ventilation, steps);
     }
 
     private void PublishCompleted(bool visible)
     {
-        if (_worker == null || !_worker.IsCompleted) return;
-        _worker.GetAwaiter().GetResult();
-        _worker = null;
-        if (!visible) return;
-        (_visible, _staging) = (_staging, _visible);
-        _texture.Upload(_visible);
+        byte[] previous = _visible;
+        if (!_simulation.TryPublish(visible, ref _visible)) return;
+        _texture.Upload(previous, _visible);
         _published = true;
     }
 
@@ -114,15 +103,11 @@ public partial class LanternFogFlow : Node3D, ILanternMistDensity, IEnvironmentP
 
     public override void _ExitTree()
     {
-        try { _worker?.GetAwaiter().GetResult(); }
-        finally
-        {
-            _worker = null;
-            _elapsed = 0f;
-            GridMix = 0f;
-            ReleaseDensityTexture();
-            RequestReady();
-        }
+        _simulation.DiscardPendingPublication();
+        _elapsed = 0f;
+        GridMix = 0f;
+        ReleaseDensityTexture();
+        RequestReady();
     }
 
     private void ReleaseDensityTexture()
