@@ -199,10 +199,11 @@ BreakerVertex plunging_vertex(vec2 ridge, vec2 dir, BreakerShape shape, vec2 lay
 
 BreakerVertex beach_vertex(vec2 ridge, vec2 dir, BreakerShape shape, vec2 layer, PeelingSection peel) {
 	float plunge = plunging_water_fraction();
-	if (layer.x >= CROWN_LAYER || plunge >= 1.0) return plunging_vertex(ridge, dir, shape, layer, peel);
-	BreakerVertex spray = small_spume(ridge, dir, shape, layer.y);
-	if (plunge <= 0.0) return spray;
+	bool storm_only = layer.x >= CROWN_LAYER || plunge >= 1.0;
+	if (!storm_only && plunge <= 0.0) return small_spume(ridge, dir, shape, layer.y);
 	BreakerVertex storm = plunging_vertex(ridge, dir, shape, layer, peel);
+	if (storm_only) return storm;
+	BreakerVertex spray = small_spume(ridge, dir, shape, layer.y);
 	return BreakerVertex(mix(spray.water, storm.water, plunge), mix(spray.normal, storm.normal, plunge),
 			mix(spray.lift, storm.lift, plunge), mix(spray.cover, storm.cover, plunge), mix(spray.intact, storm.intact, plunge));
 }
@@ -268,16 +269,16 @@ struct LipFinish {
 	vec2 foam_light;
 };
 
-LipFinish spray_finish(Froth froth, vec3 eye) {
+LipFinish spray_finish(Froth froth, vec3 eye, float plunge) {
 	float height = spray_height;
 	float billow = 0.60 * froth.clump + 0.40 * froth.eddy;
 	float density = billow + 0.18 * (froth.grain.b - 0.5) - mix(0.11, 0.84, height);
 	float fringe = smoothstep(-0.04, 0.18, density) * (1.0 - smoothstep(0.77, 1.0, height));
 	float spray_beads = smoothstep(0.38, 0.83, froth.grain.b + 0.35 * (froth.eddy - 0.5));
 	float opacity = burst * fringe * mix(0.90, spray_beads, smoothstep(0.08, 0.78, height));
-	if (plunging_water_fraction() > 0.0) {
+	if (plunge > 0.0) {
 		float droplets = texture(crest_ligaments, coast_position.xy * LIGAMENT_TILES_PER_M + coast_position.zy * 0.31).r;
-		opacity *= mix(1.0, mix(0.22, 1.0, smoothstep(0.14, 0.62, droplets)), plunging_water_fraction());
+		opacity *= mix(1.0, mix(0.22, 1.0, smoothstep(0.14, 0.62, droplets)), plunge);
 	}
 	vec3 n = normalize(eye + vec3(0.0, 0.68, 0.0));
 	vec3 pigment = mix(FOAM_SHADE_TINT, AERATED_CORE_ALBEDO, smoothstep(0.21, 0.72, billow + 0.16 * height));
@@ -304,9 +305,7 @@ float soft_landing(vec2 screen_uv, float fragment_z, mat4 inverse_projection) {
 	return smoothstep(0.0, CONTACT_DEPTH_M, fragment_z - hit.z / max(hit.w, 0.000001));
 }
 
-LipFinish crown_finish(vec3 eye) {
-	vec3 face = foam_normal / max(length(foam_normal), 0.00001);
-	vec2 fibre = crown_fibres(face);
+LipFinish crown_finish(vec3 eye, vec3 face, vec2 fibre) {
 	float core = smoothstep(0.0, 0.29, crown_across) * (1.0 - smoothstep(0.52, 0.94, crown_across));
 	float air = smoothstep(0.18, 0.77, fibre.x + 0.14 * core + 0.16 * fibre.y);
 	float rim = smoothstep(0.02, 0.22, crown_across) * (1.0 - smoothstep(0.64 + 0.27 * air, 1.0, crown_across));
@@ -329,9 +328,7 @@ LipFinish crown_finish(vec3 eye) {
 	return LipFinish(normal, pigment, fill, 0.81, mix(0.84, 1.0, shaded), opacity, vec2(air, 0.62 * (1.0 - air)));
 }
 
-LipFinish impact_finish(vec3 eye) {
-	vec3 face = normalize(foam_normal);
-	vec2 fibre = crown_fibres(face);
+LipFinish impact_finish(vec3 eye, vec3 face, vec2 fibre) {
 	float spent = smoothstep(BORE_RUNOUT_AGE.x, BORE_RUNOUT_AGE.y, crest_age);
 	float roll = impact_profile(crown_across + 0.12 * (fibre.y - 0.5), spent);
 	float bubbles = smoothstep(0.26, 0.71, 0.43 * fibre.x + 0.57 * fibre.y + 0.14 * roll);
@@ -345,23 +342,26 @@ LipFinish impact_finish(vec3 eye) {
 }
 
 void fragment() {
-	if (inside_launch(lit_position)) discard;
+	if (exposure <= 0.0 || inside_launch(lit_position)) discard;
 	float wet = tide_pool_ocean_alpha(coast_position.xz, coast_position.y - exposure);
 	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF || wet < MIN_OCEAN_COVER || strength <= 0.002) discard;
 	vec3 eye = normalize(CAMERA_POSITION_WORLD - lit_position);
 	bool crown = spray_height < 0.0;
-	float seam = mix(SPILL_SPUME_JOIN_M, CONTACT_BLEND_M, plunging_water_fraction());
+	float plunge = plunging_water_fraction();
+	float seam = mix(SPILL_SPUME_JOIN_M, CONTACT_BLEND_M, plunge);
 	float join = smoothstep(0.0, seam, exposure);
 	sea_sun_visibility = sea_cloud_transmission(lit_position);
-	if (exposure <= 0.0) discard;
 	LipFinish finish;
 	if (crown) {
 		float bed = coastal_bed_sample(coast_position.xz).a;
 		join = smoothstep(0.0, LANDED_FILM_M, min(exposure, coast_position.y - bed)) * soft_landing(SCREEN_UV, VERTEX.z, INV_PROJECTION_MATRIX);
-		if (roller_layer == IMPACT_LAYER) finish = impact_finish(eye);
-		else finish = crown_finish(eye);
+		bool impact = roller_layer == IMPACT_LAYER;
+		vec3 face = impact ? normalize(foam_normal) : foam_normal / max(length(foam_normal), 0.00001);
+		vec2 fibre = crown_fibres(face);
+		if (impact) finish = impact_finish(eye, face, fibre);
+		else finish = crown_finish(eye, face, fibre);
 	} else {
-		finish = spray_finish(rolling_froth(), eye);
+		finish = spray_finish(rolling_froth(), eye, plunge);
 	}
 	NORMAL = normalize(mat3(VIEW_MATRIX) * finish.normal);
 	ALBEDO = finish.pigment;

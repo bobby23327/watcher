@@ -5,6 +5,28 @@ using System.Collections.Generic;
 [Tool]
 public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
 {
+    private static readonly StringName AirVelocityUniform = "air_velocity";
+    private static readonly StringName BandDriftUniform = "band_drift";
+    private static readonly StringName BandSecondsUniform = "band_seconds";
+    private static readonly StringName DownpourUniform = "downpour";
+    private static readonly StringName LaunchGlassFromHullUniform = "launch_glass_from_hull";
+    private static readonly StringName LaunchGlassHalfSizeUniform = "launch_glass_half_size";
+    private static readonly StringName LaunchRoofUniform = "launch_roof";
+    private static readonly StringName RainContrastUniform = "rain_contrast";
+    private static readonly StringName RainSlopeUniform = "rain_slope";
+    private static readonly StringName ShelterCountUniform = "shelter_count";
+    private static readonly StringName ShelterCylindersUniform = "shelter_cylinders";
+    private static readonly StringName ShelterHeightsUniform = "shelter_heights";
+    private static readonly StringName ShelteredUniform = "sheltered";
+    private static readonly StringName ShowerBaseMUniform = "shower_base_m";
+    private static readonly StringName ShowerCentreMUniform = "shower_centre_m";
+    private static readonly StringName ShowerNeighborCountUniform = "shower_neighbor_count";
+    private static readonly StringName ShowerNeighborsUniform = "shower_neighbors";
+    private static readonly StringName ShowerRadiiMUniform = "shower_radii_m";
+    private static readonly StringName[] BeamBandParameters = ["rain_noise", DownpourUniform, ShowerBaseMUniform,
+        ShowerCentreMUniform, ShowerRadiiMUniform, ShowerNeighborCountUniform, ShowerNeighborsUniform,
+        RainSlopeUniform, BandDriftUniform, BandSecondsUniform];
+
     [Export] public Shader[] TransparentOnlyShaders { get; set; } = [];
     private const float MidBirthHeight = 16f;
     private const float NearBirthHeight = 5f;
@@ -22,6 +44,8 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private ShaderMaterial _midStreaks, _nearStreaks, _bands;
     internal ShaderMaterial[] DropMotion { get; private set; }
     private readonly HashSet<ShaderMaterial> _coverReceivers = new();
+    private readonly Dictionary<StringName, Variant> _bandParameters = new();
+    private readonly Vector4[] _publishedShowers = new Vector4[Weather.MaxEventStorms];
     private PrecipitationCover _cover;
     internal (int Static, int Moving) CoverCaptureRequests => (_cover?.StaticCaptureRequests ?? 0, _cover?.MovingCaptureRequests ?? 0);
     private VoyageStreaming _voyageCoasts;
@@ -35,6 +59,9 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private double _bandSeconds;
     private Vector3? _lastEye;
     private float _dropRate = -1f;
+    private float _contrast = -1f;
+    private bool? _sheltered;
+    private bool _windBound;
     private float? _uniformRate;
     private IReadOnlyList<TowerShelter> _shelters = Array.Empty<TowerShelter>();
     private readonly Vector4[] _cylinders = new Vector4[ExposureField.MaxShelters];
@@ -54,9 +81,9 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         BindPrecipitationCover(_midStreaks);
         BindPrecipitationCover(_nearStreaks);
         BindPrecipitationCover(_bands);
-        SetLaunchDropParameter("launch_glass_from_hull", LaunchRainCover.GlassFromHull);
-        SetLaunchDropParameter("launch_glass_half_size", BoatWindscreen.PaneSize * 0.5f);
-        SetLaunchDropParameter("launch_roof", LaunchRainCover.Roof);
+        SetLaunchDropParameter(LaunchGlassFromHullUniform, LaunchRainCover.GlassFromHull);
+        SetLaunchDropParameter(LaunchGlassHalfSizeUniform, BoatWindscreen.PaneSize * 0.5f);
+        SetLaunchDropParameter(LaunchRoofUniform, LaunchRainCover.Roof);
     }
 
     private static ShaderMaterial DrawMaterial(GpuParticles3D pool) =>
@@ -90,8 +117,11 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
 
     private void SetLaunchDropParameter(StringName name, Variant value)
     {
-        _midStreaks.SetShaderParameter(name, value);
-        _nearStreaks.SetShaderParameter(name, value);
+        using (value)
+        {
+            _midStreaks.SetShaderParameter(name, value);
+            _nearStreaks.SetShaderParameter(name, value);
+        }
     }
 
     public void BindPrecipitationCover(ShaderMaterial receiver)
@@ -103,8 +133,8 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     public void UnbindPrecipitationCover(ShaderMaterial receiver)
     {
         if (!_coverReceivers.Remove(receiver)) return;
-        receiver.SetShaderParameter("rain_capture", Vector3.Zero);
-        receiver.SetShaderParameter("precipitation_depth", default(Variant));
+        receiver.SetShaderParameter(PrecipitationCover.CaptureUniform, Vector3.Zero);
+        receiver.SetShaderParameter(PrecipitationCover.DepthUniform, default(Variant));
     }
 
     internal void BindMovingRoofs(Node3D[] roofs)
@@ -160,19 +190,35 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         ClearLaunchCover();
         _cover?.Dispose();
         _cover = null;
+        foreach (var value in _bandParameters.Values) value.Dispose();
+        _bandParameters.Clear();
     }
 
     internal void BindBeam(ShaderMaterial beam)
     {
         ArgumentNullException.ThrowIfNull(beam);
         _beam = beam;
-        foreach (string parameter in new[] { "rain_noise", "downpour", "shower_base_m", "shower_centre_m",
-            "shower_radii_m", "shower_neighbor_count", "shower_neighbors", "rain_slope", "band_drift", "band_seconds" })
-            _beam.SetShaderParameter(parameter, _bands.GetShaderParameter(parameter));
+        foreach (var parameter in BeamBandParameters)
+        {
+            using var value = _bands.GetShaderParameter(parameter);
+            _beam.SetShaderParameter(parameter, value);
+        }
         BindPrecipitationCover(beam);
     }
 
     private void SetBand(StringName parameter, Variant value)
+    {
+        if (_bandParameters.TryGetValue(parameter, out var previous) && ShaderUniformValue.Same(previous, value))
+        {
+            value.Dispose();
+            return;
+        }
+        previous.Dispose();
+        _bandParameters[parameter] = value;
+        WriteBand(parameter, value);
+    }
+
+    private void WriteBand(StringName parameter, Variant value)
     {
         _bands.SetShaderParameter(parameter, value);
         _midStreaks.SetShaderParameter(parameter, value);
@@ -183,9 +229,11 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     public void SetWind(Vector2 wind)
     {
         if (!wind.IsFinite()) throw new ArgumentOutOfRangeException(nameof(wind));
+        if (_windBound && _wind == wind) return;
+        _windBound = true;
         _wind = wind;
-        foreach (var motion in DropMotion) motion.SetShaderParameter("air_velocity", wind);
-        SetBand("rain_slope", wind / Weather.RainFallSpeed);
+        foreach (var motion in DropMotion) motion.SetShaderParameter(AirVelocityUniform, wind);
+        SetBand(RainSlopeUniform, wind / Weather.RainFallSpeed);
     }
 
     public void SetRainRate(float rate)
@@ -195,9 +243,9 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         SetDropRate(rate);
         _uniformRate = rate;
         Visible = _curtain.Visible = rate > 0;
-        SetBand("downpour", rate * 0.01f);
-        SetBand("shower_base_m", 0f);
-        SetBand("rain_slope", _wind / Weather.RainFallSpeed);
+        SetBand(DownpourUniform, rate * 0.01f);
+        SetBand(ShowerBaseMUniform, 0f);
+        SetBand(RainSlopeUniform, _wind / Weather.RainFallSpeed);
     }
 
     private void SetDropRate(float rate)
@@ -213,8 +261,10 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         _near.AmountRatio = Mathf.Pow(fraction, 0.72f) * density;
         Emitting = _near.Emitting = rate > 0;
         float contrast = Mathf.SmoothStep(0, 2.5f, rate);
-        _midStreaks.SetShaderParameter("rain_contrast", contrast);
-        _nearStreaks.SetShaderParameter("rain_contrast", contrast);
+        if (_contrast == contrast) return;
+        _contrast = contrast;
+        _midStreaks.SetShaderParameter(RainContrastUniform, contrast);
+        _nearStreaks.SetShaderParameter(RainContrastUniform, contrast);
     }
 
     internal void SetLocalShower(CloudWind shower, Vector3 eye) =>
@@ -229,19 +279,26 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         bool nearby = shower.ShowerRainAt(eye * metresToKm, columnWind, reach) > 0;
         Visible = _curtain.Visible = nearby;
         // Drop emission follows the eye. Froxels at the dry edge sample the tilted column at their own height.
-        SetBand("shower_base_m", CloudWind.ShowerBaseKm / metresToKm);
-        SetBand("rain_slope", columnWind / Weather.RainFallSpeed);
-        SetBand("shower_centre_m", shower.CenterKm / metresToKm);
-        SetBand("shower_radii_m", new Vector2(CloudWind.ShowerCoreKm, CloudWind.ShowerEdgeKm) / metresToKm);
-        SetBand("downpour", shower.ShowerPeakRain * 0.01f);
+        SetBand(ShowerBaseMUniform, CloudWind.ShowerBaseKm / metresToKm);
+        SetBand(RainSlopeUniform, columnWind / Weather.RainFallSpeed);
+        SetBand(ShowerCentreMUniform, shower.CenterKm / metresToKm);
+        SetBand(ShowerRadiiMUniform, new Vector2(CloudWind.ShowerCoreKm, CloudWind.ShowerEdgeKm) / metresToKm);
+        SetBand(DownpourUniform, shower.ShowerPeakRain * 0.01f);
     }
 
     internal void SetNeighborShowers(Vector4[] showers, int count)
     {
-        if (_neighborShowers != count) SetBand("shower_neighbor_count", count);
+        if ((uint)count > _publishedShowers.Length) throw new ArgumentOutOfRangeException(nameof(count));
+        if (_neighborShowers != count) SetBand(ShowerNeighborCountUniform, count);
         if (count > 0)
         {
-            SetBand("shower_neighbors", showers);
+            var active = showers.AsSpan(0, count);
+            if (_neighborShowers != count || !active.SequenceEqual(_publishedShowers.AsSpan(0, count)))
+            {
+                active.CopyTo(_publishedShowers);
+                using Variant data = showers;
+                WriteBand(ShowerNeighborsUniform, data);
+            }
             Visible = _curtain.Visible = true;
         }
         _neighborShowers = count;
@@ -281,9 +338,9 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
 
     private void PublishShelters(ShaderMaterial material)
     {
-        material.SetShaderParameter("shelter_count", _publishedCount);
-        material.SetShaderParameter("shelter_cylinders", _cylinders);
-        material.SetShaderParameter("shelter_heights", _heights);
+        material.SetShaderParameter(ShelterCountUniform, _publishedCount);
+        material.SetShaderParameter(ShelterCylindersUniform, _cylinders);
+        material.SetShaderParameter(ShelterHeightsUniform, _heights);
     }
 
     internal void BindShelfMist(ShaderMaterial material)
@@ -305,8 +362,10 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
 
     public void SetSheltered(bool inside)
     {
-        _midStreaks.SetShaderParameter("sheltered", inside);
-        _nearStreaks.SetShaderParameter("sheltered", inside);
+        if (_sheltered == inside) return;
+        _sheltered = inside;
+        _midStreaks.SetShaderParameter(ShelteredUniform, inside);
+        _nearStreaks.SetShaderParameter(ShelteredUniform, inside);
     }
 
     public void Follow(Vector3 eye, float delta)
@@ -330,8 +389,8 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         if (SpeedScale > 0) _lastEye = Emitting ? eye : null;
         _bandDrift += _wind * (delta * BandTransport);
         _bandSeconds += delta;
-        SetBand("band_seconds", (float)_bandSeconds);
-        SetBand("band_drift", _bandDrift);
+        SetBand(BandSecondsUniform, (float)_bandSeconds);
+        SetBand(BandDriftUniform, _bandDrift);
     }
 
     private Vector3 SourceAbove(Vector3 eye, float height, float fallSpeed) =>

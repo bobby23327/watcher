@@ -6,7 +6,7 @@ D3D12 开场加载阶段预绘接触高度、外海泡沫输运、带状泡膜�
 
 自然礁石、岛岸和巨构中的刚性表面使用 ModelPaint 在运行时组合的代码。`voyage_shader_programs.scn` 保存这些组合及巨构倒影、飞沫的材质供导出器编译。改动列出的着色器、包含文件或组合器后，编译 Debug，再运行 `& .\tools\godot.ps1 --headless --script res://world/voyage/pipeline_preparation/authoring/BakeVoyageShaderPrograms.cs` 重建该资源。按实际模型接近路线核对发布包的缓存哈希。 [导出样本生成器](../../world/voyage/pipeline_preparation/authoring/BakeVoyageShaderPrograms.cs)
 
-`runtime_shader_programs.scn` 为 `game/` 和 `world/` 中的着色器保存导出材质。它还保存 ModelPaint 可生成的刚性变体，以及实际使用蒙皮 UV 的变体。飞沫、平台排水和外海事件等仅在运行时创建的材质也进入这份清单。新增、移动或修改着色器及其包含文件后，编译 Debug 并重建清单。图形导出时使用干净的导出缓存，因为 Godot 会按材质所在文件的时间戳和摘要跳过处理，外部着色器修改可能未进入这个判断。 [运行时着色器样本生成器](../../world/materials/authoring/BakeRuntimeShaderPrograms.cs)
+`runtime_shader_programs.scn` 为 `game/` 和 `world/` 中的着色器保存导出材质。它还保存 ModelPaint 可生成的刚性变体，以及实际使用蒙皮 UV 的变体。飞沫、平台排水和外海事件等仅在运行时创建的材质也进入这份清单。新增、移动或修改着色器及其包含文件后，编译 Debug 并重建清单。使用官方未打补丁编辑器时，Godot 按材质所在文件的时间戳和摘要跳过处理，需通过 [invalidate_export_shader_cache.ps1](../../tools/invalidate_export_shader_cache.ps1) 按传递依赖精准失效受影响资源；使用已应用 [着色器烘焙缓存补丁](../../tools/native_startup/godot_shader_baker_cache.patch) 的自定义编辑器时，导出器会自动把 `.gdshader` / `.gdshaderinc` 摘要纳入缓存校验。 [运行时着色器样本生成器](../../world/materials/authoring/BakeRuntimeShaderPrograms.cs)
 
 ```powershell
 & .\tools\godot.ps1 --headless --script res://world/materials/authoring/BakeRuntimeShaderPrograms.cs
@@ -58,6 +58,14 @@ if ($record.containers.Count -gt 0) {
 从执行图形导出的同一 worktree 调用正式合包脚本。验包通过后，脚本会将 PCK 中的 D3D12 ShaderRD 缓存自动合入该 worktree 的 `.godot/shader_cache`，供后续 F5 使用。同步会补齐缺失变体并保留已有变体。原始缓存输入用于单路线诊断，自动同步使用带构建身份的捕获清单。 [已合包文件的单独安装](../../tools/native_startup/README.md#正式发行模板)
 
 发行前用 `capture_opening_shader_cache.ps1 -RuntimeCatalog` 加载这份清单，逐个创建真实的 D3D12 材质，并让高级空间变体参与缓存查询。探针与正式路线分别使用空应用目录。将探针生成的捕获清单和正式路线的清单一起合包，再用 `-RuntimeCatalog -RequireBaked` 复跑。保留正式路线验收以覆盖运行时生成的 StandardMaterial3D、派发条件和首次绘制。 [材质探针](../../tools/shader_bake_probe/runtime_shader_probe.gd)
+
+## 增量导出与缓存复用
+
+- **统一导出入口**：优先用 [export_voyage_release.ps1](../../tools/export_voyage_release.ps1) 执行 `Windows Voyage` 导出。`Auto` 模式在提供 `-BaselineReleaseDirectory` 与 `-BaseRef` 且着色器/场景/材质面零改动时自动走 `--headless` 导出 + PCK v4 `ShaderRD` 迁移；涉及着色器或渲染改动时走图形导出、自动按需预填缓存并做传递失效；支持 `-DryRun`、`-Mode HeadlessTransfer`、`-Mode Clean`、`-ShaderBakerThreads` 与 `-VerifyBaked`。
+- **跨 worktree 缓存预填**：新建 worktree 首次图形导出前，可用 [seed_export_cache.ps1](../../tools/seed_export_cache.ps1) 从主 worktree 或共享目录复用已校验的 `.d3d12.cache`（同卷硬链接）、`shader_baker/.../file_cache` 与未改动资源导出缓存，并通过 `.watcher-editor-sha256` 阻止跨编译器/跨编辑器污染。
+- **传递精准失效**：修改 `.gdshader` / `.gdshaderinc` / `.glsl` 后，用 [invalidate_export_shader_cache.ps1](../../tools/invalidate_export_shader_cache.ps1) 仅从 `.godot/exported/<hash>/file_cache` 剔除受影响资源并保留未受影响资源的已烘焙缓存；加 `-RebuildCatalogs` 可一并重建受影响的清单场景。
+- **零着色器改动快速打包**：[transfer_pck_shader_cache.ps1](../../tools/transfer_pck_shader_cache.ps1) 在校验同源 `watcher.exe` SHA-256 后，直接将基线 `watcher.pck` 中校验通过的 D3D12 ShaderRD 容器流式迁入无头导出的新 `watcher.pck`。
+- **共享缓存与线程控制**：[godot.ps1](../../tools/godot.ps1) 会自动继承主 worktree 登记的 Watcher MSVC 编辑器与模板，禁止自定义模板预设静默回退到官方 MinGW 编辑器，并默认把 `WATCHER_SHADER_BAKER_CACHE` 指向按编辑器摘要隔离的主仓共享目录；可通过 `WATCHER_SHADER_BAKER_THREADS` 覆盖补丁编辑器的 `ShaderBaker` 线程数（默认 `clamp(CPU*3/4, 4, 12)`）。长时间卡死的自动化 Godot 进程可用 [cleanup_stale_godot.ps1](../../tools/cleanup_stale_godot.ps1) 检查（默认仅预览，加 `-Kill` 才终止）。
 
 ## 回归
 

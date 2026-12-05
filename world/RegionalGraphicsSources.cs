@@ -5,10 +5,13 @@ internal sealed class RegionalGraphicsSources
 {
     internal readonly record struct MeshSource(GeometryInstance3D Instance, Transform3D Pose, Aabb Bounds, int SurfaceCount)
     {
-        internal GeometryInstance3D CreateProbe()
+        internal int PassesPerSurface => Instance.MaterialOverlay == null ? 1 : 2;
+
+        internal GeometryInstance3D CreateProbe(int start, int count)
         {
-            var copy = Instance is MeshInstance3D mesh ? CopyMesh(mesh) : new MultiMeshInstance3D
-                { Multimesh = ((MultiMeshInstance3D)Instance).Multimesh };
+            bool full = start == 0 && count == SurfaceCount;
+            var copy = Instance is MeshInstance3D mesh ? CopyMesh(mesh, start, count, full) :
+                CopyMultiMesh((MultiMeshInstance3D)Instance, start, count, full);
             copy.Transform = Pose;
             copy.Layers = Instance.Layers;
             copy.MaterialOverride = Instance.MaterialOverride;
@@ -20,13 +23,32 @@ internal sealed class RegionalGraphicsSources
             return copy;
         }
 
-        private static GeometryInstance3D CopyMesh(MeshInstance3D source)
+        private static GeometryInstance3D CopyMesh(MeshInstance3D source, int start, int count, bool full)
         {
-            var copy = new MeshInstance3D { Mesh = source.Mesh };
-            for (int i = 0; i < source.GetSurfaceOverrideMaterialCount(); i++)
-                if (source.GetSurfaceOverrideMaterial(i) is { } material)
+            var mesh = full ? source.Mesh : VoyagePipelineMesh.CreateProbeSlice(source.Mesh, start, count);
+            var copy = new MeshInstance3D { Mesh = mesh };
+            int overrides = source.GetSurfaceOverrideMaterialCount();
+            for (int i = 0; i < count && start + i < overrides; i++)
+                if (source.GetSurfaceOverrideMaterial(start + i) is { } material)
                     copy.SetSurfaceOverrideMaterial(i, material);
             return copy;
+        }
+
+        private static GeometryInstance3D CopyMultiMesh(MultiMeshInstance3D source, int start, int count, bool full)
+        {
+            var original = source.Multimesh;
+            if (full) return new MultiMeshInstance3D { Multimesh = original };
+            var mesh = new MultiMesh
+            {
+                TransformFormat = original.TransformFormat, UseColors = original.UseColors, UseCustomData = original.UseCustomData,
+                Mesh = VoyagePipelineMesh.CreateProbeSlice(original.Mesh, start, count), InstanceCount = 1
+            };
+            var center = source.GetAabb().GetCenter();
+            if (mesh.TransformFormat == MultiMesh.TransformFormatEnum.Transform3D)
+                mesh.SetInstanceTransform(0, new(Basis.Identity, center));
+            else mesh.SetInstanceTransform2D(0, new(0f, new Vector2(center.X, center.Y)));
+            if (mesh.UseColors) mesh.SetInstanceColor(0, Colors.White);
+            return new MultiMeshInstance3D { Multimesh = mesh };
         }
     }
 
@@ -62,8 +84,10 @@ internal sealed class RegionalGraphicsSources
             case SpotLight3D { ShadowEnabled: true }: SpotShadows = true; break;
         }
 
-        foreach (var child in node.GetChildren())
+        int count = node.GetChildCount();
+        for (int i = 0; i < count; i++)
         {
+            var child = node.GetChild(i);
             if (child is Viewport or Node3D { Visible: false }) continue;
             ReadNode(child, ChildPose(node, child, pose));
         }
@@ -80,7 +104,6 @@ internal sealed class RegionalGraphicsSources
         int surfaces = mesh.GetSurfaceCount();
         if (surfaces == 0 || instance.Layers == 0) return;
         var bounds = instance.CustomAabb != default ? instance.CustomAabb : instance.GetAabb();
-        if (instance.MaterialOverlay != null) surfaces *= 2;
         Meshes.Add(new(instance, pose, pose * bounds, surfaces));
     }
 }

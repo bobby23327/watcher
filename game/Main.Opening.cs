@@ -14,6 +14,8 @@ public partial class Main
     private ModelPaintPrograms.Retention _voyagePaintPrograms;
     private bool _openingHasGraphics;
     private bool _traceOpening;
+    private bool _openingReleased;
+    private bool OpeningLive => !_openingReleased && IsInsideTree();
     public bool OpeningComplete => _openingCover == null;
     internal OpeningRoute OpeningLanding { get; private set; }
 
@@ -56,10 +58,10 @@ public partial class Main
 
     private async void BeginOpening()
     {
-        if (_openingHasGraphics) DeferOpeningAuxiliaryViews();
+        var glyphs = _openingHasGraphics ? PrepareOpeningAuxiliaryViews() : Task.CompletedTask;
         MarkOpeningPhase("patrol_assembled");
         await AwaitOpeningPlacement();
-        if (!IsInsideTree()) return;
+        if (!OpeningLive) return;
         bool placed = Voyage?.OpeningPlacementReady != false;
         if (placed)
         {
@@ -70,17 +72,17 @@ public partial class Main
         MarkOpeningPhase(placed ? "placement_ready" : "placement_waiting");
         if (_openingHasGraphics)
         {
-            await DrawOpeningAuxiliaryViews();
-            if (!IsInsideTree()) return;
+            await DrawOpeningAuxiliaryViews(glyphs);
+            if (!OpeningLive) return;
             await DrawOpeningPlayer();
         }
-        if (IsInsideTree()) FinishOpening(placed);
+        if (OpeningLive) FinishOpening(placed);
     }
 
     private async Task AwaitOpeningPlacement()
     {
         do { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); }
-        while (IsInsideTree() && Voyage is { OpeningPlacementReady: false, ShowsOpeningRecovery: false });
+        while (OpeningLive && Voyage is { OpeningPlacementReady: false, ShowsOpeningRecovery: false });
     }
 
     private OpeningRoute ConfirmOpeningLanding()
@@ -90,46 +92,54 @@ public partial class Main
         return Voyage?.RestoredSavedLanding == true ? OpeningRoute.CoastalResume : OpeningRoute.Harbour;
     }
 
-    private void DeferOpeningAuxiliaryViews()
+    private Task PrepareOpeningAuxiliaryViews()
     {
         _submersion.DeferDryStartupCapture = true;
         Station.Ocean.DeferStartupSkyCapture = true;
         ShowOpeningPhase("UI_STARTUP_AUXILIARY");
+        return _presentation.Prompts.PrepareGlyphs();
     }
 
-    private async Task DrawOpeningAuxiliaryViews()
+    private async Task DrawOpeningAuxiliaryViews(Task glyphs)
     {
-        var glyphs = _presentation.Prompts.PrepareGlyphs();
         if (_voyageSurfaceCatalog != null)
         {
             await DrawVoyageSurfaces();
-            if (!IsInsideTree()) return;
+            if (!OpeningLive) return;
         }
         await glyphs;
-        if (!IsInsideTree()) return;
+        if (!OpeningLive) return;
         MarkOpeningPhase("liquid_prompt_glyphs_ready");
-        var uiWarmup = RenderingServer.GetCurrentRenderingDriverName() == "d3d12" ? PrepareOpeningUiWarmup() : null;
-        await DrawOpeningAuxiliaryFrame("opening_auxiliary_frame_drawn");
-        if (!IsInsideTree()) return;
-        if (uiWarmup != null)
-        {
-            _presentation.Prompts.FinishPipelinePreparation();
-            uiWarmup.QueueFree();
-        }
+        await DrawOpeningUiFrame();
+        if (!OpeningLive) return;
         Station.Ocean.DeferStartupSkyCapture = false;
         await DrawOpeningAuxiliaryFrame("opening_sky_frame_drawn");
-        if (!IsInsideTree()) return;
+        if (!OpeningLive) return;
         _submersion.DeferDryStartupCapture = false;
         await DrawOpeningAuxiliaryFrame("opening_waterline_frame_drawn");
-        if (DisplayServer.GetName() != "headless") await AwaitOpeningSkyReflection();
+        await AwaitOpeningSkyReflection();
+    }
+
+    private async Task DrawOpeningUiFrame()
+    {
+        var warmup = RenderingServer.GetCurrentRenderingDriverName() == "d3d12" ? PrepareOpeningUiWarmup() : null;
+        try { await DrawOpeningAuxiliaryFrame("opening_auxiliary_frame_drawn"); }
+        finally
+        {
+            if (warmup != null)
+            {
+                if (IsInstanceValid(warmup)) warmup.QueueFree();
+                if (OpeningLive) _presentation.Prompts.FinishPipelinePreparation();
+            }
+        }
     }
 
     private async Task AwaitOpeningSkyReflection()
     {
         const int drawLimit = 4;
-        for (int draw = 0; draw < drawLimit && IsInsideTree() && !Station.Ocean.HasSkyReflection; draw++)
+        for (int draw = 0; draw < drawLimit && OpeningLive && !Station.Ocean.HasSkyReflection; draw++)
             await DrawOpeningAuxiliaryFrame("opening_sky_prefilter_frame_drawn");
-        if (IsInsideTree() && !Station.Ocean.HasSkyReflection)
+        if (OpeningLive && !Station.Ocean.HasSkyReflection)
             throw new InvalidOperationException("The opening weather did not publish its first complete sea sky reflection.");
     }
 
@@ -139,18 +149,22 @@ public partial class Main
         var paint = GetNode<ModelPaint>("/root/ModelPaint");
         _voyagePaintPrograms = paint.CreateProgramRetention();
         var preparation = VoyageSurfacePreparation.Start(this, _voyageSurfaceCatalog);
-        _openingCover.Call("show_surface_progress", 0, preparation.SampleCount);
-        while (preparation.HasPending)
+        _voyageSurfaceCatalog = null;
+        try
         {
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            if (!IsInsideTree()) return;
-            preparation.DrawNextBatch();
-            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            if (!IsInsideTree()) return;
-            preparation.RetainDrawnPrograms(paint, _voyagePaintPrograms);
-            _openingCover.Call("show_surface_progress", preparation.Submitted, preparation.SampleCount);
+            _openingCover.Call("show_surface_progress", 0, preparation.SampleCount);
+            while (preparation.HasPending)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                if (!OpeningLive) return;
+                preparation.DrawNextBatch();
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                if (!OpeningLive) return;
+                preparation.RetainDrawnPrograms(paint, _voyagePaintPrograms);
+                _openingCover.Call("show_surface_progress", preparation.Submitted, preparation.SampleCount);
+            }
         }
-        preparation.QueueFree();
+        finally { if (IsInstanceValid(preparation)) preparation.QueueFree(); }
         ShowOpeningPhase("UI_STARTUP_AUXILIARY");
         MarkOpeningPhase("voyage_surfaces_drawn");
     }
@@ -194,9 +208,9 @@ public partial class Main
     private async Task DrawOpeningAuxiliaryFrame(string phase)
     {
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (!IsInsideTree()) return;
+        if (!OpeningLive) return;
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        MarkOpeningPhase(phase);
+        if (OpeningLive) MarkOpeningPhase(phase);
     }
 
     private void ShowOpeningPhase(StringName label) => _openingCover.Call("show_phase", label);
@@ -206,13 +220,13 @@ public partial class Main
         ShowOpeningPhase("UI_STARTUP_DRAWING");
         _openingDraw.Resume();
         Player.Lens.MakeCurrent();
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePreDraw);
+        if (!OpeningLive) return;
         if (GetViewport().Disable3D || GetViewport().GetCamera3D() != Player.Lens)
             throw new InvalidOperationException("The opening frame must render the placed player's camera.");
         MarkOpeningPhase("player_pre_draw");
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        MarkOpeningPhase("player_frame_drawn");
+        if (OpeningLive) MarkOpeningPhase("player_frame_drawn");
     }
 
     private void FinishOpening(bool placed)
@@ -229,6 +243,7 @@ public partial class Main
 
     private void ReleaseOpeningDraw()
     {
+        _openingReleased = true;
         _voyagePaintPrograms?.Dispose();
         _voyagePaintPrograms = null;
         _voyageSurfaceCatalog = null;

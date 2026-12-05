@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
+using System.Threading.Tasks;
 
 public sealed partial class VoyageStorage
 {
@@ -116,6 +117,9 @@ public sealed partial class VoyageStorage
     }
 
     public void Save(VoyageSnapshot snapshot) => Save(snapshot, checkpoint: null, punch: false);
+
+    internal Task<VoyageKeeperCheckpoint> WriteAsync(VoyageSnapshot snapshot, VoyageKeeperCheckpoint checkpoint, bool punch) =>
+        Task.Run(() => Save(snapshot, checkpoint, punch)!);
 
     internal void DeleteFiles()
     {

@@ -41,12 +41,25 @@ internal partial class WatchLogbook : Control
 
     internal void Open(IReadOnlyList<UiLogEntry> entries, Theme theme)
     {
-        ArgumentNullException.ThrowIfNull(entries);
         ArgumentNullException.ThrowIfNull(theme);
+        SetEntries(entries);
+        Open(theme);
+    }
+
+    internal void SetEntries(IReadOnlyList<UiLogEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
         if (!IsNodeReady()) throw new InvalidOperationException("Add the logbook to the tree before opening it.");
         ValidateEntries(entries);
-        Theme = theme;
         RebuildIndex(entries);
+        ConnectIndexFocus();
+    }
+
+    internal void Open(Theme theme)
+    {
+        ArgumentNullException.ThrowIfNull(theme);
+        if (!IsNodeReady()) throw new InvalidOperationException("Add the logbook to the tree before opening it.");
+        if (Theme != theme) Theme = theme;
         FitPage();
         Show();
         ShowIndex();
@@ -125,10 +138,10 @@ internal partial class WatchLogbook : Control
 
     private void ShowIndex()
     {
+        if (_detail.Visible) ConnectIndexBack();
         _detail.Hide();
         _index.Show();
         _back.Text = UiText.Label("UI_LOGBOOK_BACK_PAUSE");
-        ConnectIndexFocus();
         foreach (var row in _entryRows)
         {
             if (row.Id != _lastFocusedId) continue;
@@ -163,12 +176,7 @@ internal partial class WatchLogbook : Control
 
     private void ConnectIndexFocus()
     {
-        if (_entryRows.Count == 0)
-        {
-            SetNeighbors(_back, _back, _back);
-            return;
-        }
-        SetNeighbors(_back, _entryRows[^1].Button, _entryRows[0].Button);
+        ConnectIndexBack();
         for (int i = 0; i < _entryRows.Count; i++)
         {
             var previous = i == 0 ? _back : _entryRows[i - 1].Button;
@@ -176,6 +184,10 @@ internal partial class WatchLogbook : Control
             SetNeighbors(_entryRows[i].Button, previous, next);
         }
     }
+
+    private void ConnectIndexBack() => SetNeighbors(_back,
+        _entryRows.Count == 0 ? _back : _entryRows[^1].Button,
+        _entryRows.Count == 0 ? _back : _entryRows[0].Button);
 
     private static void SetNeighbors(Control current, Control previous, Control next)
     {

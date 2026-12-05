@@ -80,11 +80,7 @@ public partial class CloudStartupWarmup : Node
         {
             if (_active != null) throw new InvalidOperationException("Cloud startup warmup is already active.");
             _fingerprint = programs.Fingerprint;
-            // The player's MSAA setting can differ from the planar reflection's single-sampled depth.
-            BeginVariant(programs, msaa: true, compact);
-            BeginVariant(programs, msaa: false, compact);
-            BeginAuroraVariant(programs, msaa: true);
-            BeginAuroraVariant(programs, msaa: false);
+            BeginTrace(programs, compact);
             _active = this;
         }
         if (_preparation != Preparation.PatrolOpening) return;
@@ -98,18 +94,12 @@ public partial class CloudStartupWarmup : Node
         AddChild(_weather);
     }
 
-    private void BeginVariant(CloudShaderPrograms programs, bool msaa, bool compact)
+    private void BeginTrace(CloudShaderPrograms programs, bool compact)
     {
         var closing = _closing.Token;
-        var job = Task.Run(() => CloudTracePipeline.Create(_device, programs, msaa, compact, CloudPipelinePhase.Loading, closing), closing);
-        _preparations.Add(new(CloudShaderPrograms.Version(trace: true, msaa, compact), job));
-    }
-
-    private void BeginAuroraVariant(CloudShaderPrograms programs, bool msaa)
-    {
-        var closing = _closing.Token;
-        var job = Task.Run(() => CloudTracePipeline.CreateAurora(_device, programs, msaa, CloudPipelinePhase.Loading, closing), closing);
-        _preparations.Add(new(CloudShaderPrograms.AuroraVersion(msaa), job));
+        var version = CloudShaderPrograms.Version(trace: true, msaa: false, compact);
+        var job = Task.Run(() => CloudTracePipeline.CreateCompute(_device, programs, version, CloudPipelinePhase.Loading, closing), closing);
+        _preparations.Add(new(version, job));
     }
 
     internal static bool TryTake(StringName version, string fingerprint, out CloudTracePipeline pipeline)
@@ -148,7 +138,7 @@ public partial class CloudStartupWarmup : Node
         {
             // Driver calls already in progress must finish before Godot destroys the device.
             var pipeline = preparation.Job.GetAwaiter().GetResult();
-            if (!preparation.Taken) CloudTracePipeline.ReleaseShader(_device, pipeline.Shader);
+            if (!preparation.Taken) pipeline.ReleaseOnRenderThread(_device);
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }
         catch (Exception failure)

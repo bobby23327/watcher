@@ -31,6 +31,17 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private const float BeamCullMarginMeters = 0.01f;
     private static readonly StringName DaylightParameter = "daylight";
     private static readonly StringName HandoffEndParameter = "offshore_handoff_end";
+    private static readonly StringName BeamShapeParameter = "beam_shape";
+    private static readonly StringName ProjectorAttenuationParameter = "projector_attenuation";
+    private static readonly StringName ProjectorRangeParameter = "projector_range";
+    private static readonly StringName ProjectorViewFadeParameter = "projector_view_fade";
+    private static readonly StringName MarineAirParameter = "marine_air";
+    private static readonly StringName VolumetricReachParameter = "volumetric_reach";
+    private static readonly StringName OpticalTintParameter = "optical_tint";
+    private static readonly StringName BeamColorParameter = "beam_color";
+    private static readonly StringName SkirtColorParameter = "skirt_color";
+    private static readonly StringName ArcTintParameter = "arc_tint";
+    private static readonly StringName ArcRadianceParameter = "arc_radiance";
     internal LighthouseSignal Signal { get; private set; } = new();
     [Export]
     public Shader ArcFilamentShader { get; set; }
@@ -169,11 +180,11 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         var centeredHull = new Transform3D(new Basis(Vector3.Right, Mathf.Pi * 0.5f), Vector3.Forward * (hull.Height * 0.5f));
         _beam.Transform = _projector.Transform * centeredHull;
         _handoffBounds = GetHandoffBounds(hull);
-        _beamMaterial.SetShaderParameter("beam_shape", new Vector3(hull.TopRadius, hull.BottomRadius, hull.Height));
-        _beamMaterial.SetShaderParameter("projector_attenuation", _projector.SpotAttenuation);
-        _beamMaterial.SetShaderParameter("projector_range", _projector.SpotRange);
+        _beamMaterial.SetShaderParameter(BeamShapeParameter, new Vector3(hull.TopRadius, hull.BottomRadius, hull.Height));
+        _beamMaterial.SetShaderParameter(ProjectorAttenuationParameter, _projector.SpotAttenuation);
+        _beamMaterial.SetShaderParameter(ProjectorRangeParameter, _projector.SpotRange);
         if (_projector.DistanceFadeEnabled)
-            _beamMaterial.SetShaderParameter("projector_view_fade",
+            _beamMaterial.SetShaderParameter(ProjectorViewFadeParameter,
                 new Vector2(_projector.DistanceFadeBegin, _projector.DistanceFadeBegin + _projector.DistanceFadeLength));
         _marineFog.BindBeam(_beamMaterial);
         _window = new LanternWindowTransmission(GetNode<MeshInstance3D>("../LanternRoom/WindowUprights"),
@@ -221,7 +232,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private void ScatterLight(Vector2 blend)
     {
         _atmosphere = blend;
-        _beamMaterial.SetShaderParameter("marine_air", blend);
+        _beamMaterial.SetShaderParameter(MarineAirParameter, blend);
         _marineFog.SetWeatherBlend(blend);
     }
 
@@ -244,7 +255,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         if (_volumetricReach == reach)
             return;
         _volumetricReach = reach;
-        _beamMaterial.SetShaderParameter("volumetric_reach", reach);
+        _beamMaterial.SetShaderParameter(VolumetricReachParameter, reach);
     }
 
     private void BindMaterial(MeshInstance3D prisms, int index)
@@ -256,6 +267,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         {
             _crystal = (StandardMaterial3D)original.Duplicate();
             _crystal.Metallic = 0.0f;
+            _crystal.EmissionEnabled = true;
             _crystal.AlbedoColor = new Color(_crystal.AlbedoColor, PrismSurfaceAlpha);
             prisms.SetSurfaceOverrideMaterial(index, _crystal);
         }
@@ -274,7 +286,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         var color = FilterColors[(int)CurrentOpticalFilter];
         _beam.Visible = Powered;
         _aperture.Visible = Powered;
-        _apertureMaterial.SetShaderParameter("optical_tint", color);
+        _apertureMaterial.SetShaderParameter(OpticalTintParameter, color);
         _projector.Visible = Powered;
         _lensExit.Visible = Powered;
         _chamberLight.Visible = Powered;
@@ -284,12 +296,12 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _lensExit.LightColor = color.Lerp(skirt, 0.24f);
         _chamberLight.LightColor = color;
         _exteriorFill.LightColor = color.Lerp(skirt, 0.18f);
-        _beamMaterial.SetShaderParameter("beam_color", color);
-        _beamMaterial.SetShaderParameter("skirt_color", skirt);
+        _beamMaterial.SetShaderParameter(BeamColorParameter, color);
+        _beamMaterial.SetShaderParameter(SkirtColorParameter, skirt);
         var prism = UnlitGlass.Darkened(0.48f).Lerp(color.Darkened(0.54f), 0.28f);
         TintPrism(prism);
-        _wick.SetShaderParameter("arc_tint", color);
-        _wick.SetShaderParameter("arc_radiance", Powered ? IncandescentWickEnergy : 0.0f);
+        _wick.SetShaderParameter(ArcTintParameter, color);
+        _wick.SetShaderParameter(ArcRadianceParameter, Powered ? IncandescentWickEnergy : 0.0f);
     }
 
     public void SetSolarAltitude(float altitude) => SetExteriorDaylight(altitude, 1f);
@@ -313,9 +325,8 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
 
     private void TintPrism(Color tint)
     {
-        _crystal.EmissionEnabled = Powered;
         _crystal.Emission = tint;
-        _crystal.EmissionEnergyMultiplier = PrismScatterEnergy;
+        _crystal.EmissionEnergyMultiplier = Powered ? PrismScatterEnergy : 0.0f;
         _crystal.AlbedoColor = new Color(Powered ? tint : UnlitGlass, PrismSurfaceAlpha);
     }
 }

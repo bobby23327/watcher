@@ -21,6 +21,7 @@ internal sealed class BoatBuoyancy
 
     private readonly Vector4[] _probes;
     private readonly BoatSurfaceSample[] _surface;
+    private readonly BoatSurfaceSamples _stepSamples;
     private readonly float[] _riseRates;
     private readonly float[] _localLeads;
     private readonly BoatWavePreview _preview;
@@ -49,6 +50,7 @@ internal sealed class BoatBuoyancy
         var (volume, area, moment, yawMoment, bow) = MeasureHull(probes);
         _probes = probes;
         _surface = new BoatSurfaceSample[probes.Length];
+        _stepSamples = new(2 * probes.Length + BoatWavePreview.MaximumExtraSamples);
         _riseRates = new float[probes.Length];
         _localLeads = new float[probes.Length];
         _gravity = gravity;
@@ -162,6 +164,8 @@ internal sealed class BoatBuoyancy
 
     private void ObserveSurface(Transform3D pose, Func<Vector2, float> surfaceHeight, float planingBlend, float delta)
     {
+        _stepSamples.Begin(surfaceHeight);
+        var sampleHeight = _stepSamples.Sample;
         float inverseDelta = 1f / delta;
         float blend = 1f - Mathf.Exp(-delta / SurfaceVelocityFilterSeconds);
         float leadBlend = 1f - Mathf.Exp(-delta / WaveLeadFilterSeconds);
@@ -169,9 +173,9 @@ internal sealed class BoatBuoyancy
         {
             var probe = _probes[i];
             var point = pose * new Vector3(probe.X, probe.Y, probe.Z);
-            var sample = BoatSurfaceSample.Read(new(point.X, point.Z), surfaceHeight);
+            var sample = BoatSurfaceSample.Read(new(point.X, point.Z), sampleHeight);
             float rise = 0f;
-            bool continuous = _hasWaveHistory && sample.TryRiseSince(_surface[i], surfaceHeight, delta, out rise);
+            bool continuous = _hasWaveHistory && sample.TryRiseSince(_surface[i], sampleHeight, delta, out rise);
             if (probe.Z == _bowProbeZ) _bowImpact.Observe(probe, point, sample.Height, continuous, inverseDelta);
             // The moving probe includes both wave travel and the hull's advance into the slope.
             _riseRates[i] = continuous ? Mathf.Lerp(_riseRates[i], rise, blend) : 0f;
@@ -179,7 +183,7 @@ internal sealed class BoatBuoyancy
             _localLeads[i] = _hasWaveHistory ? Mathf.Lerp(_localLeads[i], target, leadBlend) : 0f;
             _surface[i] = sample;
         }
-        _preview.Advance(pose, surfaceHeight, _surface, planingBlend, delta);
+        _preview.Advance(pose, sampleHeight, _surface, planingBlend, delta);
         _hasWaveHistory = true;
     }
 

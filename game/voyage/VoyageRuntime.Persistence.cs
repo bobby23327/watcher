@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using Watcher.Domain.Environment;
 using Watcher.Domain.Investigation;
 using Watcher.Domain.Keeper;
@@ -18,16 +19,20 @@ internal sealed partial class VoyageRuntime
         internal bool RestoresKeeperCheckpoint => Intent is PlacementIntent.KeeperCheckpoint or PlacementIntent.KeeperCheckpointAtBerth;
     }
     private sealed record KeeperRestorePreparation(ulong ProcessFrame, PatrolBoxSalvage.RestorePlan Equipment);
+    private sealed record SaveWrite(Task<VoyageKeeperCheckpoint> Work, SavePayment Payment, Action<SaveOutcome> Receipt);
     private readonly record struct HullMotion(Vector3 Linear, Vector3 Angular, bool Frozen);
     private Placement _pending;
     private KeeperRestorePreparation _keeperRestore;
     private VoyageKeeperCheckpoint _keeperCheckpoint;
+    private SaveWrite _saveWrite;
+    private bool _keeperRestoreAfterSave;
     private HullMotion? _departureMotion;
     private float _loadingSeconds;
     private bool _openingAtDefaultQuay;
     internal SupplyInventory Supplies { get; private set; }
+    internal bool IsSaveInFlight => _saveWrite != null;
     internal event Action SavedStateRestored;
-    internal bool IsSavePending => _pending != null || _player.PresentingBoatTransfer ||
+    internal bool IsSavePending => IsPlacing || _player.PresentingBoatTransfer ||
         _player.IsClimbing || _player.Vitals.Health <= 0f;
 
     private void PrepareSupplyInventory(VoyageLoadResult saved) =>
@@ -70,7 +75,11 @@ internal sealed partial class VoyageRuntime
             : UiText.Label("UI_VOYAGE_CORRUPT_SAVE"));
     }
 
-    internal void ClearSavedFiles() => _storage.DeleteFiles();
+    internal void ClearSavedFiles()
+    {
+        if (_saveWrite != null) FinishSave(present: false);
+        _storage.DeleteFiles();
+    }
 
     private void RestoreOpenWaterVoyage(VoyageSavePosition position)
     {
@@ -99,37 +108,70 @@ internal sealed partial class VoyageRuntime
         return outcome == SaveOutcome.Saved;
     }
 
-    internal SaveOutcome SaveForExit() => SaveVoyage(SavePayment.Free);
+    internal SaveOutcome SaveForExit()
+    {
+        if (_saveWrite != null) FinishSave();
+        var rejected = BeginSave(SavePayment.Free);
+        return rejected ?? FinishSave();
+    }
 
-    private SaveOutcome SaveVoyage(SavePayment payment)
+    private SaveOutcome? BeginSave(SavePayment payment, Action<SaveOutcome> receipt = null)
     {
         if (IsSavePending) return SaveOutcome.AwaitingPlacement;
+        if (_saveWrite != null) throw new InvalidOperationException("Only one voyage save can be in flight.");
+        bool punch = payment == SavePayment.Card;
+        var supplies = punch ? Supplies.ReserveSaveCard() : Supplies.Capture();
+        if (supplies == null) return SaveOutcome.NoCards;
         try
         {
-            if (payment == SavePayment.Card)
-                return Supplies.TrySaveWithCard(supplies => WriteVoyage(supplies, payment)) ? SaveOutcome.Saved : SaveOutcome.NoCards;
-            Supplies.SaveWithoutCard(supplies => WriteVoyage(supplies, payment));
-            return SaveOutcome.Saved;
+            var snapshot = CreateSnapshot(supplies);
+            var checkpoint = RequireKeeperCheckpoint();
+            _saveWrite = new(_storage.WriteAsync(snapshot, checkpoint, punch), payment, receipt);
+        }
+        finally
+        {
+            if (punch && _saveWrite == null) Supplies.SettleSaveCard(committed: false);
+        }
+        return null;
+    }
+
+    private SaveOutcome FinishSave(bool present = true)
+    {
+        var write = _saveWrite;
+        bool committed = false;
+        SaveOutcome outcome;
+        try
+        {
+            _keeperCheckpoint = write.Work.GetAwaiter().GetResult();
+            committed = true;
+            outcome = SaveOutcome.Saved;
         }
         catch (VoyageProtectedSaveException failure)
         {
             GD.PushWarning($"Voyage save was preserved: {failure.Message}");
-            return ProtectedSaveOutcome(failure.Status);
+            outcome = ProtectedSaveOutcome(failure.Status);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             GD.PushWarning($"Cannot save the voyage: {failure.Message}");
-            return SaveOutcome.Failed;
+            outcome = SaveOutcome.Failed;
         }
+        finally
+        {
+            _saveWrite = null;
+            if (write.Payment == SavePayment.Card) Supplies.SettleSaveCard(committed);
+        }
+        if (present) write.Receipt?.Invoke(outcome);
+        return outcome;
     }
 
-    private void WriteVoyage(VoyageSupplyState supplies, SavePayment payment)
+    private void PollSave()
     {
-        var snapshot = CreateSnapshot(supplies);
-        var checkpoint = RequireKeeperCheckpoint();
-        _keeperCheckpoint = payment == SavePayment.Card
-            ? _storage.SavePunch(snapshot, checkpoint)
-            : _storage.SaveResume(snapshot, checkpoint);
+        if (_saveWrite is { Work.IsCompleted: false }) return;
+        if (_saveWrite != null) FinishSave();
+        if (!_keeperRestoreAfterSave) return;
+        _keeperRestoreAfterSave = false;
+        RestoreKeeperCheckpoint();
     }
 
     private VoyageKeeperCheckpoint RequireKeeperCheckpoint() => _keeperCheckpoint ??
@@ -138,6 +180,11 @@ internal sealed partial class VoyageRuntime
     internal void RestoreKeeperCheckpoint()
     {
         if (_pending != null) throw new InvalidOperationException("The voyage already has a pending placement.");
+        if (_saveWrite != null)
+        {
+            _keeperRestoreAfterSave = true;
+            return;
+        }
         BeginPlacement(new(RequireKeeperCheckpoint().Snapshot, PlacementIntent.KeeperCheckpoint));
     }
 

@@ -37,7 +37,7 @@ vec2 deposited_seawater(float y, float distance_m, vec4 record, float rock_rise_
 	return vec2(damp, damp * (1.0 - smoothstep(FILM_DRAIN_S.x, FILM_DRAIN_S.y, local_age)));
 }
 
-vec2 retained_seawater(vec3 p, ivec2 source, float rock_rise_m) {
+vec2 retained_seawater(vec3 p, ivec2 source, float rock_rise_m, int page_rows) {
 	vec4 head = texelFetch(coastal_wet_history, source, 0);
 	if (head.z <= 0.0 || p.y >= head.w) return vec2(0.0);
 	int width = int(COAST_DOMAIN_M);
@@ -46,7 +46,9 @@ vec2 retained_seawater(vec3 p, ivec2 source, float rock_rise_m) {
 	for (int i = 0; i < int(head.z); i++) {
 		int slot = (int(head.y) - i + WET_HISTORY_SLOTS) % WET_HISTORY_SLOTS;
 		int index = int(head.x) * WET_HISTORY_SLOTS + slot;
-		vec4 mark = texelFetch(coastal_wet_history, ivec2(index % width, width + index / width), 0);
+		int row = width + index / width;
+		ivec2 pixel = ivec2(index % width + (row / page_rows) * width, row % page_rows);
+		vec4 mark = texelFetch(coastal_wet_history, pixel, 0);
 		if (coastal_wet_clock - mark.x >= ROCK_DRYING_S) break;
 		film = max(film, deposited_seawater(p.y, distance_m, mark, rock_rise_m));
 	}
@@ -54,13 +56,16 @@ vec2 retained_seawater(vec3 p, ivec2 source, float rock_rise_m) {
 }
 
 vec2 coast_wet_film(vec3 p, float rock_rise_m) {
-	if (!coastal_wet_enabled || !has_coast_footprint(p.xz) || textureSize(coastal_wet_history, 0).y <= int(COAST_DOMAIN_M))
-		return vec2(0.0);
+	if (!coastal_wet_enabled || !has_coast_footprint(p.xz)) return vec2(0.0);
+	int page_rows = textureSize(coastal_wet_history, 0).y;
+	if (page_rows <= int(COAST_DOMAIN_M)) return vec2(0.0);
 	vec2 grid = p.xz + 0.5 * (COAST_DOMAIN_M - 1.0);
 	vec2 base = floor(grid);
 	vec2 blend = fract(grid);
-	vec2 wet = vec2(0.0), film = vec2(0.0);
-	ivec2 previous = ivec2(-1);
+	vec2 wet = vec2(0.0);
+	ivec2 owners[4];
+	vec2 films[4];
+	int distinct = 0;
 	for (int i = 0; i < 4; i++) {
 		vec2 corner = vec2(float(i % 2), float(i / 2));
 		vec2 weight = mix(1.0 - blend, blend, corner);
@@ -68,9 +73,17 @@ vec2 coast_wet_film(vec3 p, float rock_rise_m) {
 		vec4 footprint = coast_footprint(base + corner + 0.5);
 		if (footprint.r == 0.0) continue;
 		ivec2 owner = ivec2(base + corner + coast_source_offset(round(footprint.rg * 255.0)));
-		if (any(notEqual(owner, previous))) film = retained_seawater(p, owner, rock_rise_m);
-		previous = owner;
-		wet += weight.x * weight.y * film;
+		int entry = 0;
+		while (entry < distinct) {
+			if (all(equal(owner, owners[entry]))) break;
+			entry++;
+		}
+		if (entry == distinct) {
+			owners[entry] = owner;
+			films[entry] = retained_seawater(p, owner, rock_rise_m, page_rows);
+			distinct++;
+		}
+		wet += weight.x * weight.y * films[entry];
 	}
 	return wet;
 }

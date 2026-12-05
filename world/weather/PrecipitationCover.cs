@@ -7,6 +7,10 @@ internal sealed class PrecipitationCover : IDisposable
     private const float Span = 64, Near = 0.1f, Far = 144, RefreshDistance = 2;
     private static readonly Aabb Volume = new(new(-Span / 2, -Span / 2, -Far), new(Span, Span, Far - Near));
     private static readonly float RefreshCosine = Mathf.Cos(Mathf.DegToRad(4));
+    internal static readonly StringName DepthUniform = "precipitation_depth";
+    internal static readonly StringName CaptureUniform = "rain_capture";
+    private static readonly StringName ViewUniform = "rain_view";
+    private static readonly Vector3 Capture = new(1f / Span, Far, 1f / (Far - Near));
     private readonly SubViewport _viewport, _movingView;
     private readonly Camera3D _camera, _movingCamera;
     private readonly RainDepthLayers _scene;
@@ -14,6 +18,7 @@ internal sealed class PrecipitationCover : IDisposable
     private readonly HashSet<ShaderMaterial> _receivers;
     private Vector3? _center;
     private Vector3 _direction;
+    private Transform3D _rainView;
     private bool _hadMoving;
     internal int StaticCaptureRequests { get; private set; }
     internal int MovingCaptureRequests { get; private set; }
@@ -58,9 +63,9 @@ internal sealed class PrecipitationCover : IDisposable
             || direction.Dot(_direction) <= RefreshCosine;
         var changes = _scene.FlushChanges();
         if (moved) MoveCameras(eye, direction);
+        if (changes.Stationary) _scene.SynchronizeStatic();
         if (moved || changes.Stationary)
         {
-            _scene.SynchronizeStatic();
             _viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             StaticCaptureRequests++;
         }
@@ -69,16 +74,22 @@ internal sealed class PrecipitationCover : IDisposable
 
     private void MoveCameras(Vector3 eye, Vector3 direction)
     {
+        bool firstCapture = !_center.HasValue;
         _center = eye;
         _direction = direction;
         _camera.GlobalTransform = _movingCamera.GlobalTransform =
             new Transform3D(Basis.LookingAt(direction, Vector3.Back), eye - direction * (Far * 0.5f));
-        foreach (var material in _receivers) Publish(material);
+        _rainView = _camera.GlobalTransform.AffineInverse();
+        foreach (var material in _receivers)
+        {
+            if (firstCapture) Publish(material);
+            else material.SetShaderParameter(ViewUniform, _rainView);
+        }
     }
 
     private void RefreshMoving()
     {
-        bool visible = _scene.SynchronizeMoving(_camera.GlobalTransform.AffineInverse(), Volume);
+        bool visible = _scene.SynchronizeMoving(_rainView, Volume);
         // When the last leaf leaves the projection one empty capture clears its old silhouette.
         if (visible || _hadMoving)
         {
@@ -91,17 +102,17 @@ internal sealed class PrecipitationCover : IDisposable
     internal void Publish(ShaderMaterial receiver)
     {
         if (!_center.HasValue) return;
-        receiver.SetShaderParameter("precipitation_depth", _depth.Depth);
-        receiver.SetShaderParameter("rain_view", _camera.GlobalTransform.AffineInverse());
-        receiver.SetShaderParameter("rain_capture", new Vector3(1f / Span, Far, 1f / (Far - Near)));
+        receiver.SetShaderParameter(DepthUniform, _depth.Depth);
+        receiver.SetShaderParameter(ViewUniform, _rainView);
+        receiver.SetShaderParameter(CaptureUniform, Capture);
     }
 
     public void Dispose()
     {
         foreach (var material in _receivers)
         {
-            material.SetShaderParameter("rain_capture", Vector3.Zero);
-            material.SetShaderParameter("precipitation_depth", default(Variant));
+            material.SetShaderParameter(CaptureUniform, Vector3.Zero);
+            material.SetShaderParameter(DepthUniform, default(Variant));
         }
         _viewport.RenderTargetUpdateMode = _movingView.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
         _scene.Dispose();

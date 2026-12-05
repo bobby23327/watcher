@@ -24,22 +24,31 @@ internal sealed class AerialPerspectiveGpu
         _msaa = msaa;
         using var bytecode = program.GetSpirV(msaa ? "msaa" : "plain")
             ?? throw new InvalidOperationException("Missing aerial perspective shader variant.");
-        _shader = Require(_device.ShaderCreateFromSpirV(bytecode), "shader");
-        _camera = Require(_device.UniformBufferCreate(CameraFloats * sizeof(float)), "camera buffer");
-        using var sampler = new RDSamplerState { MinFilter = RenderingDevice.SamplerFilter.Linear,
-            MagFilter = RenderingDevice.SamplerFilter.Linear, RepeatU = RenderingDevice.SamplerRepeatMode.ClampToEdge,
-            RepeatV = RenderingDevice.SamplerRepeatMode.ClampToEdge };
-        _sampler = Require(_device.SamplerCreate(sampler), "probe sampler");
+        bool initialized = false;
+        try
+        {
+            _shader = Require(_device.ShaderCreateFromSpirV(bytecode), "shader");
+            _camera = Require(_device.UniformBufferCreate(CameraFloats * sizeof(float)), "camera buffer");
+            using var sampler = new RDSamplerState { MinFilter = RenderingDevice.SamplerFilter.Linear,
+                MagFilter = RenderingDevice.SamplerFilter.Linear, RepeatU = RenderingDevice.SamplerRepeatMode.ClampToEdge,
+                RepeatV = RenderingDevice.SamplerRepeatMode.ClampToEdge };
+            _sampler = Require(_device.SamplerCreate(sampler), "probe sampler");
+            initialized = true;
+        }
+        finally { if (!initialized) Release(); }
     }
 
     internal void Draw(RenderSceneBuffersRD buffers, RenderSceneData scene, uint view,
         in MaritimeAerialPerspective.Frame frame, Rid fogBlack, Rid fogWhite, bool resolveColor)
     {
-        UploadCamera(scene, view, frame);
         // The shared descriptor layout still requires a live texture when painted air skips its LUT.
         Rid aerial = frame.Physical ? RenderingServer.TextureGetRdTexture(frame.Aerial) : fogBlack;
         var target = new Attachments(buffers.GetColorLayer(view, _msaa), buffers.GetDepthLayer(view, _msaa),
             fogBlack, fogWhite, aerial);
+        Rid resolved = _msaa && resolveColor ? buffers.GetColorLayer(view, false) : target.Color;
+        if (!target.Color.IsValid || !target.Depth.IsValid || !target.Black.IsValid || !target.White.IsValid ||
+            !target.Aerial.IsValid || !resolved.IsValid) return;
+        UploadCamera(scene, view, frame);
         if (!_passes.TryGetValue(view, out var pass) || pass.Target != target
             || !_device.UniformSetIsValid(pass.Bindings) || !_device.FramebufferIsValid(pass.Framebuffer))
         {
@@ -48,7 +57,7 @@ internal sealed class AerialPerspectiveGpu
         }
         DrawPass(pass);
         if (_msaa && resolveColor)
-            Check(_device.TextureResolveMultisample(target.Color, buffers.GetColorLayer(view, false)), "color resolve");
+            Check(_device.TextureResolveMultisample(target.Color, resolved), "color resolve");
     }
 
     private void UploadCamera(RenderSceneData scene, uint view, in MaritimeAerialPerspective.Frame frame)
@@ -133,9 +142,9 @@ internal sealed class AerialPerspectiveGpu
     internal void Release()
     {
         foreach (var pipeline in _pipelines.Values) _device.FreeRid(pipeline);
-        _device.FreeRid(_shader);
-        _device.FreeRid(_sampler);
-        _device.FreeRid(_camera);
+        if (_shader.IsValid) _device.FreeRid(_shader);
+        if (_sampler.IsValid) _device.FreeRid(_sampler);
+        if (_camera.IsValid) _device.FreeRid(_camera);
         _pipelines.Clear();
         _passes.Clear();
     }

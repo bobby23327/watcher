@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using Watcher.Domain.Locomotion;
 
 [GlobalClass]
@@ -45,6 +46,8 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
     private float _jumpBuffer = 0.0f;
     private float _groundGrace = 0.0f;
     private bool _placed = false;
+    private PhysicsRayQueryParameters3D _footRay;
+    private readonly List<PlayerContact.Pending> _moveContacts = new();
     protected float StepPhase => _gait.Phase;
     protected virtual float CurrentEyeHeight => EyeHeight;
 
@@ -99,6 +102,24 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
         ChangeSupport(null);
         _surfaceHeight = null;
         _waterCurrent = null;
+        _footRay?.Dispose();
+        _footRay = null;
+    }
+
+    internal Godot.Collections.Dictionary TraceFootRay(Vector3 from, Vector3 to)
+    {
+        _footRay ??= CreateFootRay();
+        _footRay.From = from;
+        _footRay.To = to;
+        _footRay.CollisionMask = CollisionMask;
+        return GetWorld3D().DirectSpaceState.IntersectRay(_footRay);
+    }
+
+    private PhysicsRayQueryParameters3D CreateFootRay()
+    {
+        var excluded = new Godot.Collections.Array<Rid> { GetRid() };
+        using var storage = (Godot.Collections.Array)excluded;
+        return new PhysicsRayQueryParameters3D { Exclude = excluded };
     }
 
     public virtual void PlaceEye(Vector3 eye)
@@ -246,17 +267,32 @@ public partial class SurveyWalker : CharacterBody3D, IWeightBearingActor
     {
         var incoming = Velocity;
         MoveAndSlide();
-        bool touchedDown = !wasGrounded && IsOnFloor();
+        bool onFloor = IsOnFloor();
+        bool touchedDown = !wasGrounded && onFloor;
         bool landed = touchedDown && animateLanding;
-        FootContact? floor = (landed || BearsWeight) && FootContacts.TryFloor(this, out var support) ? support : null;
+        bool findFloor = onFloor && (landed || BearsWeight);
+        var sweep = new PlayerContact.MoveSweep(this, incoming, findFloor, touchedDown);
+        bool reportImpact;
+        try
+        {
+            for (int i = 0, count = GetSlideCollisionCount(); i < count; i++)
+                sweep.Read(GetSlideCollision(i), _moveContacts);
+            FootContact? floor = sweep.Floor;
+            if (findFloor && floor == null && FootContacts.TrySnappedFloor(this, out var snapped)) floor = snapped;
+            reportImpact = PublishContacts(floor, landed, touchedDown, incoming);
+        }
+        finally { _moveContacts.Clear(); }
+        if (reportImpact && sweep.Impact > 0f) OnSupportImpact(sweep.Impact);
+    }
+
+    private bool PublishContacts(FootContact? floor, bool landed, bool touchedDown, Vector3 incoming)
+    {
         UpdateSupport(floor);
         if (landed)
             Landed?.Invoke(Mathf.Max(0, (GetPlatformVelocity() - incoming).Dot(UpDirection)));
+        bool reportImpact = touchedDown && MeasuresSupportImpact;
         FootContact? landing = landed ? floor : null;
-        float impact = 0f;
-        bool measureImpact = MeasuresSupportImpact && touchedDown;
-        for (int i = 0; i < GetSlideCollisionCount(); i++)
-            impact = Mathf.Max(impact, PlayerContact.Dispatch(this, GetSlideCollision(i), incoming, measureImpact, ref landing));
-        if (impact > 0f) OnSupportImpact(impact);
+        foreach (var contact in _moveContacts) contact.Dispatch(ref landing);
+        return reportImpact;
     }
 }

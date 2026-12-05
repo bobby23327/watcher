@@ -48,11 +48,11 @@ public partial class MaritimeLight
         if (_voyageSeaLevelKm == seaLevelKm) return;
         if (!_voyageSeaLevelKm.HasValue)
         {
-            Clouds.SetShaderParameter(FarSeaEnabled, true);
+            CloudShaderSource.Set(Clouds, FarSeaEnabled, true);
             water.SetShaderParameter(FarSeaEnabled, true);
             _cloudRenderer?.Invalidate();
         }
-        Clouds.SetShaderParameter(SeaLevelKm, seaLevelKm);
+        CloudShaderSource.Set(Clouds, SeaLevelKm, seaLevelKm);
         water.SetShaderParameter(SeaLevelKm, seaLevelKm);
         _voyageSeaLevelKm = seaLevelKm;
     }
@@ -78,12 +78,12 @@ public partial class MaritimeLight
     {
         if (profile != _publishedVisibility)
         {
-            Clouds.SetShaderParameter(VisibilityProfile, profile);
+            CloudShaderSource.Set(Clouds, VisibilityProfile, profile);
             water.SetShaderParameter(VisibilityProfile, profile);
             _publishedVisibility = profile;
         }
         if (nativeKm == _publishedNativeFogKm) return;
-        Clouds.SetShaderParameter(NativeFogKm, nativeKm);
+        CloudShaderSource.Set(Clouds, NativeFogKm, nativeKm);
         water.SetShaderParameter(NativeFogKm, nativeKm);
         _publishedNativeFogKm = nativeKm;
     }

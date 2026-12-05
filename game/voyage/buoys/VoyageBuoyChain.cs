@@ -1,4 +1,6 @@
 using Godot;
+using System;
+using System.Runtime.InteropServices;
 
 internal sealed class VoyageBuoyChain
 {
@@ -9,11 +11,14 @@ internal sealed class VoyageBuoyChain
     private readonly Node3D _eye;
     private MultiMeshInstance3D _root;
     private MultiMesh _links;
+    private float[] _buffer;
+    private (Vector3 Eye, Vector3 Heading)? _lastLinks;
 
     internal VoyageBuoyChain(AnimatableBody3D body) => _eye = body.GetNode<Marker3D>("AnchorEye");
 
     private void AddLinks()
     {
+        _buffer = new float[LinkCount * VoyageInstanceTransform.FloatCount];
         var link = new TorusMesh { InnerRadius = 0.057f, OuterRadius = LinkOuterRadius, Rings = 10, RingSegments = 8 };
         var steel = new StandardMaterial3D { AlbedoColor = new Color(0.090f, 0.071f, 0.056f), Metallic = 0.54f, Roughness = 0.75f };
         float reach = HeadLength + LinkOuterRadius;
@@ -35,12 +40,20 @@ internal sealed class VoyageBuoyChain
     {
         if (!detailed)
         {
-            _root?.Hide();
+            if (_root?.Visible == true) _root.Hide();
             return;
         }
         if (_root == null) AddLinks();
         var eye = _eye.Position;
         var heading = (_root.ToLocal(anchor) - eye).Normalized();
+        if (_lastLinks != (eye, heading)) PublishLinks(eye, heading);
+        if (snap || !_root.Visible) _links.ResetInstancesPhysicsInterpolation();
+        if (!_root.Visible) _root.Show();
+    }
+
+    private void PublishLinks(Vector3 eye, Vector3 heading)
+    {
+        var links = MemoryMarshal.Cast<float, VoyageInstanceTransform>(_buffer.AsSpan());
         for (int index = 0; index < LinkCount; index++)
         {
             float distance = LinkPitch * (index + 0.48f);
@@ -49,9 +62,9 @@ internal sealed class VoyageBuoyChain
             var normal = down.Cross(Vector3.Right).Normalized();
             var y = index % 2 == 0 ? normal : down.Cross(normal).Normalized();
             var x = y.Cross(down).Normalized();
-            _links.SetInstanceTransform(index, new(new Basis(x, y, down), eye + down * distance));
+            links[index] = new(new Basis(x, y, down), eye + down * distance);
         }
-        if (snap || !_root.Visible) _links.ResetInstancesPhysicsInterpolation();
-        _root.Show();
+        _links.Buffer = _buffer;
+        _lastLinks = (eye, heading);
     }
 }

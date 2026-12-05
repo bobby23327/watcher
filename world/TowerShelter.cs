@@ -9,17 +9,25 @@ public partial class TowerShelter : Marker3D
     [Export(PropertyHint.Range, "0,1,0.01")] public float ColdBreathFactor { get; set; }
     [Export] public int ThermalPriority { get; set; }
 
+    private readonly record struct EnvelopeInputs(Transform3D Pose, float Radius, float Height, float ColdBreath);
+    private EnvelopeInputs? _envelopeInputs;
+    private (Vector4 Cylinder, float Height) _envelope;
+
     internal (Vector4 Cylinder, float Height) Envelope()
     {
-        var basis = GlobalBasis;
+        var input = new EnvelopeInputs(GlobalTransform, InnerRadius, RoofHeight, ColdBreathFactor);
+        if (_envelopeInputs == input) return _envelope;
+        var basis = input.Pose.Basis;
         float radiusScale = basis.X.Length();
         if (!basis.Y.Normalized().IsEqualApprox(Vector3.Up) || !Mathf.IsEqualApprox(radiusScale, basis.Z.Length())
-            || !GlobalTransform.IsFinite() || !float.IsFinite(InnerRadius) || InnerRadius <= 0 ||
-            !float.IsFinite(RoofHeight) || RoofHeight <= 0 || !float.IsFinite(ColdBreathFactor) ||
-            ColdBreathFactor is < 0 or > 1 || radiusScale <= 0)
+            || !input.Pose.IsFinite() || !float.IsFinite(input.Radius) || input.Radius <= 0 ||
+            !float.IsFinite(input.Height) || input.Height <= 0 || !float.IsFinite(input.ColdBreath) ||
+            input.ColdBreath is < 0 or > 1 || radiusScale <= 0)
             throw new InvalidOperationException($"Invalid upright circular shelter at {GetPath()}.");
-        var origin = GlobalPosition;
-        return (new(origin.X, origin.Y, origin.Z, radiusScale * InnerRadius), RoofHeight * basis.Y.Length());
+        var origin = input.Pose.Origin;
+        _envelope = (new(origin.X, origin.Y, origin.Z, radiusScale * input.Radius), input.Height * basis.Y.Length());
+        _envelopeInputs = input;
+        return _envelope;
     }
 
     public bool Encloses(Vector3 eye)

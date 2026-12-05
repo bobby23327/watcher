@@ -104,16 +104,6 @@ public partial class OffshoreFoam : Node
         UpdateContactFilm(occupied, nearBefore, farBefore);
     }
 
-    private static void BindWater(ShaderMaterial water, ShaderMaterial pass)
-    {
-        FoamTransport.SyncSurface(water, pass);
-        foreach (var parameter in VoyageInputs)
-        {
-            using var value = water.GetShaderParameter(parameter);
-            pass.SetShaderParameter(parameter, value);
-        }
-    }
-
     internal void ResetHistory()
     {
         _elapsed = _cadence = 0f;

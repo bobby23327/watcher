@@ -19,6 +19,7 @@ const float LEE_FILM_DECAY_PER_SECOND = 1.2;
 
 float advected_film(vec2 p, vec2 parcel, vec2 texel) {
 	vec2 margin = 0.5 * texel;
+	if (previous_domain.w <= 0.0 && coarse_previous_domain.w <= 0.0) return 0.0;
 	vec2 drift = shoal_current(p) * step_seconds;
 	vec2 back;
 	if (offshore_previous_uv(p, parcel, drift, margin, previous_foam, previous_domain, back))

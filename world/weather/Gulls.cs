@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using Watcher.Domain.Environment;
 using Activity = Watcher.Domain.Environment.GullActivity;
 using static Watcher.Domain.Environment.GullFlightDecisions;
@@ -18,6 +19,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
     private const float PreviewTerrainHeight = 17;
     private const int DecisionBatchSize = 4;
     private const int SpawnClearanceAttempts = 24;
+    private const int MaxCachedWingStarts = FlockSize * 8;
 
     private struct Bird
     {
@@ -52,6 +54,8 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
     private readonly GullModel[] _models = new GullModel[FlockSize];
     private readonly RandomNumberGenerator _random = new() { Seed = FlockSeed };
     private readonly RandomNumberGenerator _detailRandom = new() { Seed = FlockSeed };
+    private readonly Dictionary<Vector3, bool> _wingStarts = new(MaxCachedWingStarts);
+    private bool _inFlightStep;
     private PhysicsShapeQueryParameters3D _sweep, _flightSweep, _largeFlightSweep, _envelopeSweep;
     private PhysicsRayQueryParameters3D _bodyRay;
     private Shape3D _sweepShape;
@@ -178,6 +182,8 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
         if (_spawned && _allOffshore && DepartureWeight >= 0.99f) return;
         var space = GetWorld3D().DirectSpaceState;
         _habitat?.RefreshClearanceFrame();
+        _wingStarts.Clear();
+        _inFlightStep = true;
         if (!_spawned) Spawn(space);
         SampleLaunchSpeed();
         var observer = PatrolObserver(camera);
@@ -190,6 +196,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
             for (int i = 0; i < FlockSize; i++) Advance(space, i, observer, dt);
             elapsed -= dt;
         }
+        _inFlightStep = false;
         DrawFlock(camera, (float)delta);
     }
 
@@ -279,7 +286,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
 
     private bool CanSkipSweep(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 motion)
     {
-        if (_habitat?.CanSkipWingSweep(space, from, motion) != true) return false;
+        if (!_inFlightStep || _habitat?.CanSkipWingSweep(space, from, motion) != true) return false;
         _broadPhaseSweeps++;
         return true;
     }
@@ -290,14 +297,27 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
     private PhysicsShapeQueryParameters3D WingSweepAt(PhysicsDirectSpaceState3D space, Vector3 from)
     {
         var pose = new Transform3D(Basis.Identity, from);
+        if (EnvelopeStartsClear(space, pose))
+        {
+            _envelopeSweep.Transform = pose;
+            return _envelopeSweep;
+        }
+        // Jolt skips colliders overlapping the starting shape. A smaller physical envelope can still test remaining travel.
+        _flightSweep.Transform = pose;
+        if (_habitat == null) return _flightSweep;
+        _largeFlightSweep.Transform = pose;
+        return _largeFlightSweep;
+    }
+
+    private bool EnvelopeStartsClear(PhysicsDirectSpaceState3D space, Transform3D pose)
+    {
+        if (_inFlightStep && _wingStarts.TryGetValue(pose.Origin, out bool clear)) return clear;
         _envelopeSweep.Transform = pose;
         _envelopeSweep.Motion = Vector3.Zero;
         using var overlaps = (Godot.Collections.Array)space.IntersectShape(_envelopeSweep, 1);
-        if (overlaps.Count == 0) return _envelopeSweep;
-        // Jolt skips colliders overlapping the starting shape. A smaller physical envelope can still test remaining travel.
-        _flightSweep.Transform = pose;
-        _largeFlightSweep.Transform = pose;
-        return _habitat == null ? _flightSweep : _largeFlightSweep;
+        clear = overlaps.Count == 0;
+        if (_inFlightStep && _wingStarts.Count < MaxCachedWingStarts) _wingStarts.Add(pose.Origin, clear);
+        return clear;
     }
 
     private float CastWingMotion(PhysicsDirectSpaceState3D space, PhysicsShapeQueryParameters3D wings, Vector3 motion)

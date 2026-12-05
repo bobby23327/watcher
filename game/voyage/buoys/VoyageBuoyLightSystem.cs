@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 internal sealed class VoyageBuoyLightSystem
 {
@@ -12,6 +13,7 @@ internal sealed class VoyageBuoyLightSystem
     private const float SpillVolumetricEnergy = 0.65f;
     private const float OpticUpdateRangeMeters = 260f;
     private const float HaloBoundsMarginMeters = 96f;
+    private const int HaloFloats = VoyageInstanceTransform.FloatCount + 8;
 
     private static readonly StringName AtmosphereSignal = "atmosphere_signal";
     private static readonly StringName OpticEnvironment = "optic_environment";
@@ -32,10 +34,17 @@ internal sealed class VoyageBuoyLightSystem
     private readonly LanternHardware _drumHardware;
     private readonly MultiMesh _haloBatch;
     private readonly MultiMeshInstance3D _halos;
+    private readonly float[] _haloBuffer;
     private readonly OmniLight3D[] _spillPool;
     private readonly Node3D _owner;
+    private int _visibleHalos;
     private Vector4 _publishedAtmosphere = new(-1f, -1f, -1f, -1f);
     private Vector4 _publishedOpticEnv = new(-1f, -1f, -1f, -1f);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct Halo(VoyageInstanceTransform Pose, Color Signal, Color Optic);
+    private readonly record struct Spill(VoyageBuoyLight Light, Vector3 Position, float DistanceSquared);
+    private readonly record struct Frame(int Count, bool Dirty, bool Optic, Spill First, Spill Second);
 
     internal VoyageBuoyLightSystem(Node3D owner, VoyageBuoyAssets assets, int buoyCount)
     {
@@ -51,6 +60,7 @@ internal sealed class VoyageBuoyLightSystem
         _sparHardware = CreateLanternHardware(0.085f, 0.092f);
         _drumHardware = CreateLanternHardware(0.53f, 0.12f);
         (_haloBatch, _halos) = CreateHaloBatch(owner, _signalMaterial, buoyCount);
+        _haloBuffer = new float[Math.Max(1, buoyCount) * HaloFloats];
         _spillPool = CreateSpillPool(owner);
     }
 
@@ -134,47 +144,58 @@ internal sealed class VoyageBuoyLightSystem
     internal void SetEnabled(bool enabled)
     {
         if (enabled) return;
-        _haloBatch.VisibleInstanceCount = 0;
-        _halos.Visible = false;
-        foreach (var spill in _spillPool) spill.Visible = false;
+        SetVisibleHalos(0);
+        foreach (var spill in _spillPool)
+            if (spill.Visible) spill.Visible = false;
     }
 
     internal void Present(double time, NavigationLightAtmosphere atmosphere, Vector3 cameraWorldPos)
     {
+        var frame = Collect(time, cameraWorldPos);
+        if (frame.Count > 0) PublishSignalAtmosphere(atmosphere);
+        if (frame.Optic) PublishOpticAtmosphere(atmosphere);
+        if (frame.Dirty) _haloBatch.Buffer = _haloBuffer;
+        SetVisibleHalos(frame.Count);
+        PresentSpill(_spillPool[0], frame.First, atmosphere.Daylight);
+        PresentSpill(_spillPool[1], frame.Second, atmosphere.Daylight);
+    }
+
+    private Frame Collect(double time, Vector3 cameraWorldPos)
+    {
         int activeHalos = 0;
-        bool updatedOptic = false;
-        VoyageBuoyLight nearest0 = null, nearest1 = null;
-        float distSq0 = SpillActivationMeters * SpillActivationMeters;
-        float distSq1 = distSq0;
+        bool updatedOptic = false, dirty = false;
+        Spill first = new(null, default, SpillActivationMeters * SpillActivationMeters), second = first;
         const float opticRangeSq = OpticUpdateRangeMeters * OpticUpdateRangeMeters;
+        var toLocal = _owner.GlobalTransform.AffineInverse();
+        var slots = MemoryMarshal.Cast<float, Halo>(_haloBuffer.AsSpan());
 
         foreach (var light in _lights)
         {
             float intensity = light.Evaluate(time);
-            // Skip all engine interop for dark buoys whose optic has already settled to zero.
-            if (intensity <= 0f && !light.NeedsOpticReset) continue;
-
+            if (intensity <= 0f)
+            {
+                if (light.NeedsOpticReset) light.SyncOptic(0f, inOpticRange: false);
+                continue;
+            }
             Vector3 worldPos = light.WorldPosition;
             float distSq = cameraWorldPos.DistanceSquaredTo(worldPos);
             bool inOpticRange = distSq <= opticRangeSq;
             light.SyncOptic(intensity, inOpticRange);
-            if (inOpticRange && intensity > 0f) updatedOptic = true;
-            if (intensity <= 0f || light.SignalHiddenForTest) continue;
-
-            WriteHaloInstance(activeHalos++, light, _owner.ToLocal(worldPos), intensity);
-            if (distSq < distSq1)
-                TrackNearestSpill(light, distSq, ref nearest0, ref distSq0, ref nearest1, ref distSq1);
+            updatedOptic |= inOpticRange;
+            if (light.SignalHiddenForTest) continue;
+            var local = toLocal * worldPos;
+            dirty |= WriteHalo(ref slots[activeHalos++], light, local, intensity);
+            if (distSq < second.DistanceSquared) TrackNearestSpill(new(light, local, distSq), ref first, ref second);
         }
+        return new(activeHalos, dirty, updatedOptic, first, second);
+    }
 
-        if (activeHalos > 0) PublishSignalAtmosphere(atmosphere);
-        if (updatedOptic) PublishOpticAtmosphere(atmosphere);
-        if (activeHalos > 0 || _halos.Visible)
-        {
-            _haloBatch.VisibleInstanceCount = activeHalos;
-            _halos.Visible = activeHalos > 0;
-        }
-        ApplySpillLight(_spillPool[0], nearest0, distSq0, atmosphere.Daylight);
-        ApplySpillLight(_spillPool[1], nearest1, distSq1, atmosphere.Daylight);
+    private void SetVisibleHalos(int count)
+    {
+        if (_visibleHalos == count) return;
+        _haloBatch.VisibleInstanceCount = count;
+        if ((_visibleHalos > 0) != (count > 0)) _halos.Visible = count > 0;
+        _visibleHalos = count;
     }
 
     private void PublishSignalAtmosphere(NavigationLightAtmosphere atmosphere)
@@ -193,39 +214,34 @@ internal sealed class VoyageBuoyLightSystem
         _opticMaterial.SetShaderParameter(OpticEnvironment, opticEnv);
     }
 
-    private void WriteHaloInstance(int index, VoyageBuoyLight light, Vector3 localPos, float intensity)
+    private static bool WriteHalo(ref Halo slot, VoyageBuoyLight light, Vector3 position, float intensity)
     {
         var color = light.LinearSignalColor;
-        _haloBatch.SetInstanceTransform(index, new(Basis.Identity, localPos));
-        _haloBatch.SetInstanceColor(index, new(color.R, color.G, color.B, intensity));
-        _haloBatch.SetInstanceCustomData(index, light.OpticCustomData);
+        var next = new Halo(new(Basis.Identity, position), new(color.R, color.G, color.B, intensity), light.OpticCustomData);
+        if (slot == next) return false;
+        slot = next;
+        return true;
     }
 
-    private static void TrackNearestSpill(VoyageBuoyLight candidate, float distSq,
-        ref VoyageBuoyLight nearest0, ref float distSq0, ref VoyageBuoyLight nearest1, ref float distSq1)
+    private static void TrackNearestSpill(Spill candidate, ref Spill first, ref Spill second)
     {
-        if (distSq < distSq0)
+        if (candidate.DistanceSquared < first.DistanceSquared)
         {
-            nearest1 = nearest0;
-            distSq1 = distSq0;
-            nearest0 = candidate;
-            distSq0 = distSq;
+            second = first;
+            first = candidate;
         }
-        else
-        {
-            nearest1 = candidate;
-            distSq1 = distSq;
-        }
+        else second = candidate;
     }
 
-    private void ApplySpillLight(OmniLight3D spill, VoyageBuoyLight light, float distSq, float daylight)
+    private static void PresentSpill(OmniLight3D spill, Spill candidate, float daylight)
     {
+        var light = candidate.Light;
         if (light == null || light.Intensity <= 0.01f)
         {
             if (spill.Visible) spill.Visible = false;
             return;
         }
-        float distance = Mathf.Sqrt(distSq);
+        float distance = Mathf.Sqrt(candidate.DistanceSquared);
         float fade = 1f - Mathf.SmoothStep(SpillFadeStartMeters, SpillActivationMeters, distance);
         float energy = SpillPeakEnergy * light.CandelaScale * light.Intensity * fade * Mathf.Lerp(1f, 0.35f, daylight);
         if (energy <= 0.005f)
@@ -233,9 +249,9 @@ internal sealed class VoyageBuoyLightSystem
             if (spill.Visible) spill.Visible = false;
             return;
         }
-        spill.Position = _owner.ToLocal(light.WorldPosition);
-        spill.LightColor = light.SpillColor;
-        spill.LightEnergy = energy;
+        if (spill.Position != candidate.Position) spill.Position = candidate.Position;
+        if (spill.LightColor != light.SpillColor) spill.LightColor = light.SpillColor;
+        if (spill.LightEnergy != energy) spill.LightEnergy = energy;
         if (!spill.Visible) spill.Visible = true;
     }
 

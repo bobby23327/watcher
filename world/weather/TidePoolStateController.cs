@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Watcher.Domain.Coast;
 
@@ -17,6 +18,8 @@ internal sealed class TidePoolStateController
     private readonly Image _upload;
     private readonly byte[] _pixels;
     private readonly TidePoolState _state;
+    private readonly List<int> _beforeCrossing = [];
+    private static readonly StringName PoolStateMap = "u_PoolStateMap";
     private float _pendingSeconds, _lastReach;
     internal readonly record struct FixedColumn(int TerrainCell, Vector2 WaveSupport);
 
@@ -31,7 +34,7 @@ internal sealed class TidePoolStateController
         _state = new(maps.Survey, initialReach, drainRate, dryRate);
         _lastReach = initialReach;
         _pixels = new byte[checked(_state.Levels.Length * StateChannels * sizeof(ushort))];
-        var target = MemoryMarshal.Cast<byte, Half>(_pixels);
+        var target = MemoryMarshal.Cast<byte, ushort>(_pixels);
         for (int i = 0; i < _state.Levels.Length; i++) PackCell(target, i);
         _upload = Image.CreateFromData(_size.X, _size.Y, false, Image.Format.Rgh, _pixels);
         _stateMap = ImageTexture.CreateFromImage(_upload);
@@ -40,7 +43,7 @@ internal sealed class TidePoolStateController
     internal void BindMaps(ShaderMaterial material)
     {
         _maps.Bind(material);
-        material.SetShaderParameter("u_PoolStateMap", _stateMap);
+        material.SetShaderParameter(PoolStateMap, _stateMap);
     }
 
     private int Index(Vector2 point)
@@ -72,32 +75,39 @@ internal sealed class TidePoolStateController
     internal void Advance(float seconds, float reach, bool seek)
     {
         bool crossing = reach != _lastReach && _maps.ConnectedSills(reach) != _maps.ConnectedSills(_lastReach);
-        bool changed = false;
         if ((crossing || seek) && _pendingSeconds > 0)
         {
-            changed = AdvancePixels(_lastReach, _pendingSeconds);
+            _state.Step(_lastReach, _pendingSeconds);
+            foreach (int cell in _state.ChangedCells) _beforeCrossing.Add(cell);
             _pendingSeconds = 0;
         }
         _lastReach = reach;
         _pendingSeconds += seconds;
         if (_pendingSeconds < UploadIntervalSeconds && !crossing && !seek) return;
-        changed |= AdvancePixels(reach, _pendingSeconds);
+        _state.Step(reach, _pendingSeconds);
         _pendingSeconds = 0;
-        if (changed) UploadState();
+        if (PackChanges()) UploadState();
     }
 
-    private bool AdvancePixels(float reach, float elapsed)
+    private bool PackChanges()
     {
-        if (!_state.Step(reach, elapsed)) return false;
-        var target = MemoryMarshal.Cast<byte, Half>(_pixels);
-        foreach (int i in _state.ChangedCells) PackCell(target, i);
+        var target = MemoryMarshal.Cast<byte, ushort>(_pixels);
+        bool changed = false;
+        foreach (int cell in _beforeCrossing) changed |= PackCell(target, cell);
+        foreach (int cell in _state.ChangedCells) changed |= PackCell(target, cell);
+        _beforeCrossing.Clear();
+        return changed;
+    }
+
+    private bool PackCell(Span<ushort> target, int cell)
+    {
+        int at = StateChannels * cell;
+        ushort level = BitConverter.HalfToUInt16Bits((Half)_state.Levels[cell]);
+        ushort wetness = BitConverter.HalfToUInt16Bits((Half)_state.Wetness[cell]);
+        if (target[at] == level && target[at + 1] == wetness) return false;
+        target[at] = level;
+        target[at + 1] = wetness;
         return true;
-    }
-
-    private void PackCell(Span<Half> target, int cell)
-    {
-        target[StateChannels * cell] = (Half)_state.Levels[cell];
-        target[StateChannels * cell + 1] = (Half)_state.Wetness[cell];
     }
 
     private void UploadState()

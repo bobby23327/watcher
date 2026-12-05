@@ -35,6 +35,7 @@ float contact_source(vec2 p) {
 }
 
 float previous_contact(vec2 p, vec2 parcel, vec2 margin, bool fine) {
+	if (!has_previous_foam || (previous_far_domain.w <= 0.0 && (!fine || previous_near_domain.w <= 0.0))) return 0.0;
 	vec2 drift = shoal_current(p) * step_seconds;
 	vec2 back;
 	if (fine && offshore_previous_uv(p, parcel, drift, margin, previous_near_orbits, previous_near_domain, back))

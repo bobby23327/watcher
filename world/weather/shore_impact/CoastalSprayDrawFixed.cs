@@ -4,12 +4,14 @@ using System;
 internal sealed class CoastalSprayDrawFixed : IDisposable
 {
     private const int Stride = CoastalSprayDrawCells.FloatsPerInstance;
+    private const int InstanceBlock = 64;
     private readonly Surf _owner;
     private readonly Mesh _cutout;
     private readonly Aabb _bounds;
     private readonly CoastalSprayObservers _observers;
     private MultiMesh _mesh;
     private float[] _layout = [], _visible = [];
+    private uint[] _parts = [];
     private Row[] _rows = [];
     private uint[] _masks = [], _nextMasks = [];
     private readonly record struct Row(Vector2 Position, CoastalImpactKind Kind, int Start, int End, uint All);
@@ -25,11 +27,12 @@ internal sealed class CoastalSprayDrawFixed : IDisposable
     internal void Rebuild(CoastalImpactCell[] cells, bool includeMist)
     {
         _layout = CoastalSprayDrawCells.Layout(cells, includeMist);
-        _visible = new float[_layout.Length];
+        _visible = [];
+        _parts = new uint[_layout.Length / Stride];
         _rows = BuildRows(cells, includeMist);
         _masks = new uint[_rows.Length];
         _nextMasks = new uint[_rows.Length];
-        _mesh = CoastalSprayDrawCells.CreateBatch(_cutout, _bounds, _layout.Length / Stride);
+        _mesh = CoastalSprayDrawCells.CreateBatch(_cutout, _bounds, 0);
         _mesh.VisibleInstanceCount = 0;
         _owner.Multimesh = _mesh;
         _visibleCount = 0;
@@ -44,7 +47,12 @@ internal sealed class CoastalSprayDrawFixed : IDisposable
             int end = start + Stride * CoastalSprayDrawCells.Count(cell.Kind, includeMist);
             if (start == end) continue;
             uint all = 0;
-            for (int i = start; i < end; i += Stride) all |= Flag(CoastalSprayDrawCells.Part(_layout.AsSpan(i, Stride)));
+            for (int i = start; i < end; i += Stride)
+            {
+                uint part = Flag(CoastalSprayDrawCells.Part(_layout.AsSpan(i, Stride)));
+                _parts[i / Stride] = part;
+                all |= part;
+            }
             rows.Add(new(cell.Position, cell.Kind, start, end, all));
             start = end;
         }
@@ -93,6 +101,8 @@ internal sealed class CoastalSprayDrawFixed : IDisposable
 
     private void PackVisibleInstances()
     {
+        int count = CountVisibleInstances();
+        ResizeVisibleBuffer(count);
         int offset = 0;
         for (int i = 0; i < _rows.Length; i++)
         {
@@ -101,9 +111,8 @@ internal sealed class CoastalSprayDrawFixed : IDisposable
             if (mask == 0) continue;
             for (int at = row.Start; at < row.End; at += Stride)
             {
-                var instance = _layout.AsSpan(at, Stride);
-                if ((mask & Flag(CoastalSprayDrawCells.Part(instance))) == 0) continue;
-                instance.CopyTo(_visible.AsSpan(offset, Stride));
+                if ((mask & _parts[at / Stride]) == 0) continue;
+                _layout.AsSpan(at, Stride).CopyTo(_visible.AsSpan(offset, Stride));
                 offset += Stride;
             }
         }
@@ -111,6 +120,32 @@ internal sealed class CoastalSprayDrawFixed : IDisposable
         _visibleCount = offset / Stride;
         if (_visibleCount > 0) _mesh.Buffer = _visible;
         _mesh.VisibleInstanceCount = _visibleCount;
+    }
+
+    private int CountVisibleInstances()
+    {
+        int count = 0;
+        for (int i = 0; i < _rows.Length; i++)
+        {
+            uint mask = _nextMasks[i];
+            if (mask == 0) continue;
+            var row = _rows[i];
+            for (int instance = row.Start / Stride; instance < row.End / Stride; instance++)
+                if ((mask & _parts[instance]) != 0) count++;
+        }
+        return count;
+    }
+
+    private void ResizeVisibleBuffer(int count)
+    {
+        int capacity = _visible.Length / Stride;
+        if (count <= capacity && (count == 0 || count > capacity / 4)) return;
+        int blocks = (count + InstanceBlock - 1) / InstanceBlock;
+        int next = Math.Min(_parts.Length, blocks * InstanceBlock);
+        if (next == capacity) return;
+        _mesh.VisibleInstanceCount = 0;
+        _mesh.InstanceCount = next;
+        _visible = new float[next * Stride];
     }
 
     private static uint Flag(CoastalSprayPart part) => 1u << (int)part;

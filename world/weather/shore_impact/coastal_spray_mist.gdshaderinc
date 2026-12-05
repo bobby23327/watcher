@@ -135,7 +135,10 @@ float mist_light_depth(vec3 point, vec3 light_axis, float height_m, float extinc
     vec2 travel = exit_m * MIST_LIGHT_PROBE_FRACTIONS;
     vec2 air = smoothstep(vec2(MIST_SURFACE_FADE_M.x), vec2(MIST_SURFACE_FADE_M.y),
         height_m + spray_mist_light_direction.y * travel);
-    vec2 density = vec2(mist_body_density(point + light_axis * travel.x), mist_body_density(point + light_axis * travel.y));
+    if (exit_m <= 0.0 || all(lessThanEqual(air, vec2(0.0)))) return 0.0;
+    vec2 density = vec2(0.0);
+    if (air.x > 0.0) density.x = mist_body_density(point + light_axis * travel.x);
+    if (air.y > 0.0) density.y = mist_body_density(point + light_axis * travel.y);
     return 0.5 * exit_m * extinction * dot(air, density);
 }
 
@@ -150,7 +153,8 @@ float mist_dual_phase(float cosine, float width) {
 }
 
 MistLighting mist_lighting(SprayRay ray, vec3 point, vec3 light_axis, float distance_m, float extinction, float weight) {
-    float height_m = ray.origin.y + ray.direction.y * distance_m - spray_contact_or_mist_center.w;
+    vec3 world = ray.origin + ray.direction * distance_m;
+    float height_m = world.y - spray_contact_or_mist_center.w;
     float light_depth = mist_light_depth(point, light_axis, height_m, extinction);
     float wide_transmittance = exp(-MIST_SECOND_SCATTER_WIDTH * light_depth);
     float direct_transmittance = wide_transmittance * wide_transmittance;
@@ -162,7 +166,7 @@ MistLighting mist_lighting(SprayRay ray, vec3 point, vec3 light_axis, float dist
     float sky = mix(MIST_SKY_FILL.x, MIST_SKY_FILL.y, smoothstep(MIST_SKY_HEIGHT_BLEND.x, MIST_SKY_HEIGHT_BLEND.y, point.y));
     sky *= mix(MIST_SKY_SHADOW.x, MIST_SKY_SHADOW.y, wide_transmittance);
     if (use_spray_history) {
-        vec3 coast = (coast_from_world * vec4(ray.origin + ray.direction * distance_m, 1.0)).xyz;
+        vec3 coast = (coast_from_world * vec4(world, 1.0)).xyz;
         sky *= mix(0.65, 1.0, smoothstep(0.12, 1.8, min(height_m, spray_land_gap(coast))));
     }
     return MistLighting(direct, weight, mix(1.0, sky, weight));
@@ -207,7 +211,8 @@ MistColumn mist_column(SprayRay ray, vec3 origin, vec3 direction, vec2 span, flo
     return column;
 }
 
-MistTrace trace_mist(SprayRay ray, vec3 origin, vec3 direction, vec2 span, vec3 light_axis, float light_weight, ivec2 pixel) {
+MistTrace trace_mist(SprayRay ray, vec3 origin, vec3 direction, vec2 span, vec3 light_axis, float light_weight,
+        ivec2 pixel, float envelope) {
     MistTrace trace = MistTrace(0.0, span.y, MistLighting(0.0, 0.0, 1.0));
     if (span.y <= span.x) return trace;
     float extinction = lane == SURGE_VEIL ? mix(VEIL_EXTINCTION_PER_M.x, VEIL_EXTINCTION_PER_M.y, throw_scale)
@@ -215,14 +220,14 @@ MistTrace trace_mist(SprayRay ray, vec3 origin, vec3 direction, vec2 span, vec3 
     MistColumn column = mist_column(ray, origin, direction, span, extinction, mist_step_jitter(pixel), light_weight > 0.0);
     trace.front_m = column.front_m;
     trace.opacity = 1.0 - exp(-column.depth);
-    if (light_weight > 0.0 && trace.opacity > MIN_SPRAY_ALPHA) {
+    if (light_weight > 0.0 && trace.opacity > MIN_SPRAY_ALPHA && trace.opacity * envelope * spray_activity >= MIN_SPRAY_ALPHA) {
         float scatter_m = column.moment.x / column.moment.y;
         trace.light = mist_lighting(ray, origin + direction * scatter_m, light_axis, scatter_m, extinction, light_weight);
     }
     return trace;
 }
 
-MistTrace integrate_mist(SprayRay ray, float opaque_range, mat3 view_from_world, ivec2 pixel) {
+MistTrace integrate_mist(SprayRay ray, float opaque_range, mat3 view_from_world, ivec2 pixel, float envelope) {
     vec3 inverse_radii = 1.0 / spray_uv_or_mist_radii;
     mat3 axes = transpose(sheet_frame);
     vec3 origin = (axes * (ray.view_origin - spray_contact_or_mist_center.xyz)) * inverse_radii;
@@ -235,5 +240,5 @@ MistTrace integrate_mist(SprayRay ray, float opaque_range, mat3 view_from_world,
         light_weight = 1.0 - smoothstep(MIST_LIGHT_RANGE_M.x, MIST_LIGHT_RANGE_M.y, span.x);
         light_axis = (axes * view_from_world * spray_mist_light_direction) * inverse_radii;
     }
-    return trace_mist(ray, origin, direction, span, light_axis, light_weight, pixel);
+    return trace_mist(ray, origin, direction, span, light_axis, light_weight, pixel, envelope);
 }

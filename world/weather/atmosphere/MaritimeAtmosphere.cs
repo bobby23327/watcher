@@ -10,6 +10,16 @@ public enum MaritimeAtmosphereMode
 
 internal sealed class MaritimeAtmosphere
 {
+    private static readonly StringName UniformAtmosphereAerial = "atmosphere_aerial";
+    private static readonly StringName UniformAtmosphereAerialCompositor = "atmosphere_aerial_compositor";
+    private static readonly StringName UniformAtmosphereApparentDisc = "atmosphere_apparent_disc";
+    private static readonly StringName UniformAtmosphereMode = "atmosphere_mode";
+    private static readonly StringName UniformAtmospherePass = "atmosphere_pass";
+    private static readonly StringName UniformAtmospherePerceptualPalette = "atmosphere_perceptual_palette";
+    private static readonly StringName UniformAtmosphereRainDirectionality = "atmosphere_rain_directionality";
+    private static readonly StringName UniformAtmosphereSkyView = "atmosphere_sky_view";
+    private static readonly StringName UniformCompositorClouds = "compositor_clouds";
+
     private enum Lookup { Transmittance, Multiscatter, SkyView, AerialPerspective }
     private enum BakeState { Pending, Transmittance, Multiscatter, Camera, Ready }
 
@@ -77,7 +87,7 @@ internal sealed class MaritimeAtmosphere
             if (_aerialCompositor) return;
             if (!voyageVisibility && !UsesPhysicalLook) throw new InvalidOperationException("Opaque aerial perspective requires ready physical lookups.");
             PrepareAerialCompositor();
-            _sky.SetShaderParameter("atmosphere_aerial_compositor", true);
+            CloudShaderSource.Set(_sky, UniformAtmosphereAerialCompositor, true);
         }
         else if (_sky.Shader != _initialSky)
         {
@@ -85,7 +95,7 @@ internal sealed class MaritimeAtmosphere
         }
         else if (_aerialCompositor)
         {
-            _sky.SetShaderParameter("atmosphere_aerial_compositor", false);
+            CloudShaderSource.Set(_sky, UniformAtmosphereAerialCompositor, false);
         }
         _aerialCompositor = enabled;
     }
@@ -107,8 +117,8 @@ internal sealed class MaritimeAtmosphere
             if (shader == null) throw new InvalidOperationException("The native cloud shader is missing.");
             if (_sky.Shader != shader) SetSkyShader(shader);
         }
-        _sky.SetShaderParameter("compositor_clouds", !native);
-        if (!native && _aerialCompositor) _sky.SetShaderParameter("atmosphere_aerial_compositor", true);
+        CloudShaderSource.Set(_sky, UniformCompositorClouds, !native);
+        if (!native && _aerialCompositor) CloudShaderSource.Set(_sky, UniformAtmosphereAerialCompositor, true);
     }
 
     private void SetSkyShader(Shader shader)
@@ -121,7 +131,8 @@ internal sealed class MaritimeAtmosphere
             if (value.VariantType != Variant.Type.Nil) parameters.Add(name, value);
         }
         _sky.Shader = shader;
-        foreach (var (name, value) in parameters) _sky.SetShaderParameter(name, value);
+        foreach (var (name, value) in parameters)
+            using (value) _sky.SetShaderParameter(name, value);
     }
 
     internal void Configure(MaritimeAtmosphereMode mode, bool apparentDisc, bool perceptualPalette, float rainDirectionality)
@@ -207,7 +218,7 @@ internal sealed class MaritimeAtmosphere
     private Map MakeMap(Shader shader, Lookup pass, Vector2I size)
     {
         var material = new ShaderMaterial { Shader = shader };
-        material.SetShaderParameter("atmosphere_pass", (int)pass);
+        CloudShaderSource.Set(material, UniformAtmospherePass, (int)pass);
         var viewport = new SubViewport { Name = $"Atmosphere{pass}", Size = size, Disable3D = true,
             UseHdr2D = true, TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
         _owner.AddChild(viewport);
@@ -245,11 +256,11 @@ internal sealed class MaritimeAtmosphere
     private void Bind(ShaderMaterial material)
     {
         bool physical = UsesPhysicalLook;
-        material.SetShaderParameter("atmosphere_mode", (int)(physical ? _mode : MaritimeAtmosphereMode.Painted));
-        material.SetShaderParameter("atmosphere_apparent_disc", _apparentDisc);
-        material.SetShaderParameter("atmosphere_perceptual_palette", _perceptualPalette);
-        material.SetShaderParameter("atmosphere_rain_directionality", _rainDirectionality);
-        material.SetShaderParameter("atmosphere_sky_view", physical ? _skyView.Texture : _emptyLookup);
-        material.SetShaderParameter("atmosphere_aerial", physical ? _aerial.Texture : _emptyLookup);
+        CloudShaderSource.Set(material, UniformAtmosphereMode, (int)(physical ? _mode : MaritimeAtmosphereMode.Painted));
+        CloudShaderSource.Set(material, UniformAtmosphereApparentDisc, _apparentDisc);
+        CloudShaderSource.Set(material, UniformAtmospherePerceptualPalette, _perceptualPalette);
+        CloudShaderSource.Set(material, UniformAtmosphereRainDirectionality, _rainDirectionality);
+        CloudShaderSource.Set(material, UniformAtmosphereSkyView, physical ? _skyView.Texture : _emptyLookup);
+        CloudShaderSource.Set(material, UniformAtmosphereAerial, physical ? _aerial.Texture : _emptyLookup);
     }
 }

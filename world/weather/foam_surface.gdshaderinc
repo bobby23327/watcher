@@ -1,5 +1,8 @@
 #include "res://world/weather/crest_breaking_surface.gdshaderinc"
 
+// Standalone transport materials provide their own previous texture.
+uniform bool has_previous_foam = true;
+
 struct FoamSurface {
 	vec2 source;
 	vec3 displacement;

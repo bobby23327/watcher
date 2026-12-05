@@ -15,6 +15,7 @@ internal sealed class WadingRippleGpu : IDisposable
     private readonly Texture2Drd[] _textures = { new(), new() };
     private Rid _shader, _pipeline, _background, _sampler;
     private int _nextSlot;
+    private WadingBackground _uploadedWater;
     private Vector2I _lastOrigin;
     private bool _hasHistory;
     internal bool MeasureDispatch { get; set; }
@@ -40,6 +41,7 @@ internal sealed class WadingRippleGpu : IDisposable
             Format = RenderingDevice.DataFormat.R32G32B32A32Sfloat,
             UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.CanUpdateBit };
         _background = Require(_device.TextureCreate(field, view), "background texture");
+        _uploadedWater = null;
         using var filter = new RDSamplerState { MinFilter = RenderingDevice.SamplerFilter.Linear,
             MagFilter = RenderingDevice.SamplerFilter.Linear, RepeatU = RenderingDevice.SamplerRepeatMode.ClampToEdge,
             RepeatV = RenderingDevice.SamplerRepeatMode.ClampToEdge };
@@ -88,8 +90,7 @@ internal sealed class WadingRippleGpu : IDisposable
     private void Solve(WadingBackground water, Step first, int count, int start, bool timed)
     {
         if (timed) _device.CaptureTimestamp("wading.solve.begin");
-        var result = _device.TextureUpdate(_background, 0, water.Pixels);
-        if (result != Error.Ok) throw new InvalidOperationException($"Cannot upload wading water columns: {result}.");
+        UploadBackground(water);
         long list = _device.ComputeListBegin();
         _device.ComputeListBindComputePipeline(list, _pipeline);
         var step = first;
@@ -101,6 +102,14 @@ internal sealed class WadingRippleGpu : IDisposable
         }
         _device.ComputeListEnd();
         if (timed) _device.CaptureTimestamp("wading.solve.end");
+    }
+
+    private void UploadBackground(WadingBackground water)
+    {
+        if (ReferenceEquals(_uploadedWater, water)) return;
+        var result = _device.TextureUpdate(_background, 0, water.Pixels);
+        if (result != Error.Ok) throw new InvalidOperationException($"Cannot upload wading water columns: {result}.");
+        _uploadedWater = water;
     }
 
     private void Dispatch(long list, int slot, Step step)

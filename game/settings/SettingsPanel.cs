@@ -238,6 +238,7 @@ public partial class SettingsPanel : CanvasLayer
         float innerWidth = Mathf.Max(120f, width - 56f);
         float height = Mathf.Max(0f, innerWidth / PreviewAspectRatio);
         _aperture.CustomMinimumSize = new Vector2(0, narrow ? Mathf.Min(height, MaxNarrowPreviewHeight) : height);
+        _preview?.RequestResize();
     }
 
     private void OnPresentationPreferences(UiPreferences preferences)

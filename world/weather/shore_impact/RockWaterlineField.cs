@@ -3,6 +3,9 @@ using System;
 
 internal sealed class RockWaterlineField
 {
+    private static readonly StringName RockWaterlinesParameter = "rock_waterlines";
+    private static readonly StringName RockChartParameter = "rock_chart";
+    private static readonly StringName RockSlicesParameter = "rock_slices";
     public const float LowestM = -4.5f, SliceStepM = 1f, BandM = 2.5f;
     public const int Columns = 4, Layers = 28, Channels = 3;
     private readonly RockDistanceSlice[] _distances = new RockDistanceSlice[Layers];
@@ -43,9 +46,10 @@ internal sealed class RockWaterlineField
 
     public void Bind(ShaderMaterial material)
     {
-        material.SetShaderParameter("rock_waterlines", _texture);
-        material.SetShaderParameter("rock_chart", new Vector4(_bounds.Position.X, _bounds.Position.Y, 1 / _bounds.Size.X, 1 / _bounds.Size.Y));
-        material.SetShaderParameter("rock_slices", new Vector2(LowestM, 1 / SliceStepM));
+        var parameters = OceanShaderParameters.For(material);
+        parameters.Set(RockWaterlinesParameter, _texture);
+        parameters.Set(RockChartParameter, new Vector4(_bounds.Position.X, _bounds.Position.Y, 1 / _bounds.Size.X, 1 / _bounds.Size.Y));
+        parameters.Set(RockSlicesParameter, new Vector2(LowestM, 1 / SliceStepM));
     }
 
     public float Climb(Vector2 p, float height, float clock, float activity)

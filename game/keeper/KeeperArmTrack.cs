@@ -25,12 +25,12 @@ internal sealed class KeeperArmTrack
         _surroundings = new(body, player, hand);
     }
 
-    internal void Sample(KeeperHandMotion motion, PatrolPlayer player, bool reset, float dt)
+    internal void Sample(KeeperHandMotion motion, PatrolPlayer player, KeeperHandSurroundings.PhysicsStep step, bool reset, float dt)
     {
         bool onFoot = !player.Piloting && player.CurrentMedium == SurveyWalker.Medium.Land;
         var held = player.Hands.GetHeld(_hand);
         bool free = held == null && player.CurrentMovement != PatrolPlayer.Movement.Climbing;
-        _surroundings.Sample(dt, player.PostureHeight, onFoot, free && motion.Brace, _reach, held?.Profile);
+        _surroundings.Sample(step, dt, player.PostureHeight, onFoot, free && motion.Brace, _reach, held?.Profile);
         _reset |= reset;
     }
 

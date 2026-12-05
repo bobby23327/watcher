@@ -6,10 +6,34 @@ using System.Runtime.InteropServices;
 internal sealed class OilPaintGpu
 {
     internal readonly record struct Kernel(Rid Shader, Rid Pipeline);
+    internal readonly record struct WindowTextures(Rid Color, Rid Depth);
+    internal enum WindowPass { Tile, Paired, Strip }
+    internal enum UniformPass
+    {
+        Copy, Paint, Tile, Paired, StripHorizontal, StripVertical,
+        LensFinish, Shaft, ShaftComposite, Highlight, StarHorizontal, StarVertical,
+        ShaftCamera, ShaftCompositeCamera, StarCamera,
+    }
+
+    internal readonly record struct Binding(int Slot, RenderingDevice.UniformType Type, Rid First, Rid Second = default)
+    {
+        internal static Binding Image(int slot, Rid texture) => new(slot, RenderingDevice.UniformType.Image, texture);
+        internal static Binding Sampled(int slot, Rid sampler, Rid texture) =>
+            new(slot, RenderingDevice.UniformType.SamplerWithTexture, sampler, texture);
+        internal static Binding Buffer(int slot, Rid buffer) => new(slot, RenderingDevice.UniformType.UniformBuffer, buffer);
+    }
+
+    private readonly record struct SetEntry(Rid Shader, uint Index, Binding[] Bindings, Rid Uniforms);
 
     private const int FinishBufferSize = 8 * sizeof(float);
+    // Render callbacks can alternate eyes and viewports before the render targets are recreated.
+    private const int SetsPerPass = 4;
+    private static readonly StringName[] ColorVersions = ["tile", "paired", "strip"];
+    private static readonly int PassCount = Enum.GetValues<UniformPass>().Length;
+    private readonly SetEntry[] _sets = new SetEntry[PassCount * SetsPerPass];
+    private readonly int[] _nextSets = new int[PassCount];
     private readonly List<Rid> _handles = new();
-    private Kernel _stripMoments, _tileMoments, _pairedMoments;
+    private readonly Kernel[] _moments = new Kernel[2 * ColorVersions.Length];
     internal RenderingDevice Device { get; private set; }
     internal Kernel Main { get; private set; }
     internal Kernel Copy { get; private set; }
@@ -44,16 +68,52 @@ internal sealed class OilPaintGpu
         return false;
     }
 
-    internal Kernel PrepareTileMoments(RDShaderFile file) => PrepareMoments(ref _tileMoments, file);
-
-    internal Kernel PreparePairedMoments(RDShaderFile file) => PrepareMoments(ref _pairedMoments, file);
-
-    internal Kernel PrepareStripMoments(RDShaderFile file) => PrepareMoments(ref _stripMoments, file);
-
-    private Kernel PrepareMoments(ref Kernel kernel, RDShaderFile file)
+    internal Kernel PrepareMoments(RDShaderFile file, WindowPass pass, bool depth)
     {
-        if (!kernel.Pipeline.IsValid) kernel = Compile(file);
+        ref var kernel = ref _moments[(int)pass + (depth ? 0 : ColorVersions.Length)];
+        if (!kernel.Pipeline.IsValid) kernel = Compile(file, depth ? null : ColorVersions[(int)pass]);
         return kernel;
+    }
+
+    internal Rid Uniforms(UniformPass pass, Rid shader, ReadOnlySpan<Binding> bindings, uint index = 0)
+    {
+        int start = (int)pass * SetsPerPass;
+        for (int i = start; i < start + SetsPerPass; i++)
+        {
+            ref var entry = ref _sets[i];
+            if (entry.Shader != shader || entry.Index != index || !bindings.SequenceEqual(entry.Bindings)) continue;
+            if (!Device.UniformSetIsValid(entry.Uniforms))
+                entry = entry with { Uniforms = CreateSet(shader, index, bindings) };
+            return entry.Uniforms;
+        }
+
+        ref int next = ref _nextSets[(int)pass];
+        var uniforms = CreateSet(shader, index, bindings);
+        _sets[start + next] = new(shader, index, bindings.ToArray(), uniforms);
+        next = (next + 1) % SetsPerPass;
+        return uniforms;
+    }
+
+    private static Rid CreateSet(Rid shader, uint index, ReadOnlySpan<Binding> bindings)
+    {
+        Godot.Collections.Array<RDUniform> uniforms = [];
+        using var storage = (Godot.Collections.Array)uniforms;
+        try
+        {
+            foreach (var binding in bindings)
+            {
+                var uniform = new RDUniform { Binding = binding.Slot, UniformType = binding.Type };
+                uniforms.Add(uniform);
+                uniform.AddId(binding.First);
+                if (binding.Second.IsValid) uniform.AddId(binding.Second);
+            }
+            var set = UniformSetCacheRD.GetCache(shader, index, uniforms);
+            return set.IsValid ? set : throw new InvalidOperationException("Invalid oil paint shader bindings.");
+        }
+        finally
+        {
+            foreach (var uniform in uniforms) uniform.Dispose();
+        }
     }
 
     internal void UploadFinish(OilPaintFinishParameters values, OilPaintBrushTransition brush)
@@ -68,10 +128,11 @@ internal sealed class OilPaintGpu
         _uploadedFinish = (values, brush);
     }
 
-    internal Kernel Compile(RDShaderFile file)
+    internal Kernel Compile(RDShaderFile file, StringName version = null)
     {
         ArgumentNullException.ThrowIfNull(file);
-        using var code = file.GetSpirV() ?? throw new InvalidOperationException($"No compute SPIR-V in {file.ResourcePath}.");
+        using var code = (version == null ? file.GetSpirV() : file.GetSpirV(version))
+            ?? throw new InvalidOperationException($"No compute SPIR-V in {file.ResourcePath}.");
         string error = code.GetStageCompileError(RenderingDevice.ShaderStage.Compute);
         if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException($"{file.ResourcePath}: {error}");
         var shader = Device.ShaderCreateFromSpirV(code);
@@ -103,7 +164,10 @@ internal sealed class OilPaintGpu
         for (int i = _handles.Count - 1; i >= 0; i--) Device.FreeRid(_handles[i]);
         _handles.Clear();
         _offshore = null;
-        Main = Copy = _stripMoments = _tileMoments = _pairedMoments = default;
+        Main = Copy = default;
+        Array.Clear(_moments);
+        Array.Clear(_sets);
+        Array.Clear(_nextSets);
         Linear = Nearest = Repeat = default;
         Finish = default;
         _uploadedFinish = null;

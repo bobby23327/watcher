@@ -4,6 +4,17 @@ using System;
 // Kilometres in the sky, metres per second in the weather controls. World X/Z is east/south.
 internal sealed class CloudWind
 {
+    private static readonly StringName UniformAnvilSlip = "anvil_slip";
+    private static readonly StringName UniformCellAxis = "cell_axis";
+    private static readonly StringName UniformCirrusDrift = "cirrus_drift";
+    private static readonly StringName UniformCloudDrift = "cloud_drift";
+    private static readonly StringName UniformCompactCell = "compact_cell";
+    private static readonly StringName UniformHpForward = "hp_forward";
+    private static readonly StringName UniformHpHook = "hp_hook";
+    private static readonly StringName UniformHpRear = "hp_rear";
+    private static readonly StringName UniformStormCell = "storm_cell";
+    private static readonly StringName UniformStormEvolution = "storm_evolution";
+
     private const float RetireRangeKm = 72f;
     private const float FadeRangeKm = 12f;
     private const float SupercellFormationSeconds = 90f;
@@ -290,22 +301,22 @@ internal sealed class CloudWind
 
     internal void ApplyDrift(ShaderMaterial material)
     {
-        material.SetShaderParameter("cloud_drift", _lowDrift);
-        material.SetShaderParameter("cirrus_drift", _upperDrift);
+        CloudShaderSource.Set(material, UniformCloudDrift, _lowDrift);
+        CloudShaderSource.Set(material, UniformCirrusDrift, _upperDrift);
     }
 
     internal void ApplyCell(ShaderMaterial material)
     {
-        material.SetShaderParameter("compact_cell", Preset == WeatherPreset.Thundershower);
-        material.SetShaderParameter("cell_axis", _axis);
-        material.SetShaderParameter("anvil_slip", _anvilSlip);
-        material.SetShaderParameter("storm_cell", CellLocation);
-        material.SetShaderParameter("storm_evolution", CellEvolution);
+        CloudShaderSource.Set(material, UniformCompactCell, Preset == WeatherPreset.Thundershower);
+        CloudShaderSource.Set(material, UniformCellAxis, _axis);
+        CloudShaderSource.Set(material, UniformAnvilSlip, _anvilSlip);
+        CloudShaderSource.Set(material, UniformStormCell, CellLocation);
+        CloudShaderSource.Set(material, UniformStormEvolution, CellEvolution);
         if (Preset == WeatherPreset.Supercell)
         {
-            material.SetShaderParameter("hp_forward", ForwardRain);
-            material.SetShaderParameter("hp_rear", _rearRain);
-            material.SetShaderParameter("hp_hook", _hookRain);
+            CloudShaderSource.Set(material, UniformHpForward, ForwardRain);
+            CloudShaderSource.Set(material, UniformHpRear, _rearRain);
+            CloudShaderSource.Set(material, UniformHpHook, _hookRain);
         }
     }
 }

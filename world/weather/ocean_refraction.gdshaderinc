@@ -65,26 +65,37 @@ const float REFRACTION_BLUR_MIN_DEPTH_TOLERANCE_M = 0.08;
 const float REFRACTION_BLUR_DEPTH_TOLERANCE_PER_M = 0.009;
 const int REFRACTION_MIP_FOOTPRINT = 4;
 
-vec2 refraction_mip_depth_range(ivec2 first, ivec2 size) {
+vec2 refraction_mip_depth_range(ivec2 first, ivec2 size, vec2 uv, vec2 hit_depths) {
+	vec2 hit = uv * vec2(size) - 0.5;
+	ivec2 hit_texel = ivec2(floor(hit));
+	// Leave a guard band at gather boundaries for the sampler's fixed subtexel precision.
+	vec2 phase = fract(hit);
+	if (any(lessThan(phase, vec2(1.0 / 64.0))) || any(greaterThan(phase, vec2(63.0 / 64.0))))
+		hit_texel = ivec2(-1);
 	vec2 bounds = vec2(0.0, 1.0);
 	for (int y = 0; y < REFRACTION_MIP_FOOTPRINT; y += 2) {
 		for (int x = 0; x < REFRACTION_MIP_FOOTPRINT; x += 2) {
-			vec2 center = vec2(first + ivec2(x + 1, y + 1)) / vec2(size);
-			vec4 raw = textureGather(terrain_depth, center);
-			bounds.x = max(bounds.x, max(max(raw.x, raw.y), max(raw.z, raw.w)));
-			bounds.y = min(bounds.y, min(min(raw.x, raw.y), min(raw.z, raw.w)));
+			ivec2 block = first + ivec2(x, y);
+			vec2 depths = hit_depths;
+			if (any(notEqual(block, hit_texel))) {
+				vec2 center = vec2(block + ivec2(1)) / vec2(size);
+				vec4 raw = textureGather(terrain_depth, center);
+				depths = vec2(max(max(raw.x, raw.y), max(raw.z, raw.w)), min(min(raw.x, raw.y), min(raw.z, raw.w)));
+			}
+			bounds.x = max(bounds.x, depths.x);
+			bounds.y = min(bounds.y, depths.y);
 		}
 	}
 	return bounds;
 }
 
-float refraction_mip_continuity(SeaRefractionView eye, vec2 uv) {
+float refraction_mip_continuity(SeaRefractionView eye, vec2 uv, vec2 hit_depths) {
 	ivec2 size = textureSize(terrain_depth, 0);
 	ivec2 mip_size = textureSize(sea_opaque_color, 1);
 	// Bilinear filtering touches two adjacent mip texels along each axis. Check their full base-level footprint.
 	ivec2 first = ivec2(floor(uv * vec2(mip_size) - 0.5)) * 2;
 	if (any(lessThan(first, ivec2(0))) || any(greaterThan(first + ivec2(REFRACTION_MIP_FOOTPRINT), size))) return 0.0;
-	vec2 depths = refraction_mip_depth_range(first, size);
+	vec2 depths = refraction_mip_depth_range(first, size, uv, hit_depths);
 	float near_z = refraction_view_z(uv, depths.x, eye.inverse_projection);
 	if (near_z >= eye.surface.z) return 0.0;
 	float far_z = refraction_view_z(uv, depths.y, eye.inverse_projection);
@@ -93,26 +104,25 @@ float refraction_mip_continuity(SeaRefractionView eye, vec2 uv) {
 			* (1.0 - smoothstep(0.5 * tolerance, tolerance, near_z - far_z));
 }
 
-float refraction_color_mip(SeaRefractionView eye, vec2 uv, float path_m, float column_m) {
+float refraction_color_mip(SeaRefractionView eye, vec2 uv, float path_m, float column_m, vec2 hit_depths) {
 	float column = smoothstep(REFRACTION_BLUR_COLUMN_M.x, REFRACTION_BLUR_COLUMN_M.y, column_m);
 	float optical_depth = path_m * (SEA_WATER_SCATTERING_PER_M.g + squall * SEA_STORM_SCATTERING_PER_M.g);
 	float wanted = column * smoothstep(REFRACTION_BLUR_SCATTER_DEPTH.x, REFRACTION_BLUR_SCATTER_DEPTH.y, optical_depth);
 	if (wanted <= 0.0) return 0.0;
-	return wanted * refraction_mip_continuity(eye, uv);
+	return wanted * refraction_mip_continuity(eye, uv, hit_depths);
 }
 #endif
 
-vec2 seabed_hit(SeaRefractionView eye, SeaBedRay ray, vec2 uv) {
+vec2 seabed_hit(SeaRefractionView eye, SeaBedRay ray, vec2 uv, out vec2 depths) {
 	// Check the whole bilinear footprint. Its nearest depth can see a rail where the centre sees the seabed.
 	vec4 raw = textureGather(terrain_depth, uv);
-	float nearest = max(max(raw.x, raw.y), max(raw.z, raw.w));
-	float farthest = min(min(raw.x, raw.y), min(raw.z, raw.w));
-	vec3 hit = contact_view_from_depth(uv, nearest, eye.inverse_projection);
-	float far_z = refraction_view_z(uv, farthest, eye.inverse_projection);
+	depths = vec2(max(max(raw.x, raw.y), max(raw.z, raw.w)), min(min(raw.x, raw.y), min(raw.z, raw.w)));
+	vec3 hit = contact_view_from_depth(uv, depths.x, eye.inverse_projection);
 	vec3 gap = hit - eye.surface;
 	float depth_tolerance_m = REFRACTION_MIN_DEPTH_STEP_M - hit.z * REFRACTION_MAX_DEPTH_STEP_PER_M;
-	if (min(-gap.z, -dot(gap, ray.normal)) < REFRACTION_MIN_DEPTH_STEP_M || hit.z - far_z > depth_tolerance_m)
-		return vec2(0.0);
+	if (min(-gap.z, -dot(gap, ray.normal)) < REFRACTION_MIN_DEPTH_STEP_M) return vec2(0.0);
+	float far_z = refraction_view_z(uv, depths.y, eye.inverse_projection);
+	if (hit.z - far_z > depth_tolerance_m) return vec2(0.0);
 	float column_m = -dot(gap, eye.up);
 	float path_m = length(gap);
 	float bed_tolerance_m = REFRACTION_MIN_BED_TOLERANCE_M + ray.column_m * REFRACTION_BED_TOLERANCE_PER_M;
@@ -146,11 +156,12 @@ SeaBedSample refracted_seabed(SeaRefractionView eye, SeaBedRay ray, vec2 origina
 	vec2 offset = bounded_refraction_offset(eye, ray, coverage, size);
 	if (any(notEqual(offset, vec2(0.0)))) {
 		vec2 uv = eye.uv + offset;
-		vec2 hit = seabed_hit(eye, ray, uv);
+		vec2 depths;
+		vec2 hit = seabed_hit(eye, ray, uv, depths);
 		if (hit.x > 0.0) {
 			float lod = 0.0;
 			#ifndef SEA_REFRACTION_LOD_ZERO
-				lod = refraction_color_mip(eye, uv, hit.x, hit.y);
+				lod = refraction_color_mip(eye, uv, hit.x, hit.y, depths);
 			#endif
 			return SeaBedSample(textureLod(sea_opaque_color, uv, lod).rgb, hit);
 		}

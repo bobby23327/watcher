@@ -266,14 +266,19 @@ void apply_backwash_surface(vec2 p, float attenuation, mat2 mapping, inout float
 	elevation += lift;
 }
 
-float apply_local_surface(vec2 source, float attenuation, float clock, mat2 mapping, inout vec3 displacement, inout vec2 gradient) {
+float apply_local_surface_at_offset(vec2 source, float attenuation, float clock, float offset_s,
+		mat2 mapping, inout vec3 displacement, inout vec2 gradient) {
 	vec2 point = source + displacement.xz;
-	vec3 local_wave = hill_macro_only() ? vec3(0.0) : particle_wave_surface(point, clock) * attenuation;
+	vec3 local_wave = hill_macro_only() ? vec3(0.0) : particle_wave_surface_at_offset(point, clock, offset_s) * attenuation;
 	if (local_wave != vec3(0.0)) local_wave *= 1.0 - voyage_obstacle_at(point).r;
 	displacement.y += local_wave.x;
 	gradient += transpose(mapping) * local_wave.yz;
 	apply_backwash_surface(point, attenuation, mapping, displacement.y, gradient);
 	return local_wave.x;
+}
+
+float apply_local_surface(vec2 source, float attenuation, float clock, mat2 mapping, inout vec3 displacement, inout vec2 gradient) {
+	return apply_local_surface_at_offset(source, attenuation, clock, 0.0, mapping, displacement, gradient);
 }
 
 float plunging_water_fraction() {
@@ -295,7 +300,7 @@ float spilling_shore_crest(float packet_height_m, float column, float rock) {
 float sample_swell_surface_at_offset(vec2 source, float span, float offset_s, out vec3 displacement, out vec2 gradient, out mat2 mapping) {
 	float clock = wave_clock + offset_s;
 	float attenuation = sample_timed_swell_orbits(source, span, clock, offset_s, displacement, gradient, mapping);
-	apply_local_surface(source, attenuation, clock, mapping, displacement, gradient);
+	apply_local_surface_at_offset(source, attenuation, clock, offset_s, mapping, displacement, gradient);
 	return attenuation;
 }
 

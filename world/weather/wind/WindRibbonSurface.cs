@@ -5,6 +5,8 @@ internal sealed class WindRibbonSurface
 {
     private static readonly StringName[] Textures =
         ["coastal_bed", "fft_sea_field", "swell_shelter_field", "particle_wave_field"];
+    private static readonly StringName Backwash = "shore_backwash";
+    private static readonly StringName OceanBound = "ribbon_ocean_bound";
     private static readonly StringName[] SurfaceState =
     [
         ..CrossSea.ShaderInputs,
@@ -17,6 +19,8 @@ internal sealed class WindRibbonSurface
 
     private readonly ShaderMaterial _ocean;
     private readonly ShaderMaterial _ribbons;
+    private readonly Variant[] _published = new Variant[SurfaceState.Length];
+    private bool _initialized;
 
     public WindRibbonSurface(ShaderMaterial ocean, ShaderMaterial ribbons)
     {
@@ -26,18 +30,39 @@ internal sealed class WindRibbonSurface
         _ribbons = ribbons;
         foreach (StringName name in Textures)
         {
-            if (ocean.GetShaderParameter(name).AsGodotObject() is not Texture2D texture)
+            using var value = ocean.GetShaderParameter(name);
+            if (value.AsGodotObject() is not Texture2D texture)
                 throw new ArgumentException($"Wind ribbons require the ocean texture {name}.", nameof(ocean));
             ribbons.SetShaderParameter(name, texture);
         }
-        ribbons.SetShaderParameter("shore_backwash", ocean.GetShaderParameter("shore_backwash"));
+        using var backwash = ocean.GetShaderParameter(Backwash);
+        ribbons.SetShaderParameter(Backwash, backwash);
         Sync();
-        ribbons.SetShaderParameter("ribbon_ocean_bound", true);
+        ribbons.SetShaderParameter(OceanBound, true);
     }
 
     public void Sync()
     {
-        foreach (StringName name in SurfaceState)
-            _ribbons.SetShaderParameter(name, _ocean.GetShaderParameter(name));
+        for (int i = 0; i < SurfaceState.Length; i++)
+        {
+            var name = SurfaceState[i];
+            var value = _ocean.GetShaderParameter(name);
+            if (_initialized && ShaderUniformValue.Same(_published[i], value))
+            {
+                value.Dispose();
+                continue;
+            }
+            _published[i].Dispose();
+            _published[i] = value;
+            _ribbons.SetShaderParameter(name, value);
+        }
+        _initialized = true;
+    }
+
+    internal void ClearHistory()
+    {
+        foreach (var value in _published) value.Dispose();
+        Array.Clear(_published);
+        _initialized = false;
     }
 }

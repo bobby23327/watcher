@@ -16,6 +16,7 @@ public sealed class WeatherDirector
     private readonly Func<WatchStation.SeaState, AirConditions> _defaultAir;
     internal event Action<CompiledWeatherStage> Preparing;
     public event Action StageChanged;
+    internal ulong StageRevision { get; private set; }
     internal CompiledWeatherProcess Program => Binding(_timeline.Stage.Program);
     private CompiledWeatherProcess Binding(WeatherProgramDefinition schedule) =>
         schedule != null && _bindings.TryGetValue(schedule, out var program) ? program :
@@ -48,7 +49,13 @@ public sealed class WeatherDirector
         _automaticPrograms = processes.Select(Compile).ToArray();
         _timeline = new WeatherTimeline(_automaticPrograms, seed, selectAutomatic);
         _timeline.Preparing += stage => Preparing?.Invoke(Binding(stage.Program).Stages[stage.Index]);
-        _timeline.Changed += () => StageChanged?.Invoke();
+        _timeline.Changed += PublishStage;
+    }
+
+    private void PublishStage()
+    {
+        StageRevision++;
+        StageChanged?.Invoke();
     }
 
     private WeatherProgramDefinition Compile(WeatherProcess source)

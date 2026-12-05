@@ -11,10 +11,18 @@ internal sealed partial class CoastalImpactGpu
     private Rid _backwashBuffer;
     private Backwash _uploadedBackwash;
     private Rid _wetImage;
-    private int _wetHeight;
+    private int _textureLimit, _wetPageRows;
+    private Vector2I _wetSize;
 
     private void Initialize()
     {
+        _textureLimit = checked((int)_device.LimitGet(RenderingDevice.Limit.MaxTextureSize2D));
+        if (_textureLimit < SprayHeight)
+            throw new InvalidOperationException($"Coastal spray history requires {SprayHeight} texels. The device supports {_textureLimit}.");
+        // Keep the head texels in the first page and extend rings sideways without remapping existing texels.
+        const int maximumRows = Side * (1 + WetSlots);
+        int maximumPages = _textureLimit / Side;
+        _wetPageRows = Math.Max(Side * 5, (maximumRows + maximumPages - 1) / maximumPages);
         (_shader, _pipeline) = StartupComputePreparation.TakeOrCompile(_device, ImpactShaderPath);
         (_alignShader, _alignPipeline) = StartupComputePreparation.TakeOrCompile(_device, AlignmentShaderPath);
         _clamp = Sampler(RenderingDevice.SamplerRepeatMode.ClampToEdge);
@@ -24,17 +32,19 @@ internal sealed partial class CoastalImpactGpu
         _eventImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat);
         _spentImage = Image(RenderingDevice.DataFormat.R32Uint);
         _sprayImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat, SprayHeight);
-        _wetHeight = Side;
-        _wetImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat, _wetHeight);
+        _wetSize = new(Side, Side);
+        _wetImage = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat);
         _wetHistory.TextureRdRid = _wetImage;
         ClearHistory(clearSpray: true, clearWet: true);
         _events.TextureRdRid = _eventImage;
         _sprayHistory.TextureRdRid = _sprayImage;
     }
 
-    private Rid Image(RenderingDevice.DataFormat format, int height = Side)
+    private Rid Image(RenderingDevice.DataFormat format, int height = Side, int width = Side)
     {
-        using var layout = new RDTextureFormat { Width = Side, Height = (uint)height, Format = format,
+        if (width > _textureLimit || height > _textureLimit)
+            throw new ArgumentOutOfRangeException(nameof(width), $"Coastal texture {width}x{height} exceeds {_textureLimit} texels.");
+        using var layout = new RDTextureFormat { Width = (uint)width, Height = (uint)height, Format = format,
             UsageBits = RenderingDevice.TextureUsageBits.StorageBit | RenderingDevice.TextureUsageBits.SamplingBit
                 | RenderingDevice.TextureUsageBits.CanCopyFromBit | RenderingDevice.TextureUsageBits.CanCopyToBit };
         using var view = new RDTextureView();
@@ -123,16 +133,18 @@ internal sealed partial class CoastalImpactGpu
 
     private void GrowWetHistory(int sites)
     {
-        int height = Side + (sites * WetSlots + Side - 1) / Side;
-        if (height <= _wetHeight) return;
-        Rid grown = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat, height);
+        int rows = Side + (checked(sites * WetSlots) + Side - 1) / Side;
+        var size = new Vector2I(Side * ((rows + _wetPageRows - 1) / _wetPageRows), Math.Min(rows, _wetPageRows));
+        if (size.X <= _wetSize.X && size.Y <= _wetSize.Y) return;
+        Rid grown = Image(RenderingDevice.DataFormat.R32G32B32A32Sfloat, size.Y, size.X);
         ClearImage(grown);
-        if (_device.TextureCopy(_wetImage, grown, Vector3.Zero, Vector3.Zero, new Vector3(Side, _wetHeight, 1), 0, 0, 0, 0) != Error.Ok)
+        var retained = new Vector3(_wetSize.X, _wetSize.Y, 1);
+        if (_device.TextureCopy(_wetImage, grown, Vector3.Zero, Vector3.Zero, retained, 0, 0, 0, 0) != Error.Ok)
             throw new InvalidOperationException("Could not retain the wet contact rings while growing their atlas.");
         _wetHistory.TextureRdRid = grown;
         Free(ref _wetImage);
         _wetImage = grown;
-        _wetHeight = height;
+        _wetSize = size;
     }
 
     private void UpdateBackwash(Backwash water)

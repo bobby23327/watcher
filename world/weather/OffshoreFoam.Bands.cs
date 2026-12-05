@@ -13,9 +13,8 @@ public partial class OffshoreFoam
         _bandTargets ??= CreateBandTargets();
         var pass = _bandTargets.Begin();
         _bands.Bind(pass, OldBandDomain, Previous);
-        pass.SetShaderParameter(BandDomain, domain);
-        pass.SetShaderParameter(Step, _elapsed);
-        BindWater(_water, pass);
+        pass.Set(BandDomain, domain);
+        pass.Set(Step, _elapsed);
         _bands = new(domain, _bandTargets.Publish());
         _water.SetShaderParameter(BandHistory, _bands.Texture);
     }

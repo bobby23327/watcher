@@ -61,7 +61,8 @@ internal sealed class StationDetailStreaming(WatchStation station)
         if (detail.Scene == null && !Read(detail)) return;
         if (detail.Warmup is { IsComplete: false, CanAdvance: false }) return;
         if (!RegionalStreamFrameBudget.TryClaim(station, RegionalStreamLane.StationDetail)) return;
-        if (detail.Staged == null) Stage(detail);
+        if (detail.Staged == null) detail.Staged = detail.Model.InstantiateModel(detail.Scene);
+        else if (detail.Warmup == null) detail.Warmup = RegionalGraphicsWarmup.Create(station, detail.Staged);
         else if (!detail.Warmup.IsComplete) detail.Warmup.Advance();
         else Attach(detail);
     }
@@ -85,12 +86,6 @@ internal sealed class StationDetailStreaming(WatchStation station)
         return true;
     }
 
-    private void Stage(Detail detail)
-    {
-        detail.Staged = detail.Model.InstantiateModel(detail.Scene);
-        detail.Warmup = RegionalGraphicsWarmup.Create(station, detail.Staged);
-    }
-
     private void Attach(Detail detail)
     {
         detail.Warmup.Dispose();
@@ -106,7 +101,8 @@ internal sealed class StationDetailStreaming(WatchStation station)
         {
             detail.Warmup?.Dispose();
             detail.Warmup = null;
-            detail.Staged?.Free();
+            if (detail.Staged is { } staged)
+                RegionalStreamFrameBudget.Retire(tree, station, RegionalStreamLane.StationDetail, staged);
             detail.Staged = null;
             detail.Reader?.Drain(tree);
             detail.Reader = null;

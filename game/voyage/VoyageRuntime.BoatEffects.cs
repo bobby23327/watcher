@@ -52,15 +52,15 @@ internal sealed partial class VoyageRuntime
         _bowFillBaseEnergy = _boat.DeckDevices.BowFill.LightEnergy;
         _searchlightWarmth = searchlight.Visible ? 1f : 0f;
         _boat.Panel.Command += OperatePanel;
+        _sampleFloodEntries = Sea.SampleRenderedDepths;
         _hullWetness = new BoatHullWetness(_boat.GetNode<MeshInstance3D>(BoatHullWetness.PlatingPath),
-            Sea.SampleRenderedHeight, _station.Ocean.SampleAt);
+            _sampleFloodEntries, _station.Ocean.SampleAt);
         _wake = new BoatWake(Sea);
         _bowSpray = _boat.GetNode<BoatBreakingSpray>("BreakingSpray");
         _coastalSpray = Sea.GetNode<Surf>("Surf");
         _boat.BowSlam += OnBowSlam;
         _boat.WheelKicked += _player.FeelHelmKick;
         _deckFlood = new(_boat.DeckProfile);
-        _sampleFloodEntries = Sea.SampleRenderedDepths;
         Sea.BindLaunchDeckFlood(_deckFlood);
         if (_boatVisuals) BindDeckFinish();
         PrepareBoatSystems();
@@ -111,6 +111,8 @@ internal sealed partial class VoyageRuntime
             ? boatPosition.DistanceSquaredTo(eye.GlobalPosition) : playerDistanceSquared;
         bool searchlightWithinRange = cameraDistanceSquared <= SearchlightActiveDistanceMeters * SearchlightActiveDistanceMeters;
         PresentSearchlightOptics(seconds, searchlightWithinRange, advancing);
+        if (_boat.Panel.Searchlight.IsVisibleInTree())
+            _searchlightFog.PresentVisibility(GetViewport().GetCamera3D());
         PresentSearchlightWater(searchlightWithinRange);
         if (_deckDownhill.IsEqualApprox(_deckFlood.Downhill)) return;
         _deckDownhill = _deckFlood.Downhill;
@@ -136,9 +138,9 @@ internal sealed partial class VoyageRuntime
         float power = filament * voltage;
 
         var origin = searchlight.GetGlobalTransformInterpolated().Origin;
-        var atmosphere = _station.Ocean.SampleNavigationLightAtmosphere(origin);
+        var atmosphere = _station.Ocean.SampleNavigationLightAtmosphere(origin, out float rainRate);
         float wallCover = _station.Ocean.CloudWallCoverAt(origin);
-        float rainFactor = Mathf.Clamp(_station.Ocean.RainRateAt(origin) / SearchlightRainReferenceRate, 0f, 1f);
+        float rainFactor = Mathf.Clamp(rainRate / SearchlightRainReferenceRate, 0f, 1f);
         UpdateSearchlightScatter(atmosphere.Daylight, wallCover, rainFactor, filament);
 
         float denseMist = Mathf.Clamp(wallCover * 0.85f + rainFactor * 0.45f, 0f, 1f);

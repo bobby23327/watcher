@@ -12,6 +12,14 @@ public partial class ImmersionAudio
     internal float PortalMix { get; private set; }
     internal StringName NearBus => _rooms[(int)ListenerRoom];
 
+    internal readonly record struct BedMix(AcousticRoom Room, float Water, float Portal, Vector3? PortalPosition);
+
+    internal BedMix SampleBedMix()
+    {
+        var portal = ListenerPortal;
+        return new(ListenerRoom, WaterMix, PortalMix, IsInstanceValid(portal) ? portal.GlobalPosition : null);
+    }
+
     internal void TrackSpaces(Node root) => _spaces.Track(root);
 
     private void AddRoomBuses()
@@ -35,10 +43,11 @@ public partial class ImmersionAudio
         });
     }
 
-    internal float SampleSpace(float delta)
+    internal float SampleSpace(float delta) => SampleSpace(ListenerPosition(), delta);
+
+    private float SampleSpace(Vector3? listener, float delta)
     {
-        var eye = GetViewport().GetCamera3D();
-        var space = eye == null ? default : _spaces.Sample(eye.GetCameraTransform().Origin);
+        var space = listener is { } position ? _spaces.Sample(position) : default;
         ListenerRoom = space.Room;
         if (space.Portal != null || !IsInstanceValid(ListenerPortal)) ListenerPortal = space.Portal;
         float desired = space.Opening * MaximumPortalBlend;

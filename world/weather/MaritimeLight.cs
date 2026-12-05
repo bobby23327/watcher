@@ -5,6 +5,13 @@ using System.Runtime.CompilerServices;
 [Tool]
 public partial class MaritimeLight : WorldEnvironment, ISerializationListener
 {
+    private static readonly StringName UniformCompositorClouds = "compositor_clouds";
+    private static readonly StringName UniformLightning = "lightning";
+    private static readonly StringName UniformLightningCloudKm = "lightning_cloud_km";
+    private static readonly StringName UniformLightningRadiusKm = "lightning_radius_km";
+    private static readonly StringName UniformPouchField = "pouch_field";
+    private static readonly StringName UniformSolarDirection = "solar_direction";
+
     public enum FlashShadowMode { Authored, SingleCascade, Disabled }
     internal enum SolarShadowMode { Authored = 0, FixedRadius = 1 }
 
@@ -81,7 +88,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         _clearSkyFog = Environment.FogSkyAffect;
         _pouchField = GetNode<SubViewport>("MammatusField");
         _pouchFlow = (ShaderMaterial)_pouchField.GetNode<ColorRect>("Flow").Material;
-        Clouds.SetShaderParameter("pouch_field", _pouchField.GetTexture());
+        CloudShaderSource.Set(Clouds, UniformPouchField, _pouchField.GetTexture());
         _channel = new LightningChannel { Name = "LightningChannel" };
         AddChild(_channel);
         _displayCurve = new MaritimeDisplayCurve(Environment, DisplayMode);
@@ -153,7 +160,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         CloudRenderers.Add(Clouds, _cloudRenderer);
         _previousCompositor = Compositor;
         Compositor = WithClouds(Compositor);
-        Clouds.SetShaderParameter("compositor_clouds", true);
+        CloudShaderSource.Set(Clouds, UniformCompositorClouds, true);
         ConnectCloudPublisher();
     }
 
@@ -194,6 +201,9 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
             ? renderer : null;
 
     internal void BindCloudShadows(SeaCloudShadows shadows) => _cloudShadows = shadows;
+
+    internal CloudShaderSource.State TrackWeatherClouds(Action<CloudShaderSource.State> publish) =>
+        _cloudRenderer?.TrackWeather(Clouds, publish);
 
     internal void InvalidateCloudHistory() => _cloudRenderer?.Invalidate();
 
@@ -247,8 +257,11 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
             beam.Apply(_offshoreWater);
             _publishedBeam = beam;
         }
-        _offshoreRain?.PublishBeacon(beam);
-        if (beam.Active) beam = beam with { RainDrift = _offshoreRain.BandDrift };
+        if (IsInstanceValid(_offshoreRain) && _offshoreRain.IsInsideTree())
+        {
+            _offshoreRain.PublishBeacon(beam);
+            if (beam.Active) beam = beam with { RainDrift = _offshoreRain.BandDrift };
+        }
         OffshorePaint?.PublishBeam(beam);
     }
 
@@ -272,7 +285,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     {
         DisconnectCloudPublisher();
         if (_cloudRenderer == null) return;
-        Clouds.SetShaderParameter("compositor_clouds", false);
+        CloudShaderSource.Set(Clouds, UniformCompositorClouds, false);
         _atmosphere?.SetAerialCompositorEnabled(false);
         Environment.FogEnabled = _authoredDistanceFog;
         Compositor = _previousCompositor;
@@ -321,7 +334,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         PublishMoon(moon);
         UpdatePainterlyFinish(altitude);
         if (_lastSolarDirection == direction) return;
-        Clouds.SetShaderParameter("solar_direction", direction);
+        CloudShaderSource.Set(Clouds, UniformSolarDirection, direction);
         _lastSolarDirection = direction;
     }
 
@@ -360,7 +373,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         {
             // The lower channel lights the waves at grazing incidence.
             if (strike.ReachesSea) _channelLight.GlobalPosition = strike.End.Lerp(strike.Cloud, 0.085f);
-            Clouds.SetShaderParameter("lightning_radius_km", strike.CloudRadiusKm);
+            CloudShaderSource.Set(Clouds, UniformLightningRadiusKm, strike.CloudRadiusKm);
             _cloudSpill.SpotRange = Mathf.Clamp(strike.CloudRadiusKm * 1600f, 1100f, 3600f);
         }
         float glow = pulse.Cloud;
@@ -369,7 +382,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         _lastPulse = pulse;
         if (glow != _lastFlash)
         {
-            Clouds.SetShaderParameter("lightning", glow);
+            CloudShaderSource.Set(Clouds, UniformLightning, glow);
             _lastFlash = glow;
         }
         Flash.LightEnergy = strike.ReachesSea ? glow * _cloudIrradiance : 0f;
@@ -398,7 +411,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         var direction = toCloud.Normalized();
         Flash.LookAt(Flash.GlobalPosition - direction, Mathf.Abs(direction.Y) > 0.999f ? Vector3.Forward : Vector3.Up);
         _cloudIrradiance = 0.56f / (1f + toCloud.LengthSquared() / (CloudLightRange * CloudLightRange));
-        Clouds.SetShaderParameter("lightning_cloud_km", cloudPosition * 0.001f);
+        CloudShaderSource.Set(Clouds, UniformLightningCloudKm, cloudPosition * 0.001f);
     }
 
     private Vector2 DirectLight(Vector3 direction, LunarObservation moon, Vector2 weather,

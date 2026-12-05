@@ -438,7 +438,7 @@ void main() {
 	ivec2 pixel = trace_pixel(full_trace);
 	bool inside = all(lessThan(pixel, imageSize(cloud_color)));
 	bool phase_pixel = full_trace || all(equal(pixel & 1, checkerboard_offset()));
-	ivec2 size = scene_size();
+	ivec2 size = ivec2(trace_depth_layout.xy);
 	HalfPixelView view;
 	vec4 color = vec4(0.0), geometry = vec4(0.0);
 	bool fresh = false;

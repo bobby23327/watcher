@@ -34,10 +34,10 @@ public partial class Ocean
     private ShaderMaterial _poolSurface;
     internal void SetPressureSurface(Texture2D field, Vector4 window)
     {
-        _water.SetShaderParameter("wading_window", window);
-        _water.SetShaderParameter("wading_height", field);
-        _poolSurface?.SetShaderParameter("wading_window", window);
-        _poolSurface?.SetShaderParameter("wading_height", field);
+        WaterParameters.Set(SurfaceUniform.WadingWindow, window);
+        WaterParameters.Set(SurfaceUniform.WadingHeight, field);
+        _poolSurface?.SetShaderParameter(SurfaceUniform.WadingWindow, window);
+        _poolSurface?.SetShaderParameter(SurfaceUniform.WadingHeight, field);
     }
     private float? _tideOverride;
     private TidePoolDebugMode _poolDebug;
@@ -98,6 +98,8 @@ public partial class Ocean
     {
         _backwash = new(TerrainSurvey);
         _backwash.Bind(_water);
+        WaterParameters.Capture(SurfaceUniform.ShoreBackwash);
+        WaterParameters.Capture(SurfaceUniform.ShoreBackwashGrid);
         _backwashColumns = new TidePoolStateController.FixedColumn[_backwash.SamplingSites];
         for (int i = 0; i < _backwashColumns.Length; i++)
             _backwashColumns[i] = _pools.PrepareColumn(_backwash.SamplingPosition(i));
@@ -109,7 +111,7 @@ public partial class Ocean
     {
         _poolSurface = TidePoolSurface.Attach(shelf, bed, this, Survey.TidalBarriers, Survey.TidalGrid.Bounds);
         BindTideMaterial(_poolSurface);
-        _poolSurface.SetShaderParameter("rain_mm_h", _crestRainRate);
+        _poolSurface.SetShaderParameter(SurfaceUniform.RainMmH, _crestRainRate);
         rain.BindPrecipitationCover(_poolSurface);
     }
 
@@ -117,22 +119,23 @@ public partial class Ocean
     {
         _pools.BindMaps(material);
         PublishLevels(material);
-        material.SetShaderParameter("u_TidePoolDebugMode", (int)_poolDebug);
-        material.SetShaderParameter("u_PoolWind", _poolWind);
-        material.SetShaderParameter("u_PoolSeconds", (float)_poolSeconds);
+        material.SetShaderParameter(SurfaceUniform.TidePoolDebugMode, (int)_poolDebug);
+        material.SetShaderParameter(SurfaceUniform.PoolWind, _poolWind);
+        material.SetShaderParameter(SurfaceUniform.PoolSeconds, (float)_poolSeconds);
     }
 
     private void PublishLevels(ShaderMaterial material)
     {
-        material.SetShaderParameter("u_TideLevel", TideLevel);
-        material.SetShaderParameter("u_WaveEnvelope", WaveEnvelope);
+        var parameters = OceanShaderParameters.For(material);
+        parameters.Set(SurfaceUniform.TideLevel, TideLevel);
+        parameters.Set(SurfaceUniform.WaveEnvelope, WaveEnvelope);
     }
 
     private void PublishDebugMode()
     {
-        _water?.SetShaderParameter("u_TidePoolDebugMode", (int)_poolDebug);
-        _shelf?.SetShaderParameter("u_TidePoolDebugMode", (int)_poolDebug);
-        _poolSurface?.SetShaderParameter("u_TidePoolDebugMode", (int)_poolDebug);
+        WaterParameters?.Set(SurfaceUniform.TidePoolDebugMode, (int)_poolDebug);
+        _shelf?.SetShaderParameter(SurfaceUniform.TidePoolDebugMode, (int)_poolDebug);
+        _poolSurface?.SetShaderParameter(SurfaceUniform.TidePoolDebugMode, (int)_poolDebug);
     }
 
     private void UpdateTide(double realSeconds, bool seek = false)
@@ -155,22 +158,22 @@ public partial class Ocean
         if (_poolSurface != null)
         {
             PublishLevels(_poolSurface);
-            _poolSurface.SetShaderParameter("u_PoolSeconds", (float)_poolSeconds);
+            _poolSurface.SetShaderParameter(SurfaceUniform.PoolSeconds, (float)_poolSeconds);
         }
     }
 
     private void SetPoolWind(Vector2 velocity)
     {
         _poolWind = velocity;
-        _poolSurface?.SetShaderParameter("u_PoolWind", velocity);
-        _shelf?.SetShaderParameter("u_PoolWind", velocity);
+        _poolSurface?.SetShaderParameter(SurfaceUniform.PoolWind, velocity);
+        _shelf?.SetShaderParameter(SurfaceUniform.PoolWind, velocity);
     }
 
     private void UpdateBackwash()
     {
         _backwash.Advance(WaveClock, _weatherBlend.Y < 1f, _connectedBackwashSite, _incomingSurface);
-        _water.SetShaderParameter("shore_backwash_blend", _backwash.Blend);
-        _shelf?.SetShaderParameter("shore_backwash_blend", _backwash.Blend);
+        WaterParameters.Set(SurfaceUniform.ShoreBackwashBlend, _backwash.Blend);
+        _shelf?.SetShaderParameter(SurfaceUniform.ShoreBackwashBlend, _backwash.Blend);
     }
 
     private float IncidentBackwashHeight(int site, Vector2 point)

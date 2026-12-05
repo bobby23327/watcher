@@ -5,6 +5,7 @@ public partial class Strandline : Skeleton3D, IEnvironmentPlayback
 {
     private const int SampleGroups = 6;
     private ShoreBody[] _bodies;
+    private Transform3D[] _displayPoses;
     private IDriftSea _sea;
     private ShoreWaterSampler _samples;
     private int _group;
@@ -45,8 +46,12 @@ public partial class Strandline : Skeleton3D, IEnvironmentPlayback
     public override void _Ready()
     {
         _bodies = new ShoreBody[GetBoneCount()];
+        _displayPoses = new Transform3D[_bodies.Length];
         for (int i = 0; i < _bodies.Length; i++)
+        {
             _bodies[i] = GetNode<ShoreBody>(GetBoneName(i).ToString());
+            _displayPoses[i] = GetBonePose(i);
+        }
         if (_sea != null) _samples = new ShoreWaterSampler(_sea, _bodies.Length);
         SetPhysicsProcess(_sea != null && !_voyageDormant);
     }
@@ -76,9 +81,10 @@ public partial class Strandline : Skeleton3D, IEnvironmentPlayback
         {
             var body = _bodies[i];
             body.ApplyWater();
-            if (body.Freeze) continue;
-            var pose = body.Transform;
-            if (!GetBonePose(i).IsEqualApprox(pose)) SetBonePose(i, pose);
+            if (!body.TryReadDisplayPose(out var pose) || _displayPoses[i].IsEqualApprox(pose)) continue;
+            SetBonePose(i, pose);
+            // Skeleton3D decomposes the pose on write. Retain its comparison pose until the next write.
+            _displayPoses[i] = GetBonePose(i);
         }
     }
 

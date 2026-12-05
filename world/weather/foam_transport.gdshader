@@ -36,8 +36,8 @@ vec2 bounded_foam_offset(vec2 delta, float limit) {
 }
 
 vec3 foam_from_history(vec2 uv) {
-	float in_bounds = float(all(equal(uv, clamp(uv, vec2(0.0), vec2(1.0)))));
-	return texture(previous_foam, uv).rgb * in_bounds;
+	if (any(notEqual(uv, clamp(uv, vec2(0.0), vec2(1.0))))) return vec3(0.0);
+	return textureLod(previous_foam, uv, 0.0).rgb;
 }
 
 vec2 principal_spread_axis(mat2 mapping, vec2 wind) {
@@ -78,18 +78,23 @@ vec2 along_rock(vec2 velocity, vec3 wall, float weight) {
 float rock_micro_source(vec2 p, float current_y, float earlier_orbit_y, float d, float near_wall, float cell_m) {
 	if (near_wall <= 0.0 || d < 0.0 || d >= 0.8 + 0.5 * cell_m) return 0.0;
 	const float MINIMUM_RISE_INTERVAL_S = 0.005;
-	float previous_y = earlier_orbit_y + particle_wave_surface(p, wave_clock + previous_wave_offset_s).x;
+	float previous_y = earlier_orbit_y + particle_wave_surface_at_offset(p, wave_clock + previous_wave_offset_s, previous_wave_offset_s).x;
 	float rising_mps = (current_y - previous_y) / max(MINIMUM_RISE_INTERVAL_S, -previous_wave_offset_s);
 	float covered = clamp((0.80 + 0.5 * cell_m - d) / cell_m, 0.0, 1.0);
 	return covered * near_wall * smoothstep(0.012, 0.22, rising_mps);
 }
 
 vec3 advected_foam(vec2 p, FoamSurface surface, float cell_m, vec3 wall, out float micro_source) {
+	float near_wall = rock_lap_activity * smoothstep(-0.12, 0.10, wall.x) * (1.0 - smoothstep(0.35, ROCK_RIPPLE_REACH_M, wall.x));
+	micro_source = 0.0;
+	if (!has_previous_foam && near_wall <= 0.0) return vec3(0.0);
 	vec3 previous_orbit;
 	vec2 ignored_gradient;
 	mat2 previous_mapping;
 	sample_swell_orbits_at_offset(surface.source, surface.grid_span, previous_wave_offset_s,
 			previous_orbit, ignored_gradient, previous_mapping);
+	micro_source = rock_micro_source(p, surface.displacement.y, previous_orbit.y, wall.x, near_wall, cell_m);
+	if (!has_previous_foam) return vec3(0.0);
 	mat2 pullback = mat2(vec2(1.0, 0.0), vec2(0.0, 1.0));
 	float concentration = 1.0;
 	float area_now = determinant(surface.mapping);
@@ -100,9 +105,7 @@ vec3 advected_foam(vec2 p, FoamSurface surface, float cell_m, vec3 wall, out flo
 		float change_limit = 1.0 + MAX_CONCENTRATION_RATE * step_seconds;
 		concentration = clamp(area_before / area_now, 1.0 / change_limit, change_limit);
 	}
-	float near_wall = rock_lap_activity * smoothstep(-0.12, 0.10, wall.x) * (1.0 - smoothstep(0.35, ROCK_RIPPLE_REACH_M, wall.x));
 	vec2 drift = along_rock(shoal_current(p), wall, near_wall) * step_seconds;
-	micro_source = rock_micro_source(p, surface.displacement.y, previous_orbit.y, wall.x, near_wall, cell_m);
 	vec2 orbital_delta = surface.source + previous_orbit.xz - p;
 	vec2 normal = wall.yz / max(length(wall.yz), 0.08);
 	orbital_delta -= normal * dot(normal, orbital_delta) * near_wall;
@@ -124,7 +127,7 @@ vec3 aeration_history(vec3 history, float breaking, float impact) {
 
 float sand_memory(float signed_depth, float rock, vec2 uv) {
 	if (rock >= 0.75) return 0.0;
-	float previous = textureLod(previous_foam, uv, 0.0).a;
+	float previous = has_previous_foam ? textureLod(previous_foam, uv, 0.0).a : 0.0;
 	float submerged = smoothstep(0.015, 0.16, signed_depth) * (1.0 - calm);
 	float fill_rate = submerged * SAND_WETTING_PER_SECOND;
 	float rate = fill_rate + (1.0 - submerged) * SAND_DRAINAGE_PER_SECOND;

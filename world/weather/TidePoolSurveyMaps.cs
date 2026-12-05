@@ -6,6 +6,10 @@ using Watcher.Domain.Coast;
 
 internal sealed class TidePoolSurveyMaps
 {
+    private static readonly StringName UCoastBoundsParameter = "u_CoastBounds";
+    private static readonly StringName UBarrierMapParameter = "u_BarrierMap";
+    private static readonly StringName UPitWaveSupportParameter = "u_PitWaveSupport";
+    private static readonly StringName UTidalTerrainParameter = "u_TidalTerrain";
     private const int BarrierChannels = 2;
     private readonly ImageTexture _barriers, _terrain;
     private readonly float[] _basinSills;
@@ -50,10 +54,11 @@ internal sealed class TidePoolSurveyMaps
 
     internal void Bind(ShaderMaterial material)
     {
-        material.SetShaderParameter("u_CoastBounds", new Vector4(Bounds.Position.X, Bounds.Position.Y, Bounds.Size.X, Bounds.Size.Y));
-        material.SetShaderParameter("u_BarrierMap", _barriers);
-        material.SetShaderParameter("u_PitWaveSupport", WaveSupport.Texture);
-        material.SetShaderParameter("u_TidalTerrain", _terrain);
+        var parameters = OceanShaderParameters.For(material);
+        parameters.Set(UCoastBoundsParameter, new Vector4(Bounds.Position.X, Bounds.Position.Y, Bounds.Size.X, Bounds.Size.Y));
+        parameters.Set(UBarrierMapParameter, _barriers);
+        parameters.Set(UPitWaveSupportParameter, WaveSupport.Texture);
+        parameters.Set(UTidalTerrainParameter, _terrain);
     }
 
     internal int ConnectedSills(float reach)

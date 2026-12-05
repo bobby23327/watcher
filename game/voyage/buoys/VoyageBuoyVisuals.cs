@@ -9,6 +9,11 @@ internal sealed partial class VoyageBuoyVisuals
     internal const float DetailFadeStart = 125f;
     internal const float DetailFadeEnd = 175f;
     private static readonly Color Steel = new(0.10f, 0.13f, 0.13f);
+    private static readonly StringName PaintGroup = "voyage_buoy_paint";
+    private static readonly StringName DrumPaintGroup = "voyage_buoy_drum_paint";
+    private static readonly StringName ReflectorGroup = "voyage_buoy_reflector";
+    private static readonly StringName TireGroup = "voyage_buoy_tire";
+    private static readonly StringName TowerCornerGroup = "voyage_buoy_tower_corner";
     private readonly VoyageBuoyPlacement _placement;
     private readonly Node3D _flowVane;
     private readonly Node3D _clapper;
@@ -16,6 +21,8 @@ internal sealed partial class VoyageBuoyVisuals
     private readonly VoyageBuoyLight _light;
     private readonly float _list;
     private readonly float _draft;
+    private Vector3 _vaneAngle;
+    private float? _clapperAngle;
 
     internal VoyageBuoyVisuals(AnimatableBody3D body, VoyageBuoyPlacement placement, VoyageBuoyAssets assets,
         VoyageBuoyLightSystem lights)
@@ -26,7 +33,11 @@ internal sealed partial class VoyageBuoyVisuals
         _list = Mathf.DegToRad(Pick(random, -2.2f, 2.2f));
         _draft = Pick(random, -0.035f, 0.035f) * VoyageBuoyPlacement.ModelScale;
         if (placement.Kind == VoyageBuoyKind.BellLight) _clapper = body.GetNode<Node3D>("Clapper");
-        else if (placement.Kind == VoyageBuoyKind.WhistleSpar) _flowVane = body.GetNode<Node3D>("FlowVane");
+        else if (placement.Kind == VoyageBuoyKind.WhistleSpar)
+        {
+            _flowVane = body.GetNode<Node3D>("FlowVane");
+            _vaneAngle = _flowVane.Rotation;
+        }
         ApplyVariation(body, random, assets);
         _light = new VoyageBuoyLight(body, placement, flashOffset, lights);
         _chain = new VoyageBuoyChain(body);
@@ -50,16 +61,19 @@ internal sealed partial class VoyageBuoyVisuals
         bool weak = current.LengthSquared() < WeakCurrent * WeakCurrent;
         float yaw = weak ? 0f : Mathf.Atan2(-current.X, -current.Y) - _placement.Heading;
         float blend = elapsed > 0f ? 1f - Mathf.Exp(-3.7f * elapsed) : 1f;
-        var angle = _flowVane.Rotation;
-        _flowVane.Rotation = new(Mathf.Lerp(angle.X, weak ? 0.5f : 0f, blend),
+        var angle = _vaneAngle;
+        var next = new Vector3(Mathf.Lerp(angle.X, weak ? 0.5f : 0f, blend),
             Mathf.LerpAngle(angle.Y, yaw, blend), angle.Z);
+        if (next != angle) _flowVane.Rotation = _vaneAngle = next;
     }
 
     internal void PresentChain(Vector3 anchor, bool detailed, bool snap) => _chain.MoveToward(anchor, detailed, snap);
 
     internal void PresentClapper(float angle)
     {
-        if (_clapper != null) _clapper.Rotation = new(0f, 0f, angle);
+        if (_clapper == null || _clapperAngle == angle) return;
+        _clapper.Rotation = new(0f, 0f, angle);
+        _clapperAngle = angle;
     }
 
     private void ApplyVariation(AnimatableBody3D body, Random random, VoyageBuoyAssets assets)
@@ -69,11 +83,11 @@ internal sealed partial class VoyageBuoyVisuals
         if (_placement.Kind == VoyageBuoyKind.BellLight) VaryTower(body, random);
         foreach (var mesh in ModelMeshes(body))
         {
-            if (mesh.IsInGroup("voyage_buoy_paint")) WeatherPaint(mesh, _placement.SignalColor, random, assets);
-            if (mesh.IsInGroup("voyage_buoy_drum_paint") || mesh.Name == "FloatAndPressureTube" ||
+            if (mesh.IsInGroup(PaintGroup)) WeatherPaint(mesh, _placement.SignalColor, random, assets);
+            if (mesh.IsInGroup(DrumPaintGroup) || mesh.Name == "FloatAndPressureTube" ||
                 mesh.Name == "ShaftAndWhistle") WeatherPaint(mesh, null, random, assets);
-            if (mesh.IsInGroup("voyage_buoy_reflector")) mesh.MaterialOverride = Reflector(mesh, assets.Reflector);
-            if (mesh.IsInGroup("voyage_buoy_tire")) WeatherRubber(mesh, random);
+            if (mesh.IsInGroup(ReflectorGroup)) mesh.MaterialOverride = Reflector(mesh, assets.Reflector);
+            if (mesh.IsInGroup(TireGroup)) WeatherRubber(mesh, random);
         }
         AddNumber(body, _placement);
         AddFouling(body, _placement.Kind, random);
@@ -93,7 +107,7 @@ internal sealed partial class VoyageBuoyVisuals
     {
         Node3D tower = body.GetNode<Node3D>("Tower");
         var corners = tower.GetChildren().OfType<Node3D>()
-            .Where(part => part.IsInGroup("voyage_buoy_tower_corner")).ToArray();
+            .Where(part => part.IsInGroup(TowerCornerGroup)).ToArray();
         if (corners.Length != 3) throw new InvalidOperationException("The base bell tower requires three corner modules.");
         if (random.Next(2) == 0) corners = SquareTower(tower, corners);
         foreach (var corner in corners)

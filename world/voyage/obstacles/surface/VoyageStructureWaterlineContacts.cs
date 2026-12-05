@@ -69,7 +69,21 @@ internal sealed class VoyageStructureWaterlineContacts(byte[] pixels, Vector2I s
         if (!TrySpace(contact)) return;
         float lateral = Mathf.Lerp(Slope(cell, across, lower, blend), Slope(cell + along, across, lower, blend), fraction);
         Vector2 outward = edge.AlongX ? new(end - start, lateral) : new(lateral, end - start);
-        _points.Add(new(contact, outward.Normalized()));
+        float steepness = WallSteepness(cell, cell + along, fraction, lower);
+        _points.Add(new(contact, outward.Normalized(), steepness));
+    }
+
+    private float WallSteepness(int firstCell, int secondCell, float fraction, int lower)
+    {
+        int below = Math.Max(0, lower - 1);
+        int above = Math.Min(LayerCount - 1, lower + 1);
+        float verticalSpan = (above - below) * ElevationStep;
+        if (verticalSpan <= 0f) return 1f;
+        int cells = size.X * size.Y;
+        float dBelow = Mathf.Lerp(pixels[below * cells + firstCell], pixels[below * cells + secondCell], fraction);
+        float dAbove = Mathf.Lerp(pixels[above * cells + firstCell], pixels[above * cells + secondCell], fraction);
+        float horizontalShiftPerMeter = Mathf.Abs(dAbove - dBelow) / ZeroByte * DistanceRange / verticalSpan;
+        return Mathf.Clamp(1f / Mathf.Max(0.15f, horizontalShiftPerMeter), 0.15f, 1f);
     }
 
     private float Slope(int cell, int stride, int lower, float blend) =>

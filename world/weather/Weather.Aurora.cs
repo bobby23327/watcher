@@ -37,12 +37,12 @@ public partial class Weather
         var ambient = snapshot.AmbientColor;
         if (!_auroraUniformsBound || shaderParams != _publishedAuroraParams)
         {
-            _air.Clouds.SetShaderParameter(AuroraParamsUniform, shaderParams);
+            CloudShaderSource.Set(_air.Clouds, AuroraParamsUniform, shaderParams);
             _publishedAuroraParams = shaderParams;
         }
         if (!_auroraUniformsBound || ambient != _publishedAuroraAmbient)
         {
-            _air.Clouds.SetShaderParameter(AuroraAmbientUniform, ambient);
+            CloudShaderSource.Set(_air.Clouds, AuroraAmbientUniform, ambient);
             water.SetShaderParameter(AuroraAmbientUniform, ambient);
             _publishedAuroraAmbient = ambient;
         }

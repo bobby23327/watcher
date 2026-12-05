@@ -27,8 +27,10 @@ internal static class FootContacts
 {
     private const float AboveSole = 0.28f, BelowSole = 0.58f;
     private const float SoleReach = 0.20f, FootOffset = 0.10f;
+    internal static readonly Variant PositionKey = "position", NormalKey = "normal";
+    private static readonly Variant ColliderKey = "collider", ShapeKey = "shape";
 
-    internal static bool TrySample(CharacterBody3D body, bool left, out FootContact contact, out SurfaceAcoustics ground)
+    internal static bool TrySample(SurveyWalker body, bool left, out FootContact contact, out SurfaceAcoustics ground)
     {
         var feet = body.GlobalPosition + body.GlobalBasis.X * (left ? -FootOffset : FootOffset);
         var up = body.UpDirection;
@@ -42,43 +44,50 @@ internal static class FootContacts
         return false;
     }
 
-    internal static bool TryPlant(CharacterBody3D body, Vector3 sole, out FootContact contact) =>
+    internal static bool TryPlant(SurveyWalker body, Vector3 sole, out FootContact contact) =>
         TryRay(body, sole, out contact) && IsFloor(body, contact.Normal);
 
-    private static bool TryRay(CharacterBody3D body, Vector3 feet, out FootContact contact)
+    private static bool TryRay(SurveyWalker body, Vector3 feet, out FootContact contact)
     {
         var up = body.UpDirection;
-        var exclude = new Godot.Collections.Array<Rid> { body.GetRid() };
-        using var ray = PhysicsRayQueryParameters3D.Create(feet + up * AboveSole, feet - up * BelowSole, body.CollisionMask, exclude);
-        using var hit = body.GetWorld3D().DirectSpaceState.IntersectRay(ray);
+        using var hit = body.TraceFootRay(feet + up * AboveSole, feet - up * BelowSole);
         contact = default;
         if (hit.Count == 0) return false;
-        var surface = SurfaceHit.FromRay(hit);
-        contact = new(surface.Collider, surface.Shape, hit["position"].AsVector3(), hit["normal"].AsVector3());
+        var surface = SurfaceHit.FromCollider(hit[ColliderKey].As<Node>(), hit[ShapeKey].AsInt32());
+        contact = new(surface.Collider, surface.Shape, hit[PositionKey].AsVector3(), hit[NormalKey].AsVector3());
         return true;
     }
 
-    internal static bool TryFloor(CharacterBody3D body, out FootContact floor)
+    internal static bool TryFloor(SurveyWalker body, out FootContact floor)
     {
         floor = default;
         if (!body.IsOnFloor()) return false;
+        var up = body.UpDirection;
+        float floorDot = Mathf.Cos(body.FloorMaxAngle);
         float best = -1;
-        for (int index = 0; index < body.GetSlideCollisionCount(); index++)
+        for (int index = 0, slides = body.GetSlideCollisionCount(); index < slides; index++)
         {
             var slide = body.GetSlideCollision(index);
-            for (int i = 0; i < slide.GetCollisionCount(); i++)
+            for (int i = 0, count = slide.GetCollisionCount(); i < count; i++)
             {
                 var normal = slide.GetNormal(i);
-                float up = normal.Dot(body.UpDirection);
-                if (up <= best || !IsFloor(body, normal)) continue;
-                best = up;
-                floor = new((Node)slide.GetCollider(i), slide.GetColliderShape(i), slide.GetPosition(i), normal);
+                float alignment = normal.Dot(up);
+                if (alignment > best && alignment >= floorDot)
+                {
+                    best = alignment;
+                    floor = new((Node)slide.GetCollider(i), slide.GetColliderShape(i), slide.GetPosition(i), normal);
+                }
             }
         }
-        if (best >= 0) return true;
+        return best >= 0 || TrySnappedFloor(body, out floor);
+    }
+
+    internal static bool TrySnappedFloor(SurveyWalker body, out FootContact floor)
+    {
         // Floor snap can report a supporting floor without adding a slide collision.
-        return TryRay(body, body.GlobalPosition, out floor) && IsFloor(body, floor.Normal)
-            && Math.Abs((body.GlobalPosition - floor.Position).Dot(body.UpDirection)) <= SoleReach;
+        var feet = body.GlobalPosition;
+        return TryRay(body, feet, out floor) && IsFloor(body, floor.Normal)
+            && Math.Abs((feet - floor.Position).Dot(body.UpDirection)) <= SoleReach;
     }
 
     internal static bool IsFloor(CharacterBody3D body, Vector3 normal) =>

@@ -75,16 +75,18 @@ public partial class KeeperBody : Node3D
         bool reset = _motion.SamplePhysics(_player, dt);
         _layerReset |= reset;
         _locomotion.SamplePhysics(dt, reset, _motion.SupportRelativeVelocity);
-        _left.Sample(_motion, _player, reset, dt);
-        _right.Sample(_motion, _player, reset, dt);
+        var probes = new KeeperHandSurroundings.PhysicsStep(Engine.GetPhysicsFrames(), GlobalTransform, _player.HandPlacementSerial);
+        _left.Sample(_motion, _player, probes, reset, dt);
+        _right.Sample(_motion, _player, probes, reset, dt);
     }
 
     public override void _Process(double elapsed)
     {
         float dt = (float)elapsed;
         _motion.Advance(_player, dt);
-        PresentHands(dt);
-        _player.FitKeeperCollar(_motionRig);
+        var rigToWorld = _rig.GetGlobalTransformInterpolated();
+        PresentHands(dt, rigToWorld.Orthonormalized());
+        _player.FitKeeperCollar(_motionRig, rigToWorld);
     }
 
     internal KeeperHandPoseSource SourceOf(KeeperHand hand) =>
@@ -125,7 +127,7 @@ public partial class KeeperBody : Node3D
         _transferPalms = _modifier.Palms;
     }
 
-    private void PresentHands(float dt)
+    private void PresentHands(float dt, Transform3D toWorld)
     {
         bool immersed = !_player.Piloting && _player.CurrentMedium != SurveyWalker.Medium.Land;
         var left = Contact(KeeperHand.Left, immersed);
@@ -135,7 +137,6 @@ public partial class KeeperBody : Node3D
         _hands.StepCarry(dt, bothBusy || left.HasValue, bothBusy || right.HasValue);
         var leftHook = AvailableHook(KeeperHand.Left, left, bothBusy);
         var rightHook = AvailableHook(KeeperHand.Right, right, bothBusy);
-        var toWorld = _rig.GetGlobalTransformInterpolated().Orthonormalized();
         var toRig = toWorld.AffineInverse();
         var neutral = KeeperCarryNeutral.Sample(_hands, _motion);
         var body = SampleBody(neutral, toRig, dt);

@@ -115,11 +115,12 @@ public partial class ImmersionAudio
 
     internal void AttachCaptions(AcousticCaptions captions) => _captions = captions;
 
-    internal void CaptionKey(string key, Vector3 source, AcousticCaptionPriority priority = AcousticCaptionPriority.Environment)
+    internal void CaptionKey(string key, Vector3 source, AcousticCaptionPriority priority = AcousticCaptionPriority.Environment,
+        Camera3D eye = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         if (!AudioPreferences.Current.Captions || !IsInstanceValid(_captions)) return;
-        var eye = GetViewport().GetCamera3D();
+        eye ??= GetViewport().GetCamera3D();
         if (eye != null) _captions.ShowCue(UiText.Label(key), eye, source, priority: priority);
     }
 

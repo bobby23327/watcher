@@ -12,6 +12,7 @@ internal sealed class CloudRenderGpu
     internal const string CompositeEnd = "watcher.cloud.composite-end";
     internal const string MsaaEnd = "watcher.cloud.msaa-end";
     private static readonly StringName Context = "watcher_clouds";
+    private static readonly StringName AuroraContext = "watcher_aurora";
     private static readonly StringName SkyBuffers = "sky_buffers";
     private static readonly StringName FogOverBlack = "half_texture";
     private static readonly StringName FogOverWhite = "quarter_texture";
@@ -21,30 +22,32 @@ internal sealed class CloudRenderGpu
         ?? throw new NotSupportedException("Volumetric clouds require a RenderingDevice.");
     private readonly Dictionary<long, Rid> _drawPipelines = new();
     private readonly record struct HistoryTextures(Rid Color, Rid Geometry, Rid Shafts, Rid Discharge);
-    internal readonly record struct ViewTarget(Rid Shader, Rid Color, Rid Depth, Rid FogBlack, Rid FogWhite,
+    internal readonly record struct ViewTarget(Rid ResolveShader, Rid Color, Rid Depth, Rid ResolvedColor, Rid FogBlack, Rid FogWhite, Rid BlueNoise,
         Vector2I FullSize, Vector2I Size, uint Layer, bool Reflection, bool AuroraActive);
-    internal readonly record struct ViewPass(ViewTarget Target, Rid Trace, Rid Aurora, Rid Resolve, Rid Framebuffer, Rid Pipeline);
-    private readonly Rid _trace, _resolve, _aurora, _tracePipeline, _auroraPipeline, _camera, _weather;
+    internal readonly record struct ViewPass(ViewTarget Target, Rid Depth, Rid Trace, Rid Aurora, Rid Resolve, Rid Framebuffer, Rid Pipeline);
+    private readonly Rid _resolve, _camera;
+    private readonly CloudComputePrograms _compute;
+    private readonly bool _ownsCompute;
     private readonly Rid _nearest, _linear, _repeat, _mipRepeat;
     private readonly Rid[] _weatherSamplers;
     private readonly Rid[] _boundWeatherTextures;
     private readonly int _blueNoiseIndex;
     private Rid _weatherSet;
     private readonly bool _msaa, _compactHistory;
-    private long _uploadedWeather;
 
-    internal CloudRenderGpu(CloudShaderSource source, CloudShaderPrograms programs, bool msaa, int cameraFloats, int weatherFloats)
+    internal CloudRenderGpu(CloudShaderSource source, CloudShaderPrograms programs, bool msaa, int cameraFloats, int weatherFloats,
+        CloudComputePrograms compute = null)
     {
         _msaa = msaa;
         _compactHistory = SupportsCompactHistory(_device);
+        _ownsCompute = compute == null;
+        _compute = compute ?? new(_device, programs, _compactHistory, weatherFloats);
         bool initialized = false;
         try
         {
-            (_trace, _tracePipeline) = PrepareTrace(programs);
-            (_aurora, _auroraPipeline) = PrepareAurora(programs);
+            _ = _compute.Trace;
             _resolve = programs.CreateShader(_device, trace: false, msaa, _compactHistory, CloudPipelinePhase.Callback);
             _camera = Require(_device.UniformBufferCreate((uint)(sizeof(float) * cameraFloats)), "camera buffer");
-            _weather = Require(_device.UniformBufferCreate((uint)(sizeof(float) * weatherFloats)), "weather buffer");
             _nearest = Sampler(false, false, false);
             _linear = Sampler(true, false, false);
             _repeat = Sampler(true, true, false);
@@ -62,26 +65,6 @@ internal sealed class CloudRenderGpu
         for (int i = 0; i < source.TextureCount; i++)
             if (source.TextureName(i) == name) return i;
         throw new InvalidOperationException($"Missing required cloud texture binding {name}.");
-    }
-
-    private CloudTracePipeline PrepareTrace(CloudShaderPrograms programs)
-    {
-        var version = CloudShaderPrograms.Version(trace: true, _msaa, _compactHistory);
-        ulong start = CloudPipelineTiming.Start();
-        if (!CloudStartupWarmup.TryTake(version, programs.Fingerprint, out var pipeline))
-            return CloudTracePipeline.Create(_device, programs, _msaa, _compactHistory, CloudPipelinePhase.Callback);
-        CloudPipelineTiming.End(version, CloudPipelinePhase.Callback, "trace_reused", start);
-        return pipeline;
-    }
-
-    private CloudTracePipeline PrepareAurora(CloudShaderPrograms programs)
-    {
-        var version = CloudShaderPrograms.AuroraVersion(_msaa);
-        ulong start = CloudPipelineTiming.Start();
-        if (!CloudStartupWarmup.TryTake(version, programs.Fingerprint, out var pipeline))
-            return CloudTracePipeline.CreateAurora(_device, programs, _msaa, CloudPipelinePhase.Callback);
-        CloudPipelineTiming.End(version, CloudPipelinePhase.Callback, "aurora_reused", start);
-        return pipeline;
     }
 
     private Rid Sampler(bool linear, bool repeat, bool mips)
@@ -116,30 +99,31 @@ internal sealed class CloudRenderGpu
     }
 
     private static Rid Texture(RenderSceneBuffersRD buffers, string name, Vector2I size, RenderingDevice.DataFormat format) =>
-        buffers.HasTexture(Context, name) ? buffers.GetTexture(Context, name) :
-            Require(buffers.CreateTexture(Context, name, format, (uint)HistoryUsage,
+        Texture(buffers, Context, name, size, format);
+
+    private static Rid Texture(RenderSceneBuffersRD buffers, StringName context, StringName name,
+        Vector2I size, RenderingDevice.DataFormat format) =>
+        buffers.HasTexture(context, name) ? buffers.GetTexture(context, name) :
+            Require(buffers.CreateTexture(context, name, format, (uint)HistoryUsage,
                 RenderingDevice.TextureSamples.Samples1, size, 1, 1, false, false), name);
 
-    internal void UploadWeather(float[] values, long publication)
-    {
-        if (_uploadedWeather == publication) return;
-        Upload(_weather, values);
-        _uploadedWeather = publication;
-    }
+    internal void UploadWeather(float[] values, long publication) => _compute.UploadWeather(values, publication);
 
-    internal void Draw(RenderSceneBuffersRD buffers, uint view, Vector2I fullSize, Vector2I size, ReadOnlySpan<float> camera,
+    internal bool Draw(RenderSceneBuffersRD buffers, uint view, Vector2I fullSize, Vector2I size, ReadOnlySpan<float> camera,
         Rid[] weatherTextures, bool reflection, bool auroraActive, int outputIndex, CloudRenderEffect.HistoryReset reset,
         bool timing, ref ViewPass pass)
     {
+        var inputs = new ViewTarget(_resolve, buffers.GetColorLayer(view, _msaa), buffers.GetDepthLayer(view, _msaa),
+            buffers.GetColorLayer(view, false), SkyLayer(buffers, FogOverBlack, view), SkyLayer(buffers, FogOverWhite, view),
+            auroraActive ? weatherTextures[_blueNoiseIndex] : default, fullSize, size, view, reflection, auroraActive);
+        if (!inputs.Color.IsValid || !inputs.Depth.IsValid || !inputs.ResolvedColor.IsValid ||
+            !inputs.FogBlack.IsValid || !inputs.FogWhite.IsValid) return false;
         Upload(_camera, camera);
-        Rid depth = buffers.GetDepthLayer(view, _msaa);
-        Rid target = buffers.GetColorLayer(view, _msaa);
-        var inputs = new ViewTarget(_trace, target, depth, SkyLayer(buffers, FogOverBlack, view),
-            SkyLayer(buffers, FogOverWhite, view), fullSize, size, view, reflection, auroraActive);
         if (inputs != pass.Target || !PassIsValid(pass))
-            pass = PrepareView(buffers, inputs, outputIndex, weatherTextures[_blueNoiseIndex]);
+            pass = PrepareView(buffers, inputs, outputIndex);
         Rid textures = TextureSet(weatherTextures);
         if (timing) _device.CaptureTimestamp(TraceStart + reset);
+        if (_msaa) PrepareDepth(size, pass.Depth, auroraActive);
         Trace(size, textures, pass.Trace);
         if (timing) _device.CaptureTimestamp(TraceEnd);
         if (auroraActive)
@@ -149,53 +133,77 @@ internal sealed class CloudRenderGpu
         }
         Resolve(pass);
         if (timing) _device.CaptureTimestamp(CompositeEnd);
-        if (_msaa) Check(_device.TextureResolveMultisample(target, buffers.GetColorLayer(view, false)), "MSAA color resolve");
+        if (_msaa) Check(_device.TextureResolveMultisample(inputs.Color, inputs.ResolvedColor), "MSAA color resolve");
         if (timing) _device.CaptureTimestamp(MsaaEnd);
+        return true;
     }
 
     private static Rid SkyLayer(RenderSceneBuffersRD buffers, StringName name, uint view) =>
-        Require(buffers.GetTextureSlice(SkyBuffers, name, view, 0, 1, 1), "sky fog reference layer");
+        buffers.GetTextureSlice(SkyBuffers, name, view, 0, 1, 1);
 
     internal static bool HasSkyPass(RenderSceneBuffersRD buffers) =>
         buffers.HasTexture(SkyBuffers, FogOverBlack) && buffers.HasTexture(SkyBuffers, FogOverWhite);
 
     private bool PassIsValid(in ViewPass pass) =>
-        _device.UniformSetIsValid(pass.Trace) && (!pass.Target.AuroraActive || _device.UniformSetIsValid(pass.Aurora))
+        _device.UniformSetIsValid(pass.Trace) && (!_msaa || _device.UniformSetIsValid(pass.Depth))
+        && (!pass.Target.AuroraActive || _device.UniformSetIsValid(pass.Aurora))
         && _device.UniformSetIsValid(pass.Resolve) && _device.FramebufferIsValid(pass.Framebuffer);
 
-    private ViewPass PrepareView(RenderSceneBuffersRD buffers, ViewTarget target, int outputIndex, Rid blueNoise)
+    private ViewPass PrepareView(RenderSceneBuffersRD buffers, ViewTarget target, int outputIndex)
     {
         var earlier = Textures(buffers, target.Size, target.Layer, 1 - outputIndex, target.Reflection);
         var later = Textures(buffers, target.Size, target.Layer, outputIndex, target.Reflection);
-        Rid earlierAurora = AuroraTexture(buffers, target.FullSize, target.Layer, 1 - outputIndex, target.AuroraActive);
-        Rid laterAurora = AuroraTexture(buffers, target.FullSize, target.Layer, outputIndex, target.AuroraActive);
-        Rid auroraSet = target.AuroraActive
-            ? AuroraBindings(target.Depth, later.Color, RenderingServer.TextureGetRdTexture(blueNoise), earlierAurora, laterAurora)
-            : default;
+        var depth = DepthInputs(buffers, target);
+        Rid laterAurora = AuroraTexture(buffers, target, outputIndex);
+        Rid auroraSet = target.AuroraActive ? AuroraBindings(depth.Aurora, later.Color,
+            RenderingServer.TextureGetRdTexture(target.BlueNoise), AuroraTexture(buffers, target, 1 - outputIndex), laterAurora) : default;
         var framebuffer = Require(FramebufferCacheRD.GetCacheMultipass([target.Color], [], 1), "color framebuffer");
-        return new(target, TraceBindings(target.Depth, earlier, later), auroraSet,
+        return new(target, depth.Set, TraceBindings(depth.Cloud, earlier, later), auroraSet,
             ResolveBindings(target, later, laterAurora), framebuffer, ResolvePipeline(framebuffer, target.Color));
     }
 
-    private static Rid AuroraTexture(RenderSceneBuffersRD buffers, Vector2I fullSize, uint view, int index, bool active) =>
-        Texture(buffers, active ? $"aurora_{view}_{index}" : "unused_aurora",
-            active ? fullSize : Vector2I.One, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
+    internal static void ReleaseAurora(RenderSceneBuffersRD buffers) => buffers.ClearContext(AuroraContext);
+
+    private static Rid AuroraTexture(RenderSceneBuffersRD buffers, ViewTarget target, int index) => target.AuroraActive
+        ? Texture(buffers, AuroraContext, $"history_{target.Layer}_{index}", target.FullSize, RenderingDevice.DataFormat.R16G16B16A16Sfloat)
+        : Texture(buffers, "unused_aurora", Vector2I.One, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
+
+    private (Rid Cloud, Rid Aurora, Rid Set) DepthInputs(RenderSceneBuffersRD buffers, ViewTarget target)
+    {
+        if (!_msaa) return (target.Depth, target.Depth, default);
+        const RenderingDevice.DataFormat R32 = RenderingDevice.DataFormat.R32Sfloat;
+        Rid cloud = Texture(buffers, $"trace_depth_{target.Layer}", target.Size, R32);
+        Rid aurora = target.AuroraActive ? Texture(buffers, AuroraContext, $"opaque_coverage_{target.Layer}", target.Size, R32)
+            : Texture(buffers, "unused_aurora_depth", Vector2I.One, R32);
+        Rid set = CachedSet(_compute.Depth.Shader, 0, [Sampled(0, _nearest, target.Depth),
+            Bind(1, RenderingDevice.UniformType.Image, cloud), Bind(2, RenderingDevice.UniformType.Image, aurora)]);
+        return (cloud, aurora, set);
+    }
+
+    private void PrepareDepth(Vector2I size, Rid uniforms, bool auroraActive)
+    {
+        Span<uint> constants = stackalloc uint[1] { auroraActive ? 1u : 0u };
+        Dispatch(_compute.Depth.Pipeline, size, uniforms, MemoryMarshal.AsBytes(constants));
+    }
 
     private Rid AuroraBindings(Rid depth, Rid cloudColor, Rid blueNoise, Rid historyAurora, Rid output)
     {
         Godot.Collections.Array<RDUniform> bindings =
-            [Buffer(0, _camera), Buffer(1, _weather), Sampled(2, _nearest, depth),
+            [Buffer(0, _camera), Buffer(1, _compute.Weather), Sampled(2, _nearest, depth),
              Sampled(3, _nearest, cloudColor), Sampled(4, _nearest, blueNoise),
              Bind(5, RenderingDevice.UniformType.Image, output), Sampled(6, _linear, historyAurora)];
-        return CachedSet(_aurora, 0, bindings);
+        return CachedSet(_compute.Aurora.Shader, 0, bindings);
     }
 
-    private void TraceAurora(Vector2I size, Rid uniforms)
+    private void TraceAurora(Vector2I size, Rid uniforms) => Dispatch(_compute.Aurora.Pipeline, size, uniforms);
+
+    private void Dispatch(Rid pipeline, Vector2I size, Rid uniforms, ReadOnlySpan<byte> constants = default)
     {
         var groups = (size + Vector2I.One * (GroupSide - 1)) / GroupSide;
         long compute = _device.ComputeListBegin();
-        _device.ComputeListBindComputePipeline(compute, _auroraPipeline);
+        _device.ComputeListBindComputePipeline(compute, pipeline);
         _device.ComputeListBindUniformSet(compute, uniforms, 0);
+        if (!constants.IsEmpty) _device.ComputeListSetPushConstant(compute, constants, (uint)constants.Length);
         _device.ComputeListDispatch(compute, (uint)groups.X, (uint)groups.Y, 1);
         _device.ComputeListEnd();
     }
@@ -203,7 +211,7 @@ internal sealed class CloudRenderGpu
     private Rid TraceBindings(Rid depth, HistoryTextures earlier, HistoryTextures later)
     {
         Godot.Collections.Array<RDUniform> bindings =
-            [Buffer(0, _camera), Buffer(1, _weather), Sampled(2, _nearest, depth),
+            [Buffer(0, _camera), Buffer(1, _compute.Weather), Sampled(2, _nearest, depth),
              Sampled(3, _nearest, earlier.Color), Sampled(4, _nearest, earlier.Geometry),
              Bind(5, RenderingDevice.UniformType.Image, later.Color), Bind(6, RenderingDevice.UniformType.Image, later.Geometry),
              Bind(9, RenderingDevice.UniformType.Image, later.Discharge)];
@@ -212,14 +220,14 @@ internal sealed class CloudRenderGpu
             bindings.Add(Sampled(7, _nearest, earlier.Shafts));
             bindings.Add(Bind(8, RenderingDevice.UniformType.Image, later.Shafts));
         }
-        return CachedSet(_trace, 0, bindings);
+        return CachedSet(_compute.Trace.Shader, 0, bindings);
     }
 
     private void Trace(Vector2I size, Rid weatherTextures, Rid uniforms)
     {
         var groups = (size + Vector2I.One * (GroupSide - 1)) / GroupSide;
         long compute = _device.ComputeListBegin();
-        _device.ComputeListBindComputePipeline(compute, _tracePipeline);
+        _device.ComputeListBindComputePipeline(compute, _compute.Trace.Pipeline);
         _device.ComputeListBindUniformSet(compute, uniforms, 0);
         _device.ComputeListBindUniformSet(compute, weatherTextures, 1);
         _device.ComputeListDispatch(compute, (uint)groups.X, (uint)groups.Y, 1);
@@ -288,7 +296,7 @@ internal sealed class CloudRenderGpu
         Godot.Collections.Array<RDUniform> bindings = [];
         for (int i = 0; i < textures.Length; i++)
             bindings.Add(Sampled(i, _weatherSamplers[i], RenderingServer.TextureGetRdTexture(textures[i])));
-        _weatherSet = CachedSet(_trace, 1, bindings);
+        _weatherSet = CachedSet(_compute.Trace.Shader, 1, bindings);
         // A viewport can skip draws long enough for the publisher to reuse its previous slot.
         textures.AsSpan().CopyTo(_boundWeatherTextures);
         return _weatherSet;
@@ -297,9 +305,8 @@ internal sealed class CloudRenderGpu
     private static Rid CachedSet(Rid shader, uint set, Godot.Collections.Array<RDUniform> bindings)
     {
         using var storage = (Godot.Collections.Array)bindings;
-        var uniforms = UniformSetCacheRD.GetCache(shader, set, bindings);
-        foreach (var uniform in bindings) uniform.Dispose();
-        return Require(uniforms, "uniform set");
+        try { return Require(UniformSetCacheRD.GetCache(shader, set, bindings), "uniform set"); }
+        finally { foreach (var uniform in bindings) uniform.Dispose(); }
     }
 
     private void Upload(Rid buffer, ReadOnlySpan<float> values)
@@ -328,7 +335,62 @@ internal sealed class CloudRenderGpu
 
     internal void Release()
     {
-        foreach (Rid resource in new[] { _trace, _resolve, _aurora, _camera, _weather, _nearest, _linear, _repeat, _mipRepeat })
+        foreach (var pipeline in _drawPipelines.Values) _device.FreeRid(pipeline);
+        _drawPipelines.Clear();
+        foreach (Rid resource in new[] { _resolve, _camera, _nearest, _linear, _repeat, _mipRepeat })
             if (resource.IsValid) _device.FreeRid(resource);
+        if (_ownsCompute) _compute.Release();
+    }
+}
+
+internal sealed class CloudComputePrograms(RenderingDevice device, CloudShaderPrograms programs, bool compact, int weatherFloats)
+{
+    private CloudTracePipeline? _trace, _depth, _aurora;
+    private Rid _weather;
+    private long _uploadedWeather;
+
+    internal CloudTracePipeline Trace => _trace ??= PrepareTrace();
+    internal CloudTracePipeline Depth => _depth ??= Create(CloudShaderPrograms.DepthVersion);
+    internal CloudTracePipeline Aurora => _aurora ??= Create(CloudShaderPrograms.AuroraVersion);
+    internal Rid Weather => _weather.IsValid ? _weather : throw new InvalidOperationException("Cloud weather has not been uploaded.");
+
+    internal void UploadWeather(ReadOnlySpan<float> values, long publication)
+    {
+        if (_weather.IsValid && _uploadedWeather == publication) return;
+        if (values.Length != weatherFloats) throw new ArgumentException("Cloud weather buffer does not match its shader layout.", nameof(values));
+        var bytes = MemoryMarshal.AsBytes(values);
+        if (_weather.IsValid)
+        {
+            var result = device.BufferUpdate(_weather, 0, (uint)bytes.Length, bytes);
+            if (result != Error.Ok) throw new InvalidOperationException($"Cloud weather upload failed: {result}.");
+        }
+        else
+        {
+            _weather = device.UniformBufferCreate((uint)bytes.Length, bytes);
+            if (!_weather.IsValid) throw new InvalidOperationException("Could not create the cloud weather buffer.");
+        }
+        _uploadedWeather = publication;
+    }
+
+    private CloudTracePipeline PrepareTrace()
+    {
+        var version = CloudShaderPrograms.Version(trace: true, msaa: false, compact);
+        ulong start = CloudPipelineTiming.Start();
+        if (!CloudStartupWarmup.TryTake(version, programs.Fingerprint, out var pipeline)) return Create(version);
+        CloudPipelineTiming.End(version, CloudPipelinePhase.Callback, "trace_reused", start);
+        return pipeline;
+    }
+
+    private CloudTracePipeline Create(StringName version) =>
+        CloudTracePipeline.CreateCompute(device, programs, version, CloudPipelinePhase.Callback);
+
+    internal void Release()
+    {
+        _trace?.Release(device);
+        _depth?.Release(device);
+        _aurora?.Release(device);
+        _trace = _depth = _aurora = null;
+        if (_weather.IsValid) device.FreeRid(_weather);
+        _weather = default;
     }
 }

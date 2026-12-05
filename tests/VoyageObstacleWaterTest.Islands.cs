@@ -111,11 +111,29 @@ public partial class VoyageObstacleWaterTest
         field.Update(lee, forcing);
         float leeLoss = field.SampleMotion(lee).X, frontLoss = field.SampleMotion(head).X;
         Check(leeLoss > 0.72f && frontLoss < 0.03f, $"{id} loss at front and lee: {frontLoss:F3}/{leeLoss:F3}.");
+        CheckWindwardShoreTransmission(id, wave, field, Vector2.Right);
         field.Update(lee, VoyageObstacleWaterForcing.From(Swell(Vector2.Left, 4f, 0f), 0f));
         Check(field.SampleMotion(head).X > 0.72f && field.SampleMotion(lee).X < 0.03f, $"{id} did not reverse its lee.");
         field.Update(lee, VoyageObstacleWaterForcing.From(Swell(Vector2.Right, 0f, 0f), 0f));
         Check(!field.HasWaveCoverage && field.SampleMotion(lee) == Vector2.Zero, $"{id} retained a shadow with no incident swell.");
         GD.Print($"{id} waterline: front loss {frontLoss:F3}, lee loss {leeLoss:F3}, tide and reversal passed.");
+    }
+
+    private static void CheckWindwardShoreTransmission(string id, VoyageWaterline wave, VoyageObstacleWaterField field, Vector2 swellHeading)
+    {
+        var contacts = new List<WaterlineContact>();
+        wave.Section.CollectContacts(0f, contacts);
+        var losses = new List<float>();
+        foreach (var contact in contacts)
+        {
+            if (-contact.Outward.Dot(swellHeading) < 0.65f) continue;
+            Vector2 probe = wave.Center + contact.Position + contact.Outward * 0.35f;
+            losses.Add(field.SampleMotion(probe).X);
+        }
+        Check(losses.Count > 0, $"{id} had no windward shoreline contacts.");
+        losses.Sort();
+        float median = losses[losses.Count / 2];
+        Check(median < 0.15f, $"{id} windward waterline self-sheltered waves (median loss {median:F3}).");
     }
 
     private static (Vector2 Head, Vector2 Lee) IslandProbe(VoyageWaterline waterline)

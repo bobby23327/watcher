@@ -14,6 +14,7 @@ public partial class ShoreBody : RigidBody3D
         {
             _halfSize = value;
             _waterProbeRadius = value.Length();
+            _probeDirty = true;
         }
     }
     [Export] public ConvexPolygonShape3D BakedHull { get; set; }
@@ -25,6 +26,8 @@ public partial class ShoreBody : RigidBody3D
     private double _lastSample;
     private float _height, _rise;
     private bool _observed, _nearWater, _released;
+    private bool _probeDirty = true;
+    private ShoreWaterProbe _probe;
     private Vector3 _pausedLinear, _pausedAngular;
     private readonly record struct Dynamics(Vector3 Linear, Vector3 Angular, float Mass);
 
@@ -39,7 +42,16 @@ public partial class ShoreBody : RigidBody3D
         float volume = 8 * HalfSize.X * HalfSize.Y * HalfSize.Z;
         Mass = Mathf.Max(0.005f, volume * Response.BoxVolumeFraction * 1000f / Response.FullLiftToWeight);
         AngularDamp = Response.AngularDamping;
+        SetNotifyTransform(true);
+        SleepingStateChanged += InvalidateWaterProbe;
     }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationTransformChanged) InvalidateWaterProbe();
+    }
+
+    private void InvalidateWaterProbe() => _probeDirty = true;
 
     internal void Observe(IDriftSea sea, double clock, ShoreWaterSampler sampler = null, int index = 0)
     {
@@ -51,7 +63,21 @@ public partial class ShoreBody : RigidBody3D
     {
         probe = default;
         if (_observed && clock == _lastSample) return false;
-        probe = CaptureWaterProbe();
+        // A physics-driven rigid body can move without a script transform notification.
+        if (!Freeze && !Sleeping)
+        {
+            _probeDirty = true;
+            probe = CaptureWaterProbe();
+            return true;
+        }
+        if (!_probeDirty) ForceUpdateTransform();
+        bool stationary = !_probeDirty && !_nearWater;
+        if (_probeDirty)
+        {
+            _probe = CaptureWaterProbe();
+            _probeDirty = false;
+        }
+        probe = _probe with { StationaryDry = stationary, DistributedLift = Response.DistributedLift };
         return true;
     }
 
@@ -78,7 +104,16 @@ public partial class ShoreBody : RigidBody3D
     {
         Freeze = false;
         _released = true;
+        _probeDirty = true;
         LinearVelocity = new Vector3(waterVelocity.X, 0, waterVelocity.Y);
+    }
+
+    internal bool TryReadDisplayPose(out Transform3D pose)
+    {
+        pose = default;
+        if (Freeze) return false;
+        pose = Transform;
+        return true;
     }
 
     private float WaterAt(Vector2 position) => _height + _gradient.Dot(position - _sampleAt);
@@ -121,6 +156,7 @@ public partial class ShoreBody : RigidBody3D
         {
             Freeze = false;
             _released = true;
+            _probeDirty = true;
         }
         // All probes apply forces to one physics step. Read the body's state after its first wet probe releases it.
         var dynamics = body ??= new Dynamics(LinearVelocity, AngularVelocity, Mass);
@@ -133,6 +169,7 @@ public partial class ShoreBody : RigidBody3D
     internal void PauseWater(bool paused)
     {
         _observed = false;
+        _probeDirty = true;
         if (!_released) return;
         if (paused)
         {

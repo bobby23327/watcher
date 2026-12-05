@@ -30,6 +30,8 @@ public partial class Bridge : Node3D, IEnvironmentPlayback
     {
         float delta = (float)deltaSeconds * EnvironmentRate;
         _phase = (_phase + delta * Mathf.Tau / LampPeriodSeconds) % Mathf.Tau;
-        _lamp.Rotation = _lamp.Rotation with { Z = Mathf.DegToRad(_swingDegrees) * Mathf.Sin(_phase) };
+        float swing = Mathf.DegToRad(_swingDegrees) * Mathf.Sin(_phase);
+        var angles = _lamp.Rotation;
+        if (angles.Z != swing) _lamp.Rotation = angles with { Z = swing };
     }
 }

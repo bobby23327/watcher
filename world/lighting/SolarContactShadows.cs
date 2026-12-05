@@ -95,12 +95,20 @@ internal partial class SolarContactShadows : CompositorEffect
         internal ContactPass(RDShaderFile program, bool msaa)
         {
             _msaa = msaa;
-            using var bytecode = program.GetSpirV(msaa ? "msaa" : "plain")
-                ?? throw new InvalidOperationException("Missing solar contact shader variant.");
-            _shader = Require(_device.ShaderCreateFromSpirV(bytecode), "shader");
-            _uniforms = Require(_device.UniformBufferCreate(CameraFloats * sizeof(float)), "camera buffer");
-            using var sampler = new RDSamplerState();
-            _sampler = Require(_device.SamplerCreate(sampler), "depth sampler");
+            try
+            {
+                using var bytecode = program.GetSpirV(msaa ? "msaa" : "plain")
+                    ?? throw new InvalidOperationException("Missing solar contact shader variant.");
+                _shader = Require(_device.ShaderCreateFromSpirV(bytecode), "shader");
+                _uniforms = Require(_device.UniformBufferCreate(CameraFloats * sizeof(float)), "camera buffer");
+                using var sampler = new RDSamplerState();
+                _sampler = Require(_device.SamplerCreate(sampler), "depth sampler");
+            }
+            catch
+            {
+                Release();
+                throw;
+            }
         }
 
         internal void Draw(Rid target, Rid sceneDepth, Rid resolved, ReadOnlySpan<float> constants)
@@ -156,9 +164,9 @@ internal partial class SolarContactShadows : CompositorEffect
         internal void Release()
         {
             foreach (var pipeline in _pipelines.Values) _device.FreeRid(pipeline);
-            _device.FreeRid(_sampler);
-            _device.FreeRid(_uniforms);
-            _device.FreeRid(_shader);
+            if (_sampler.IsValid) _device.FreeRid(_sampler);
+            if (_uniforms.IsValid) _device.FreeRid(_uniforms);
+            if (_shader.IsValid) _device.FreeRid(_shader);
         }
     }
 }

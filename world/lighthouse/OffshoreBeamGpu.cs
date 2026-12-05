@@ -1,16 +1,15 @@
 using Godot;
 using System;
 using System.Runtime.InteropServices;
+using Binding = OilPaintGpu.Binding;
+using UniformPass = OilPaintGpu.UniformPass;
 
 internal sealed class OffshoreBeamGpu
 {
-    private enum Inputs
-    {
-        LensFinish, Shaft, ShaftComposite, Highlight, Horizontal, Vertical,
-        ShaftCamera, ShaftCompositeCamera, StarCamera,
-    }
     private enum StarPass { FirstExposure = -2, Highlight = 0, Horizontal = 1, Vertical = 2 }
     private const int CameraFloats = 52;
+    private const int PupilWeightSlot = 35;
+    private const int ExposureTimeSlot = 37;
     private const int BeamHullCorners = 8;
     private const int FarCapBit = 4;
     private const float EyePlaneW = 0.001f;
@@ -18,7 +17,8 @@ internal sealed class OffshoreBeamGpu
     private const float SignalGlow = 0.65f, SignalFlash = 10f;
     private static readonly float FlashEdgeCosine = Mathf.Cos(Mathf.DegToRad(7f));
     private static readonly float FlashCoreCosine = Mathf.Cos(Mathf.DegToRad(1.5f));
-    private static readonly StringName Context = "watcher_offshore_beam", Shaft = "shaft", StarB = "star_filter";
+    private static readonly StringName LensContext = "watcher_offshore_beam", ShaftContext = "watcher_offshore_shaft";
+    private static readonly StringName Shaft = "shaft", StarB = "star_filter";
     private static readonly Vector2I StarTile = new(24, 24);
     private readonly System.Collections.Generic.List<StringName> _pupilImages = new();
     private readonly OilPaintGpu _gpu;
@@ -26,8 +26,8 @@ internal sealed class OffshoreBeamGpu
     private readonly OilPaintGpu.Kernel[] _trace = new OilPaintGpu.Kernel[2];
     private OilPaintGpu.Kernel _shaftComposite, _star;
     private readonly Rid _gobo, _noise;
-    private readonly record struct Key(Rid Shader, Rid First, Rid Second, Rid Third);
-    private readonly (Key Key, Rid Uniforms)[] _sets = new (Key, Rid)[Enum.GetValues<Inputs>().Length];
+    private readonly byte[] _uploadedView = new byte[CameraFloats * sizeof(float)];
+    private bool _hasUploadedView;
 
     internal OffshoreBeamGpu(OilPaintGpu gpu)
     {
@@ -50,21 +50,39 @@ internal sealed class OffshoreBeamGpu
         var size = buffers.GetInternalSize();
         var low = beam.Active ? Divide(size, beam.ResolutionDivisor) : Vector2I.One;
         var region = WriteView(values, scene, layer, beam, low, size.Y);
-        bool drawShaft = region.HasArea();
-        Rid shaft = drawShaft ? Target(buffers, Shaft, low, RenderingDevice.DataFormat.R16G16B16A16Sfloat) : default;
         Rid star = depth;
-        var pupilImage = PupilImage(layer);
-        if (beam.Active && values[35] <= 0 && buffers.HasTexture(Context, pupilImage)) {
-            star = buffers.GetTexture(Context, pupilImage);
-            values[35] = -1; // Only the dark-adaptation sample survives after alignment.
+        var pupilImage = beam.Active ? PupilImage(layer) : null;
+        if (beam.Active && values[PupilWeightSlot] <= 0f && buffers.HasTexture(LensContext, pupilImage))
+        {
+            star = buffers.GetTexture(LensContext, pupilImage);
+            values[PupilWeightSlot] = -1f; // Only the dark-adaptation sample survives after alignment.
         }
-        var bytes = MemoryMarshal.AsBytes(values);
+        // The clock is only consumed by a new exposure or a pupil with history.
+        if (values[PupilWeightSlot] != 0f) values[ExposureTimeSlot] = Time.GetTicksMsec() * 0.001f;
+        UploadView(MemoryMarshal.AsBytes(values));
+        // Sample the lamp before the shaft adds background radiance to the pupil.
+        if (values[PupilWeightSlot] > 0f) star = Star(buffers, layer, depth, pupilImage);
+        if (region.HasArea())
+        {
+            var shaft = Target(buffers, ShaftContext, Shaft, low, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
+            CompositeShaft(buffers, layer, depth, shaft, region.Size, beam.ResolutionDivisor);
+        }
+        return _gpu.Uniforms(UniformPass.LensFinish, _gpu.Main.Shader,
+            stackalloc Binding[] { Binding.Buffer(0, _view), Binding.Sampled(1, _gpu.Linear, star) }, index: 1);
+    }
+
+    internal static void ClearShaft(RenderSceneBuffersRD buffers)
+    {
+        if (buffers.HasTexture(ShaftContext, Shaft)) buffers.ClearContext(ShaftContext);
+    }
+
+    private void UploadView(ReadOnlySpan<byte> bytes)
+    {
+        if (_hasUploadedView && bytes.SequenceEqual(_uploadedView)) return;
         if (_gpu.Device.BufferUpdate(_view, 0, (uint)bytes.Length, bytes) != Error.Ok)
             throw new InvalidOperationException("Cannot upload the offshore beam camera.");
-        // Sample the lamp before the shaft adds background radiance to the pupil.
-        if (values[35] > 0f) star = Star(buffers, layer, depth, pupilImage);
-        if (drawShaft) CompositeShaft(buffers, layer, depth, shaft, region.Size, beam.ResolutionDivisor);
-        return Set(Inputs.LensFinish, _gpu.Main.Shader, star);
+        bytes.CopyTo(_uploadedView);
+        _hasUploadedView = true;
     }
 
     private StringName PupilImage(uint view)
@@ -88,13 +106,13 @@ internal sealed class OffshoreBeamGpu
         CloudShaderSource.Copy(values[28..], beam.Radiance);
         var pupil = ProjectPupil(beam, eye, clip);
         CloudShaderSource.Copy(values[32..], pupil);
-        CloudShaderSource.Copy(values[36..], new(0f, Time.GetTicksMsec() * 0.001f, Engine.GetFramesDrawn() & 15, beam.SeaLevel));
         float pupilPadding = PupilPadding(beam, projection, clip, height);
         Rect2I region = default;
         for (int face = 0; face < (int)beam.Lens.W; ++face) {
             var bounds = BeamBounds(beam, face, clip, low, pupilPadding);
             if (bounds.HasArea()) region = region.HasArea() ? region.Merge(bounds) : bounds;
         }
+        CloudShaderSource.Copy(values[36..], new(0f, 0f, region.HasArea() ? Engine.GetFramesDrawn() & 15 : 0, beam.SeaLevel));
         CloudShaderSource.Copy(values[40..], new(region.Position.X, region.Position.Y, region.End.X, region.End.Y));
         CloudShaderSource.Copy(values[44..], ProjectSignal(beam, pose, projection, clip, height));
         CloudShaderSource.Copy(values[48..], new(beam.TraceStartMeters, pupilPadding, beam.RainDrift.X, beam.RainDrift.Y));
@@ -217,8 +235,8 @@ internal sealed class OffshoreBeamGpu
         Trace(buffers, layer, shaft, size);
         if (!_shaftComposite.Pipeline.IsValid) _shaftComposite = LoadKernel("offshore_composite");
         var color = buffers.GetColorLayer(layer, false);
-        var inputs = Set(Inputs.ShaftComposite, _shaftComposite.Shader, depth, shaft, color);
-        Run(_shaftComposite, inputs, size * divisor, Inputs.ShaftCompositeCamera);
+        var inputs = FilterSet(UniformPass.ShaftComposite, _shaftComposite.Shader, depth, shaft, color);
+        Run(_shaftComposite, inputs, size * divisor, UniformPass.ShaftCompositeCamera);
     }
 
     private void Trace(RenderSceneBuffersRD buffers, uint layer, Rid shaft, Vector2I size)
@@ -229,19 +247,27 @@ internal sealed class OffshoreBeamGpu
         var depth = buffers.GetDepthLayer(layer, msaa);
         // NoiseTexture2D can replace its rendering texture when generation finishes.
         Rid mist = RenderingServer.TextureGetRdTexture(MistResource.GetRid());
-        Run(kernel, Set(Inputs.Shaft, kernel.Shader, depth, shaft, mist), size, Inputs.ShaftCamera);
+        var inputs = _gpu.Uniforms(UniformPass.Shaft, kernel.Shader, stackalloc Binding[]
+        {
+            Binding.Sampled(0, _gpu.Nearest, depth), Binding.Image(1, shaft),
+            Binding.Sampled(2, _gpu.Repeat, _gobo), Binding.Sampled(3, _gpu.Nearest, _noise),
+            Binding.Sampled(4, _gpu.Repeat, mist),
+        });
+        Run(kernel, inputs, size, UniformPass.ShaftCamera);
     }
 
     private Rid Star(RenderSceneBuffersRD buffers, uint layer, Rid depth, StringName pupilImage)
     {
         if (!_star.Pipeline.IsValid) _star = LoadKernel("offshore_star");
-        bool fresh = !buffers.HasTexture(Context, pupilImage);
-        var first = Target(buffers, pupilImage, StarTile, RenderingDevice.DataFormat.R32G32Sfloat);
-        var second = Target(buffers, StarB, StarTile, RenderingDevice.DataFormat.R32G32Sfloat);
-        var source = Set(Inputs.Highlight, _star.Shader, buffers.GetColorLayer(layer, false), depth, first);
-        Run(_star, source, StarTile, Inputs.StarCamera, fresh ? StarPass.FirstExposure : StarPass.Highlight);
-        Run(_star, Set(Inputs.Horizontal, _star.Shader, first, depth, second), StarTile, Inputs.StarCamera, StarPass.Horizontal);
-        Run(_star, Set(Inputs.Vertical, _star.Shader, second, depth, first), StarTile, Inputs.StarCamera, StarPass.Vertical);
+        bool fresh = !buffers.HasTexture(LensContext, pupilImage);
+        var first = Target(buffers, LensContext, pupilImage, StarTile, RenderingDevice.DataFormat.R32G32Sfloat);
+        var second = Target(buffers, LensContext, StarB, StarTile, RenderingDevice.DataFormat.R32G32Sfloat);
+        var source = FilterSet(UniformPass.Highlight, _star.Shader, buffers.GetColorLayer(layer, false), depth, first);
+        Run(_star, source, StarTile, UniformPass.StarCamera, fresh ? StarPass.FirstExposure : StarPass.Highlight);
+        Run(_star, FilterSet(UniformPass.StarHorizontal, _star.Shader, first, depth, second),
+            StarTile, UniformPass.StarCamera, StarPass.Horizontal);
+        Run(_star, FilterSet(UniformPass.StarVertical, _star.Shader, second, depth, first),
+            StarTile, UniformPass.StarCamera, StarPass.Vertical);
         return first;
     }
 
@@ -253,63 +279,32 @@ internal sealed class OffshoreBeamGpu
 
     private static Vector2I Divide(Vector2I size, int stride) => (size + Vector2I.One * (stride-1)) / stride;
 
-    private static Rid Target(RenderSceneBuffersRD buffers, StringName name, Vector2I size, RenderingDevice.DataFormat format)
+    private static Rid Target(RenderSceneBuffersRD buffers, StringName context, StringName name, Vector2I size,
+        RenderingDevice.DataFormat format)
     {
-        if (buffers.HasTexture(Context, name))
+        if (buffers.HasTexture(context, name))
         {
-            if (buffers.GetTextureSliceSize(Context, name, 0) == size) return buffers.GetTexture(Context, name);
-            buffers.ClearContext(Context);
+            if (buffers.GetTextureSliceSize(context, name, 0) == size) return buffers.GetTexture(context, name);
+            buffers.ClearContext(context);
         }
-        var texture = buffers.CreateTexture(Context, name, format, (uint)OilPaintEffect.CopyUsage,
+        var texture = buffers.CreateTexture(context, name, format, (uint)OilPaintEffect.CopyUsage,
             RenderingDevice.TextureSamples.Samples1, size, 1, 1, false, false);
         return texture.IsValid ? texture : throw new InvalidOperationException($"Cannot allocate {name}.");
     }
 
-    private Rid Set(Inputs slot, Rid shader, Rid first = default, Rid second = default, Rid third = default)
-    {
-        var key = new Key(shader, first, second, third);
-        ref var entry = ref _sets[(int)slot];
-        if (key == entry.Key && _gpu.Device.UniformSetIsValid(entry.Uniforms)) return entry.Uniforms;
-        Godot.Collections.Array<RDUniform> bindings = [];
-        bool camera = slot is Inputs.LensFinish or Inputs.ShaftCamera or Inputs.ShaftCompositeCamera or Inputs.StarCamera;
-        if (camera) bindings.Add(Uniform(0, RenderingDevice.UniformType.UniformBuffer, _view));
-        if (slot == Inputs.LensFinish) bindings.Add(Sample(1, first, true));
-        if (slot == Inputs.Shaft) {
-            bindings.Add(Sample(0, first));
-            bindings.Add(Uniform(1, RenderingDevice.UniformType.Image, second));
-            bindings.Add(Uniform(2, RenderingDevice.UniformType.SamplerWithTexture, _gpu.Repeat, _gobo));
-            bindings.Add(Sample(3, _noise));
-            bindings.Add(Uniform(4, RenderingDevice.UniformType.SamplerWithTexture, _gpu.Repeat, third));
-        }
-        if (slot is Inputs.ShaftComposite or Inputs.Highlight or Inputs.Horizontal or Inputs.Vertical) {
-            bindings.Add(Sample(0, first));
-            bindings.Add(Sample(1, second));
-            bindings.Add(Uniform(2, RenderingDevice.UniformType.Image, third));
-        }
-        var set = UniformSetCacheRD.GetCache(shader, camera ? 1u : 0u, bindings);
-        if (!set.IsValid) throw new InvalidOperationException("Invalid offshore shader bindings.");
-        entry = (key, set);
-        return set;
-    }
+    private Rid FilterSet(UniformPass pass, Rid shader, Rid first, Rid second, Rid output) =>
+        _gpu.Uniforms(pass, shader, stackalloc Binding[]
+            { Binding.Sampled(0, _gpu.Nearest, first), Binding.Sampled(1, _gpu.Nearest, second), Binding.Image(2, output) });
 
-    private RDUniform Sample(int binding, Rid image, bool linear = false) =>
-        Uniform(binding, RenderingDevice.UniformType.SamplerWithTexture, linear ? _gpu.Linear : _gpu.Nearest, image);
-
-    private static RDUniform Uniform(int binding, RenderingDevice.UniformType type, params Rid[] ids)
+    private void Run(OilPaintGpu.Kernel kernel, Rid inputs, Vector2I size, UniformPass camera, StarPass? stage = null)
     {
-        var uniform = new RDUniform { Binding = binding, UniformType = type };
-        foreach (var id in ids) uniform.AddId(id);
-        return uniform;
-    }
-
-    private void Run(OilPaintGpu.Kernel kernel, Rid inputs, Vector2I size, Inputs camera, StarPass? stage = null)
-    {
+        var view = _gpu.Uniforms(camera, kernel.Shader, stackalloc Binding[] { Binding.Buffer(0, _view) }, index: 1);
         var device = _gpu.Device;
         var group = Divide(size, 8);
         long list = device.ComputeListBegin();
         device.ComputeListBindComputePipeline(list, kernel.Pipeline);
         device.ComputeListBindUniformSet(list, inputs, 0);
-        device.ComputeListBindUniformSet(list, Set(camera, kernel.Shader), 1);
+        device.ComputeListBindUniformSet(list, view, 1);
         if (stage is StarPass pass) {
             ReadOnlySpan<int> push = [(int)pass];
             device.ComputeListSetPushConstant(list, MemoryMarshal.AsBytes(push), 4);

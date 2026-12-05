@@ -21,8 +21,11 @@ internal sealed class StationRadio : IDisposable
     private readonly Func<string> _voiceLocale;
     private TransmissionDefinition _currentDefinition;
     private StationRadioOutput.Transmission _transmission;
+    private StationRadioOutput.SubtitleCursor _subtitles;
+    private Node3D? _receiver;
     private Node3D? _source;
     private double _outputLatency, _heardSeconds;
+    private float _playbackPosition;
     private float _powerSag;
     private bool _listenedCompletely, _paused, _disposed;
 
@@ -80,6 +83,7 @@ internal sealed class StationRadio : IDisposable
         _transmission = _output.LoadTransmission(_currentDefinition, _voiceLocale(), _catalog.DefaultVoiceLocale);
         _source = receiver;
         _heardSeconds = 0d;
+        _playbackPosition = 0f;
         _outputLatency = AudioServer.GetOutputLatency();
         _output.GlobalPosition = receiver.GlobalPosition;
         _output.Speech.Stream = _transmission.Voice;
@@ -121,14 +125,43 @@ internal sealed class StationRadio : IDisposable
             return;
         }
         _output.GlobalPosition = source.GlobalPosition;
-        double heard = _output.Speech.GetPlaybackPosition() + AudioServer.GetTimeSinceLastMix() - _outputLatency;
-        _heardSeconds = Math.Max(_heardSeconds, heard);
+        float position = _output.Speech.GetPlaybackPosition();
+        double heard = position + AudioServer.GetTimeSinceLastMix() - _outputLatency;
+        _heardSeconds = Math.Max(position < _playbackPosition ? 0d : _heardSeconds, heard);
+        _playbackPosition = position;
         MixCarrier();
-        Present(_transmission.CaptionAt(_heardSeconds));
+        Present(_subtitles.CaptionAt(_transmission, _heardSeconds));
     }
 
-    private bool IsReceiver(Node3D receiver) =>
-        GodotObject.IsInstanceValid(receiver) && receiver.IsInsideTree() && receiver == _station.GetNodeOrNull<Node3D>(ReceiverPath);
+    private bool IsReceiver(Node3D receiver)
+    {
+        if (ReferenceEquals(receiver, _receiver)) return IsLive(receiver);
+        if (!IsLive(receiver)) return false;
+        if (!IsLive(_receiver))
+        {
+            ForgetReceiver();
+            _receiver = _station.GetNodeOrNull<Node3D>(ReceiverPath);
+            if (_receiver != null)
+            {
+                _receiver.TreeExiting += ForgetReceiver;
+                _receiver.Renamed += ForgetReceiver;
+            }
+        }
+        return receiver == _receiver;
+    }
+
+    private static bool IsLive(Node3D? node) =>
+        node != null && GodotObject.IsInstanceValid(node) && node.IsInsideTree() && !node.IsQueuedForDeletion();
+
+    private void ForgetReceiver()
+    {
+        if (_receiver is { } receiver && GodotObject.IsInstanceValid(receiver))
+        {
+            receiver.TreeExiting -= ForgetReceiver;
+            receiver.Renamed -= ForgetReceiver;
+        }
+        _receiver = null;
+    }
 
     private void MixCarrier()
     {
@@ -149,7 +182,17 @@ internal sealed class StationRadio : IDisposable
         _mix.StationReceptionActive = false;
         _output.Speech.Stop();
         _output.Carrier.Stop();
+        _output.Speech.Stream = null;
+        ReleaseTransmission();
         Present(null);
+    }
+
+    private void ReleaseTransmission()
+    {
+        var voice = _transmission.Voice;
+        _transmission = default;
+        _subtitles = default;
+        voice?.Dispose();
     }
 
     private void Present(StationRadioCaption? caption)
@@ -164,10 +207,19 @@ internal sealed class StationRadio : IDisposable
         if (_disposed) return;
         _disposed = true;
         _mix.StationReceptionActive = false;
-        if (!GodotObject.IsInstanceValid(_output)) return;
-        _output.Speech.Finished -= CompleteListening;
+        ForgetReceiver();
         CaptionChanged = null;
-        CancelListening();
-        _output.QueueFree();
+        if (GodotObject.IsInstanceValid(_output))
+        {
+            _output.Speech.Finished -= CompleteListening;
+            CancelListening();
+            _output.QueueFree();
+        }
+        else
+        {
+            _source = null;
+            ReleaseTransmission();
+            Caption = null;
+        }
     }
 }
