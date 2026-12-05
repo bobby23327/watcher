@@ -38,7 +38,7 @@ public sealed class WeatherDirector
         : this(processes, seed, () => Weather.DefaultCloudFormationSeconds) { }
 
     internal WeatherDirector(IReadOnlyList<WeatherProcess> processes, int seed, Func<float> formationSeconds,
-        Func<WatchStation.SeaState, AirConditions> defaultAir = null)
+        Func<WatchStation.SeaState, AirConditions> defaultAir = null, Func<int, int, int?> selectAutomatic = null)
     {
         ArgumentNullException.ThrowIfNull(processes);
         _formationSeconds = formationSeconds ?? throw new ArgumentNullException(nameof(formationSeconds));
@@ -46,7 +46,7 @@ public sealed class WeatherDirector
         if (processes.Distinct().Count() != processes.Count)
             throw new ArgumentException("Duplicate automatic weather process.", nameof(processes));
         _automaticPrograms = processes.Select(Compile).ToArray();
-        _timeline = new WeatherTimeline(_automaticPrograms, seed);
+        _timeline = new WeatherTimeline(_automaticPrograms, seed, selectAutomatic);
         _timeline.Preparing += stage => Preparing?.Invoke(Binding(stage.Program).Stages[stage.Index]);
         _timeline.Changed += () => StageChanged?.Invoke();
     }

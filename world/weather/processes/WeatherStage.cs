@@ -9,6 +9,8 @@ public enum MammatusScope { None, Global, Cell }
 [Tool, GlobalClass]
 public partial class WeatherStage : Resource
 {
+    internal const float DefaultRegionalClimateTransitionSeconds = 12f;
+    internal const float AutomaticClimateWeight = -1f;
     [Export] public string DisplayName { get; set; } = "";
     [Export(PropertyHint.Range, "0.1,7200,0.1,or_greater,suffix:s")]
     public double DurationSeconds { get; set; } = 60;
@@ -31,6 +33,14 @@ public partial class WeatherStage : Resource
     public float CoverageTransitionSeconds { get; set; }
     [Export] public Godot.Collections.Array<WeatherStageEffect> Effects { get; set; } = new();
 
+    [ExportGroup("Regional Climate")]
+    [Export(PropertyHint.Range, "-1,1,0.01")]
+    public float RegionalClimateWindWeight { get; set; } = AutomaticClimateWeight;
+    [Export(PropertyHint.Range, "-1,1,0.01")]
+    public float RegionalClimateShowerWeight { get; set; } = AutomaticClimateWeight;
+    [Export(PropertyHint.Range, "0.1,300,0.1,or_greater,suffix:s")]
+    public float RegionalClimateTransitionSeconds { get; set; } = DefaultRegionalClimateTransitionSeconds;
+
     internal void Validate()
     {
         if (string.IsNullOrWhiteSpace(DisplayName))
@@ -42,6 +52,7 @@ public partial class WeatherStage : Resource
         if (!Enum.IsDefined(Timing)) throw new ArgumentOutOfRangeException(nameof(Timing));
         CompileAir(DurationSeconds);
         ValidateMammatus();
+        ValidateRegionalClimate();
         Air?.Read();
         Swell?.Read();
         ArgumentNullException.ThrowIfNull(Effects);
@@ -54,6 +65,20 @@ public partial class WeatherStage : Resource
 
     internal StageAirDefinition CompileAir(double duration) =>
         new(Evolution, duration, DryBackground, CalmAtProgress, GustBaseline, GustAmplitude);
+
+    private void ValidateRegionalClimate()
+    {
+        ValidateClimateWeight(RegionalClimateWindWeight, nameof(RegionalClimateWindWeight));
+        ValidateClimateWeight(RegionalClimateShowerWeight, nameof(RegionalClimateShowerWeight));
+        if (!float.IsFinite(RegionalClimateTransitionSeconds) || RegionalClimateTransitionSeconds <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(RegionalClimateTransitionSeconds));
+    }
+
+    private static void ValidateClimateWeight(float weight, string name)
+    {
+        if (weight != AutomaticClimateWeight && (!float.IsFinite(weight) || weight is < 0f or > 1f))
+            throw new ArgumentOutOfRangeException(name);
+    }
 
     internal OffshoreSwellState CompileSwell() => Swell?.Read() ?? (Sea switch
     {

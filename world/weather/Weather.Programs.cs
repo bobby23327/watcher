@@ -55,7 +55,9 @@ public partial class Weather
         }
         if (_previews.Count != Enum.GetValues<WeatherPreset>().Length)
             throw new ArgumentException("Every weather preset needs an authored preview.");
-        _director = new WeatherDirector(Processes, WeatherSeed, () => MammatusBuildSeconds, sea => Profile(sea).Read());
+        var selectAutomatic = InitializeRegionalClimate();
+        _director = new WeatherDirector(Processes, WeatherSeed, () => MammatusBuildSeconds, sea => Profile(sea).Read(),
+            selectAutomatic);
         _director.Preparing += PrepareEffects;
         _director.StageChanged += OnStageChanged;
         _director.StartAutomatic();
@@ -178,6 +180,7 @@ public partial class Weather
     private void WarmFormalProgram(OffshoreWeatherResume resume)
     {
         _director.RestoreFormalResume(resume, WarmFormalStage);
+        QueueClimateShowerWarmup();
         var opening = _director.Stage.OpeningDischarge;
         _lightning.Reseed(resume.PlacementSeed, opening is { } cue && resume.StageElapsed < cue.Delay
             ? cue with { Delay = cue.Delay - (float)resume.StageElapsed } : null);
@@ -189,6 +192,7 @@ public partial class Weather
         double elapsed = Math.Min(seconds, _director.Stage.Duration);
         AdvanceTransitions(elapsed);
         AdvanceAirEnvelope(elapsed);
+        AdvanceClimateBlend(seconds);
         foreach (var effect in _stageEffects)
             if (effect.IsActive && !effect.Advance(elapsed)) _influences.Remove(effect);
         var steering = _influences.SampleGlobal(new(_stageAir.Reading));
@@ -224,6 +228,7 @@ public partial class Weather
         bool first = _director.StageIndex == 0;
         bool preview = ControlMode == WeatherControlMode.PresetPreview;
         if (first && _restoringFormalProgram) ResetFormalWeatherAppearance();
+        bool initial = _activeStage == null;
         bool newCourse = first || _activeStage?.Cell != stage.Cell;
         _activeStage = stage;
         var cell = CellPreset(stage.Cell);
@@ -235,8 +240,9 @@ public partial class Weather
             stage.Cell != WeatherCellKind.None ? cell : stage.Sea.ToPreset();
         _atmosphere.Begin(stage.AirProgram, _stageAir.Reading, preview && !first);
         SetAirTarget(new(_atmosphere.Target));
-        _sea.SetOffshoreSwell(stage.Swell);
+        SetStageSwell(stage.Swell);
         SetSea(stage.Sea);
+        BeginStageClimate(stage, first, initial);
     }
 
     private void ReleaseStageEffects()

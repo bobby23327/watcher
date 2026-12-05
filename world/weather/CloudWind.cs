@@ -22,7 +22,7 @@ internal sealed class CloudWind
     private const float UpperSteeringWeight = 0.58f;
     private const float CrossShearRatio = 0.32f;
     private const float ShowerRetirementKm = 18f;
-    private const float ShowerRainMillimetresPerHour = 24f;
+    internal const float ShowerRainMillimetresPerHour = 24f;
     private const float SupercellRainMillimetresPerHour = 72f;
     private const float MetresPerKilometre = 1000f;
     internal const float ShowerBaseKm = 1.2f;
@@ -43,8 +43,10 @@ internal sealed class CloudWind
     private double _remainingSeconds;
     private double _formationSeconds, _dissipationSeconds;
     private float _retiringGrowth = 1f;
+    private float _showerRainScale = 1f;
     internal Vector2 CenterKm { get; private set; }
-    internal float ShowerPeakRain => ShowerRainMillimetresPerHour * CellEnergy;
+    internal float ShowerRainCapacity => ShowerRainMillimetresPerHour * _showerRainScale;
+    internal float ShowerPeakRain => ShowerRainCapacity * (_showerRainScale == 1f ? CellEnergy : Mathf.Min(CellEnergy, 1f));
     internal Vector2 LowDriftKm => _lowDrift;
     internal Vector2 UpperDriftKm => _upperDrift;
     internal Vector2 CellAxis => _axis;
@@ -52,6 +54,8 @@ internal sealed class CloudWind
     private Vector4 _rearRain;
     private Vector4 _hookRain;
     internal bool HasCell => Preset is WeatherPreset.Supercell or WeatherPreset.Thundershower;
+    internal bool IsDissipating => HasCell && _remainingSeconds <= _dissipationSeconds;
+    internal Vector2 CellVelocity => CellMotion();
     internal double RemainingSeconds => HasCell ? _remainingSeconds : 0d;
     internal Vector4 CellLocation => new(CenterKm.X, CenterKm.Y, CellVisibility, _generation);
     internal Vector4 CellFrame => new(_axis.X, _axis.Y, _anvilSlip.X, _anvilSlip.Y);
@@ -73,8 +77,9 @@ internal sealed class CloudWind
 
     internal void SetCourse(WeatherPreset preset, AirConditions air, Vector2 originKm, float rangeKm, float crossTrackKm, int seed,
         CourseWind windSource = CourseWind.StageProfile, bool mature = true, double lifetime = double.PositiveInfinity,
-        bool preserveAxis = false)
+        bool preserveAxis = false, float rainScale = 1f)
     {
+        if (!float.IsFinite(rainScale) || rainScale < 0f) throw new ArgumentOutOfRangeException(nameof(rainScale));
         if (windSource == CourseWind.StageProfile)
         {
             _lower = air.Velocity;
@@ -85,6 +90,7 @@ internal sealed class CloudWind
         _spawnRangeKm = rangeKm;
         _crossTrackKm = crossTrackKm;
         _generation = (uint)seed % 97;
+        _showerRainScale = rainScale;
         SelectCell(preset, mature, lifetime);
     }
 

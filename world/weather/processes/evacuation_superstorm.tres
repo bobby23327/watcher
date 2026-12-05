@@ -24,6 +24,8 @@ Swell = ExtResource("swell")
 Mammatus = 1
 MammatusStrength = 0.85
 CoverageTransitionSeconds = 60.0
+RegionalClimateWindWeight = 0.0
+RegionalClimateShowerWeight = 0.0
 
 [sub_resource type="Resource" id="Rainfall"]
 script = ExtResource("stage")
@@ -33,6 +35,8 @@ Air = SubResource("Rain")
 Swell = ExtResource("swell")
 Mammatus = 1
 MammatusStrength = 0.95
+RegionalClimateWindWeight = 0.0
+RegionalClimateShowerWeight = 0.0
 
 [sub_resource type="Resource" id="Midnight"]
 script = ExtResource("stage")
@@ -42,12 +46,17 @@ Air = SubResource("Breeze")
 Mammatus = 1
 MammatusStrength = 0.0
 CoverageTransitionSeconds = 35.0
+RegionalClimateWindWeight = 0.0
+RegionalClimateShowerWeight = 0.0
 
 [sub_resource type="Resource" id="Clear"]
 script = ExtResource("stage")
 DisplayName = "晴空待风"
 DurationSeconds = 1200.0
 Air = SubResource("Breeze")
+RegionalClimateWindWeight = 1.0
+RegionalClimateShowerWeight = 0.55
+RegionalClimateTransitionSeconds = 25.0
 
 [resource]
 script = ExtResource("process")

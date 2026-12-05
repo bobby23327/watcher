@@ -55,7 +55,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     private Vector2 _seaStart, _seaDestination;
     private bool _blendingSea;
     private Vector2? _dropWind, _seaWind, _columnWind;
-    private AirConditions RegionalAir => _influences.SampleGlobal(BackgroundAir);
+    private AirConditions RegionalAir => _influences.SampleGlobal(SynopticBackgroundAir());
     private Vector3 RainObserverPosition => GetViewport().GetCamera3D()?.GlobalPosition ?? GlobalPosition;
     public IslandClock Clock { get; private set; }
     private Ocean _sea;
@@ -259,28 +259,27 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         }
         var regional = RegionalAir;
         // The sea envelope already provides inertia when a restored preview reinstalls its air target.
-        _sea.SetRegionalSeaWeather(_influences.SampleGlobal(TargetConditions));
-        var wind = CloudWallActive ? ApplyCloudWallWind(regional.Wind, RainObserverPosition).Velocity : regional.Velocity;
+        _sea.SetRegionalSeaWeather(_influences.SampleGlobal(SynopticTargetAir()));
         if (_columnWind != regional.Velocity)
         {
             _air.Clouds.SetShaderParameter("rain_slope", regional.Velocity / RainFallSpeed);
             if (_environmentRate == 0 && _columnWind.HasValue) InvalidateCloudMaps();
             _columnWind = regional.Velocity;
         }
-        if (_seaWind != wind)
-        {
-            _sea.SetAirVelocity(wind);
-            _seaWind = wind;
-        }
-        return UpdateRainEmission();
+        var observer = RainObserverPosition;
+        var local = SampleAt(observer);
+        RefreshSeaWind(regional, observer, local, rainElapsed);
+        UpdateRainEmission(observer, local);
+        return local.RainRate;
     }
 
     public AirConditions SampleAt(Vector3 worldPosition)
     {
         if (!worldPosition.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldPosition));
         if (CurrentRainField is { } field) return SampleAirWithRainField(worldPosition, field);
-        var baseline = BackgroundAir;
-        var wind = ApplyConvectiveWind(baseline.Wind, worldPosition);
+        var baseline = _atmosphere.Current;
+        var climate = BlendRegionalClimateWind(baseline.Wind, worldPosition);
+        var wind = ApplyConvectiveWind(new HorizontalWind(climate.FromDegrees, climate.Speed), worldPosition);
         float rain = CellRain
             ? Mathf.Max(baseline.RainRate, ConvectiveRainAt(worldPosition * WeatherKilometresPerMetre, RegionalAir.Velocity))
             : baseline.RainRate;
@@ -298,10 +297,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     internal float GustAt(HorizontalWind wind, Vector3 worldPosition) =>
         wind.GustAt(ToWeatherChartPoint(worldPosition), _weatherClock);
 
-    private float UpdateRainEmission()
+    private void UpdateRainEmission(Vector3 position, AirConditions local)
     {
-        var position = RainObserverPosition;
-        var local = SampleAt(position);
         _sea.SetCrestWeather(local, CloudWallCoverAt(position));
         Wind.SampleWind(this, position, local.Velocity);
         if (_dropWind != local.Velocity)
@@ -311,7 +308,6 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         }
         if (UsesRainField) UpdateFieldRainEmission(position, local.RainRate);
         else UpdateLegacyRainEmission(position, local.RainRate);
-        return local.RainRate;
     }
 
     private void UpdateLegacyRainEmission(Vector3 position, float localRate)
@@ -339,6 +335,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         float delta = (float)elapsed;
         if (elapsed > 0) _director.Advance(elapsed, _advanceSlice);
         else AdvanceSlice(elapsed);
+        RestoreClimateShowersIfPending();
         float rainRate = RefreshAir(delta);
         var daylight = Clock.Daylight;
         RefreshDaylightCaches();
@@ -401,9 +398,12 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         AdvanceAirEnvelope(seconds);
         _influences.Advance(seconds);
         AdvanceCloudWall(seconds);
+        AdvanceClimateBlend(seconds);
         AdvanceCloudWind(seconds);
         AdvanceAurora(seconds);
         UpdateLightning(delta, _environmentRate > 0 ? delta / _environmentRate : 0);
+        AdvanceClimateShowerSchedule(seconds);
+        AdvanceClimateSwell(seconds);
     }
 
     private void AdvanceCloudWind(double deltaSeconds)

@@ -20,7 +20,7 @@ public readonly record struct WindReading
         Speed = speed;
     }
 
-    internal WindReading BlendTo(WindReading target, float weight)
+    public WindReading BlendTo(WindReading target, float weight)
     {
         if (!float.IsFinite(weight) || weight is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(weight));
         if (weight == 0) return this;

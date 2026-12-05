@@ -10,6 +10,7 @@ internal sealed record CompiledWeatherStage(
     WeatherStage Source, double Duration, WatchStation.SeaState Sea, WeatherCellKind Cell, AirConditions? Air,
     StageAirDefinition AirProgram, OffshoreSwellState Swell,
     MammatusScope Mammatus, float MammatusStrength, float MammatusRadiusKm, float CoverageTransitionSeconds,
+    float RegionalClimateWindWeight, float RegionalClimateShowerWeight, float RegionalClimateTransitionSeconds,
     OpeningStrike? OpeningDischarge, IReadOnlyList<StageInfluenceFactory> Effects)
 {
     internal static CompiledWeatherStage Compile(WeatherStage stage, float cloudFormationSeconds,
@@ -21,7 +22,8 @@ internal sealed record CompiledWeatherStage(
             throw new InvalidOperationException($"{effect.GetType().Name} returned no influence factory.")).ToArray();
         var air = stage.Air?.Read() ?? defaultAir?.Invoke(stage.Sea);
         return new(stage, duration, stage.Sea, stage.Cell, air, stage.CompileAir(duration), stage.CompileSwell(), stage.Mammatus,
-            stage.MammatusStrength, stage.MammatusRadiusKm, fade, stage.OpeningDischarge?.Compile(), Array.AsReadOnly(effects));
+            stage.MammatusStrength, stage.MammatusRadiusKm, fade, stage.RegionalClimateWindWeight, stage.RegionalClimateShowerWeight,
+            stage.RegionalClimateTransitionSeconds, stage.OpeningDischarge?.Compile(), Array.AsReadOnly(effects));
     }
 }
 

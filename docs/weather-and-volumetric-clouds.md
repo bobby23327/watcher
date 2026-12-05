@@ -5,6 +5,7 @@
 | 要查的内容 | 阅读入口 |
 | --- | --- |
 | 自动天气、导演接管、六种预览与岛时 | [天气如何推进](guides/weather-runtime.md#天气如何推进) |
+| 小时级风场、气压预报与邻岛阵雨 | [小时级区域气候](guides/weather-runtime.md#小时级区域气候) |
 | 玩法风雨、对流单体、乳状云覆盖与测点 | [局地风雨、事件与测点](guides/weather-runtime.md#局地风雨事件与测点) |
 | 游戏中哪些系统消费天气状态 | [天气如何传到场景](guides/weather-runtime.md#天气如何传到场景) · [风雨与镜头](guides/storm-effects.md) |
 | 启动终局云墙，布置多团独立雷暴 | [事件入口和航程续播](guides/weather-runtime.md#终局云墙) · [云架与海陆遮光](guides/cloud-rendering.md#终局云墙) |
@@ -16,6 +17,7 @@
 | 想调整的内容 | 使用的位置 |
 | --- | --- |
 | 自动过程列表、开场、阶段时长与风暴路线 | [天气场景](../world/weather/weather.tscn) · [过程资源](../world/weather/processes/) · 站点 `InitialProcess` |
+| 区域气候配置、阶段权重与调试步进 | [小时级区域气候](guides/weather-runtime.md#小时级区域气候) · [天气场景](../world/weather/weather.tscn) |
 | 导览预设、乳状云入场、开场雷击 | [预览目录](../world/weather/processes/previews/) · `Weather.MammatusBuildSeconds` · [放电配置](../world/weather/processes/LightningOpeningCue.cs) |
 | 云层高度、云带疏密、卷云、平流与翻卷 | [云密度与边界](../world/weather/maritime_cloud_density.gdshaderinc) · [云体噪声与翻卷](../world/weather/cloud_volume.gdshaderinc) · [天空光照](../world/weather/maritime_sky.gdshaderinc) · [云风](../world/weather/CloudWind.cs) |
 | 日出至日落的直射、朝向天空的环境光与云缘清晰度 | [日月、雾与雷电](guides/cloud-rendering.md#日月雾与雷电) · [天气概念板与同机位实拍](tasks/coastal-daylight.md) |

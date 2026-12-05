@@ -34,8 +34,8 @@ flowchart TD
 | 海况 `SeaState` | 三个离散状态。阶段切换时立即发布目标海况，海面和天空的混合权重仍在随后过渡。 |
 | 预览 `WeatherPreset` | 控制台的六种天气快照。每项都有自己的阶段资源，最后一个阶段可一直播放。 |
 | 过程 `WeatherProcess` | 一条按环境秒播放的阶段序列。阶段可独立配置海况、风雨、对流单体、乳状云、开场放电和限时影响。 |
-| 区域背景风雨 | 来自阶段配置、手动风雨通道及全域玩法影响。区域风驱动短风浪。丘峦和极端海况下的长涌增幅共用区域风雨强度，40 m/s 无雨即可达到满幅。 |
-| 远海涌浪 | 阶段的 `Swell` 资源分别指定两个涌源的真北来向、峰值周期、显著波高与峰值方向集中参数。阶段入场时安装一次，驱动海谱的远涌带。 |
+| 区域背景风雨 | 来自阶段配置、区域气候、手动风雨通道及全域玩法影响。丘峦和极端海况下的长涌增幅共用区域风雨强度，40 m/s 无雨即可达到满幅。 |
+| 远海涌浪 | 阶段的 `Swell` 资源分别指定两个涌源的真北来向、峰值周期、显著波高与峰值方向集中参数。日常海况下，区域气候慢速调整常态远涌。 |
 | 实际风雨 `SampleAt(worldPosition)` | 对给定世界位置叠加单体降雨和玩法影响所得的读数。`Conditions` 是天气节点位置的实测值，`TargetConditions` 是大气通道的目标值，两者可以不同。 |
 | 渲染天气权重 | `Vector2(X, Y)` 分别表示暴雨和异常静海的强度。用于海面、天空、地平线、海鸥和悬停雨滴。 |
 
@@ -55,13 +55,13 @@ flowchart TD
 
 ### 环境时钟与更新顺序
 
-- **时钟倍率**：岛时默认 12:00、1× 播放（1× 下 20 分钟走完一昼夜，20× 下为 60 秒）。天气过程、影响寿命、云场运动和潮汐读取模拟时钟。0× 停止环境推进，仍可移动调试相机、切换天气、调风雨或选天光。[岛时](../../world/weather/IslandClock.cs) · [控制台时钟](runtime.md#运行时调试控制台)
+- **时钟倍率**：岛时默认 12:00、1× 播放，一昼夜时长由 `IslandClock.DaySeconds` 定义。天气过程、影响寿命、云场运动和潮汐读取模拟时钟。0× 停止环境推进，仍可移动调试相机、切换天气、调风雨或选天光。[岛时](../../world/weather/IslandClock.cs) · [控制台时钟](runtime.md#运行时调试控制台)
 - **分段推进与刷新**：每帧用帧时长乘环境倍率，按阶段边界分段推进海况过渡、风雨演化、事件寿命、对流单体、云漂移、乳状云及闪电；跨过玩法单体到期时刻时先把当前单体推进到到期点，再用剩余时间推进背景阶段，随后刷新岛心与镜头采样、光照和倒影。[天气帧循环](../../world/weather/Weather.cs) · [时间线](../../architecture/Watcher.Domain/Weather/WeatherTimeline.cs)
 - **阶段过渡与手动覆盖**：普通阶段的海况、风和雨通常在 **5.5 环境秒**内从进入阶段时的值过渡（风向沿最短角度变化）；乳状云覆盖有独立过渡时长。阶段支持稳定配置、入场风速渐归零、阵风锋三种演化。`SetWindOverride` 与 `SetRainOverride` 分别接管各自通道，雨通道被手动接管时 CPU 单体降雨暂停参与混合；进入新过程、重新选预览或自动过程进下一段时清理覆盖（预览内后续阶段保留覆盖）。[阶段定义](../../world/weather/processes/WeatherStage.cs) · [大气演化](../../architecture/Watcher.Domain/Weather/AtmosphericPlayback.cs)
 
 ### 自动过程与剧情接管
 
-`WeatherDirector` 把 Godot 资源编译为供 `WeatherTimeline` 使用的阶段定义。正式站点默认从自动列表首项开始，后续按 `WeatherSeed`（内置默认 47149）抽取，多条目时避免连续重复同一过程。`InitialProcess` 优先于显式配置的 `InitialPreset`。`PlayProcess(process, seed)` 从首段接管，默认配置播放完回到自动，`ResumeAutomatic()` 可提前交还。相同过程和种子可重走单体配置与阶段时序，既有岛时、背景云漂移、海面状态和仍生效的独立玩法事件继续沿自身时间推进。[调度入口](../../world/weather/processes/WeatherDirector.cs) · [播放规则](../../architecture/Watcher.Domain/Weather/WeatherTimeline.cs) · [站点初始化](../../world/WatchStation.cs)
+`WeatherDirector` 把 Godot 资源编译为供 `WeatherTimeline` 使用的阶段定义。正式站点默认从自动列表首项开始，后续按 `WeatherSeed`（内置默认 47149）和区域气候调度。`InitialProcess` 优先于显式配置的 `InitialPreset`。`PlayProcess(process, seed)` 从首段接管，默认配置播放完回到自动，`ResumeAutomatic()` 可提前交还。相同过程和种子可重走单体配置与阶段时序，既有岛时、背景云漂移、海面状态和仍生效的独立玩法事件继续沿自身时间推进。[区域气候](#小时级区域气候) · [调度入口](../../world/weather/processes/WeatherDirector.cs) · [播放规则](../../architecture/Watcher.Domain/Weather/WeatherTimeline.cs) · [站点初始化](../../world/WatchStation.cs)
 
 | 自动过程 | 阶段与时长（环境秒） | 风暴路径和实际条件 |
 | --- | --- | --- |
@@ -69,7 +69,7 @@ flowchart TD
 | 风暴登陆 | 生成 260 → 接近 240 → 雨核过岛 380 → 远离 360 → 恢复 90（共 1330） | 从约 18 km 上风方启动超级单体，轨迹穿过岛附近，仅雨核阶段海况为暴雨；中间三段附着局部乳状云。[资源](../../world/weather/processes/storm_landfall.tres) |
 | 风暴擦过 | 生成 240 → 掠过 650 → 远离 260 → 恢复 90（共 1240） | 上风距离 18 km、横向偏移 27 km，保留常态海况；掠过与远离两段有局部乳状云。[资源](../../world/weather/processes/storm_offshore.tres) |
 | 乳状云压境 | 铺展 75 → 阵风暴雨 120 → 消散 60 → 恢复 60（共 315） | 首段背景风目标 0.7 m/s、全域覆盖铺至 0.85；随后切到暴雨和全盖再退去。[资源](../../world/weather/processes/global_mammatus.tres) |
-| 沿岸雷阵雨 | 生成 120 → 过岸 300 → 移出 140 → 恢复 55（共 615） | 小雷雨从上风 4.5 km、横向偏移 0.35 km 出现，前三段 9 m/s 背景风，局部雨率取决于雨幡位置。[资源](../../world/weather/processes/coastal_shower.tres) |
+| 沿岸雷阵雨（关闭气候时可自动选中） | 生成 120 → 过岸 300 → 移出 140 → 恢复 55（共 615） | 小雷雨从上风 4.5 km、横向偏移 0.35 km 出现，前三段 9 m/s 背景风，局部雨率取决于雨幡位置。[资源](../../world/weather/processes/coastal_shower.tres) |
 | 异常静海 | 平息 90 → 持续 110 → 恢复 75（共 275） | 前两段为异常静海，末段恢复常态。[资源](../../world/weather/processes/dead_calm.tres) |
 
 同一过程相邻阶段使用同类单体时保留单体位置；新过程首段或单体类型切换时重新设置路线。阶段效果先创建候选描述并校验容量再替换旧句柄，由 `SeaChanged` 或 `ProgramChanged` 触发的后续切换会排队以避免嵌套修改。[阶段安装与事务](../../world/weather/Weather.Programs.cs) · [编译后的阶段](../../world/weather/processes/CompiledWeatherProcess.cs)
@@ -77,6 +77,20 @@ flowchart TD
 正式过程的超级单体和小雷暴分别用 90、45 环境秒成形，分别在连续单体阶段结束前的 150、75 秒衰减。短事件的成形和衰减各至多占总时长三分之一。衰减期间云团继续沿原航迹移动，雨核、放电能量和外流先于云体减弱。天气快照保留成熟开场，可用于直接对照云形。[单体时序](../../world/weather/CloudWind.cs) · [连续阶段寿命](../../world/weather/Weather.Programs.cs)
 
 航程存档保存正式天气的过程资源路径、阶段索引、阶段内环境秒、放置种子和自动或编排模式。读档从该过程的开场重建海况过渡、风雨与单体路径，并在保存的阶段时点继续。对流路径采用近似时间步，放电以放置种子重新调度，后续自动选段使用本次会话的随机序列。云墙沿用独立的海图存档。外海风暴判定和暴雨临近提示的天气输入来自正式过程。[天气恢复](../../world/weather/Weather.Programs.cs) · [航程存档](voyage.md#航程存档)
+
+### 小时级区域气候
+
+`weather.tscn` 的 `RegionalClimate` 绑定 `RegionalClimateConfig`。`RegionalClimateField` 按 `WeatherSeed`、海图坐标和环境时刻计算大尺度气压、主导风、昼夜热力及公里级局地风。`Weather.Climate.cs` 接入风雨采样和阵雨调度。每个游戏小时等于 `IslandClock.DaySeconds / 24.0` 环境秒，剧情时钟锁定期间仍随环境时钟推进。 [北海区气候配置](../../world/weather/climate/north_reach_climate.tres) · [配置定义](../../world/weather/climate/RegionalClimateConfig.cs) · [区域气候场](../../architecture/Watcher.Domain/Weather/RegionalClimateField.cs) · [天气接入](../../world/weather/Weather.Climate.cs)
+
+自动海风阶段以区域气候为基底。气压形势和对流不稳定度影响 `WeatherDirector` 在冷却期后选择重大过程。局部气候阵雨复用独立对流槽，满载时把槽位让给 `SpawnStormCell` 创建的玩法单体。 [自动调度](../../world/weather/processes/WeatherDirector.cs) · [对流槽位](../../world/weather/Weather.ConvectiveCells.cs)
+
+`WeatherStage` 的 `RegionalClimateWindWeight` 与 `RegionalClimateShowerWeight` 分别控制风场和阵雨，`-1` 采用当前模式默认权重，`RegionalClimateTransitionSeconds` 指定过渡时长。导演可调用 `SetDirectorClimateBlend` 平滑调整两路权重，通过 `ClearDirectorClimateBlend` 交还阶段控制。天气快照立即静默气候，手动风雨设置分别接管自己的通道。 [阶段配置](../../world/weather/processes/WeatherStage.cs)
+
+终局云墙使锋前局地风向朝低压入流方向收敛，阵雨选址避开云墙覆盖区，夜间绕开北侧极光视野。撤离前三个阶段的气候权重目标为 0，进入「晴空待风」后将风场、阵雨权重分别渐增至 1 和 0.55。 [撤离过程](../../world/weather/processes/evacuation_superstorm.tres) · [终局云墙](#终局云墙)
+
+海风开场沿用编排的双涌，常态远涌随大尺度主导风跨小时慢变，近处短浪、细纹、白沫和飞沫随观察者位置的局地风平滑调整。 [海面响应](../../world/weather/Ocean.cs)
+
+`SampleClimateAt` 和 `ForecastClimateAt` 提供任意测点的当前读数及未来气压、趋势和局地风。调试控制台的「天气 → 区域气候」可查看气压趋势、主导风、通道权重和阵雨，开关气候、推进 1 或 3 个气候小时并重置相位。 [天气调试面板](../../game/debug/DebugWeatherPanel.cs)
 
 ### 剧情时钟与天光
 
@@ -121,7 +135,7 @@ flowchart TD
 - **局部影响 `AddInfluence(...)`**：可同时影响风、雨或乳状云，区域支持全域或世界 X/Z 圆形软边；普通局部影响覆盖与高度无关（单体降雨另有高度和斜率）。持续时间含淡入淡出（默认各 0.5 环境秒），句柄 `Cancel()` 或 `Dispose()` 可提前触发剩余淡出。[区域描述](../../world/weather/influences/WeatherArea.cs)
 - **并发单体。** `SpawnStormCell(kind, centerXZ, durationSeconds, seed)` 在当前物理世界的 XZ 米坐标生成小雷暴或超级单体。站点同时支持一个过程云团和四个独立事件。独立事件默认逐渐成形并在寿命结束前沿途衰减。`StormCellStart.Mature` 可用于从成熟态开始的场景。释放句柄立即撤销对应云团。各团推进时统一采样上一步的邻团外流。[并发单体与采样](../../world/weather/Weather.ConvectiveCells.cs) · [放电调度](../../world/weather/Weather.StormDischarges.cs)
 - **乳状云区域。** 全域云锋可与四处局部圆形覆盖并存。过程覆盖区随云团移动，半径和局部强度默认用 45 环境秒过渡。全域云锋的阶段过渡默认 30 秒，过程可独立指定。其余三个局部位置供影响系统使用，重叠处取最大覆盖值。[覆盖过渡](../../world/weather/Weather.Programs.cs) · [云区上传](../../world/weather/MammatusCoverage.cs)
-- **分清测点**：玩家和近身雨取眼部/镜头位置，表面湿度和局部声源取各自接收点，控制台读数取当前相机位置（约每 0.25 s 刷新）。云层平流与海面风输入用区域量，局地静风区主要影响内部对象与近场表现。[玩家暴露](../../game/storm/PatrolExposure.cs) · [表面降雨](../../world/weather/rain_surfaces/SurfaceRain.cs) · [雨声](../../world/soundscape/rain/RainSoundscape.cs) · [实时读数](runtime.md#运行时调试控制台)
+- **分清测点**：玩家和近身雨取眼部/镜头位置，表面湿度和局部声源取各自接收点，控制台读数取当前相机位置（约每 0.25 s 刷新）。云层平流用区域量，海面近处风浪采样观察者位置的局地风，静风区也影响区内对象与近场表现。[玩家暴露](../../game/storm/PatrolExposure.cs) · [表面降雨](../../world/weather/rain_surfaces/SurfaceRain.cs) · [雨声](../../world/soundscape/rain/RainSoundscape.cs) · [实时读数](runtime.md#运行时调试控制台)
 
 ## 统一雨场实验
 
@@ -138,7 +152,7 @@ flowchart TD
 | 相机周围的降雨 | `LayeredRain` 移动近滴（0.6–8 m）、中景雨丝（3.2–47 m）与远处雨带（约 22–111 m）。小雷雨体积雨带按碎元世界位置查倾斜雨柱，干燥边缘仍可见前方雨；更远雨幡由天空绘制。[雨幕](../../world/weather/LayeredRain.cs) · [雨带 shader](../../world/weather/rain_curtain.gdshader) |
 | 湿面与声音 | `SurfaceRain` 以 0.125 环境秒间隔维护地面及分朝向墙面饱和度、洼地蓄水和雨滴落点；空间风雨下按位置取样。雨声依据材质、设备、水洼和树木布置声源，停雨后渐退。[地表降雨](../../world/weather/rain_surfaces/SurfaceRain.cs) · [蓄水模型](../../world/weather/rain_surfaces/RainWater.cs) · [声场](../../world/soundscape/rain/RainSoundscape.cs) |
 | 风线、植被和设备 | 区域风驱动海洋风场。存在局部风影响时，场景风接收器按各自位置采样，风线在镜头周围 5 × 5 网格插值并结合站点风障和海面采样。设备可订阅站点 `WeatherChanged(SeaState)` 匹配海况参数。[风效果](../../world/weather/wind/WindEffects.cs) · [接收器分发](../../world/weather/wind/SceneWind.cs) · [站点信号](../../world/WatchStation.cs) |
-| 海面、岸浪与海鸥 | 海况权重影响海谱、岸部浪花和海鸥撤离，区域风调整短浪、细纹和近岸运动，近镜头降雨输入浪峰表现。潮汐另有随岛时运行的输入。[海面](../../world/weather/Ocean.cs) · [潮汐](../../world/weather/Ocean.Tides.cs) · [天气分发](../../world/weather/Weather.cs) |
+| 海面、岸浪与海鸥 | 海况权重影响海谱、岸部浪花和海鸥撤离，观察者处的局地风调整短浪、细纹和近岸运动，近镜头降雨输入浪峰表现。潮汐另有随岛时运行的输入。[海面](../../world/weather/Ocean.cs) · [潮汐](../../world/weather/Ocean.Tides.cs) · [天气分发](../../world/weather/Weather.cs) |
 | 玩家与遮蔽 | 玩家按眼部位置读风雨，经暴露区与地形射线修正后驱动逆风、镜头雨滴与冷雾等。塔内遮蔽影响近身雨和外部声场，窗外保留降雨表现。潜水镜头切换自己的环境。[玩家暴露](../../game/storm/PatrolExposure.cs) · [遮蔽](../../world/ExposureField.cs) · [水下切换](../../world/weather/submersion/CoastalSubmersion.cs) |
 | 闪电与雷声 | 暴雨、超级单体、小雷雨以及乳状云暴雨阶段可放电，照亮云、雨与波面并连到实时波高。环境时间调度放电及雷声波前（343 m/环境秒），闪光视觉包络受真实帧步长上限约束以保留快进回击。[放电](../../world/weather/StormDischarges.cs) · [场景光](../../world/weather/MaritimeLight.cs) · [雷声传播](../../world/soundscape/thunder/StormThunder.cs) |
 
@@ -156,6 +170,7 @@ flowchart TD
 | 配置目标 | 编辑位置 |
 | --- | --- |
 | 自动列表、开场、阶段时长与风暴路线 | [weather.tscn](../../world/weather/weather.tscn) · [过程资源](../../world/weather/processes/) · 站点 `InitialProcess` |
+| 区域风场与阵雨、阶段气候权重 | [小时级区域气候](#小时级区域气候) |
 | 天气快照、乳状云入场、开场雷击 | [预览目录](../../world/weather/processes/previews/) · `Weather.MammatusBuildSeconds` · [放电配置](../../world/weather/processes/LightningOpeningCue.cs) |
 | 局部玩法风雨或云区 | [Weather.Programs](../../world/weather/Weather.Programs.cs) · [阶段区域降雨资源](../../world/weather/processes/WeatherRainAreaEffect.cs) |
 
@@ -168,6 +183,7 @@ flowchart TD
 | 自动列表、显式过程、阶段边界、重演与接管 | [WeatherDirectorTest](../../tests/WeatherDirectorTest.cs) |
 | 局地风雨、影响叠加、单体生命周期与清理 | [WeatherInfluenceTest](../../tests/WeatherInfluenceTest.cs) · [WindReceiverTest](../../tests/WindReceiverTest.cs) |
 | 正式站点登陆与擦过、快照与自动切换 | [WeatherProcessIntegration](../../tests/WeatherProcessIntegration.cs) |
+| 日常风场与远涌、阵雨槽位、导演接管、撤离云墙与原点迁移 | [RegionalClimateTest](../../tests/RegionalClimateTest.cs) |
 
 正式巡视的固定机位画面对照可用 `& .\tools\godot.ps1 --rendering-driver d3d12 --audio-driver Dummy --resolution 1920x1080 --script res://tests/WeatherLifecycleReplay.cs '--' 'res://.godot/weather-lifecycle/replay'`。默认回放采样游戏实际过程的成形、成熟和消散。输出目录后加 `--preview-transition` 可核对从超级单体切到乳状云的画面。加 `--timings` 可记录真实帧时，包括四团独立雷暴同时存在时以 20× 环境倍率预览切换的工况。[图形回放](../../tests/WeatherLifecycleReplay.cs)
 

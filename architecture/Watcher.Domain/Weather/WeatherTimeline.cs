@@ -32,6 +32,7 @@ public sealed class WeatherTimeline
 {
     private readonly WeatherProgramDefinition[] _catalog;
     private readonly Random _automatic;
+    private readonly Func<int, int, int?>? _selectAutomatic;
     private readonly int _seed;
     private int _lastAutomatic = -1;
     private int _revision;
@@ -42,7 +43,8 @@ public sealed class WeatherTimeline
     public event Action<WeatherStageStart>? Preparing;
     public event Action? Changed;
 
-    public WeatherTimeline(IEnumerable<WeatherProgramDefinition> automatic, int seed)
+    public WeatherTimeline(IEnumerable<WeatherProgramDefinition> automatic, int seed,
+        Func<int, int, int?>? selectAutomatic = null)
     {
         ArgumentNullException.ThrowIfNull(automatic);
         _catalog = automatic.ToArray();
@@ -50,6 +52,7 @@ public sealed class WeatherTimeline
             throw new ArgumentException("The automatic catalog must contain distinct programs.", nameof(automatic));
         _seed = seed;
         _automatic = new Random(seed);
+        _selectAutomatic = selectAutomatic;
     }
 
     public void Play(WeatherProgramDefinition program, PlaybackMode mode, int? seed = null)
@@ -103,8 +106,18 @@ public sealed class WeatherTimeline
         int index = 0;
         if (_catalog.Length > 1 && _lastAutomatic >= 0)
         {
-            index = _automatic.Next(_catalog.Length - 1);
-            if (index >= _lastAutomatic) index++;
+            int? chosen = _selectAutomatic?.Invoke(_lastAutomatic, _catalog.Length);
+            if (chosen is int preferred)
+            {
+                if (preferred < 0 || preferred >= _catalog.Length)
+                    throw new ArgumentOutOfRangeException(nameof(preferred), "Automatic program selector returned an invalid index.");
+                index = preferred;
+            }
+            else
+            {
+                index = _automatic.Next(_catalog.Length - 1);
+                if (index >= _lastAutomatic) index++;
+            }
         }
         return (index, new WeatherStageStart(_catalog[index], 0, PlaybackMode.Automatic, _automatic.Next()));
     }

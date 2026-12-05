@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Watcher.Domain.Weather;
 using static DebugConsoleControls;
 
@@ -17,6 +18,8 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
     private const float SmallStormDistanceMeters = 3500f;
     private const float SupercellDistanceMeters = 16000f;
     private const float StormBearingOffsetDegrees = 14f;
+    private const int RegionalClimateStatusBufferSize = 512;
+    private const string EnableRegionalClimateText = "启用区域气候";
 
     private VBoxContainer _body;
     private Label _weatherStatus, _measuredWind, _measuredRain, _measuredBearing;
@@ -27,6 +30,10 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
     private Label _wallReading, _auroraReading;
     private SpinBox _wallDistance, _auroraIntensity, _auroraSubstorm;
     private Button _auroraAuto, _auroraSurge;
+    private Label _regionalClimateReading;
+    private Button _regionalClimateToggle, _regionalClimateStep1h, _regionalClimateStep3h, _regionalClimateReset;
+    private string _regionalClimateStatusText = string.Empty;
+    private bool _regionalClimateWasEnabled;
     private int _stormSequence;
     private WindDirectionDial _dial;
     private SpinBox _bearing, _wind, _rain;
@@ -48,7 +55,10 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
             new("WeatherPrograms", "编排过程", "调度 天气重演 program"),
             new("CloudWallToggle", "终局云墙", "启动 持续 阴影 飑线 cloud wall"),
             new("StormCells", "外海雷暴", "生成 小雷暴 超级单体 并存 storm cell"),
-            new("AuroraSurge", "极光与磁暴", "极光 磁暴 夜空 海面染色 aurora substorm")
+            new("AuroraSurge", "极光与磁暴", "极光 磁暴 夜空 海面染色 aurora substorm"),
+            new("RegionalClimateToggle", "区域气候开关", "启用 停用 气压 主导风 regional climate toggle"),
+            new("RegionalClimateStep1h", "区域气候 +1h", "相位 步进 一小时 regional climate step 1 hour"),
+            new("RegionalClimateStep3h", "区域气候 +3h", "相位 步进 三小时 regional climate step 3 hours")
         };
         foreach (var preview in weather.Previews)
             entries.Add(new("WeatherPresets", preview.DisplayName, $"天气快照 重演 {preview.Preset}"));
@@ -112,6 +122,7 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
         menu.IdPressed += SpawnStorm;
         _storms.TooltipText = "在当前视线前方左右交替布置，云团随后按当地风场移动";
         BuildAuroraControls(DebugFoldout.AddTo(section, "极光与地磁").Content);
+        BuildRegionalClimateControls(DebugFoldout.AddTo(section, "区域气候").Content);
     }
 
     private void BuildAuroraControls(VBoxContainer section)
@@ -160,6 +171,42 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
         RefreshEvents();
     }
 
+    private void BuildRegionalClimateControls(VBoxContainer section)
+    {
+        var header = AddRow(section);
+        _regionalClimateReading = AddReading(header, "RegionalClimateStatus", wrap: true);
+        _regionalClimateReading.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        Action toggle = () => weather.RegionalClimateEnabled = !weather.RegionalClimateEnabled;
+        _regionalClimateToggle = AddButton(header, "RegionalClimateToggle", EnableRegionalClimateText,
+            () => ToggleRegionalClimate(toggle));
+        _regionalClimateToggle.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        var steps = AddRow(section);
+        _regionalClimateStep1h = AddRegionalClimatePhaseButton(steps, "RegionalClimateStep1h", "+1h",
+            "区域气候相位已前进 1 小时", () => weather.AdvanceRegionalClimateOffsetHours(1));
+        _regionalClimateStep3h = AddRegionalClimatePhaseButton(steps, "RegionalClimateStep3h", "+3h",
+            "区域气候相位已前进 3 小时", () => weather.AdvanceRegionalClimateOffsetHours(3));
+        _regionalClimateReset = AddRegionalClimatePhaseButton(steps, "RegionalClimateReset", "重置相位",
+            "已重置区域气候相位", weather.ResetRegionalClimateOffset);
+        _regionalClimateReading.VisibilityChanged += () =>
+        {
+            if (_regionalClimateReading.IsVisibleInTree()) RefreshRegionalClimate();
+        };
+    }
+
+    private Button AddRegionalClimatePhaseButton(HBoxContainer row, string name, string text, string message, Action apply) =>
+        AddButton(row, name, text, () =>
+        {
+            actions.Apply(message, apply);
+            RefreshRegionalClimate();
+        });
+
+    private void ToggleRegionalClimate(Action toggle)
+    {
+        string message = weather.RegionalClimateEnabled ? "已停用区域气候" : "已启用区域气候";
+        actions.Apply(message, toggle);
+        RefreshRegionalClimate();
+    }
+
     private void ToggleCloudWall()
     {
         if (weather.CloudWallActive) actions.Apply("已清除云墙", weather.ClearCloudWall);
@@ -198,8 +245,9 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
         SetLabel(_wallReading, !active ? "云墙未启动" : distance > 0f
             ? $"{formation}来向 {weather.CloudWallFromDegrees:0}° · 距锋面 {distance / MetersPerKilometer:0.0} km"
             : $"{formation}锋面已过 · 持续覆盖");
-        _storms.Disabled = eye == null || weather.EventStormCount >= Weather.MaxEventStorms;
+        _storms.Disabled = eye == null || (weather.EventStormCount - weather.ClimateShowerCount) >= Weather.MaxEventStorms;
         RefreshAurora();
+        RefreshRegionalClimate();
     }
 
     private void RefreshAurora()
@@ -213,6 +261,76 @@ internal sealed class DebugWeatherPanel(Weather weather, DebugPanelActions actio
         _auroraAuto.Disabled = aurora.Mode == AuroraMode.Automatic;
         SetNumber(_auroraIntensity, CurrentAuroraIntensity());
         SetNumber(_auroraSubstorm, CurrentAuroraSubstorm());
+    }
+
+    private void RefreshRegionalClimate()
+    {
+        bool configured = weather.RegionalClimate != null;
+        bool enabled = configured && weather.RegionalClimateEnabled;
+        RefreshRegionalClimateButtons(configured, enabled);
+        if (!configured)
+        {
+            SetRegionalClimateText("未配置区域气候");
+            return;
+        }
+        if (!_regionalClimateReading.IsVisibleInTree()) return;
+
+        var eye = _body.GetViewport().GetCamera3D();
+        var position = eye?.GlobalPosition ?? weather.GlobalPosition;
+        Span<char> buffer = stackalloc char[RegionalClimateStatusBufferSize];
+        int length = WriteRegionalClimateStatus(buffer, position, enabled);
+        var status = buffer[..length];
+        if (!status.SequenceEqual(_regionalClimateStatusText.AsSpan()))
+            SetRegionalClimateText(new string(status));
+    }
+
+    private void RefreshRegionalClimateButtons(bool configured, bool enabled)
+    {
+        bool disabled = !configured;
+        if (_regionalClimateToggle.Disabled != disabled)
+        {
+            _regionalClimateToggle.Disabled = disabled;
+            _regionalClimateStep1h.Disabled = disabled;
+            _regionalClimateStep3h.Disabled = disabled;
+            _regionalClimateReset.Disabled = disabled;
+        }
+        if (_regionalClimateWasEnabled == enabled) return;
+        _regionalClimateToggle.Text = enabled ? "停用区域气候" : EnableRegionalClimateText;
+        _regionalClimateWasEnabled = enabled;
+    }
+
+    private int WriteRegionalClimateStatus(Span<char> buffer, Vector3 position, bool enabled)
+    {
+        var synoptic = weather.CurrentSynopticState;
+        var wind = synoptic.PrevailingWind;
+        string enabledText = enabled ? "已启用" : "已停用";
+        string activeText = weather.RegionalClimateActive ? "已激活" : "未激活";
+        string trend = synoptic.PressureTrendHpaPerHour switch { > 0.15f => "↗", < -0.15f => "↘", _ => "→" };
+        float windWeight = weather.RegionalClimateWindWeight;
+        float showerWeight = weather.RegionalClimateShowerWeight;
+        double offsetHours = weather.RegionalClimateOffsetSeconds *
+            RegionalClimateField.HoursPerEnvironmentSecond(IslandClock.DaySeconds);
+        var nearest = weather.NearestActiveShower(position);
+        string showerText = nearest.HasValue ? "最近阵雨 " : "无附近阵雨";
+        if (!buffer.TryWrite(CultureInfo.InvariantCulture, $"""
+            {enabledText} · {activeText} · 风权重 {windWeight:0%} · 雨权重 {showerWeight:0%}
+            气压 {synoptic.PressureHpa:0.0} hPa {trend} · 不稳定度 {synoptic.Instability:0%}
+            主导风来向 {wind.FromDegrees:0}° · {wind.Speed:0.0} m/s · 相位 {offsetHours:+0.0;-0.0;+0.0}h
+            活跃阵雨 {weather.ClimateShowerCount} · {showerText}
+            """, out int length))
+            throw new InvalidOperationException("Regional climate status exceeds its display buffer.");
+        if (nearest is not { } shower) return length;
+        if (!buffer[length..].TryWrite(CultureInfo.InvariantCulture,
+            $"{shower.BearingDegrees:0}° · {shower.DistanceMetres / MetersPerKilometer:0.0} km", out int showerLength))
+            throw new InvalidOperationException("Regional climate shower reading exceeds its display buffer.");
+        return length + showerLength;
+    }
+
+    private void SetRegionalClimateText(string text)
+    {
+        if (_regionalClimateStatusText == text) return;
+        _regionalClimateReading.Text = text;
+        _regionalClimateStatusText = text;
     }
 
     private void BuildAirReadings(VBoxContainer section)
