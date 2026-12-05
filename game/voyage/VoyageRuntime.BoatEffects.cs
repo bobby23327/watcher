@@ -78,9 +78,7 @@ internal sealed partial class VoyageRuntime
         if (!_boatVisuals) return;
         if (nearby && _boat.IsVisibleInTree()) _station.Ocean.Rain.SetLaunchCover(pose);
         else _station.Ocean.Rain.ClearLaunchCover();
-        float cameraDistanceSquared = GetViewport()?.GetCamera3D() is { } eye
-            ? pose.Origin.DistanceSquaredTo(eye.GlobalPosition) : distanceSquared;
-        PresentBoatLighting(seconds, distanceSquared, cameraDistanceSquared, advancing);
+        PresentBoatLighting(seconds, pose.Origin, distanceSquared, advancing);
         if (!advancing) return;
         _hullWetness.Advance(seconds, nearby, pose);
         var input = _boat.WakeInput;
@@ -104,11 +102,13 @@ internal sealed partial class VoyageRuntime
         _deckMaterial.SetShaderParameter("launch_deck_domain", _deckFlood.Domain);
     }
 
-    private void PresentBoatLighting(float seconds, float playerDistanceSquared, float cameraDistanceSquared, bool advancing)
+    private void PresentBoatLighting(float seconds, Vector3 boatPosition, float playerDistanceSquared, bool advancing)
     {
         _bowSpray.Resolution = _coastalSpray.Resolution == Surf.SprayResolution.Half
             ? BoatBreakingSpray.SheetResolution.Half : BoatBreakingSpray.SheetResolution.Full;
         PresentNightLights(playerDistanceSquared);
+        float cameraDistanceSquared = GetViewport()?.GetCamera3D() is { } eye
+            ? boatPosition.DistanceSquaredTo(eye.GlobalPosition) : playerDistanceSquared;
         bool searchlightWithinRange = cameraDistanceSquared <= SearchlightActiveDistanceMeters * SearchlightActiveDistanceMeters;
         PresentSearchlightOptics(seconds, searchlightWithinRange, advancing);
         PresentSearchlightWater(searchlightWithinRange);
