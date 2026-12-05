@@ -39,6 +39,8 @@ def load_settings(path):
         settings.update(json.loads(path.read_text(encoding='utf-8')))
     for cast, voice in settings.pop('voices', {}).items():
         settings['characters'].setdefault(cast, {}).setdefault('voice', voice)
+    settings['cues'] = {key: {'context': value['context']} for key, value in settings['cues'].items()
+                        if 'context' in value}
     return settings
 
 
@@ -48,7 +50,6 @@ def snapshot(cue, settings):
     direction = [settings['guidance']]
     if character.get('personality'):
         direction.append('角色性格与说话习惯（仅供表演参考，不要朗读）：\n' + character['personality'])
-    direction.append(custom.get('direction', cue['direction']))
     context = custom.get('context', cue['context'])
     if context:
         direction.append('以下是情境参考。只用它理解语气与衔接，禁止朗读或复述其中的文字：\n' + context)
@@ -138,8 +139,12 @@ class Project:
                 cue_id = patch['cue']
                 if cue_id not in self.cues:
                     raise ValueError('台词不存在')
-                fields = {key: notes(patch[key]) for key in ('direction', 'context') if key in patch}
-                settings['cues'] = {**settings['cues'], cue_id: fields}
+                overrides = dict(settings['cues'])
+                if 'context' in patch:
+                    overrides[cue_id] = {'context': notes(patch['context'])}
+                else:
+                    overrides.pop(cue_id, None)
+                settings['cues'] = overrides
             write_file(self.settings_path, json.dumps(settings, ensure_ascii=False, indent=2).encode('utf-8'))
             self.settings = settings
 

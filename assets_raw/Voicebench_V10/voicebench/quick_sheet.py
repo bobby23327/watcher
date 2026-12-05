@@ -49,11 +49,12 @@ def make_cue(row, locale):
     if not 0 < len(text) <= 5000 or not target.lower().endswith('.wav'):
         raise ValueError('台词为空、过长或缺少目标 WAV')
     avoid = row.get('avoid_notes_zh')
-    direction = '\n'.join(filter(None, [*notes, row.get('delivery_notes_zh'), '避免：' + avoid if avoid else '']))
-    revision = hashlib.sha256((text + '\0' + direction).encode()).hexdigest()[:10]
+    # Keep the source-based filename so earlier WAVs remain discoverable.
+    source_notes = '\n'.join(filter(None, [*notes, row.get('delivery_notes_zh'), '避免：' + avoid if avoid else '']))
+    revision = hashlib.sha256((text + '\0' + source_notes).encode()).hexdigest()[:10]
     return dict(id=f'{locale}/{key}', locale=locale, cast=cast, speaker=row['speaker_zh'] or cast,
                 key=key, priority=row.get('priority', ''), scene=row.get('act', ''),
-                transmission=row.get('transmission_id', ''), index=index, text=text, direction=direction,
+                transmission=row.get('transmission_id', ''), index=index, text=text,
                 target=target, file=f'{locale}/wav_{stem}/{index:03d}-{key}-{revision}.wav')
 
 

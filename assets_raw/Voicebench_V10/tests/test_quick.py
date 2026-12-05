@@ -27,7 +27,7 @@ class QuickRecordingTest(unittest.TestCase):
     def test_csv_defaults_are_language_specific(self):
         cues = quick_sheet.read(SHEET)
         self.assertEqual(cues['en/cue_a']['text'], 'Open the door.')
-        self.assertIn('urgent', cues['en/cue_a']['direction'])
+        self.assertNotIn('direction', cues['en/cue_a'])
         self.assertIn('Wait for me.', cues['en/cue_a']['context'])
         self.assertIn('等我。', cues['zh-CN/cue_a']['context'])
         self.assertNotIn('Wait for me.', cues['zh-CN/cue_a']['context'])
@@ -49,7 +49,9 @@ class QuickRecordingTest(unittest.TestCase):
         self.assertEqual(english[1], 'test-key')
         self.assertEqual(session['audio']['output']['voice'], 'ash')
         self.assertEqual(session['model'], providers.LIVE_MODELS[-1])
-        self.assertIn('轻声', session['instructions'])
+        self.assertIn('干声', session['instructions'])
+        self.assertNotIn('轻声', session['instructions'])
+        self.assertNotIn('urgent', session['instructions'])
         self.assertIn('他在门后。', session['instructions'])
         self.assertNotIn('他在门后。', json.dumps(session['input'], ensure_ascii=False))
         reloaded = quick_project.Project(self.root, self.default)
@@ -57,6 +59,17 @@ class QuickRecordingTest(unittest.TestCase):
         self.assertEqual(reloaded.audio_path('en/cue_a').read_bytes(), WAV)
         self.assertEqual(reloaded.settings['cues']['en/cue_a']['context'], '他在门后。')
         self.assertNotIn('test-key', reloaded.settings_path.read_text(encoding='utf-8'))
+
+    def test_saved_cue_settings_keep_context_only(self):
+        legacy = {'en/cue_a': {'direction': '轻声', 'context': ''}, 'en/cue_b': {'direction': '兴奋'}}
+        self.project.settings_path.write_text(json.dumps({'cues': legacy}), encoding='utf-8')
+        reopened = quick_project.Project(self.root, self.default)
+        self.assertEqual(reopened.settings['cues'], {'en/cue_a': {'context': ''}})
+        reopened.update({'cue': 'en/cue_a'})
+        self.assertEqual(reopened.settings['cues'], {})
+        spec = quick_project.snapshot(reopened.cues['en/cue_a'], reopened.settings)
+        self.assertIn('Wait for me.', spec['direction'])
+        self.assertNotIn('urgent', spec['direction'])
 
     def test_character_card_is_shared_across_cues_and_languages(self):
         self.project.update({'cast': 'A', 'voice': 'voice_lena_test', 'personality': '说话克制。'})

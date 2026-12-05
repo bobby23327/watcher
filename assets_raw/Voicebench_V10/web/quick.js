@@ -120,8 +120,7 @@ function focusCue(id) {
     $('speaker').textContent = cue.speaker;
     $('line').textContent = cue.text;
     syncCueVoice();
-    const director = project.settings.cues[id] || {};
-    for (const field of ['direction', 'context']) $(field).value = director[field] ?? cue[field];
+    $('context').value = project.settings.cues[id]?.context ?? cue.context;
     renderTake();
 }
 
@@ -159,9 +158,10 @@ function save(values, reportError = true) {
 
 function saveCue(reset = false) {
     if (!focused) return;
-    const director = reset ? {} : {direction: $('direction').value, context: $('context').value};
-    project.settings.cues[focused] = director;
-    save({cue: focused, ...director});
+    const update = reset ? {} : {context: $('context').value};
+    if (Object.hasOwn(byId.get(focused), 'direction')) update.direction = '';
+    project.settings.cues[focused] = update;
+    save({cue: focused, ...update});
     if (reset) focusCue(focused);
 }
 
@@ -203,6 +203,17 @@ async function refresh() {
     if (state.active) updateTimer = setTimeout(() => refresh().catch(error => message(error.message, true)), 650);
 }
 
+async function clearLegacyDirections(ids) {
+    // An open server can still have the previous backend loaded.
+    for (const id of ids) {
+        const saved = project.settings.cues[id] || {};
+        if (!(saved.direction ?? byId.get(id).direction)) continue;
+        const update = {...saved, direction: ''};
+        await request('settings', {cue: id, ...update});
+        project.settings.cues[id] = update;
+    }
+}
+
 async function generate(ids) {
     if (!ids.length || busy || state.active) return;
     busy = true;
@@ -216,6 +227,7 @@ async function generate(ids) {
             invalid.focus();
             throw Error('请先修正所选台词的角色卡。');
         }
+        await clearLegacyDirections(ids);
         const key = $('key').value.trim();
         await request('generate', {ids, key});
         $('key').value = '';
@@ -276,7 +288,7 @@ function bind() {
     $('show-characters').onclick = () => showCharacters($('character-panel').hidden);
     $('edit-character').onclick = () => showCharacters(true, byId.get(focused).cast);
     $('character-cards').onchange = event => saveCharacter(event.target);
-    for (const field of ['direction', 'context']) $(field).onchange = () => saveCue();
+    $('context').onchange = () => saveCue();
     $('reset').onclick = () => saveCue(true);
     $('record-line').onclick = () => generate([focused]);
     $('generate').onclick = () => generate(filtered().filter(cue => checked.has(cue.id)).map(cue => cue.id));

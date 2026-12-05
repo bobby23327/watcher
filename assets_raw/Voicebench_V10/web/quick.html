@@ -55,15 +55,14 @@
       </section>
       <aside id="directive-anchor" class="surface director" aria-label="导演面板">
         <div class="director-heading"><h2>导演</h2><span id="cue-key" class="cue"></span></div>
-        <p id="director-empty">选择一条台词，调整它的演法和上下文。</p>
+        <p id="director-empty">选择一条台词，调整它的情境和前后文。</p>
         <div id="director-form" hidden>
           <div class="quote"><span id="speaker"></span><p id="line"></p></div>
           <div class="director-fields">
             <div class="character-link"><span>角色音色 <code id="cue-voice"></code></span><button id="edit-character" class="quiet" type="button">编辑角色卡</button></div>
-            <label class="field">本句演法<textarea id="direction" rows="3" maxlength="4000"></textarea></label>
             <label class="field">情境和前后文<textarea id="context" rows="4" maxlength="4000" placeholder="输入给 GPT‑Live 参考的情境。"></textarea></label>
-            <small>生成时只朗读本句，演法和前后文用于指导表演。</small>
-            <button id="reset" class="quiet" type="button">恢复表格演法和上下文</button>
+            <small>前后文用于指导表演，朗读正文是当前台词。</small>
+            <button id="reset" class="quiet" type="button">恢复表格上下文</button>
           </div>
           <div id="take" class="take" hidden>
             <audio id="player" controls preload="none" aria-label="试听生成语音"></audio>
