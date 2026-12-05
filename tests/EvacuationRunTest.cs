@@ -216,11 +216,11 @@ public partial class EvacuationRunTest : WatchStartupTest
     private async Task CheckEpilogueTransitions()
     {
         var epilogue = Game.EpilogueOverlay;
-        var timer = Stopwatch.StartNew();
+        int frames = 0;
         while (epilogue.CurrentPhase != ShiftEpilogueOverlay.Phase.ShowingEpilogue)
         {
-            Require(timer.Elapsed < TimeSpan.FromSeconds(15),
-                $"Epilogue fade stalled in phase {epilogue.CurrentPhase}.");
+            Require(++frames <= PhysicsFps * 20,
+                $"Epilogue fade stalled in phase {epilogue.CurrentPhase} after {frames} frames.");
             await ToSignal(this, SignalName.ProcessFrame);
         }
         var openLogbook = epilogue.GetNode<Button>("Epilogue/Card/Page/Actions/OpenLogbook");

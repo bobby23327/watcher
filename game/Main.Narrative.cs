@@ -175,7 +175,7 @@ public partial class Main
     private void CloseLogbookPage()
     {
         if (_logbook.GoBack()) return;
-        _logbook.CloseBook();
+        _logbook.CloseBook(immediate: _logbookReturnsToEpilogue);
         if (_logbookReturnsToEpilogue && _epilogue != null)
         {
             _logbookReturnsToEpilogue = false;
