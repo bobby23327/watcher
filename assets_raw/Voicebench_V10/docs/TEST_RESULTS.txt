@@ -1,0 +1,41 @@
+V0.8 automated test results
+test_1000_enqueue (test_core.Core.test_1000_enqueue) ... ok
+test_director (test_core.Core.test_director) ... ok
+test_live_protocol_fixture (test_core.Core.test_live_protocol_fixture) ... ok
+test_local_http_tts_and_director (test_core.Core.test_local_http_tts_and_director) ... ok
+test_non_destructive_and_dedup (test_core.Core.test_non_destructive_and_dedup) ... ok
+test_pcm_quality (test_core.Core.test_pcm_quality) ... ok
+test_queue_budget_and_recovery (test_core.Core.test_queue_budget_and_recovery) ... ok
+test_scheduler_priority_and_cap (test_core.Core.test_scheduler_priority_and_cap) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 2.086s
+
+OK
+1000 jobs inserted in 23.1 ms (test fixture, SQLite)
+PASS actual dialogue order, not asset order
+PASS ambiguous repeated reference is not guessed
+PASS four-layer priority and numeric zero
+PASS preserve hand text, manual contexts, beats
+PASS approved and lock protection, including after analysis
+PASS stale hand edit and profile change
+PASS stale neighboring text and order
+PASS undo does not overwrite manual edits
+PASS old project roundtrip without schema bump
+PASS baseline-only does not overwrite unspecified existing fields
+500 rows planning/apply/undo 27 ms (synthetic Node test)
+PASS 500-row batch apply + undo
+11 director tests passed
+boot 声场 Voicebench · 声音资产工作站 V0.8
+queued
+done
+imported
+edit success
+director applied 先观察，再提出疑问；在关键信息前轻微停顿。
+director undo
+profile save
+profile inheritance and apply PASS
+baseline-only PASS
+backup True
+voicepack export CRC, generated take and director metadata PASS
+errors []

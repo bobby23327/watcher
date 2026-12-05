@@ -1,0 +1,59 @@
+python3 -m compileall -q voicebench tests
+python3 -m unittest discover -s tests -p 'test_*.py' -v
+test_checkpoint_history_and_idempotency (test_backend.BackendTests.test_checkpoint_history_and_idempotency) ... ok
+test_concurrent_compare_and_swap (test_backend.BackendTests.test_concurrent_compare_and_swap) ... ok
+test_credentials_no_secret_status (test_backend.BackendTests.test_credentials_no_secret_status) ... ok
+test_disk_backup_restore_and_corruption (test_backend.BackendTests.test_disk_backup_restore_and_corruption) ... ok
+test_http_range_origin_and_checkpoint (test_backend.BackendTests.test_http_range_origin_and_checkpoint) ... ok
+test_invalid_archives_do_not_publish (test_backend.BackendTests.test_invalid_archives_do_not_publish) ... ok
+test_migration_backup_rollback_and_future (test_backend.BackendTests.test_migration_backup_rollback_and_future) ... ok
+test_truncated_upload (test_backend.BackendTests.test_truncated_upload) ... ok
+test_1000_enqueue (test_core.Core.test_1000_enqueue) ... ok
+test_director (test_core.Core.test_director) ... ok
+test_live_protocol_fixture (test_core.Core.test_live_protocol_fixture) ... ok
+test_local_http_tts_and_director (test_core.Core.test_local_http_tts_and_director) ... ok
+test_non_destructive_and_dedup (test_core.Core.test_non_destructive_and_dedup) ... ok
+test_pcm_quality (test_core.Core.test_pcm_quality) ... ok
+test_queue_budget_and_recovery (test_core.Core.test_queue_budget_and_recovery) ... ok
+test_scheduler_priority_and_cap (test_core.Core.test_scheduler_priority_and_cap) ... ok
+test_5000_jobs (test_scheduler.Scheduler.test_5000_jobs) ... ok
+test_budget_lower_and_no_silent_raise (test_scheduler.Scheduler.test_budget_lower_and_no_silent_raise) ... ok
+test_idempotency_reprioritize_cancel_and_fairness (test_scheduler.Scheduler.test_idempotency_reprioritize_cancel_and_fairness) ... ok
+test_local_shared_and_provider_cap (test_scheduler.Scheduler.test_local_shared_and_provider_cap) ... ok
+test_lock_and_old_schema_migration (test_scheduler.Scheduler.test_lock_and_old_schema_migration) ... ok
+test_opt_in_cache_reference_and_retry (test_scheduler.Scheduler.test_opt_in_cache_reference_and_retry) ... ok
+test_rate_limit_persists_recovers_and_never_resends (test_scheduler.Scheduler.test_rate_limit_persists_recovers_and_never_resends) ... job_error provider=fish job=ca978112ca1b type=Failure
+ok
+test_retry_after_http (test_scheduler.Scheduler.test_retry_after_http) ... ok
+
+----------------------------------------------------------------------
+Ran 24 tests in 3.854s
+
+OK
+1000 jobs inserted in 39.1 ms (test fixture, SQLite)
+5000 jobs: submit 207.1 ms, metrics 2.1 ms (synthetic, no inference)
+node tests/test_director_core.js
+PASS actual dialogue order, not asset order
+PASS ambiguous repeated reference is not guessed
+PASS four-layer priority and numeric zero
+PASS preserve hand text, manual contexts, beats
+PASS approved and lock protection, including after analysis
+PASS stale hand edit and profile change
+PASS stale neighboring text and order
+PASS undo does not overwrite manual edits
+PASS old project roundtrip without schema bump
+PASS baseline-only does not overwrite unspecified existing fields
+500 rows planning/apply/undo 27 ms (synthetic Node test)
+PASS 500-row batch apply + undo
+11 director tests passed
+
+Browser bridge integration (Chromium with local HTTP request bridge, test fixture not human speech):
+- V0.9 generation, scheduling settings, priority, candidate import, non-destructive edit: PASS
+- Director profile, apply/undo, baseline-only: PASS
+- VoicePack export with generated WAV, director data, CRC: PASS
+- V0.10 checkpoint upload, history v1, restore preview, confirmed restore: PASS
+- Browser storage mode: memory; actual browser IndexedDB on localhost NOT verified.
+- Direct Chromium navigation to http://127.0.0.1:8765 blocked by environment (ERR_BLOCKED_BY_ADMINISTRATOR).
+- V0.4 Demo VoicePack validation: PASS (17 assets, 13 takes, 9 media files).
+- No real paid API, actual M1 Max inference, Safari, Keychain prompt or 1 GiB stress test.
+- CI definition supplied; not executed on GitHub or macOS.
