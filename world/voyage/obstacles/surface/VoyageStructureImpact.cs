@@ -4,44 +4,49 @@ using System.Collections.Generic;
 
 internal sealed partial class VoyageStructureImpact : Node3D
 {
-    internal const float SprayRangeMeters = 300f;
-    internal const float SprayFadeStartMeters = 150f;
-    private const int ProbeBudget = 36;
-    private const int StrikesPerSurvey = 2;
+    internal const float SprayRangeMeters = 340f;
+    internal const float SprayFadeStartMeters = 185f;
+    internal const int BurstBudget = 24;
+    private const int ProbeBudget = 64;
+    private const int StrikesPerSurvey = 4;
     private const float SurveyPeriod = 1f / 10f;
     private const float HistoryLimitSeconds = 0.48f;
     private const float ReselectMeters = 5f;
     private const float ReselectHeadingDifferenceSquared = 0.045f;
     private const float TideResampleMeters = 0.08f;
-    private const float ProbeSpacing = 2.8f;
-    private const float HistoryMatchMeters = 1.25f;
+    private const float ProbeSpacing = 3.4f;
+    private const float HistoryMatchMeters = 1.4f;
     private const float ApproachMeters = 2.9f;
     private const float ContactProbeMeters = 0.31f;
     private const float WetnessFadeStart = 95f;
     private const float WetnessFadeEnd = 155f;
-    private const float MinCrestMeters = 0.24f;
-    private const float MinRiseMps = 0.27f;
-    private const float MinApproachSlope = 0.028f;
-    private const float LocalRearmSeconds = 1.1f;
+    private const float MinCrestMeters = 0.13f;
+    private const float MinRiseMps = 0.14f;
+    private const float MinApproachSlope = 0.008f;
+    private const float SteepRiseFallbackMps = 0.24f;
+    private const float SteepRiseMinSlope = -0.004f;
+    private const float LocalRearmSeconds = 0.75f;
     private const float RetainedWaterRecessionMps = 0.47f;
     private const float CrestRunupMeters = 0.68f;
-    private const float MinimumPeakCrestMeters = 0.82f;
-    private const float PeakGrowthMeters = 0.42f;
-    private const float PeakBankSlope = 0.45f;
-    private const float PeakDelaySeconds = 0.44f;
-    private const float PeakWindowSeconds = 1.65f;
-    private const float PeakRecessionMps = 0.55f;
-    private const float FullCrestMeters = 2.1f;
-    private const float FullRiseMps = 3.6f;
-    private const float FullApproachSlope = 0.35f;
-    private const float MinimumBurstPower = 0.16f;
+    private const float MinimumPeakCrestMeters = 0.65f;
+    private const float ShoalPeakCrestMeters = 0.74f;
+    private const float PeakGrowthMeters = 0.28f;
+    private const float PeakBankSlope = 0.38f;
+    private const float PeakDelaySeconds = 0.36f;
+    private const float PeakWindowSeconds = 1.75f;
+    private const float PeakRecessionMps = 0.60f;
+    private const float FullCrestMeters = 2.0f;
+    private const float FullRiseMps = 3.2f;
+    private const float FullApproachSlope = 0.30f;
+    private const float MinimumBurstPower = 0.18f;
     private const float MinimumBankSlope = 0.08f;
+    private const float CalmAnomalyCutoff = 0.98f;
     private readonly VoyageStructureImpactWetness _wetness = new();
     private readonly VoyageStructureImpactSpray _spray = new();
     private readonly List<Candidate> _candidates = new(ProbeBudget * 8);
     private readonly Contact[] _sites = new Contact[ProbeBudget];
     private WaterlineContact[] _siteContour;
-    private Vector2 _siteEye, _siteForward;
+    private Vector2 _siteEye, _siteForward, _siteSwell;
     private int _siteCount;
     private Probe[] _current = new Probe[ProbeBudget], _previous = new Probe[ProbeBudget];
     private IWaterlineSection _section;
@@ -65,7 +70,7 @@ internal sealed partial class VoyageStructureImpact : Node3D
     }
 
     private readonly record struct Survey(Transform3D Pose, Func<Vector2, float, float> SectionDistance,
-        float Clock, float Elapsed, float Tide, AirConditions Air);
+        float Clock, float Elapsed, float Tide, AirConditions Air, bool Calm);
 
     internal static void PublishTide(Node3D visual, float seaLevel) => VoyageStructureImpactWetness.PublishTide(visual, seaLevel);
     internal ReadOnlySpan<VoyageStructureImpactSpray.Burst> ActiveSpray => _spray.ActiveBursts;
@@ -87,13 +92,16 @@ internal sealed partial class VoyageStructureImpact : Node3D
         float elapsed = clock - _surveyClock;
         if (NeedsSurvey(centre, tide, elapsed))
         {
-            SurveyContacts(sea, new(pose, _sectionDistance, clock, elapsed, tide, air), eye, Xz(inverse.Basis * -camera.GlobalBasis.Z), centre, contour);
+            Vector2 forward = Xz(inverse.Basis * -camera.GlobalBasis.Z);
+            Vector2 swell = Xz(inverse.Basis * At(sea.VoyageSwellHeading));
+            bool calm = sea.AnomalyWeight >= CalmAnomalyCutoff;
+            SurveyContacts(sea, new(pose, _sectionDistance, clock, elapsed, tide, air, calm), eye, forward, swell, centre, contour);
             _surveyClock = clock;
             _surveyCentre = centre;
             _surveyTide = tide;
         }
         if (_visual != null) _wetness.Present(clock - _surveyClock, _wetStrength);
-        _spray.Present(this, sea, pose, camera.GlobalPosition, air.Velocity, clock);
+        _spray.Present(this, sea, pose, camera.GlobalPosition, air.Velocity, sea.SkyFillColor, clock);
     }
 
     private bool NeedsSurvey(Vector2 centre, float tide, float elapsed) =>
@@ -123,11 +131,11 @@ internal sealed partial class VoyageStructureImpact : Node3D
         if (wetnessReceiver != null) _wetness.Bind(wetnessReceiver);
     }
 
-    private void SurveyContacts(Ocean sea, Survey survey, Vector2 eye, Vector2 forward, Vector2 centre,
+    private void SurveyContacts(Ocean sea, Survey survey, Vector2 eye, Vector2 forward, Vector2 swell, Vector2 centre,
         WaterlineContact[] contour)
     {
         Rect2 window = VoyageStructureImpactWetness.WindowAt(centre);
-        int count = PrepareProbes(eye, forward, contour);
+        int count = PrepareProbes(eye, forward, swell, contour);
         Span<Vector3> points = stackalloc Vector3[count * 2];
         Span<float> levels = stackalloc float[points.Length];
         for (int i = 0; i < count; i++)
@@ -152,11 +160,12 @@ internal sealed partial class VoyageStructureImpact : Node3D
         _previousCount = count;
     }
 
-    private int PrepareProbes(Vector2 eye, Vector2 forward, WaterlineContact[] contour)
+    private int PrepareProbes(Vector2 eye, Vector2 forward, Vector2 swell, WaterlineContact[] contour)
     {
         if (_siteContour != contour || _siteEye.DistanceSquaredTo(eye) >= ReselectMeters * ReselectMeters ||
-            _siteForward.DistanceSquaredTo(forward) >= ReselectHeadingDifferenceSquared)
-            SelectProbes(eye, forward, contour);
+            _siteForward.DistanceSquaredTo(forward) >= ReselectHeadingDifferenceSquared ||
+            _siteSwell.DistanceSquaredTo(swell) >= ReselectHeadingDifferenceSquared)
+            SelectProbes(eye, forward, swell, contour);
         for (int i = 0; i < _siteCount; i++)
         {
             var site = _sites[i];
@@ -166,12 +175,13 @@ internal sealed partial class VoyageStructureImpact : Node3D
         return _siteCount;
     }
 
-    private void SelectProbes(Vector2 eye, Vector2 forward, WaterlineContact[] contour)
+    private void SelectProbes(Vector2 eye, Vector2 forward, Vector2 swell, WaterlineContact[] contour)
     {
-        RankCandidates(eye, forward, contour);
+        RankCandidates(eye, forward, swell, contour);
         _siteContour = contour;
         _siteEye = eye;
         _siteForward = forward;
+        _siteSwell = swell;
         _siteCount = 0;
         foreach (var candidate in _candidates)
         {
@@ -181,9 +191,11 @@ internal sealed partial class VoyageStructureImpact : Node3D
         }
     }
 
-    private void RankCandidates(Vector2 eye, Vector2 forward, ReadOnlySpan<WaterlineContact> contour)
+    private void RankCandidates(Vector2 eye, Vector2 forward, Vector2 swell, ReadOnlySpan<WaterlineContact> contour)
     {
         _candidates.Clear();
+        bool hasSwell = !swell.IsZeroApprox();
+        Vector2 swellDirection = hasSwell ? swell.Normalized() : Vector2.Zero;
         foreach (var (position, outward, steepness) in contour)
         {
             if (!position.IsFinite() || !outward.IsFinite() || outward.IsZeroApprox() ||
@@ -192,9 +204,12 @@ internal sealed partial class VoyageStructureImpact : Node3D
             Vector2 ray = position - eye;
             float distanceSquared = ray.LengthSquared();
             if (distanceSquared >= SprayRangeMeters * SprayRangeMeters) continue;
-            float facing = ray.Normalized().Dot(forward);
-            float priority = distanceSquared * (1f + (1f - facing) * 0.5f);
-            _candidates.Add(new(new(position, outward.Normalized(), steepness), priority));
+            Vector2 unitOutward = outward.Normalized();
+            float facing = distanceSquared > 0.0001f ? (ray / Mathf.Sqrt(distanceSquared)).Dot(forward) : 1f;
+            float viewBias = 1f + (1f - facing) * 0.65f;
+            float swellBias = hasSwell
+                ? Mathf.Lerp(1.85f, 0.52f, Mathf.SmoothStep(-0.35f, 0.65f, -unitOutward.Dot(swellDirection))) : 1f;
+            _candidates.Add(new(new(position, unitOutward, steepness), distanceSquared * viewBias * swellBias));
         }
         _candidates.Sort(static (a, b) => a.Priority.CompareTo(b.Priority));
     }
@@ -225,26 +240,30 @@ internal sealed partial class VoyageStructureImpact : Node3D
         probe.Touching = TryResolveContact(probe.Site, localHeight, survey.SectionDistance, out probe.Edge);
         float crest = height - survey.Tide;
         float slope = (approachHeight - height) / (ApproachMeters - ContactProbeMeters);
-        ObserveStrike(ref probe, crest, rise, slope, survey.Clock - probe.LastStrike);
+        ObserveStrike(ref probe, crest, rise, slope, survey.Clock - probe.LastStrike, survey.Calm);
         if (wetness) RecordWetness(ref probe, survey, previous, continuity, rise);
     }
 
-    private static void ObserveStrike(ref Probe probe, float crest, float rise, float slope, float sinceStrike)
+    private static void ObserveStrike(ref Probe probe, float crest, float rise, float slope, float sinceStrike, bool calm)
     {
-        if (!probe.Touching || crest < MinCrestMeters)
+        if (calm || !probe.Touching || crest < MinCrestMeters)
         {
             probe.Phase = StrikePhase.Ready;
             return;
         }
-        bool strongerCrest = crest >= MinimumPeakCrestMeters && probe.Height - probe.ToeHeight >= PeakGrowthMeters;
-        if (probe.Phase == StrikePhase.Toe && probe.Edge.Steepness >= PeakBankSlope && strongerCrest &&
+        float peakMinCrest = probe.Edge.Steepness >= PeakBankSlope ? MinimumPeakCrestMeters : ShoalPeakCrestMeters;
+        bool strongerCrest = crest >= peakMinCrest && probe.Height - probe.ToeHeight >= PeakGrowthMeters;
+        if (probe.Phase == StrikePhase.Toe && strongerCrest &&
             sinceStrike is >= PeakDelaySeconds and <= PeakWindowSeconds && rise >= -PeakRecessionMps)
         {
             probe.Strike = StrikePhase.Peak;
             probe.Power = Mathf.Max(StrikePower(crest, rise, slope),
-                Mathf.Lerp(0.43f, 0.93f, Mathf.SmoothStep(MinimumPeakCrestMeters, FullCrestMeters, crest)));
+                Mathf.Lerp(0.46f, 0.95f, Mathf.SmoothStep(peakMinCrest, FullCrestMeters, crest)));
+            return;
         }
-        else if (probe.Phase == StrikePhase.Ready && sinceStrike >= LocalRearmSeconds && rise >= MinRiseMps && slope >= MinApproachSlope)
+        bool advancing = rise >= MinRiseMps &&
+            (slope >= MinApproachSlope || (rise >= SteepRiseFallbackMps && slope >= SteepRiseMinSlope));
+        if (probe.Phase == StrikePhase.Ready && sinceStrike >= LocalRearmSeconds && advancing)
         {
             probe.Strike = StrikePhase.Toe;
             probe.Power = StrikePower(crest, rise, slope);
@@ -282,26 +301,35 @@ internal sealed partial class VoyageStructureImpact : Node3D
 
     private void EmitStrikes(Ocean sea, Survey survey, int count)
     {
-        for (int emitted = 0; emitted < StrikesPerSurvey; emitted++)
+        int emitted = 0;
+        while (emitted < StrikesPerSurvey && !_spray.IsFull)
         {
-            int strongest = -1;
-            float score = 0f;
-            for (int i = 0; i < count; i++)
-            {
-                float power = _current[i].Power * _current[i].ViewWeight;
-                if (power <= score) continue;
-                strongest = i;
-                score = power;
-            }
+            int strongest = FindStrongestStrike(count);
             if (strongest < 0) return;
             ref Probe strike = ref _current[strongest];
-            bool emittedBurst = _spray.Emit(sea, survey.Pose, strike.Edge, survey.SectionDistance, survey.Clock, strike.Power);
+            float power = strike.Power;
             strike.Power = 0f;
-            if (!emittedBurst) continue;
+            bool isPeak = strike.Strike == StrikePhase.Peak;
+            if (!_spray.Emit(sea, survey.Pose, strike.Edge, survey.SectionDistance, survey.Clock, power, isPeak)) continue;
             strike.LastStrike = survey.Clock;
             strike.Phase = strike.Strike;
             if (strike.Phase == StrikePhase.Toe) strike.ToeHeight = strike.Height;
+            emitted++;
         }
+    }
+
+    private int FindStrongestStrike(int count)
+    {
+        int strongest = -1;
+        float score = 0f;
+        for (int i = 0; i < count; i++)
+        {
+            float weighted = _current[i].Power * _current[i].ViewWeight;
+            if (weighted <= score) continue;
+            strongest = i;
+            score = weighted;
+        }
+        return strongest;
     }
 
     internal void Clear()
@@ -329,7 +357,7 @@ internal sealed partial class VoyageStructureImpact : Node3D
         float sign = DistanceAt(distance, site.Position, height);
         Vector2 inward = site.Position, outward = site.Position;
         if (!Bracket(site, height, distance, sign < 0f, ref inward, ref outward)) return false;
-        const int Refinements = 5;
+        const int Refinements = 7;
         for (int i = 0; i < Refinements; i++)
         {
             Vector2 midpoint = (inward + outward) * 0.5f;
@@ -344,14 +372,20 @@ internal sealed partial class VoyageStructureImpact : Node3D
     private static bool Bracket(Contact site, float height, Func<Vector2, float, float> distance, bool inside,
         ref Vector2 inward, ref Vector2 outward)
     {
-        const int Expansions = 4;
+        const int Expansions = 6;
         const float FirstStepMeters = 0.28f;
-        const float StepGrowth = 2.15f;
-        float offset = FirstStepMeters / Mathf.Sqrt(Mathf.Clamp(site.Steepness, MinimumBankSlope, 1f));
+        const float StepGrowth = 2.05f;
+        float slopeScale = Mathf.Clamp(site.Steepness, MinimumBankSlope, 1f);
+        float offset = FirstStepMeters / Mathf.Pow(slopeScale, 0.75f);
         for (int i = 0; i < Expansions; i++, offset *= StepGrowth)
         {
             Vector2 point = site.Position + site.Outward * (inside ? offset : -offset);
-            if ((DistanceAt(distance, point, height) < 0f) == inside) continue;
+            if ((DistanceAt(distance, point, height) < 0f) == inside)
+            {
+                if (inside) inward = point;
+                else outward = point;
+                continue;
+            }
             if (inside) outward = point;
             else inward = point;
             return true;
