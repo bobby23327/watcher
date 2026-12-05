@@ -5,9 +5,8 @@ pushd "%~dp0" || exit /b 1
 set "vb_python=%VOICEBENCH_PYTHON%"
 set "vb_python_args="
 if defined vb_python goto check_python
-set "vb_venv=%USERPROFILE%\.voicebench-v07\venv\Scripts\python.exe"
-if exist "%vb_venv%" (
-    set "vb_python=%vb_venv%"
+for %%P in ("%~dp0.venv\Scripts\python.exe" "%USERPROFILE%\.voicebench-v07\venv\Scripts\python.exe") do if exist "%%~P" (
+    set "vb_python=%%~P"
     goto check_python
 )
 

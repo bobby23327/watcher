@@ -70,7 +70,7 @@ py -3 -X utf8 -m voicebench.maintenance restore "$env:USERPROFILE\Voicebench-bac
 .\Start_Voicebench_V10.cmd --data "$env:USERPROFILE\Voicebench-recovered"
 ```
 
-如果只配置了 `python`，可用 `python` 替换命令开头的 `py -3`。默认数据目录为 `%USERPROFILE%\.voicebench-v07`。运行中的服务与离线运维使用同一个数据目录锁。
+使用项目虚拟环境时，可用 `& .\.venv\Scripts\python.exe` 替换命令开头的 `py -3`。使用 PATH 中的 Python 时，可用 `python` 替换。默认数据目录为 `%USERPROFILE%\.voicebench-v07`。运行中的服务与离线运维使用同一个数据目录锁。
 
 macOS 双击 `Maintenance_Voicebench_V10.command` 打开运维菜单，也可在完整工程目录运行：
 

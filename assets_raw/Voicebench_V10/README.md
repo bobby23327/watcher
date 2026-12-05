@@ -12,7 +12,7 @@
 
 ## Windows 启动
 
-1. 安装 Python 3.10 或更高版本，确保 `py -3 --version` 或 `python --version` 可用。保留整个 Voicebench 目录的结构。本地工作台、队列和 PCM16 WAV 编辑使用 Python 标准库。
+1. 保留整个 Voicebench 目录的结构。工作台、队列和 PCM16 WAV 编辑需要 Python 3.10 或更高版本。已有项目虚拟环境 `.venv` 时可以直接启动。新机器可以安装 Python，确保 `py -3 --version` 或 `python --version` 可用。
 2. 双击 `Start_Voicebench_V10.cmd`。它会启动本机服务并打开默认浏览器。也可以手动访问 http://127.0.0.1:8765/。保留启动窗口，结束时按 `Ctrl+C`。
 3. 选择声音资产，点击「真实生成」或在「生产中心」批量提交。队列启动时暂停，确认本地引擎配置后点击继续派发。成品生成后点击「收入候选」，回到声音资产试听验收。
 
@@ -22,7 +22,7 @@
 .\Start_Voicebench_V10.cmd --data "D:\配音项目\Voicebench 数据" --no-open
 ```
 
-启动脚本优先使用 `VOICEBENCH_PYTHON` 指定的 `python.exe`，其次使用该用户的 Voicebench 专用虚拟环境，再检查 `py -3` 和 `python`。`VOICEBENCH_DATA` 也可指定数据目录，`--data` 优先。离线检查、备份与恢复见 [后端维护说明](docs/BACKEND.md#6-备份--校验--恢复)。
+启动脚本依次检查 `VOICEBENCH_PYTHON` 指定的 `python.exe`、项目 `.venv`、该用户的 Voicebench 专用虚拟环境、`py -3` 和 `python`。`VOICEBENCH_DATA` 也可指定数据目录，`--data` 优先。离线检查、备份与恢复见 [后端维护说明](docs/BACKEND.md#6-备份--校验--恢复)。
 
 从 Mac 换机时，在旧机导出完整 VoicePack，在 Windows 浏览器导入。需要迁移真实任务历史和磁盘检查点时，一并执行完整离线备份和恢复。GPT-SoVITS 的参考音频应填服务端可访问的 Windows 绝对路径，例如 `D:\配音素材\参考.wav`。
 
@@ -70,11 +70,11 @@ GPT-SoVITS 生成使用 `api_v2.py` 的 TTS 路由（常用端口 9880）。在 
 
 ### 可选 GPT-Live 依赖和密钥
 
-Windows 在 PowerShell 中建立专用虚拟环境，并安装 WebSocket 依赖：
+Windows 在 Voicebench 目录的 PowerShell 中安装 WebSocket 依赖。已有项目虚拟环境 `.venv` 时，直接执行第二行：
 
 ```powershell
-py -3 -m venv "$env:USERPROFILE\.voicebench-v07\venv"
-& "$env:USERPROFILE\.voicebench-v07\venv\Scripts\python.exe" -m pip install 'websocket-client>=1.8,<2'
+py -3 -m venv .venv
+& .\.venv\Scripts\python.exe -m pip install 'websocket-client>=1.8,<2'
 ```
 
 如果只配置了 `python`，第一行可使用 `python`。临时填入的密钥仅由当前 PowerShell 及其子进程使用。以下命令需要 PowerShell 7.2 或更高版本：
