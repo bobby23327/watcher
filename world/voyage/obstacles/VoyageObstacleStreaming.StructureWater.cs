@@ -10,7 +10,6 @@ internal sealed partial class VoyageObstacleStreaming
         visuals.Clear();
         foreach (var slot in _slots)
         {
-            if (!slot.Obstacle.IsMegastructure) continue;
             if (slot.Visual?.IsVisibleInTree() == true) visuals.Add(new(slot.Obstacle, slot.Visual, true));
             else if (slot.Proxy?.IsVisibleInTree() == true) visuals.Add(new(slot.Obstacle, slot.Proxy, false));
         }

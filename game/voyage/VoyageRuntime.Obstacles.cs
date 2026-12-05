@@ -90,11 +90,12 @@ internal sealed partial class VoyageRuntime
 
     private void PresentObstacleEffects(float delta)
     {
+        Camera3D observer = GetViewport().GetCamera3D() ?? _player.Lens;
         Vector3 eye = _player.Lens.GlobalPosition;
         var sample = _station.MagneticField.SampleAtWorld(eye);
         _station.Audio.SetRadioInterference(sample.ElectromagneticInterference);
-        _obstacleStreaming.PresentDetails(Sea.TideLevel, Sea.VoyageWaveSeconds, _player.Lens);
-        _obstacleEffects.Present(_player.Lens, delta);
+        _obstacleStreaming.PresentDetails(Sea.TideLevel, Sea.VoyageWaveSeconds, observer);
+        _obstacleEffects.Present(observer, delta);
     }
 
     private void ReleaseObstacles()

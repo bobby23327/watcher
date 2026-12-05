@@ -83,9 +83,23 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
     private float _rippleTurn = 1, _rippleGain = 1, _targetRippleGain = 1;
     private bool _ripplesBound;
     private Vector2 _whitecapHeading, _foamDriftHeading;
+    private Vector3 _skyFill = new(0.31f, 0.39f, 0.43f);
     public float WaveRmsMeters => _oceanFft.RmsMeters.Length();
     internal float SquallWeight => _weatherBlend.X;
     internal float AnomalyWeight => _weatherBlend.Y;
+    internal Vector3 SkyFillColor => _skyFill;
+    internal Vector2 VoyageSwellHeading
+    {
+        get
+        {
+            if (_oceanFft == null || _frame == null) return Vector2.Zero;
+            var incident = _oceanFft.IncidentHeading;
+            if (incident.IsZeroApprox()) return Vector2.Zero;
+            var world = _frame.ToWorldDirection(new(incident.X, incident.Y));
+            var heading = new Vector2(world.X, world.Y);
+            return heading.IsZeroApprox() ? Vector2.Zero : heading.Normalized();
+        }
+    }
     internal CoastalBathymetry TerrainSurvey => _localWaves.Bed;
     internal Texture2D ImpactEvents => _surf.Events;
     internal CoastalImpactCell[] ImpactCells => _surf.Cells;
@@ -553,6 +567,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         irradiance.W = atmosphere.AmbientLightEnergy;
         var sky = atmosphere.AmbientLightColor.SrgbToLinear();
         var skyFill = new Vector3(sky.R, sky.G, sky.B) * irradiance.W;
+        _skyFill = skyFill;
         var sunDirection = sun.GlobalBasis.Z.Normalized();
         _water.SetShaderParameter(SurfaceUniform.SkyFill, skyFill);
         _shelf?.SetShaderParameter(SurfaceUniform.ShelfSky, skyFill);

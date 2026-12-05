@@ -42,6 +42,8 @@ internal static class VoyageReefKit
         return Layout(obstacle).Bed.Sample(localXZ);
     }
 
+    internal static IWaterlineSection Waterline(VoyageObstacle obstacle) => Layout(obstacle).Waterline(obstacle.HalfSize);
+
     internal static IReadOnlyList<Vector2> Passage(VoyageObstacle obstacle) => Layout(obstacle).Passage;
     internal static IReadOnlyList<Vector2> WarningAnchors(VoyageObstacle obstacle) => Layout(obstacle).WarningAnchors;
     internal static IReadOnlyList<Vector2> Outline(VoyageObstacle obstacle) => Layout(obstacle).Outline;
@@ -87,6 +89,7 @@ internal static class VoyageReefKit
 
 internal sealed class ReefLayout
 {
+    private VoyageReefWaterline _waterline;
     internal ReefRelief Rock { get; }
     internal ReefBed Bed { get; }
     internal IReadOnlyList<Vector2> Passage { get; }
@@ -94,6 +97,8 @@ internal sealed class ReefLayout
     internal IReadOnlyList<Vector2> Outline { get; }
     internal IReadOnlyList<Vector2> ShallowPassage { get; }
     internal Vector3? EffectAnchor { get; }
+
+    internal IWaterlineSection Waterline(Vector2 halfSize) => _waterline ??= new(halfSize, Bed);
 
     internal ReefLayout(ReefRelief rock, Vector2[] passage, Vector2[] warningAnchors,
         Vector2[] shallowPassage = null, Vector3? effectAnchor = null)
