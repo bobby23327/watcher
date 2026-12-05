@@ -4,9 +4,7 @@ internal struct SearchlightGear(float angle)
 {
     private bool _engaged;
     private float _slack;
-    private float _initialFlank;
     internal float Angle { get; private set; } = angle;
-    internal float HandleAngle => Angle + (_slack - _initialFlank);
 
     internal void Turn(float travel, float minimum, float maximum)
     {
@@ -14,7 +12,7 @@ internal struct SearchlightGear(float angle)
         float backlash = BoatDeckDevices.Backlash;
         if (!_engaged)
         {
-            _slack = _initialFlank = travel > 0 ? backlash : 0;
+            _slack = travel > 0 ? backlash : 0;
             _engaged = true;
         }
         float driver = _slack + travel;
