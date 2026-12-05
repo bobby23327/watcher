@@ -13,147 +13,68 @@
       "requires": []
     },
     {
-      "id": "watch.tide-cave.tape",
+      "id": "evac.tower-awake",
       "act": 1,
-      "sourceId": "watch-04.tide-cave-case",
+      "sourceId": "watch-04.evac-wake",
       "locationId": "watch_station",
-      "titleKey": "STORY_FACT_WATCH_TIDE_CAVE_TITLE",
-      "sourceKey": "STORY_SOURCE_WATCH_TIDE_CAVE",
-      "bodyKey": "STORY_FACT_WATCH_TIDE_CAVE_BODY",
+      "titleKey": "EVAC_FACT_TOWER_AWAKE_TITLE",
+      "sourceKey": "EVAC_FACT_TOWER_AWAKE_SOURCE",
+      "bodyKey": "EVAC_FACT_TOWER_AWAKE_BODY",
       "artPath": "res://game/ui/story/station_no_7.webp",
-      "requires": [
-        "station-07.callsign"
-      ]
+      "requires": []
     },
     {
-      "id": "spit.buoy-anomaly",
+      "id": "evac.core-legacy",
       "act": 2,
-      "sourceId": "spit.stranded-buoy",
-      "locationId": "spit_shoal",
-      "titleKey": "STORY_FACT_SPIT_BUOY_TITLE",
-      "sourceKey": "STORY_SOURCE_SPIT_BUOY",
-      "bodyKey": "STORY_FACT_SPIT_BUOY_BODY",
-      "artPath": "res://game/ui/story/station_no_7.webp",
-      "requires": [
-        "watch.tide-cave.tape"
-      ]
-    },
-    {
-      "id": "platform.echo-intercept",
-      "act": 2,
-      "sourceId": "platform-01.radio-pocket",
-      "locationId": "platform-01",
-      "titleKey": "STORY_FACT_PLATFORM_ECHO_TITLE",
-      "sourceKey": "STORY_SOURCE_PLATFORM_ECHO",
-      "bodyKey": "STORY_FACT_PLATFORM_ECHO_BODY",
-      "artPath": "res://game/ui/story/station_no_7.webp",
-      "requires": [
-        "station-07.callsign"
-      ]
-    },
-    {
-      "id": "kittiwake.holt-log",
-      "act": 2,
-      "sourceId": "kittiwake.lookout-desk",
-      "locationId": "kittiwake",
-      "titleKey": "STORY_FACT_KITTIWAKE_LOG_TITLE",
-      "sourceKey": "STORY_SOURCE_KITTIWAKE_LOG",
-      "bodyKey": "STORY_FACT_KITTIWAKE_LOG_BODY",
-      "artPath": "res://game/ui/story/station_no_7.webp",
-      "requires": [
-        "platform.echo-intercept"
-      ]
-    },
-    {
-      "id": "fortress.double-echo",
-      "act": 3,
-      "sourceId": "fortress-01.lee-water",
-      "locationId": "fortress-01",
-      "titleKey": "STORY_FACT_FORTRESS_ECHO_TITLE",
-      "sourceKey": "STORY_SOURCE_FORTRESS_ECHO",
-      "bodyKey": "STORY_FACT_FORTRESS_ECHO_BODY",
-      "artPath": "res://game/ui/story/station_no_7.webp",
-      "requires": [
-        "kittiwake.holt-log"
-      ]
-    },
-    {
-      "id": "legacy.filter-manual",
-      "act": 3,
-      "sourceId": "legacy.subisland-lookout",
+      "sourceId": "legacy.relay-core",
       "locationId": "legacy_watch",
-      "titleKey": "STORY_FACT_LEGACY_FILTER_TITLE",
-      "sourceKey": "STORY_SOURCE_LEGACY_FILTER",
-      "bodyKey": "STORY_FACT_LEGACY_FILTER_BODY",
+      "titleKey": "EVAC_FACT_CORE_LEGACY_TITLE",
+      "sourceKey": "EVAC_FACT_CORE_LEGACY_SOURCE",
+      "bodyKey": "EVAC_FACT_CORE_LEGACY_BODY",
       "artPath": "res://game/ui/story/station_no_7.webp",
       "requires": [
-        "kittiwake.holt-log"
+        "evac.tower-awake"
       ]
     },
     {
-      "id": "wrack.magnetized-core",
-      "act": 3,
-      "sourceId": "wrack.buoy-graveyard",
-      "locationId": "wrack_cove",
-      "titleKey": "STORY_FACT_WRACK_CORE_TITLE",
-      "sourceKey": "STORY_SOURCE_WRACK_CORE",
-      "bodyKey": "STORY_FACT_WRACK_CORE_BODY",
+      "id": "evac.core-kittiwake",
+      "act": 2,
+      "sourceId": "kittiwake.relay-core",
+      "locationId": "kittiwake",
+      "titleKey": "EVAC_FACT_CORE_KITTIWAKE_TITLE",
+      "sourceKey": "EVAC_FACT_CORE_KITTIWAKE_SOURCE",
+      "bodyKey": "EVAC_FACT_CORE_KITTIWAKE_BODY",
       "artPath": "res://game/ui/story/station_no_7.webp",
       "requires": [
-        "legacy.filter-manual"
+        "evac.tower-awake"
       ]
     },
     {
-      "id": "trough.subsea-pulse",
+      "id": "evac.core-spit",
+      "act": 2,
+      "sourceId": "spit.relay-core",
+      "locationId": "spit_shoal",
+      "titleKey": "EVAC_FACT_CORE_SPIT_TITLE",
+      "sourceKey": "EVAC_FACT_CORE_SPIT_SOURCE",
+      "bodyKey": "EVAC_FACT_CORE_SPIT_BODY",
+      "artPath": "res://game/ui/story/station_no_7.webp",
+      "requires": [
+        "evac.tower-awake"
+      ]
+    },
+    {
+      "id": "evac.warning-sent",
       "act": 4,
-      "sourceId": "east-trough.hydrophone",
-      "locationId": "east_trough",
-      "titleKey": "STORY_FACT_TROUGH_PULSE_TITLE",
-      "sourceKey": "STORY_SOURCE_TROUGH_PULSE",
-      "bodyKey": "STORY_FACT_TROUGH_PULSE_BODY",
-      "artPath": "res://game/ui/story/station_no_7.webp",
-      "requires": [
-        "wrack.magnetized-core"
-      ]
-    },
-    {
-      "id": "black-reef.triangulation",
-      "act": 4,
-      "sourceId": "magnetite.field-survey",
-      "locationId": "magnetite-03",
-      "titleKey": "STORY_FACT_BLACK_REEF_TITLE",
-      "sourceKey": "STORY_SOURCE_BLACK_REEF",
-      "bodyKey": "STORY_FACT_BLACK_REEF_BODY",
-      "artPath": "res://game/ui/story/station_no_7.webp",
-      "requires": [
-        "wrack.magnetized-core"
-      ]
-    },
-    {
-      "id": "offshore.meridian-truth",
-      "act": 4,
-      "sourceId": "wreck-01.blackbox",
-      "locationId": "wreck-01",
-      "titleKey": "STORY_FACT_MERIDIAN_WRECK_TITLE",
-      "sourceKey": "STORY_SOURCE_MERIDIAN_WRECK",
-      "bodyKey": "STORY_FACT_MERIDIAN_WRECK_BODY",
-      "artPath": "res://game/ui/story/station_no_7.webp",
-      "requires": [
-        "trough.subsea-pulse",
-        "black-reef.triangulation"
-      ]
-    },
-    {
-      "id": "watch.cloudwall-resolution",
-      "act": 5,
-      "sourceId": "watch-04.lantern-room",
+      "sourceId": "watch-04.telegraph",
       "locationId": "watch_station",
-      "titleKey": "STORY_FACT_WATCH_CLOUDWALL_TITLE",
-      "sourceKey": "STORY_SOURCE_WATCH_CLOUDWALL",
-      "bodyKey": "STORY_FACT_WATCH_CLOUDWALL_BODY",
+      "titleKey": "EVAC_FACT_WARNING_SENT_TITLE",
+      "sourceKey": "EVAC_FACT_WARNING_SENT_SOURCE",
+      "bodyKey": "EVAC_FACT_WARNING_SENT_BODY",
       "artPath": "res://game/ui/story/station_no_7.webp",
       "requires": [
-        "offshore.meridian-truth"
+        "evac.core-legacy",
+        "evac.core-kittiwake",
+        "evac.core-spit"
       ]
     }
   ]
