@@ -6,29 +6,44 @@ using Kind = PatrolInteractionKind;
 
 internal sealed class EvacuationInteractables : IDisposable
 {
-    private const string SignalLockerScene = "res://world/quarters/models/SignalLocker.glb";
     private const float TowerInteractReach = 2.5f;
     private const float TowerFacingCosine = 0.36f;
-    private const float CoreInteractReach = 2.9f;
-    private const float CoreFacingCosine = 0.30f;
-    private const float CorePulseRangeSquared = 95f * 95f;
+    private const float InstrumentInteractReach = 2.9f;
+    private const float InstrumentFacingCosine = 0.30f;
     private const float SpitRaycastStartHeight = 14f;
     private const float SpitRaycastEndHeight = -4f;
+    private static readonly Vector3 KittiwakeBenchOffset = new(0f, 0.085f, 0f);
     private static readonly Vector3 SpitLocalAnchor = new(-1.6f, 2.4f, -21.8f);
     private static readonly Color GuideAmber = new(1.0f, 0.72f, 0.30f);
     private static readonly Color FaultRed = new(1.0f, 0.14f, 0.08f);
-    private static readonly Color CoreCyan = new(0.32f, 0.88f, 1.0f);
 
-    internal readonly record struct CoreSite(string FactId, string SourceId, string Tag, Node3D Root, OmniLight3D Beacon);
+    private static readonly ClimateInstrumentSpec LegacySpec = new(
+        EvacuationDirector.FactCoreLegacy, "legacy.relay-core", "LEGACY",
+        ClimateInstrumentKind.WindShearAnemometer,
+        AimHeight: 1.15f, LightOffset: new(0f, 1.44f, 0.14f), RotationY: 2.13f,
+        ExtractAudioPath: "res://game/voyage/offshore/audio/canister_ring.wav");
+
+    private static readonly ClimateInstrumentSpec KittiwakeSpec = new(
+        EvacuationDirector.FactCoreKittiwake, "kittiwake.relay-core", "KITTIWAKE",
+        ClimateInstrumentKind.BarographConsole,
+        AimHeight: 0.24f, LightOffset: new(0.03f, 0.42f, 0.22f), RotationY: Mathf.Pi,
+        ExtractAudioPath: "res://game/keeper/items/compass_bezel_turn.wav");
+
+    private static readonly ClimateInstrumentSpec SpitSpec = new(
+        EvacuationDirector.FactCoreSpit, "spit.relay-core", "SPIT",
+        ClimateInstrumentKind.CoastalHydrographWinch,
+        AimHeight: 0.62f, LightOffset: new(-0.50f, 0.84f, 0.56f), RotationY: -0.45f,
+        ExtractAudioPath: "res://world/soundscape/rope_strain/hemp_draw.wav");
 
     private readonly WatchStation _station;
     private readonly VoyageStreaming _sectors;
     private readonly InvestigationJournal _journal;
-    private readonly Dictionary<string, CoreSite> _cores = new(StringComparer.Ordinal);
+    private readonly Func<EvacuationPhase> _currentPhase;
+    private readonly InstrumentAssetCache _assets = new();
+    private readonly Dictionary<string, EvacuationClimateInstrument> _instruments = new(StringComparer.Ordinal);
     private readonly Dictionary<FacilityBench, Action<FacilityBench.Equipment>> _dieselHandlers = [];
     private ScopedSceneNodes _watchBenches;
     private ScopedSceneNodes _streamedRoots;
-    private PackedScene _lockerScene;
     private HandControl _lanternLever;
     private Node3D _emergencyCutoff;
     private Node3D _telegraph;
@@ -43,16 +58,18 @@ internal sealed class EvacuationInteractables : IDisposable
     internal HandControl LanternLever => IsLive(_lanternLever) ? _lanternLever : null;
     internal Node3D EmergencyCutoff => IsLive(_emergencyCutoff) ? _emergencyCutoff : null;
     internal Node3D Telegraph => IsLive(_telegraph) ? _telegraph : null;
-    internal int MountedCoreCount => _cores.Count;
+    internal int MountedInstrumentCount => _instruments.Count;
 
-    internal EvacuationInteractables(WatchStation station, VoyageStreaming sectors, InvestigationJournal journal)
+    internal EvacuationInteractables(WatchStation station, VoyageStreaming sectors,
+        InvestigationJournal journal, Func<EvacuationPhase> currentPhase)
     {
         _station = station ?? throw new ArgumentNullException(nameof(station));
         _sectors = sectors ?? throw new ArgumentNullException(nameof(sectors));
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
+        _currentPhase = currentPhase ?? throw new ArgumentNullException(nameof(currentPhase));
         _watchBenches = new(station, node => node is FacilityBench { Test: FacilityBench.Equipment.Diesel },
             RegisterDiesel, UnregisterDiesel);
-        _streamedRoots = new(sectors, IsRelayIslandRoot, RegisterIslandRoot, UnregisterIslandRoot);
+        _streamedRoots = new(sectors, IsClimateIslandRoot, RegisterIslandRoot, UnregisterIslandRoot);
         _station.RegionActorAdded += OnStationRegionAdded;
         ResolveTowerFixtures();
     }
@@ -72,7 +89,8 @@ internal sealed class EvacuationInteractables : IDisposable
         _pulseSeconds = (_pulseSeconds + delta) % Mathf.Tau;
         float pulse = 0.55f + 0.45f * Mathf.Sin(_pulseSeconds * 4.5f);
         UpdateTowerLights(phase, pulse);
-        UpdateCoreBeacons(viewerWorld, phase, pulse);
+        foreach (var instrument in _instruments.Values)
+            if (IsLive(instrument)) instrument.StepVisuals(delta, viewerWorld, _station, phase, pulse);
     }
 
     internal void SetLeverEngaged(bool engaged)
@@ -97,20 +115,28 @@ internal sealed class EvacuationInteractables : IDisposable
         _telegraphReadout.Show();
     }
 
-    internal void RemoveCore(string factId)
+    internal string MarkInstrumentExtracted(string factId, EvacuationPhase phase)
     {
-        if (!_cores.Remove(factId, out var site)) return;
-        if (GodotObject.IsInstanceValid(site.Root)) site.Root.QueueFree();
+        if (_instruments.TryGetValue(factId, out var instrument) && IsLive(instrument))
+            return instrument.ApplyExtractedState(extracted: true, _station, phase, playFeedback: true);
+        return string.Empty;
     }
 
-    internal bool TryGetCoreNode(string factId, out Node3D node)
+    internal void SyncExtractedStates(EvacuationPhase phase)
     {
-        if (_cores.TryGetValue(factId, out var site) && IsLive(site.Root))
+        foreach (var (factId, instrument) in _instruments)
+            if (IsLive(instrument))
+                instrument.ApplyExtractedState(_journal.Contains(factId), _station, phase, playFeedback: false);
+    }
+
+    internal bool TryGetInstrument(string factId, out EvacuationClimateInstrument instrument)
+    {
+        if (_instruments.TryGetValue(factId, out var found) && IsLive(found))
         {
-            node = site.Root;
+            instrument = found;
             return true;
         }
-        node = null;
+        instrument = null;
         return false;
     }
 
@@ -126,7 +152,7 @@ internal sealed class EvacuationInteractables : IDisposable
                 OfferTower(choices, Kind.PullLanternLever, LanternLever, eye, "evac.lantern_lever");
                 break;
             case EvacuationPhase.RetrieveCores:
-                OfferCores(choices, eye);
+                OfferInstruments(choices, eye);
                 break;
             case EvacuationPhase.BlackoutBypass:
                 OfferTower(choices, Kind.ToggleEmergencyBreaker, EmergencyCutoff, eye, "evac.emergency_cutoff");
@@ -146,14 +172,13 @@ internal sealed class EvacuationInteractables : IDisposable
             PatrolInteraction.OfferCandidate(choices, choice);
     }
 
-    private void OfferCores(List<PatrolInteractionChoice> choices, Camera3D eye)
+    private void OfferInstruments(List<PatrolInteractionChoice> choices, Camera3D eye)
     {
-        foreach (var (factId, site) in _cores)
+        foreach (var (factId, instrument) in _instruments)
         {
-            if (_journal.Contains(factId) || !IsLive(site.Root)) continue;
-            var point = site.Root.GlobalPosition + Vector3.Up * 0.35f;
-            var choice = PatrolInteractionChoice.Aim(Kind.CollectRelayCore, site.Root, point, eye, factId);
-            if (choice.DistanceSquared <= CoreInteractReach * CoreInteractReach && choice.Facing >= CoreFacingCosine)
+            if (_journal.Contains(factId) || instrument.IsExtracted || !IsLive(instrument)) continue;
+            var choice = PatrolInteractionChoice.Aim(Kind.ExtractClimateData, instrument, instrument.AimPointWorld, eye, factId);
+            if (choice.DistanceSquared <= InstrumentInteractReach * InstrumentInteractReach && choice.Facing >= InstrumentFacingCosine)
                 PatrolInteraction.OfferCandidate(choices, choice);
         }
     }
@@ -221,7 +246,7 @@ internal sealed class EvacuationInteractables : IDisposable
         bench.Operated -= handler;
     }
 
-    private static bool IsRelayIslandRoot(Node node) =>
+    private static bool IsClimateIslandRoot(Node node) =>
         node is Node3D && (
             (node.Name == "LookoutCentre" && node.GetParent()?.Name == "Satellite") ||
             (node.Name == "SurveyBench" && node.GetParent()?.Name == "KittiwakeSignalLookout") ||
@@ -230,13 +255,11 @@ internal sealed class EvacuationInteractables : IDisposable
     private void RegisterIslandRoot(Node node)
     {
         if (node.Name == "LookoutCentre")
-            MountCore(EvacuationDirector.FactCoreLegacy, "legacy.relay-core", "LEGACY",
-                (Node3D)node, Vector3.Zero, 0.68f);
+            MountInstrument(LegacySpec, (Node3D)node, Vector3.Zero);
         else if (node.Name == "SurveyBench")
-            MountCore(EvacuationDirector.FactCoreKittiwake, "kittiwake.relay-core", "KITTIWAKE",
-                (Node3D)node, new(0f, 0.09f, 0f), 0.56f);
+            MountInstrument(KittiwakeSpec, (Node3D)node, KittiwakeBenchOffset);
         else if (node.Name == "TerrainCollision" && node.GetParent() is Node3D spitRoot)
-            MountSpitCore(spitRoot);
+            MountInstrument(SpitSpec, spitRoot, ResolveSpitGround(spitRoot, SpitLocalAnchor));
     }
 
     private void UnregisterIslandRoot(Node node)
@@ -248,13 +271,7 @@ internal sealed class EvacuationInteractables : IDisposable
             "TerrainCollision" => EvacuationDirector.FactCoreSpit,
             _ => null,
         };
-        if (factId != null) RemoveCore(factId);
-    }
-
-    private void MountSpitCore(Node3D spitRoot)
-    {
-        Vector3 localPos = ResolveSpitGround(spitRoot, SpitLocalAnchor);
-        MountCore(EvacuationDirector.FactCoreSpit, "spit.relay-core", "SPIT", spitRoot, localPos, 0.72f);
+        if (factId != null) UnmountInstrument(factId);
     }
 
     private static Vector3 ResolveSpitGround(Node3D spitRoot, Vector3 fallback)
@@ -270,36 +287,19 @@ internal sealed class EvacuationInteractables : IDisposable
         return localHit.Y >= 1.5f ? localHit : fallback;
     }
 
-    private void MountCore(string factId, string sourceId, string tag, Node3D anchor, Vector3 localOffset, float scale)
+    private void MountInstrument(ClimateInstrumentSpec spec, Node3D anchor, Vector3 localOffset)
     {
-        if (_journal.Contains(factId) || _cores.ContainsKey(factId) || !IsLive(anchor)) return;
-        _lockerScene ??= GD.Load<PackedScene>(SignalLockerScene)
-            ?? throw new InvalidOperationException($"Missing relay core model '{SignalLockerScene}'.");
-        var root = new Node3D { Name = $"EvacRelayCore_{tag}", Position = localOffset };
-        var model = _lockerScene.Instantiate<Node3D>();
-        model.Scale = Vector3.One * scale;
-        DisableShadows(model);
-        root.AddChild(model);
-        var beacon = new OmniLight3D
-        {
-            Name = "CoreBeacon", Position = Vector3.Up * (0.58f * scale), LightColor = CoreCyan,
-            LightEnergy = 1.4f, OmniRange = 4.6f, ShadowEnabled = false, OmniAttenuation = 1.25f,
-        };
-        root.AddChild(beacon);
-        root.AddChild(new Label3D
-        {
-            Name = "Tag", Position = Vector3.Up * (0.95f * scale), Text = $"{tag} · RELAY CORE",
-            FontSize = 28, PixelSize = 0.0042f, OutlineSize = 5, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-            Modulate = new Color(0.82f, 0.96f, 1.0f), VisibilityRangeEnd = 22f,
-        });
-        anchor.AddChild(root);
-        _cores.Add(factId, new(factId, sourceId, tag, root, beacon));
+        if (_instruments.ContainsKey(spec.FactId) || !IsLive(anchor)) return;
+        var instrument = new EvacuationClimateInstrument { Position = localOffset };
+        anchor.AddChild(instrument);
+        instrument.Initialize(spec, _assets, _station, _currentPhase(), alreadyExtracted: _journal.Contains(spec.FactId));
+        _instruments.Add(spec.FactId, instrument);
     }
 
-    private static void DisableShadows(Node root)
+    private void UnmountInstrument(string factId)
     {
-        if (root is GeometryInstance3D geometry) geometry.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-        for (int i = 0; i < root.GetChildCount(); i++) DisableShadows(root.GetChild(i));
+        if (!_instruments.Remove(factId, out var instrument)) return;
+        if (GodotObject.IsInstanceValid(instrument)) instrument.QueueFree();
     }
 
     private static OmniLight3D EnsureIndicatorLight(Node3D parent, string name, Vector3 offset, Color color, float range)
@@ -336,18 +336,6 @@ internal sealed class EvacuationInteractables : IDisposable
         if (phase != EvacuationPhase.OverloadBroadcast && IsLive(_telegraphReadout)) _telegraphReadout.Hide();
     }
 
-    private void UpdateCoreBeacons(Vector3 viewerWorld, EvacuationPhase phase, float pulse)
-    {
-        bool active = phase == EvacuationPhase.RetrieveCores;
-        foreach (var site in _cores.Values)
-        {
-            if (!IsLive(site.Beacon)) continue;
-            bool visible = active && site.Root.GlobalPosition.DistanceSquaredTo(viewerWorld) <= CorePulseRangeSquared;
-            site.Beacon.Visible = visible;
-            if (visible) site.Beacon.LightEnergy = 1.55f * pulse;
-        }
-    }
-
     private static void SetLight(OmniLight3D light, bool visible, float energy)
     {
         if (!IsLive(light)) return;
@@ -365,9 +353,10 @@ internal sealed class EvacuationInteractables : IDisposable
         foreach (var (bench, handler) in _dieselHandlers)
             if (GodotObject.IsInstanceValid(bench)) bench.Operated -= handler;
         _dieselHandlers.Clear();
-        foreach (var site in _cores.Values)
-            if (GodotObject.IsInstanceValid(site.Root)) site.Root.QueueFree();
-        _cores.Clear();
+        foreach (var instrument in _instruments.Values)
+            if (GodotObject.IsInstanceValid(instrument)) instrument.QueueFree();
+        _instruments.Clear();
+        _assets.Clear();
         FreeNode(_leverGuideLight);
         FreeNode(_breakerFaultLight);
         FreeNode(_telegraphFaultLight);

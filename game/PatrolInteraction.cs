@@ -9,7 +9,7 @@ internal enum PatrolInteractionKind
     TakeBoatHook, ReturnBoatHook, ListenRadio, RecordRadio,
     OpenOffshoreCanister, RepairOffshoreHull, PryRustedBox, TakeBoxItem, TakeLooseItem, PunchSaveClock, TakeSupplyDrop,
     RestAtCot, TakeStrandedFlotsam, ClimbLadder,
-    PullLanternLever, CollectRelayCore, ToggleEmergencyBreaker, HoldEvacTelegraph,
+    PullLanternLever, ExtractClimateData, ToggleEmergencyBreaker, HoldEvacTelegraph,
 }
 
 internal readonly record struct PatrolFocus(PatrolInteractionKind Kind, ulong TargetId, StringName Action, bool Engaged);
@@ -36,7 +36,7 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
             PatrolInteractionKind.ListenRadio or PatrolInteractionKind.RecordRadio or
             PatrolInteractionKind.PryRustedBox or PatrolInteractionKind.TakeBoxItem or PatrolInteractionKind.TakeLooseItem or
             PatrolInteractionKind.PunchSaveClock or PatrolInteractionKind.TakeSupplyDrop or PatrolInteractionKind.RestAtCot or
-            PatrolInteractionKind.PullLanternLever or PatrolInteractionKind.CollectRelayCore or
+            PatrolInteractionKind.PullLanternLever or PatrolInteractionKind.ExtractClimateData or
             PatrolInteractionKind.ToggleEmergencyBreaker or PatrolInteractionKind.HoldEvacTelegraph => HasLiveTarget,
         _ => false,
     };
@@ -359,7 +359,7 @@ internal sealed partial class PatrolInteraction : IDisposable
         if (choice.Kind == PatrolInteractionKind.ClimbLadder && choice.Target is PatrolLadder ladder)
             _player.BeginStackClimb(ladder);
         else if (choice.IsRadio) _executeRadio(choice.Kind);
-        else if (choice.Kind is PatrolInteractionKind.PullLanternLever or PatrolInteractionKind.CollectRelayCore or PatrolInteractionKind.ToggleEmergencyBreaker)
+        else if (choice.Kind is PatrolInteractionKind.PullLanternLever or PatrolInteractionKind.ExtractClimateData or PatrolInteractionKind.ToggleEmergencyBreaker)
             _evacuation?.ExecuteInteraction(choice.Kind, choice.StableId);
         else if (choice.Target is FacilityBench bench) StartBench(bench, held);
         else if (PatrolBoxSalvage.Handles(choice)) _boxes.Execute(choice);

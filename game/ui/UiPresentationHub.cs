@@ -142,7 +142,7 @@ internal partial class UiPresentationHub : CanvasLayer
     {
         string action = focus.Kind switch
         {
-            PatrolInteractionKind.PullLanternLever or PatrolInteractionKind.CollectRelayCore or
+            PatrolInteractionKind.PullLanternLever or PatrolInteractionKind.ExtractClimateData or
                 PatrolInteractionKind.ToggleEmergencyBreaker or PatrolInteractionKind.HoldEvacTelegraph =>
                 PatrolInteractionLabel.For(focus.Kind, null),
             _ => UiText.Label(focus.Kind switch

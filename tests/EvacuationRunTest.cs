@@ -127,42 +127,67 @@ public partial class EvacuationRunTest : WatchStartupTest
         Require(initialInterference >= 0.70f,
             $"Expected strong electromagnetic anomaly belt interference >= 0.70, got {initialInterference:F2}.");
 
-        // Collect all 3 cores in non-sequential order: SPIT -> LEGACY -> KITTIWAKE.
-        await CollectIslandCore("spit_shoal", EvacuationDirector.FactCoreSpit, new(860f, 140f), verifyDrySpit: true);
+        // Extract climate datasets from all 3 distinct weather instruments in non-sequential order: SPIT -> LEGACY -> KITTIWAKE.
+        await ExtractIslandInstrument("spit_shoal", EvacuationDirector.FactCoreSpit,
+            ClimateInstrumentKind.CoastalHydrographWinch, new(860f, 140f), verifyDrySpit: true);
         float afterOne = Station.MagneticField.SampleAtWorld(Game.Voyage.LocalPosition(new(-560f, 2f, 1260f))).ElectromagneticInterference;
         Require(afterOne < initialInterference - 0.12f,
-            $"Collecting 1st core must lower interference ({initialInterference:F2} -> {afterOne:F2}).");
+            $"Extracting 1st climate dataset must lower interference ({initialInterference:F2} -> {afterOne:F2}).");
 
-        await CollectIslandCore("legacy_watch", EvacuationDirector.FactCoreLegacy, new(-1120f, 860f), verifyDrySpit: false);
+        await ExtractIslandInstrument("legacy_watch", EvacuationDirector.FactCoreLegacy,
+            ClimateInstrumentKind.WindShearAnemometer, new(-1120f, 860f), verifyDrySpit: false);
         Require(Game.Voyage.SaveForExit() == VoyageRuntime.SaveOutcome.Saved, "Mid-campaign voyage save failed.");
         if (_saveAtAct2Only) return;
 
-        await CollectIslandCore("kittiwake", EvacuationDirector.FactCoreKittiwake, new(0f, 1660f), verifyDrySpit: false);
+        await ExtractIslandInstrument("kittiwake", EvacuationDirector.FactCoreKittiwake,
+            ClimateInstrumentKind.BarographConsole, new(0f, 1660f), verifyDrySpit: false);
         Require(Evac.CollectedCoreCount == 3 && Evac.Phase == EvacuationPhase.RaceToWatch,
-            $"Expected RaceToWatch with 3 cores, got {Evac.Phase} ({Evac.CollectedCoreCount}/3).");
+            $"Expected RaceToWatch with 3 datasets, got {Evac.Phase} ({Evac.CollectedCoreCount}/3).");
         Require(Station.MagneticField.StoryOverrideCount == 0,
-            "All evacuation magnetic story overrides must clear once all 3 relay cores are aboard.");
+            "All evacuation magnetic story overrides must clear once all 3 climate datasets are aboard.");
         float adjustedWall = Station.Ocean.CloudWallDistanceAt(Station.GlobalPosition);
         Require(adjustedWall <= 2600f, $"Expected elastic tail-chase wall pull <= 2600 m, got {adjustedWall:F0} m.");
-        GD.Print($"Act 2 verified: 3/3 cores collected (SPIT->LEGACY->KITTIWAKE), interference {initialInterference:F2}->{afterOne:F2}->0, wall pulled to {adjustedWall:F0}m.");
+        GD.Print($"Act 2 verified: 3/3 climate instruments extracted (SPIT->LEGACY->KITTIWAKE), interference {initialInterference:F2}->{afterOne:F2}->0, wall pulled to {adjustedWall:F0}m.");
     }
 
-    private async Task CollectIslandCore(string coastId, string factId, Vector2 chartCenter, bool verifyDrySpit)
+    private async Task ExtractIslandInstrument(string coastId, string factId, ClimateInstrumentKind expectedKind,
+        Vector2 chartCenter, bool verifyDrySpit)
     {
         var sectors = Game.Voyage.GetNode<VoyageStreaming>("Sectors");
         await TeleportBoatToChart(chartCenter + new Vector2(0f, -150f), 0f);
-        await WaitFor(() => sectors.RequiredReady(chartCenter) && Evac.Interactables.TryGetCoreNode(factId, out _),
-            $"Relay core {factId} did not mount on {coastId}.");
-        Require(Evac.Interactables.TryGetCoreNode(factId, out var coreNode), $"Missing mounted core {factId}.");
+        await WaitFor(() => sectors.RequiredReady(chartCenter) && Evac.Interactables.TryGetInstrument(factId, out _),
+            $"Climate instrument {factId} did not mount on {coastId}.");
+        Require(Evac.Interactables.TryGetInstrument(factId, out var instrument), $"Missing mounted instrument {factId}.");
+        Require(instrument.Kind == expectedKind,
+            $"Expected {expectedKind} at {coastId}, got {instrument.Kind}.");
+        Require(!instrument.IsExtracted && instrument.HasCanisterMounted,
+            $"Instrument {factId} must start unextracted with its data canister mounted.");
         if (verifyDrySpit)
-            Require(coreNode.Position.Y >= 1.5f, $"SPIT core local height {coreNode.Position.Y:F2} m is too low (tide risk).");
+            Require(instrument.Position.Y >= 1.5f, $"SPIT instrument local height {instrument.Position.Y:F2} m is too low (tide risk).");
 
-        await PlacePlayerFacing(coreNode.GlobalPosition, 1.55f, new(0f, 0f, 1f));
-        Require(Player.InteractionFocus.Kind == PatrolInteractionKind.CollectRelayCore,
-            $"Expected CollectRelayCore focus at {coastId}, got {Player.InteractionFocus.Kind}.");
+        Vector3 approach = expectedKind == ClimateInstrumentKind.BarographConsole
+            ? new(0f, 0f, -1f)
+            : instrument.GlobalBasis.Z;
+        float standOffsetY = expectedKind == ClimateInstrumentKind.BarographConsole ? -1.05f : 0.08f;
+        await PlacePlayerFacing(instrument.GlobalPosition, 1.85f, approach,
+            aimHeight: instrument.AimPointWorld.Y - instrument.GlobalPosition.Y, standOffsetY: standOffsetY);
+        Require(Player.InteractionFocus.Kind == PatrolInteractionKind.ExtractClimateData,
+            $"Expected ExtractClimateData focus at {coastId}, got {Player.InteractionFocus.Kind}.");
+        string label = PatrolInteractionLabel.For(PatrolInteractionKind.ExtractClimateData, instrument);
+        Require(!string.IsNullOrWhiteSpace(label) && label != PatrolInteractionLabel.For(PatrolInteractionKind.ExtractClimateData, null),
+            $"Expected specific instrument action label at {coastId}, got '{label}'.");
+        if (_capture && RenderingServer.GetRenderingDevice() != null)
+            await CaptureViewport($"evac-inst-{coastId}-before.png");
         await Tap("patrol_interact");
         await Ticks(4);
-        Require(!Evac.Interactables.TryGetCoreNode(factId, out _), $"Relay core {factId} was not removed after collection.");
+        Require(Evac.Interactables.TryGetInstrument(factId, out var retained) && ReferenceEquals(retained, instrument),
+            $"Climate instrument {factId} must remain mounted on {coastId} after data extraction.");
+        Require(instrument.IsExtracted && !instrument.HasCanisterMounted,
+            $"Climate instrument {factId} did not transition to extracted state with its canister removed.");
+        Require(Player.InteractionFocus.Kind != PatrolInteractionKind.ExtractClimateData,
+            $"Extracted climate instrument {factId} must not remain interactable.");
+        if (_capture && RenderingServer.GetRenderingDevice() != null)
+            await CaptureViewport($"evac-inst-{coastId}-after.png");
     }
 
     private async Task CheckAct3AndAct4BlackoutBroadcast()
@@ -254,16 +279,18 @@ public partial class EvacuationRunTest : WatchStartupTest
         await Ticks(6);
     }
 
-    private async Task PlacePlayerFacing(Vector3 targetWorld, float distance, Vector3 offsetDirection)
+    private async Task PlacePlayerFacing(Vector3 targetWorld, float distance, Vector3 offsetDirection,
+        float aimHeight = 0.25f, float standOffsetY = -1.15f)
     {
         Vector3 stand = targetWorld + offsetDirection.Normalized() * distance;
-        stand.Y = targetWorld.Y - 1.15f;
-        var toTarget = (targetWorld + Vector3.Up * 0.25f) - (stand + Vector3.Up * 1.55f);
+        stand.Y = targetWorld.Y + standOffsetY;
+        var aim = targetWorld + Vector3.Up * aimHeight;
+        var toTarget = aim - (stand + Vector3.Up * 1.55f);
         float yaw = Mathf.Atan2(-toTarget.X, -toTarget.Z);
         float pitch = Mathf.Atan2(toTarget.Y, new Vector2(toTarget.X, toTarget.Z).Length());
         Player.PlaceVoyager(stand, yaw, pitch, Vector3.Zero);
         await Ticks(5);
-        await AimAt(targetWorld + Vector3.Up * 0.25f);
+        await AimAt(aim);
         await Ticks(3);
     }
 
@@ -359,10 +386,11 @@ public partial class EvacuationRunTest : WatchStartupTest
         float reloadedInterference = Station.MagneticField.SampleAtWorld(Game.Voyage.LocalPosition(new(-560f, 2f, 1260f))).ElectromagneticInterference;
         Require(reloadedInterference is > 0.10f and < 0.55f,
             $"Expected 1/3 remaining electromagnetic interference after cold reload, got {reloadedInterference:F2}.");
-        GD.Print($"Cold process reload verified: phase={Evac.Phase}, cores={Evac.CollectedCoreCount}/3, interference={reloadedInterference:F2}.");
-        await CollectIslandCore("kittiwake", EvacuationDirector.FactCoreKittiwake, new(0f, 1660f), verifyDrySpit: false);
+        GD.Print($"Cold process reload verified: phase={Evac.Phase}, datasets={Evac.CollectedCoreCount}/3, interference={reloadedInterference:F2}.");
+        await ExtractIslandInstrument("kittiwake", EvacuationDirector.FactCoreKittiwake,
+            ClimateInstrumentKind.BarographConsole, new(0f, 1660f), verifyDrySpit: false);
         Require(Evac.CollectedCoreCount == 3 && Evac.Phase == EvacuationPhase.RaceToWatch,
-            $"Expected RaceToWatch with 3/3 cores, got {Evac.Phase}.");
+            $"Expected RaceToWatch with 3/3 datasets, got {Evac.Phase}.");
         await CheckAct3AndAct4BlackoutBroadcast();
         await CheckEpilogueTransitions();
         GD.Print("Cold-process save/reload -> Act 3 -> Act 4 -> Epilogue verified.");

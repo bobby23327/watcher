@@ -127,19 +127,19 @@ STORY_RECORD_LOW_WINTER_LIGHT,冬日薄光,Low Winter Light
 STORY_RECORD_WRACK_BALLAD,浮木礁湾歌谣,Wrack Cove Ballad
 EVAC_FACT_TOWER_AWAKE_TITLE,逃回内港与灯塔苏醒,"Harbour Made, Beacon Awake"
 EVAC_FACT_TOWER_AWAKE_SOURCE,守望零四 · 港边机房,WATCH Zero Four · Harbour engine room
-EVAC_FACT_TOWER_AWAKE_BODY,抢在云墙前逃回内港。我在顶层灯室合上离合拉杆，又回到码头启动柴油机。主灯亮了，主频段仍被堵死。得出海取回三枚抗干扰信号源。,"Made harbour ahead of the wall. Engaged the clutch in the lantern room and started the harbour diesel. The light is back, but the main band is jammed. We need the three offshore relay cores."
-EVAC_FACT_CORE_LEGACY_TITLE,旧双岛抗干扰信号源,Legacy Relay Core
-EVAC_FACT_CORE_LEGACY_SOURCE,旧双岛 · 副岛瞭望哨,Legacy · Outer skerry lookout
-EVAC_FACT_CORE_LEGACY_BODY,我顶风走过悬索桥，从副岛瞭望哨拔出了抗干扰信号源。一接上，测向指针就稳了一些。,Crossed the suspension bridge into the wind and pulled the relay core from the outer lookout. The bearing needle steadied once the core was connected.
-EVAC_FACT_CORE_KITTIWAKE_TITLE,信号站抗干扰信号源,Kittiwake Relay Core
-EVAC_FACT_CORE_KITTIWAKE_SOURCE,Kittiwake · 北岸信号站,Kittiwake · North shore signal house
-EVAC_FACT_CORE_KITTIWAKE_BODY,穿出测向失锁海域后，我登上北岸，从红顶信号站带走抗干扰信号源。电台里的话又能听清了一些。,Cleared the dead band and landed on the north shore. I took the relay core from the red-roofed signal house. The voices on the radio came through a little clearer.
-EVAC_FACT_CORE_SPIT_TITLE,浅滩浮标抗干扰信号源,Spit Buoy Core
-EVAC_FACT_CORE_SPIT_SOURCE,浅滩 · 搁浅浮标,Spit Shoal · Stranded buoy
-EVAC_FACT_CORE_SPIT_BODY,我涉水走上沙脊，从搁浅的浮标里取出抗干扰信号源。云墙压近，海上只剩一线亮光。,Waded onto the sandbar and recovered the relay core from the stranded buoy. The wall was closing in. Only a sliver of light remained over the water.
+EVAC_FACT_TOWER_AWAKE_BODY,抢在云墙前逃回内港。我在顶层灯室合上离合拉杆，又回码头启动柴油机。主灯亮了，但外海气象站的自动回传被电磁静噪堵死。必须出海到三座观测站，从仪器上手动提取风场、气压与潮涌数据。,"Made harbour ahead of the wall. Engaged the clutch in the lantern room and started the harbour diesel. The beacon is back, but static cut off remote telemetry. I need to pull the wind, barograph, and tide datasets from the three offshore weather stations."
+EVAC_FACT_CORE_LEGACY_TITLE,旧双岛测风桩风场数据,Legacy Anemometer Wind Data
+EVAC_FACT_CORE_LEGACY_SOURCE,旧双岛 · 副岛测风观测桩,Legacy · Outer skerry anemometer post
+EVAC_FACT_CORE_LEGACY_BODY,我顶风走过悬索桥，在副岛风口找到高速旋转的三杯测风观测桩，拨转读数旋钮并拔出密封风场数据筒。切入本地校准后，测向指针稳了一些。,"Crossed the swaying rope bridge into the gale and found the three-cup anemometer spinning hard on the outer skerry. I turned the release dial and pulled the sealed wind-shear canister. With local sync logged, the bearing needle steadied."
+EVAC_FACT_CORE_KITTIWAKE_TITLE,Kittiwake 气压遥测数据,Kittiwake Barograph Climate Data
+EVAC_FACT_CORE_KITTIWAKE_SOURCE,Kittiwake · 信号屋气压遥测台,Kittiwake · Signal house barograph console
+EVAC_FACT_CORE_KITTIWAKE_BODY,穿出测向失锁海域后，我登上北岸走进红顶信号屋。木桌上的双盘气压仪指针正持续下坠，我从气压遥测台取出记录数据筒。电台里的载波又清晰了一截。,"Cleared the dead band and stepped into the red-roofed signal house. The dual-dial barometer on the bench was plunging steadily; I extracted the barograph telemetry canister beside the valve receiver. Radio clarity climbed another notch."
+EVAC_FACT_CORE_SPIT_TITLE,浅滩水文绞盘潮涌数据,Spit Hydrograph Tide Data
+EVAC_FACT_CORE_SPIT_SOURCE,浅潮沙嘴 · 海岸水文探测绞盘,Spit Shoal · Coastal hydrograph winch
+EVAC_FACT_CORE_SPIT_BODY,我涉水走上沙脊干滩，在海岸水文探测绞盘的控制箱上拆下潮位与涌浪记录筒。云墙压得极低，海天之间只剩一线亮光。,"Waded onto the sandbar crest and pulled the tide-and-swell canister from the coastal hydrograph winch. The wall hung low across the horizon, leaving only a thin seam of light over the water."
 EVAC_FACT_WARNING_SENT_TITLE,黑暗中的撤离警报,Warning Into the Black
 EVAC_FACT_WARNING_SENT_SOURCE,守望零四 · 值班室发报机,WATCH Zero Four · Watchroom telegraph
-EVAC_FACT_WARNING_SENT_BODY,云墙吞没灯塔，电路过载跳闸。我借防风灯合上应急旁路，在发报键上坚持了八秒，把撤离警报发了出去。随后，电台只剩静电。,The wall swallowed the tower and the grid tripped. By lantern light I closed the emergency bypass and held the key for eight seconds. The evacuation warning went out. Only static followed.
+EVAC_FACT_WARNING_SENT_BODY,带齐三站气象数据冲回守望台时，云墙吞没灯塔、主电网跳闸。我借防风灯合上一层应急旁路，在发报键上坚持八秒，把全海域撤离警报与风暴读数发了出去。随后，电台只剩静电。,"With all three weather datasets aboard, the wall swallowed WATCH and tripped the main grid. By lantern light I closed the emergency bypass and held the key for eight seconds, sending the calibrated evacuation warning across North Reach. Only static followed."
 EVAC_SPEAKER_ALERT,对讲机警报,Radio Alert
 EVAC_SPEAKER_DISPATCH,海事调度,Coast Dispatch
 EVAC_ALERT_WALL_INBOUND,警告。西南方向云墙高速推进，请立即返航。,Warning. Squall wall advancing from southwest. Return to harbour immediately.
@@ -161,10 +161,10 @@ TX_EVAC_BROADCAST_02,超级云墙已压境，,Extreme wall front overhead.
 TX_EVAC_BROADCAST_03,立刻撤离开阔水域，循港灯避险。,Clear open water immediately. Hold for harbour light.
 TX_EVAC_BROADCAST_04,重复，立刻撤离。,"Repeat, evacuate open water."
 EVAC_HINT_RETURN_HARBOUR,赶在云墙前驶回守望台内港。,Reach the WATCH harbour ahead of the wall.
-EVAC_HINT_LANTERN_CLUTCH,到三层灯室合上主灯离合拉杆。,Engage the beacon clutch in the top-floor lantern room.
-EVAC_HINT_START_DIESEL,回码头启动柴油机，恢复灯塔供电。,Start the harbour diesel to restore power to the lighthouse.
-EVAC_HINT_RELAY_CORES,从旧双岛、Kittiwake 和浅滩取回三枚抗干扰信号源。,"Recover the three relay cores from Legacy, Kittiwake and Spit Shoal."
-EVAC_HINT_RACE_HOME,三枚信号源已齐，全速返回守望台。,All three cores aboard. Return to WATCH at full throttle.
+EVAC_HINT_LANTERN_CLUTCH,到三层灯室合上主灯离合拉杆，准备恢复主台供电。,Engage the beacon clutch in the top-floor lantern room to ready station power.
+EVAC_HINT_START_DIESEL,回码头启动柴油机，恢复灯塔与气象总台供电。,Start the harbour diesel to restore power to the lighthouse and telemetry desk.
+EVAC_HINT_RELAY_CORES,前往旧双岛（测风桩）、Kittiwake（气压台）和浅滩（水文绞盘），在仪器上提取三份气象数据。,"Extract the three climate datasets from the instruments at Legacy (anemometer), Kittiwake (barograph), and Spit Shoal (hydrograph winch)."
+EVAC_HINT_RACE_HOME,三站气象数据已齐，全速冲回守望台发报。,All three climate datasets aboard. Return to WATCH at full throttle to broadcast.
 EVAC_HINT_EMERGENCY_BYPASS,借防风灯找到一层红色拉杆，合上应急旁路。,Use your lantern to find the red lever on the ground floor and close the emergency bypass.
 EVAC_HINT_HOLD_TELEGRAPH,在二层值班室长按发报键 8 秒。,Hold the watchroom telegraph key for eight seconds.
 EVAC_EPILOGUE_TITLE,撤离警报已发出,Evacuation Warning Sent

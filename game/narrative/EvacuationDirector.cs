@@ -93,7 +93,7 @@ internal sealed partial class EvacuationDirector : Node
         _radio.Bind(station.Audio, NarrativeCatalogLoader.Load(), () => TranslationServer.GetLocale());
 
         var sectors = voyage.GetNode<VoyageStreaming>("Sectors");
-        _interactables = new EvacuationInteractables(station, sectors, journal);
+        _interactables = new EvacuationInteractables(station, sectors, journal, () => Phase);
         _interactables.DieselOperated += OnDieselOperated;
         _voyage.SavedStateRestored += SyncFromSavedJournal;
         player.AttachEvacuation(this);
@@ -125,7 +125,7 @@ internal sealed partial class EvacuationDirector : Node
         switch (kind)
         {
             case Kind.PullLanternLever: PullLanternLever(); break;
-            case Kind.CollectRelayCore: CollectRelayCore(stableId); break;
+            case Kind.ExtractClimateData: ExtractClimateData(stableId); break;
             case Kind.ToggleEmergencyBreaker: ToggleEmergencyBreaker(); break;
             default: throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
         }
@@ -205,6 +205,7 @@ internal sealed partial class EvacuationDirector : Node
             _station.Ocean.ClearCloudWall();
             _station.Ocean.ResumeAutomatic();
             ClearMagneticOverrides();
+            _interactables.SyncExtractedStates(Phase);
             return;
         }
         if (CountCollectedCores() == 3)
@@ -213,6 +214,7 @@ internal sealed partial class EvacuationDirector : Node
             ClearMagneticOverrides();
             _station.SetTowerGridPower(1f, 0f);
             _station.SetBeaconPowered(true);
+            _interactables.SyncExtractedStates(Phase);
             return;
         }
         if (_journal.Contains(FactTowerAwake))
@@ -221,12 +223,14 @@ internal sealed partial class EvacuationDirector : Node
             _station.SetTowerGridPower(1f, 0f);
             _station.SetBeaconPowered(true);
             ApplyElectromagneticState();
+            _interactables.SyncExtractedStates(Phase);
             return;
         }
         bool nearWatch = DistanceToWatchMeters() <= HarbourArrivalMeters;
         Phase = nearWatch ? EvacuationPhase.WakeLanternLever : EvacuationPhase.OffshoreEscape;
         _station.SetTowerGridPower(0f, 0f);
         _station.SetBeaconPowered(false);
+        _interactables.SyncExtractedStates(Phase);
     }
 
     private void StepPhaseChecks()
@@ -274,7 +278,7 @@ internal sealed partial class EvacuationDirector : Node
         QueueHint("EVAC_HINT_RELAY_CORES");
     }
 
-    private void CollectRelayCore(string factId)
+    private void ExtractClimateData(string factId)
     {
         if (Phase != EvacuationPhase.RetrieveCores || string.IsNullOrWhiteSpace(factId) || _journal.Contains(factId)) return;
         string sourceId = factId switch
@@ -285,14 +289,42 @@ internal sealed partial class EvacuationDirector : Node
             _ => throw new ArgumentOutOfRangeException(nameof(factId), factId, null),
         };
         _journal.RecordFact(factId, sourceId, _station.Clock.StoryMinuteOfDay);
-        _interactables.RemoveCore(factId);
+        string reading = _interactables.MarkInstrumentExtracted(factId, Phase);
         ApplyElectromagneticState();
-        if (CountCollectedCores() >= 3) BeginRaceHome();
+        int collected = CountCollectedCores();
+        if (collected >= 3) BeginRaceHome();
         else
         {
             _radio.Play("evac.alert.core_synced", interrupt: true);
             _radio.Play("tx.evac.core_locked", interrupt: false);
+            HintRequested?.Invoke(FormatExtractionProgressHint(factId, reading, collected));
         }
+    }
+
+    private string FormatExtractionProgressHint(string factId, string reading, int collected)
+    {
+        bool zh = TranslationServer.GetLocale().StartsWith("zh", StringComparison.Ordinal);
+        string dataset = factId switch
+        {
+            FactCoreLegacy => zh ? "旧双岛风场数据" : "Legacy wind-shear data",
+            FactCoreKittiwake => zh ? "Kittiwake 气压数据" : "Kittiwake barograph data",
+            FactCoreSpit => zh ? "浅潮沙嘴潮涌数据" : "Spit hydrograph data",
+            _ => factId,
+        };
+        string remaining = FormatRemainingStations(zh);
+        string readingPart = string.IsNullOrWhiteSpace(reading) ? "" : zh ? $"（{reading}）" : $" ({reading})";
+        return zh
+            ? $"已提取{dataset}{readingPart} · {collected}/3 · 剩余：{remaining}"
+            : $"{dataset} logged{readingPart} · {collected}/3 · Remaining: {remaining}";
+    }
+
+    private string FormatRemainingStations(bool zh)
+    {
+        var names = new List<string>(2);
+        if (!_journal.Contains(FactCoreLegacy)) names.Add(zh ? "旧双岛测风桩" : "Legacy");
+        if (!_journal.Contains(FactCoreKittiwake)) names.Add(zh ? "Kittiwake 气压台" : "Kittiwake");
+        if (!_journal.Contains(FactCoreSpit)) names.Add(zh ? "浅滩水文站" : "Spit Shoal");
+        return string.Join(zh ? "、" : ", ", names);
     }
 
     private void BeginRaceHome()
