@@ -29,7 +29,14 @@ if errorlevel 1 (
 
 :run
 set "NO_PROXY=localhost,127.0.0.1,::1,%NO_PROXY%"
-"%vb_python%" %vb_python_args% -X utf8 -m voicebench.server %*
+if /i "%~1"=="--legacy" goto legacy
+"%vb_python%" %vb_python_args% -X utf8 -m voicebench.quick %*
+goto result
+
+:legacy
+"%vb_python%" %vb_python_args% -X utf8 -m voicebench.server %2 %3 %4 %5 %6 %7 %8 %9
+
+:result
 set "vb_exit=%errorlevel%"
 if "%vb_exit%"=="0" goto done
 

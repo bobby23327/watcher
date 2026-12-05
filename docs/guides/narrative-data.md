@@ -88,6 +88,8 @@ TX_EXAMPLE_PRESSURE,气压在降，完毕。,"Pressure falling, over."
 
 ## 在已绑定的入口零代码更新内容
 
+在 Windows 用 Voicebench 可直接从撤离配音表按 Cue 生成中英文试音。表中导演备注和相邻台词可在生成前调整。试听 WAV 落在 Voicebench 的 `Output/`，正式录音仍按下面的干声流程验收和导入。[Voicebench Windows 工作台](../../assets_raw/Voicebench_V10/README.md#windows-启动)
+
 1. **写稿与登记**。先查主线 Fact、现场来源和幕次，给新事实、通联、配音项及文本分配稳定 ID。把字幕、说话人和事实文本录入 CSV，把新事实、依赖与插画登记进事实目录。沿用旧来源的文字改写保留原条目 ID。用通联 ID 与 Cue 序号对齐演出稿、录音棚表及游戏字幕。[配音导演手册](../voice-direction.md) · [主线录音棚配音表](../voice-recording-sheet.csv) · [撤离片段配音表](../evac-voice-recording-sheet.csv) · [撤离片段侧边提示表](../evac-side-hints-sheet.csv) · [男主人声效表](../keeper-vocal-sfx-sheet.csv)
 2. **登记通联**。在 `transmissions` 填事件已绑定的通联 ID、通道、说话人和默认 `en` 音轨。绑定可入簿的事实时同时核对 `factOnComplete` 和 `sourceId`。若通联仅供听取，省略 `factOnComplete`。已知自语组可直接更换、增加轮转条目和调整冷却。填写 `planned` 可先纳入本地化及配音准备。
 3. **接收干声**。按 48 kHz、24-bit 单声道 WAV 交录音，保留干净的语句边界和必要停连。新录音放 `res://game/narrative/voice/<locale>/<file>.wav`，在合格的实际文件上切 Cue 逐句计时。电台滤波、载噪及空间混音由游戏处理。监听确认后更新路径和 Cue，切为 `in_use`，登记录音来源与授权。现有试音 WAV 由场景直接引用，试听新通联时可保留该资源及原登记供兼容检查。[固定接收机场景](../../game/narrative/station_radio_output.tscn) · [音频来源记录](../../game/narrative/voice/SOURCES.txt) · [音频需求台账](../audio-requirements.csv)

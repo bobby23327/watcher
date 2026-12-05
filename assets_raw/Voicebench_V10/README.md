@@ -1,4 +1,17 @@
-# Voicebench V0.10 · 本地后端工程化
+# Voicebench · Windows GPT-Live 配音台词
+
+## Windows 启动
+
+1. 双击 `Start_Voicebench_V10.cmd`。工作台在 [127.0.0.1:8766](http://127.0.0.1:8766/) 打开，需要 Python 3.10+ 和 `websocket-client`。已有 `.venv` 可直接使用。
+2. 在工作台填入 OpenAI API Key，也可以沿用启动环境中的 `OPENAI_API_KEY`。页面输入的密钥在第一次生成时生效，随服务退出清除。
+3. 仓库内启动时默认打开撤离配音表，也可以导入同结构的 UTF-8 CSV。选英文或中文，点击一条台词调整角色音色、本句演法和情境。默认情境取同一通联的相邻台词。表格演法和前后文可以一键恢复。
+4. 点击单句的「生成」，或勾选后点击「生成所选」。生成结果可试听、下载，也可点击「打开 Output」查看所有 WAV。
+
+`Config/` 保存导入的表格、模型、角色音色和导演说明。`Output/` 按语言和目标通联 WAV 分目录，每句 Cue 写入一份 WAV。重生成会替换同一版本的 Cue 文件。目录均位于 `Start_Voicebench_V10.cmd` 所在位置。Windows 启动脚本接受 `--data` 指定其他数据目录，`--no-open` 只启动服务，`--port` 指定本机端口。
+
+首次在其他电脑安装 Live 依赖时，使用启动脚本选用的 Python 运行 `python -m pip install websocket-client`。
+
+## V0.10 历史工作区
 
 在 V0.8 完整工程上升级持久化调度、并发、限流、本地音频复用与预算保护。保持既有 SQLite / 媒体目录、API 路由和 schema 2 兼容；未调用真实付费 API，也未在 M1 Max 实机压测。
 
@@ -10,16 +23,16 @@
 - 新的脱敏轮转日志在 `~/.voicebench-v07/logs/service.log`。可选 macOS Keychain 读密钥（默认关闭）。详细说明见 `docs/BACKEND.md`。
 - 后端仍为标准库 HTTP，保留所有旧版 UI。此次不调用真实付费 API；浏览器完整持久化、Mac/Safari、Keychain 实机授权尚待验证。
 
-## Windows 启动
+## Windows 启动历史工作区
 
 1. 保留整个 Voicebench 目录的结构。工作台、队列和 PCM16 WAV 编辑需要 Python 3.10 或更高版本。已有项目虚拟环境 `.venv` 时可以直接启动。新机器可以安装 Python，确保 `py -3 --version` 或 `python --version` 可用。
-2. 双击 `Start_Voicebench_V10.cmd`。它会启动本机服务并打开默认浏览器。也可以手动访问 http://127.0.0.1:8765/。保留启动窗口，结束时按 `Ctrl+C`。
+2. 运行 `Start_Voicebench_V10.cmd --legacy`。它会启动本机服务并打开默认浏览器。也可以手动访问 http://127.0.0.1:8765/。保留启动窗口，结束时按 `Ctrl+C`。
 3. 首页是「配音工作台」。选择角色、引擎和音色并保存配置。点击台词右侧的「生成」，或勾选多条后点击「生成所选」。当前批次立即进入派发，台词旁会显示状态与试听控件。
 
 默认数据目录是 `%USERPROFILE%\.voicebench-v07`。如需切换目录或只启动服务，可在 PowerShell 中运行：
 
 ```powershell
-.\Start_Voicebench_V10.cmd --data "D:\配音项目\Voicebench 数据" --no-open
+.\Start_Voicebench_V10.cmd --legacy --data "D:\配音项目\Voicebench 数据" --no-open
 ```
 
 启动脚本依次检查 `VOICEBENCH_PYTHON` 指定的 `python.exe`、项目 `.venv`、该用户的 Voicebench 专用虚拟环境、`py -3` 和 `python`。`VOICEBENCH_DATA` 也可指定数据目录，`--data` 优先。离线检查、备份与恢复见 [后端维护说明](docs/BACKEND.md#6-备份--校验--恢复)。
@@ -88,7 +101,7 @@ py -3 -m venv .venv
 
 ```powershell
 $env:OPENAI_API_KEY = Read-Host 'OpenAI API Key' -MaskInput
-.\Start_Voicebench_V10.cmd
+.\Start_Voicebench_V10.cmd --legacy
 ```
 
 macOS 双击 `Install_Voicebench_Live.command`，在 `~/.voicebench-v07/venv` 安装 websocket-client。云端密钥由后端进程环境读取；不写入项目、队列、配置文件、VoicePack 或日志。macOS 可在 zsh 中运行：

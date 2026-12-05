@@ -1,0 +1,78 @@
+import array
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from voicebench import audio, providers, quick_project, quick_sheet
+
+
+SHEET = ('text_key,cue_idx,cast_batch,speaker_zh,en_script_directed,zh_CN_script,target_wav_en,target_wav_zh,transmission_id\n'
+         'cue_a,1,A,莱娜,[urgent] Open the _door_.,开门。,res://en/radio.wav,res://zh/radio.wav,radio\n'
+         'cue_b,2,B,守望员,Wait for me.,等我。,res://en/radio.wav,res://zh/radio.wav,radio\n').encode('utf-8-sig')
+WAV = audio.encode(24000, 1, array.array('h', [1500] * 200))
+
+
+class QuickRecordingTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.default = self.root / 'default.csv'
+        self.project = quick_project.Project(self.root, self.default)
+        self.project.import_sheet(SHEET)
+
+    def test_csv_defaults_are_language_specific(self):
+        cues = quick_sheet.read(SHEET)
+        self.assertEqual(cues['en/cue_a']['text'], 'Open the door.')
+        self.assertIn('urgent', cues['en/cue_a']['direction'])
+        self.assertIn('Wait for me.', cues['en/cue_a']['context'])
+        self.assertIn('等我。', cues['zh-CN/cue_a']['context'])
+        self.assertNotIn('Wait for me.', cues['zh-CN/cue_a']['context'])
+        self.assertNotEqual(cues['en/cue_a']['file'], cues['en/cue_b']['file'])
+
+    def test_generation_snapshots_context_and_restores_outputs(self):
+        self.project.update({'model': providers.LIVE_MODELS[-1], 'guidance': '干声', 'cast': 'A', 'voice': 'ash'})
+        self.project.update({'cue': 'en/cue_a', 'direction': '轻声', 'context': '他在门后。'})
+        secrets = {'OPENAI_API_KEY': ''}
+        with patch.dict(os.environ, secrets), patch('voicebench.providers.live', return_value=(WAV, {})) as generate:
+            with self.project.lock:
+                self.project.key = ''
+            with self.assertRaisesRegex(ValueError, 'OpenAI API Key'):
+                self.project.start(['en/cue_a'], '')
+            self.project.start(['en/cue_a', 'zh-CN/cue_a'], 'test-key')
+            self.wait_for_batch()
+        english = next(call.args for call in generate.call_args_list if call.args[0]['text'] == 'Open the door.')
+        session = providers.live_start_event(english[0])['session']
+        self.assertEqual(english[1], 'test-key')
+        self.assertEqual(session['audio']['output']['voice'], 'ash')
+        self.assertEqual(session['model'], providers.LIVE_MODELS[-1])
+        self.assertIn('轻声', session['instructions'])
+        self.assertIn('他在门后。', session['instructions'])
+        self.assertNotIn('他在门后。', json.dumps(session['input'], ensure_ascii=False))
+        reloaded = quick_project.Project(self.root, self.default)
+        self.assertEqual(reloaded.results()['files'].keys(), {'en/cue_a', 'zh-CN/cue_a'})
+        self.assertEqual(reloaded.audio_path('en/cue_a').read_bytes(), WAV)
+        self.assertEqual(reloaded.settings['cues']['en/cue_a']['context'], '他在门后。')
+        self.assertNotIn('test-key', reloaded.settings_path.read_text(encoding='utf-8'))
+
+    def test_error_does_not_replace_saved_wav_or_retry(self):
+        self.project.key = 'test-key'
+        with patch('voicebench.providers.live', return_value=(WAV, {})):
+            self.project.start(['en/cue_a'], '')
+            self.wait_for_batch()
+        with patch('voicebench.providers.live', side_effect=providers.Failure('音色无权使用')) as generate:
+            self.project.start(['en/cue_a'], '')
+            self.wait_for_batch()
+        generate.assert_called_once()
+        self.assertEqual(self.project.results()['jobs']['en/cue_a']['message'], '音色无权使用')
+        self.assertEqual(self.project.audio_path('en/cue_a').read_bytes(), WAV)
+
+    def wait_for_batch(self):
+        with self.project.lock:
+            batch = self.project.batch
+        if batch:
+            batch.join(timeout=5)
+            self.assertFalse(batch.is_alive())
