@@ -239,6 +239,8 @@ Windows Voyage 发行回放在常规参数后加入 `budget-10ms quick-75 audit 
 
 导出预设 `Windows Voyage` 包含完整资源目录，因此海图中用字符串引用的流送素材也进入包体。使用选择性导出时，需显式纳入所有海图中的地形、设施、代理和小艇场景。导出模板版本与 `watcher.csproj` 的 Godot .NET SDK 匹配。
 
+`Windows Voyage` 显式打包 `release-default.cfg`。没有本机油画配置时，Release 首次进入巡视即使用包内预设。可用 `startup-control-timing --check-release-oil-paint` 在独立用户目录核对实际应用的参数。[油画预设](oil-paint.md#油画预设)
+
 ```powershell
 node world/voyage/authoring/bake_kittiwake.mjs
 New-Item -ItemType Directory -Force .godot/voyage-export | Out-Null

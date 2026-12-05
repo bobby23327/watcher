@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 public partial class ReleaseStartupControlTiming : Node
@@ -80,6 +81,7 @@ public partial class ReleaseStartupControlTiming : Node
         if (!patrol.StreamStationRegions || patrol.Voyage == null || viewport.GetCamera3D() != patrol.Player.Lens)
             throw new InvalidOperationException("Release startup timing requires the official patrol and its player camera.");
         LogQuality(viewport);
+        if (OS.GetCmdlineUserArgs().Contains("--check-release-oil-paint")) VerifyOilPaint(patrol);
         GD.Print($"Startup phase=scene_ready engine_ms={sceneReady} pending_placement={patrol.Voyage.IsPlacing}");
         ulong firstDraw = await FirstPlayerDraw(patrol);
         var frames = ObserveFirstFrames(firstDraw);
@@ -92,6 +94,21 @@ public partial class ReleaseStartupControlTiming : Node
         WriteFrameSamples(samples);
         Report(sceneReady, firstDraw, control, timing, samples);
         ReportRenderHandoff(timing);
+    }
+
+    private static void VerifyOilPaint(Main patrol)
+    {
+        string path = Godot.FileAccess.FileExists(patrol.PaintProfilePath)
+            ? patrol.PaintProfilePath : IslandVisit.ReleasePaintProfilePath;
+        using var expected = new OilPaintProfile();
+        var status = expected.LoadFrom(path);
+        if (!OS.HasFeature("release") || status != Error.Ok)
+            throw new InvalidOperationException($"Expected a Release oil paint profile at '{path}': {status}.");
+        var actual = patrol.PaintProfile;
+        if (actual.CurrentAlgorithm != expected.CurrentAlgorithm || actual.UsesDepthBrush != expected.UsesDepthBrush ||
+            OilPaintProfile.Dials.Keys.Any(key => actual.Amount(key) != expected.Amount(key)))
+            throw new InvalidOperationException($"The patrol did not apply the oil paint profile from '{path}'.");
+        GD.Print($"Startup release oil paint verified source={path} algorithm={actual.CurrentAlgorithm} radius={actual.Amount("radius")}");
     }
 
     private async Task<ulong> FirstPlayerDraw(Main patrol)
