@@ -181,6 +181,7 @@ void fragment() {
 	mat2 footprint = mat2(dFdx(lip_coordinates), dFdy(lip_coordinates));
 	if (inside_launch(lip_world)) discard;
 	vec3 coast = (coast_from_world * vec4(lip_world, 1.0)).xyz;
+	if (voyage_solid_cover(voyage_obstacle_at(coast.xz)) > 0.65) discard;
 	float connected = tide_pool_ocean_alpha(coast.xz, coast.y);
 	if (u_TidePoolDebugMode != TIDE_DEBUG_OFF || connected < MIN_OCEAN_COVER) discard;
 	LipFoam foam = sample_lip_foam(footprint);

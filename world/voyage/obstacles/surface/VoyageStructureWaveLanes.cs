@@ -9,6 +9,7 @@ internal sealed class VoyageStructureWaveLanes
     private const float DiffractedWeight = 0.48f;
     private const float ThinSectionMeters = 1.5f;
     private const float FullSectionMeters = 15f;
+    private const float CoastFrontWidthMeters = 5f;
     private const float WakeCoreMeters = 18f;
     private const float ReturnCoreMeters = 12f;
     internal const float WakeReachMeters = 200f;
@@ -22,7 +23,7 @@ internal sealed class VoyageStructureWaveLanes
     private readonly Vector2I _size;
     private readonly Vector2[] _response;
 
-    internal VoyageStructureWaveLanes(IWaterlineSection section, Vector2 heading, float elevation)
+    internal VoyageStructureWaveLanes(IWaterlineSection section, Vector2 heading, float elevation, bool shore)
     {
         ArgumentNullException.ThrowIfNull(section);
         if (!heading.IsFinite() || !heading.IsNormalized())
@@ -35,12 +36,12 @@ internal sealed class VoyageStructureWaveLanes
         var lateral = Project(section.Bounds, _across);
         _first = new(along.X - ReturnReachMeters, lateral.X);
         _size = new(Samples(along.Y + WakeReachMeters - _first.X), Samples(lateral.Y - _first.Y));
-        _response = BuildResponse(section, along);
+        _response = BuildResponse(section, along, shore);
     }
 
     private static int Samples(float length) => Mathf.CeilToInt(length / SurveySpacing) + 1;
 
-    private Vector2[] BuildResponse(IWaterlineSection section, Vector2 along)
+    private Vector2[] BuildResponse(IWaterlineSection section, Vector2 along, bool shore)
     {
         // Tide or heading changes rebuild the response. The rolling chart atlas may sample it many times in between.
         var direct = new Vector2[_size.X * _size.Y];
@@ -51,7 +52,7 @@ internal sealed class VoyageStructureWaveLanes
             if (runs.Count == 0) continue;
             int row = lane * _size.X;
             for (int sample = 0; sample < _size.X; sample++)
-                direct[row + sample] = OnLane(runs, _first.X + sample * SurveySpacing);
+                direct[row + sample] = OnLane(runs, _first.X + sample * SurveySpacing, shore);
         }
         return FeatherAcross(direct);
     }
@@ -112,7 +113,7 @@ internal sealed class VoyageStructureWaveLanes
         return a.Lerp(b, coordinates.Y - y);
     }
 
-    private static Vector2 OnLane(List<Run> runs, float along)
+    private static Vector2 OnLane(List<Run> runs, float along, bool shore)
     {
         Vector2 strongest = Vector2.Zero;
         foreach (var run in runs)
@@ -120,7 +121,9 @@ internal sealed class VoyageStructureWaveLanes
             if (along < run.Entry - ReturnReachMeters) break;
             if (along > run.Exit + WakeReachMeters) continue;
             float middle = (run.Entry + run.Exit) / 2f;
-            float wake = Mathf.SmoothStep(middle, run.Exit, along)
+            float shadowStart = shore ? run.Entry : middle;
+            float shadowFull = shore ? Mathf.Min(run.Entry + CoastFrontWidthMeters, run.Exit) : run.Exit;
+            float wake = Mathf.SmoothStep(shadowStart, shadowFull, along)
                 * (1f - Mathf.SmoothStep(WakeCoreMeters, WakeReachMeters, along - run.Exit));
             float reflection = (1f - Mathf.SmoothStep(run.Entry, middle, along))
                 * (1f - Mathf.SmoothStep(ReturnCoreMeters, ReturnReachMeters, run.Entry - along));

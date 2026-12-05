@@ -1279,7 +1279,7 @@ void fragment() {
 	float structure_film = FRONT_FACING ? voyage_structure_foam(water_position, view_range, offshore_pixel, orbital_sweep) : 0.0;
 	float offshore_film_coverage = FRONT_FACING ? offshore_surface_film(water_position.xz, parcel + wp_opt.fft_warp_m * 0.55,
 			offshore_grad, offshore_pixel, column_m, crest_film) : 0.0;
-	offshore_film_coverage = max(offshore_film_coverage, structure_film);
+	offshore_film_coverage = max(offshore_film_coverage * voyage_offshore_foam_keep(obstacle_water), structure_film);
 	const float SOLAR_SCATTER_DEPTH_M = 2.0;
 	sea_column_light = FRONT_FACING ? vec4(transmission_tint * sea_lamp_column_scatter(sea_water_medium(squall, 0.0), column_m),
 			transmission_tint.g * smoothstep(0.0, SOLAR_SCATTER_DEPTH_M, column_m)) : vec4(0.0);

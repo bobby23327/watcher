@@ -5,6 +5,8 @@ internal sealed class VoyageObstacleWaterGeometry
 {
     private const float ShadowEdgeMeters = 6f;
     private const float MaximumStructureShadow = 0.86f;
+    private const float SolidEdgeInsetMeters = 0.30f;
+    private const float SolidInteriorMeters = 1.6f;
     private const float ReefHeightExponentMeters = 4f;
     private readonly VoyageObstacle _obstacle;
     private readonly Vector2 _east, _south;
@@ -43,10 +45,11 @@ internal sealed class VoyageObstacleWaterGeometry
     {
         if (Waterline == null) return ReefWater(local, forcing.WaterElevation, reefBedElevation);
         Vector2 wave = Waterline.SampleMotion(local, forcing);
-        if (Waterline.IsShore) return new(wave.X, 0f, 0f, wave.Y);
-        float distance = Waterline.Section.SignedAt(local, forcing.WaterElevation);
-        float shadow = MaximumStructureShadow * (1f - Mathf.SmoothStep(0f, ShadowEdgeMeters, distance));
-        return new(wave.X, shadow, 0f, wave.Y);
+        var section = Waterline.Section;
+        float distance = section.SignedAt(local, forcing.WaterElevation);
+        float solid = Mathf.SmoothStep(SolidEdgeInsetMeters, SolidInteriorMeters, -distance);
+        float shadow = Waterline.IsShore ? 0f : MaximumStructureShadow * (1f - Mathf.SmoothStep(0f, ShadowEdgeMeters, distance));
+        return new(wave.X, shadow, -solid, wave.Y);
     }
 
     private Vector4 ReefWater(Vector2 local, float waterElevation, Func<VoyageObstacle, Vector2, float> reefBedElevation)

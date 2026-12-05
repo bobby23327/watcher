@@ -16,9 +16,8 @@ internal sealed class VoyageStructureImpactSpray
     private const float AdjacentBurstMeters = 3.6f;
     private const float AdjacentBurstSeconds = 0.42f;
     private const float FairBurstSeconds = 0.82f;
-    private const float GaleBurstSeconds = 1.65f;
-    private const float SprayRangeMeters = 145f;
-    private const float BoundsMarginMeters = 11f;
+    private const float GaleBurstSeconds = 2.04f;
+    private const float BoundsMarginMeters = 15f;
     private static readonly StringName WindParameter = "impact_wind";
     private readonly Burst[] _bursts = new Burst[BurstBudget];
     private MultiMeshInstance3D _draw;
@@ -27,27 +26,30 @@ internal sealed class VoyageStructureImpactSpray
     private Vector2 _wind;
     private int _count;
 
-    private readonly record struct Burst(Vector3 Root, Basis Axes, float Birth, float Duration, float Power, float Seed)
+    internal readonly record struct Burst(Vector3 Root, Basis Axes, float Birth, float Duration, float Power, float Seed)
     {
         internal float Age(float clock) => (clock - Birth) / Duration;
     }
 
-    internal void Emit(Ocean sea, Transform3D pose, Contact edge, Func<Vector2, float, float> distance, float clock, float power)
+    internal ReadOnlySpan<Burst> ActiveBursts => _bursts.AsSpan(0, _count);
+
+    internal bool Emit(Ocean sea, Transform3D pose, Contact edge, Func<Vector2, float, float> distance, float clock, float power)
     {
-        if (_count == BurstBudget || IsAdjacent(edge.Position, clock)) return;
+        if (_count == BurstBudget || IsAdjacent(edge.Position, clock)) return false;
         Vector2 estimate = edge.Position + edge.Outward * RootClearanceMeters;
         float height = sea.SampleRenderedHeight(Xz(pose * At(estimate))) - pose.Origin.Y;
-        if (!TryResolveContact(edge, height, distance, out Contact actual)) return;
+        if (!TryResolveContact(edge, height, distance, out Contact actual)) return false;
         Vector2 position = actual.Position + actual.Outward * RootClearanceMeters;
         height = sea.SampleRenderedHeight(Xz(pose * At(position))) - pose.Origin.Y;
         if (distance(position, height) < -RootToleranceMeters ||
-            distance(actual.Position - actual.Outward * RootClearanceMeters, height) > RootToleranceMeters) return;
+            distance(actual.Position - actual.Outward * RootClearanceMeters, height) > RootToleranceMeters) return false;
         var away = At(actual.Outward);
         var axes = new Basis(Vector3.Up.Cross(away), Vector3.Up, away);
         float upright = Mathf.SmoothStep(0.08f, 0.85f, actual.Steepness);
         float spray = power * Mathf.Lerp(0.34f, 1f, upright);
         float duration = Mathf.Lerp(FairBurstSeconds, GaleBurstSeconds, spray);
         _bursts[_count++] = new(At(position, height), axes, clock, duration, spray, Phase(position, clock));
+        return true;
     }
 
     private static float Phase(Vector2 position, float clock)
@@ -126,6 +128,7 @@ internal sealed class VoyageStructureImpactSpray
         _mesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true,
             Mesh = BuildGeometry(), InstanceCount = BurstBudget, VisibleInstanceCount = 0 };
         _material = new ShaderMaterial { Shader = Require<Shader>(ShaderPath), RenderPriority = WaterOverlayPriority };
+        _material.SetShaderParameter("impact_fade_m", new Vector2(SprayFadeStartMeters, SprayRangeMeters));
         _material.SetShaderParameter("launch_flow", Require<Texture2D>(SprayTextures + "launch_spray_flow.png"));
         _material.SetShaderParameter("launch_positive", Require<Texture2D>(SprayTextures + "launch_spray_positive.png"));
         _material.SetShaderParameter("launch_negative", Require<Texture2D>(SprayTextures + "launch_spray_negative.png"));

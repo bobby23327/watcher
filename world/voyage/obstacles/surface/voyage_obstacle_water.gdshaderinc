@@ -41,6 +41,14 @@ vec4 voyage_obstacle_at(vec2 coast) {
 	return voyage_obstacle_sample(voyage_obstacle_chart(coast));
 }
 
+float voyage_solid_cover(vec4 water) {
+	return max(0.0, -water.b);
+}
+
+float voyage_offshore_foam_keep(vec4 water) {
+	return (1.0 - voyage_solid_cover(water)) * (1.0 - water.r);
+}
+
 vec3 voyage_reflected_crest(vec4 carrier, vec2 chart, float span, float clock) {
 	float amplitude = carrier.w * (1.0 - smoothstep(1.2, 2.8, span * length(carrier.xy)));
 	float phase = dot(carrier.xy, chart) + carrier.z * clock;

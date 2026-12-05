@@ -197,10 +197,14 @@ internal sealed class VoyageObstacleWaterField : IDisposable
             int pixel = PixelAt(x, z);
             pixels[pixel] = (Half)Mathf.Max((float)pixels[pixel], sample.X);
             pixels[pixel + 1] = (Half)Mathf.Max((float)pixels[pixel + 1], sample.Y);
-            pixels[pixel + 2] = (Half)Mathf.Max((float)pixels[pixel + 2], sample.Z);
+            pixels[pixel + 2] = (Half)MergeBed((float)pixels[pixel + 2], sample.Z);
             pixels[pixel + 3] = (Half)Mathf.Max((float)pixels[pixel + 3], sample.W);
         }
     }
+
+    // Positive values keep submerged reef elevation. Emerged terrain takes precedence where footprints overlap.
+    private static float MergeBed(float existing, float next) =>
+        existing < 0f || next < 0f ? Mathf.Min(existing, next) : Mathf.Max(existing, next);
 
     internal VoyageWaterline StructureWaterline(VoyageObstacle obstacle)
     {

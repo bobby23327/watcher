@@ -56,6 +56,7 @@ public partial class VoyageStructureImpactTest : AsyncSceneTest
         Require(burst.Multimesh.VisibleInstanceCount == 0, "A seek retained old storm spray.");
         Require(_visual.GetChild<MeshInstance3D>(0).MaterialOverride == null, "A seek retained the live wetness material.");
         CheckIslandSpray(burst);
+        CheckLegacyStormSpray();
         await DrawFrame();
         await CloseFixture();
         GD.Print("Structure and island contacts, 20 baked materials, calm/storm spray, rebase and reset passed.");
@@ -213,6 +214,46 @@ public partial class VoyageStructureImpactTest : AsyncSceneTest
             if (spray.Multimesh.VisibleInstanceCount is > 0 and <= 7) return;
         }
         throw new InvalidOperationException("Storm crests never emitted spray on Kittiwake's surveyed shore.");
+    }
+
+    private void CheckLegacyStormSpray()
+    {
+        const float StandOffMeters = 180f;
+        const int WaveSamples = 320;
+        var chart = VoyageChart.Load();
+        var island = new VoyageWaterline(chart.Coasts.Single(static coast => coast.Id == "legacy_watch"));
+        var swell = OffshoreSwellState.Storm;
+        Vector2 shore = new(-50f, 39f);
+        _impact.Clear();
+        _sea.SetOffshoreSwell(swell);
+        _sea.Position = -At(island.Center);
+        _sea.SetVoyageOrigin(island.Center);
+        _sea.ConfigureVoyageSoundings(chart.DepthAt);
+        _sea.ConfigureVoyageObstacleWater([], null, shores: [island]);
+        _camera.Position = At(shore - swell.Primary.Heading * StandOffMeters, 26f);
+        _camera.LookAt(At(shore, ProbeTide), Vector3.Up);
+        _sea.UpdateSurfaceObserver(_camera);
+        _sea.RestoreVoyageWaveTime(ProbeTime);
+        var contour = new List<WaterlineContact>();
+        island.Section.CollectContacts(ProbeTide, contour);
+        float strongest = MeasureIslandDrive(island.Section, contour.ToArray(), WaveSamples);
+        Require(strongest >= 0.70f, $"Legacy's exposed cliff never produced storm-scale spray at {StandOffMeters} m (peak drive {strongest:F3}).");
+        GD.Print($"Legacy storm spray at {StandOffMeters} m: peak drive {strongest:F3}.");
+    }
+
+    private float MeasureIslandDrive(IWaterlineSection section, WaterlineContact[] contour, int steps)
+    {
+        float strongest = 0f;
+        for (int i = 0; i < steps; i++)
+        {
+            float last = _sea.VoyageWaveSeconds;
+            _sea._Process(WaveStep);
+            _impact.Present(_sea, _camera, section, Transform3D.Identity, contour, StormAir, _sea.VoyageWaveSeconds - last);
+            var bursts = _impact.ActiveSpray;
+            Require(bursts.Length <= 7, "A cliff impact exceeded the live spray budget.");
+            foreach (var burst in bursts) strongest = Mathf.Max(strongest, burst.Power);
+        }
+        return strongest;
     }
 
     private static void Require(bool condition, string message)

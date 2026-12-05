@@ -145,6 +145,11 @@ public partial class Ocean
 
     private float VoyageWaveTransmissionAt(Vector2 coast) => 1f - VoyageObstacleMotionAt(coast, out _).X;
 
+    internal bool HasVoyageWaveShelterAt(Vector2 coast) => VoyageObstacleMotionAt(coast, out _) != Vector2.Zero;
+
+    internal float VoyageSolidCoverageAt(Vector2 coast) => _voyageObstacleWater is { HasCoverage: true } field
+        ? Mathf.Max(0f, -field.Sample(VoyageObstacleChartPoint(coast)).Z) : 0f;
+
     private float VoyageReflectedHeight(Vector2 chart, float span, float envelope) => envelope > 0f
         ? envelope * (ReflectedHeight(_obstacleReturnPrimary, chart, span) + ReflectedHeight(_obstacleReturnSecondary, chart, span)) : 0f;
 

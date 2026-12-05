@@ -1,8 +1,59 @@
 using Godot;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 
 public partial class VoyageObstacleWaterTest
 {
+    private const string IslandFoamProbe = """
+        shader_type canvas_item;
+        render_mode unshaded, blend_disabled;
+        uniform vec2 probes[4];
+        #include "res://world/voyage/obstacles/surface/voyage_obstacle_water.gdshaderinc"
+        #include "res://world/weather/offshore_foam_advection.gdshaderinc"
+        void fragment() {
+            int index = int(FRAGCOORD.x);
+            vec2 point = probes[index];
+            vec4 water = voyage_obstacle_at(point);
+            bool connected = offshore_history_connected(point, index == 1 ? probes[0] : point);
+            COLOR = vec4(voyage_solid_cover(water), voyage_offshore_foam_keep(water), float(connected), 1.0);
+        }
+        """;
+
+    private async Task CheckIslandFoamShader()
+    {
+        var coast = VoyageChart.Load().Coasts.Single(static item => item.Id == "legacy_watch");
+        var waterline = new VoyageWaterline(coast);
+        _sea.Position = Vector3.Zero;
+        _sea.SetVoyageOrigin(Vector2.Zero);
+        _sea.CenterVoyageGridAt(coast.Center);
+        _sea.SetOffshoreSwell(Swell(Vector2.Right, 4f, 0f));
+        _sea.ConfigureVoyageObstacleWater([], null, shores: [waterline]);
+        using var shader = new Shader { Code = IslandFoamProbe };
+        var field = FoamTransport.CreateField(new(4, 2), shader, out var material);
+        Root.AddChild(field);
+        field.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        var surface = (ShaderMaterial)_sea.MaterialOverride;
+        foreach (var parameter in ObstacleInputs) material.SetShaderParameter(parameter, surface.GetShaderParameter(parameter));
+        var (head, lee) = IslandProbe(waterline);
+        material.SetShaderParameter("probes", new[] { head, lee, coast.Center + new Vector2(-48f, 36f), coast.Center + new Vector2(-28f, 20.5f) });
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var pixels = field.GetTexture().GetImage();
+        CheckIslandFoamPixels(pixels);
+        field.Free();
+    }
+
+    private static void CheckIslandFoamPixels(Image pixels)
+    {
+        Color head = pixels.GetPixel(0, 0), lee = pixels.GetPixel(1, 0);
+        Color rock = pixels.GetPixel(2, 0), channel = pixels.GetPixel(3, 0);
+        Check(head.G > 0.97f && lee.G < 0.29f && head.B > 0.97f && lee.B < 0.05f,
+            $"The Legacy lee retained windward foam or advected it through the island ({head}/{lee}).");
+        Check(rock.R > 0.8f && rock.G < 0.05f && channel.R < 0.05f && channel.B > 0.97f,
+            $"The GPU solid mask missed the cliffs or closed the water beneath the bridge ({rock}/{channel}).");
+        GD.Print($"Legacy foam transmission front/lee {head.G:F3}/{lee.G:F3}, with dry cliffs and open bridge channel.");
+    }
+
     private static void CheckIslandWaterlines()
     {
         var chart = VoyageChart.Load();
@@ -13,9 +64,25 @@ public partial class VoyageObstacleWaterTest
             var waterline = new VoyageWaterline(coast);
             CheckIslandContacts(coast.Id, waterline.Section);
             CheckIslandShadow(coast.Id, waterline);
+            if (coast.Id == "legacy_watch") CheckLegacyRockWaterline(waterline);
             islands++;
         }
         Check(islands >= 5, "The installed North Reach island waterlines were not all exercised.");
+    }
+
+    private static void CheckLegacyRockWaterline(VoyageWaterline waterline)
+    {
+        var section = waterline.Section;
+        // These sites are in the original basalt collision, not in the hand-drawn chart contour.
+        Check(section.SignedAt(new(-64f, 30f), 1f) < 0f && section.SignedAt(new(-29.625f, 35.375f), 1f) < 0f,
+            "The two protruding Legacy cliff faces lost their waterline.");
+        Check(section.SignedAt(new(-36.375f, 40.625f), 0f) > 0f && section.SignedAt(new(-28f, 20.5f), 0f) > 0f,
+            "Legacy filled a rock gap or the channel under the rope bridge.");
+        using var field = new VoyageObstacleWaterField([], null, shores: [waterline]);
+        field.Update(waterline.Center, VoyageObstacleWaterForcing.From(OffshoreSwellState.Calm, 0f));
+        float rock = field.Sample(waterline.Center + new Vector2(-48f, 36f)).Z;
+        float channel = field.Sample(waterline.Center + new Vector2(-28f, 20.5f)).Z;
+        Check(rock < -0.8f && channel >= -0.05f, $"The foam footprint missed the rock or spanned the open channel ({rock:F3}/{channel:F3}).");
     }
 
     private static void CheckIslandContacts(string id, IWaterlineSection section)
