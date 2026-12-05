@@ -32,7 +32,7 @@ public partial class Main
         _evacuation.Bind(Station, Player, _voyage, _investigation, freshRun: departure.OpeningSnapshot != null);
         _evacuation.Radio.CaptionChanged += OnEvacuationRadioCaption;
         _evacuation.Radio.SignalIntegrityChanged += OnEvacuationSignalIntegrity;
-        _evacuation.HintRequested += _presentation.Story.QueueTaskHint;
+        _evacuation.SideNoticeRequested += _presentation.Story.QueueSideNotice;
         _evacuation.EpilogueTriggered += OnEvacuationEpilogue;
         _epilogue = new ShiftEpilogueOverlay { Name = "ShiftEpilogue" };
         _presentation.AddChild(_epilogue);
@@ -60,7 +60,7 @@ public partial class Main
                 _evacuation.Radio.CaptionChanged -= OnEvacuationRadioCaption;
                 _evacuation.Radio.SignalIntegrityChanged -= OnEvacuationSignalIntegrity;
             }
-            _evacuation.HintRequested -= _presentation.Story.QueueTaskHint;
+            _evacuation.SideNoticeRequested -= _presentation.Story.QueueSideNotice;
             _evacuation.EpilogueTriggered -= OnEvacuationEpilogue;
             _evacuation = null;
         }
@@ -119,7 +119,7 @@ public partial class Main
     private void OnEvacuationEpilogue(TimeSpan elapsed, int loggedFacts, int totalFacts)
     {
         SetSession(Session.Epilogue);
-        _epilogue.BeginBlackoutSequence(elapsed, loggedFacts, totalFacts, _presentation.InkTheme);
+        _epilogue.BeginBlackoutSequence(elapsed, loggedFacts, totalFacts, _presentation.InkTheme, silenceSeconds: 5.5);
     }
 
     private void OnEpilogueOpenLogbook()

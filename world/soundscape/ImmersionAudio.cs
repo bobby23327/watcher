@@ -193,6 +193,7 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
 
     public override void _ExitTree()
     {
+        ThunderAccented = null;
         _spaces.Dispose();
         Voices.Clear();
         AudioPreferences.Changed -= ApplyPreferences;

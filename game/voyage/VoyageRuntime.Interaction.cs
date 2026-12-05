@@ -138,10 +138,15 @@ internal sealed partial class VoyageRuntime
         _player.AnimateHelmEntry(_boat, HelmBoardingPitch);
     }
 
+    internal event System.Action BeaconCycled;
+    internal event System.Action HelmPanelUsed;
+    internal event System.Action<float> SoundingMeasured;
+
     private void TuneBeacon()
     {
         var next = _chart.NextBeacon(BearingTarget, null);
         _tunedBeacon = next;
+        BeaconCycled?.Invoke();
         NotifyPlayer(UiText.Format("UI_VOYAGE_DESTINATION", next.Callsign));
     }
 
@@ -153,12 +158,14 @@ internal sealed partial class VoyageRuntime
         {
             case HelmButton.Sounding:
                 float depth = SoundBoatDepth(Xz(_boat.GlobalPosition));
+                SoundingMeasured?.Invoke(depth);
                 NotifyPlayer(UiText.Format("UI_VOYAGE_SOUNDING", Mathf.Max(0, depth)));
                 break;
             case HelmButton.Bearing: TuneBeacon(); break;
-            case HelmButton.Anchor: ToggleAnchorFromHelm(); break;
+            case HelmButton.Anchor: HelmPanelUsed?.Invoke(); ToggleAnchorFromHelm(); break;
             case HelmButton.Hydrophone: ToggleOffshoreHydrophone(); break;
             case HelmButton.LeaveHelm:
+                HelmPanelUsed?.Invoke();
                 if (CanLeaveHelm) _player.AnimateHelmExit();
                 break;
             default: OperateBoatSystem(key); break;

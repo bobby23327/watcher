@@ -96,6 +96,7 @@ internal sealed partial class EvacuationDirector : Node
         _interactables = new EvacuationInteractables(station, sectors, journal, () => Phase);
         _interactables.DieselOperated += OnDieselOperated;
         _voyage.SavedStateRestored += SyncFromSavedJournal;
+        InitializeAudioAndHints();
         player.AttachEvacuation(this);
 
         if (freshRun) BeginFreshRun();
@@ -107,11 +108,15 @@ internal sealed partial class EvacuationDirector : Node
         if (_gameplayStarted) return;
         _gameplayStarted = true;
         if (!_freshRun || Phase != EvacuationPhase.OffshoreEscape) return;
-        _radio.Play("evac.alert.wall_inbound", interrupt: true);
+        _radio.Play("evac.act0.wall_inbound", interrupt: true);
         QueueHint("EVAC_HINT_RETURN_HARBOUR");
     }
 
-    internal void SetPaused(bool paused) => _radio?.SetPaused(paused);
+    internal void SetPaused(bool paused)
+    {
+        _radio?.SetPaused(paused);
+        _vocalSfx?.SetPaused(paused);
+    }
     internal void SetPowerSag(float sag) => _radio?.SetPowerSag(sag);
 
     internal void CollectInteractionChoices(List<PatrolInteractionChoice> choices, Camera3D eye)
@@ -146,7 +151,8 @@ internal sealed partial class EvacuationDirector : Node
         if (!_broadcastAudioStarted)
         {
             _broadcastAudioStarted = true;
-            _radio.Play("tx.evac.broadcast", interrupt: true);
+            _selfTalk.PlaySteelBreath();
+            _radio.Play("evac.act4.broadcast_final", interrupt: true);
         }
         _telegraphHoldSeconds = Mathf.Min(BroadcastHoldSeconds, _telegraphHoldSeconds + delta);
         float progress = TelegraphProgress;
@@ -177,8 +183,10 @@ internal sealed partial class EvacuationDirector : Node
             _interactables.SetTelegraphProgress(active: true, 0f);
         _sampleElapsed += dt;
         if (_sampleElapsed < SampleIntervalSeconds) return;
+        float stepDt = _sampleElapsed;
         _sampleElapsed %= SampleIntervalSeconds;
         StepPhaseChecks();
+        StepDynamicBeats(stepDt);
     }
 
     private void BeginFreshRun()
@@ -247,7 +255,8 @@ internal sealed partial class EvacuationDirector : Node
     {
         _voyage.DisposeOpeningDebris();
         Phase = EvacuationPhase.WakeLanternLever;
-        _radio.Play("evac.alert.tower_offline", interrupt: true);
+        _radio.Play("evac.act1.harbour_dark", interrupt: true);
+        _radio.Play("evac.act1.tower_offline", interrupt: false);
         QueueHint("EVAC_HINT_LANTERN_CLUTCH");
     }
 
@@ -256,7 +265,8 @@ internal sealed partial class EvacuationDirector : Node
         if (Phase != EvacuationPhase.WakeLanternLever) return;
         _interactables.SetLeverEngaged(true);
         Phase = EvacuationPhase.WakeHarbourDiesel;
-        _radio.Play("evac.alert.clutch_engaged", interrupt: true);
+        _selfTalk.PlayStoryEffort(heavy: false);
+        _radio.Play("evac.act1.clutch_engaged", interrupt: true);
         QueueHint("EVAC_HINT_START_DIESEL");
     }
 
@@ -265,7 +275,8 @@ internal sealed partial class EvacuationDirector : Node
         if (Phase is EvacuationPhase.OffshoreEscape or EvacuationPhase.WakeLanternLever)
         {
             _voyage.ShowInteractionNotice(UiText.Label("EVAC_HINT_LANTERN_CLUTCH"));
-            if (!_radio.IsPlaying) _radio.Play("evac.alert.tower_offline", interrupt: false);
+            _selfTalk.PlayTsk();
+            _radio.Play("evac.act1.diesel_locked", interrupt: true);
             return;
         }
         if (Phase != EvacuationPhase.WakeHarbourDiesel) return;
@@ -273,8 +284,10 @@ internal sealed partial class EvacuationDirector : Node
         _station.SetBeaconPowered(true);
         _journal.RecordFact(FactTowerAwake, "watch-04.evac-wake", _station.Clock.StoryMinuteOfDay);
         Phase = EvacuationPhase.RetrieveCores;
+        _logbookTipArmed = true;
         ApplyElectromagneticState();
-        _radio.Play("tx.evac.wake_brief", interrupt: true);
+        _radio.Play("evac.act1.beacon_lit", interrupt: true);
+        _radio.Play("evac.act1.wake_brief", interrupt: false);
         QueueHint("EVAC_HINT_RELAY_CORES");
     }
 
@@ -291,13 +304,17 @@ internal sealed partial class EvacuationDirector : Node
         _journal.RecordFact(factId, sourceId, _station.Clock.StoryMinuteOfDay);
         string reading = _interactables.MarkInstrumentExtracted(factId, Phase);
         ApplyElectromagneticState();
+        _act2IdleElapsed = 0f;
+        _selfTalk.PlayStoryEffort(heavy: false);
+        string coreCall = IslandCoreTransmission(factId);
         int collected = CountCollectedCores();
-        if (collected >= 3) BeginRaceHome();
+        if (collected >= 3) BeginRaceHome(coreCall);
         else
         {
-            _radio.Play("evac.alert.core_synced", interrupt: true);
-            _radio.Play("tx.evac.core_locked", interrupt: false);
-            HintRequested?.Invoke(FormatExtractionProgressHint(factId, reading, collected));
+            _radio.Play(coreCall, interrupt: true);
+            _radio.Play(collected == 1 ? "evac.act2.progress_1of3" : "evac.act2.progress_2of3", interrupt: false);
+            if (collected == 1) _skuaMidScheduled = true;
+            _hints.EmitTaskRaw(FormatExtractionProgressHint(factId, reading, collected));
         }
     }
 
@@ -306,28 +323,30 @@ internal sealed partial class EvacuationDirector : Node
         bool zh = TranslationServer.GetLocale().StartsWith("zh", StringComparison.Ordinal);
         string dataset = factId switch
         {
-            FactCoreLegacy => zh ? "旧双岛风场数据" : "Legacy wind-shear data",
-            FactCoreKittiwake => zh ? "Kittiwake 气压数据" : "Kittiwake barograph data",
-            FactCoreSpit => zh ? "浅潮沙嘴潮涌数据" : "Spit hydrograph data",
+            FactCoreLegacy => zh ? "旧双岛风场数据" : "Legacy wind data",
+            FactCoreKittiwake => zh ? "基蒂韦克气压数据" : "Kittiwake barograph data",
+            FactCoreSpit => zh ? "浅滩潮涌数据" : "Spit tide data",
             _ => factId,
         };
         string remaining = FormatRemainingStations(zh);
-        string readingPart = string.IsNullOrWhiteSpace(reading) ? "" : zh ? $"（{reading}）" : $" ({reading})";
-        return zh
-            ? $"已提取{dataset}{readingPart} · {collected}/3 · 剩余：{remaining}"
-            : $"{dataset} logged{readingPart} · {collected}/3 · Remaining: {remaining}";
+        string readingText = string.IsNullOrWhiteSpace(reading) ? (zh ? "已读" : "logged") : reading;
+        return UiText.Label("EVAC_HINT_EXTRACTION_PROGRESS")
+            .Replace("{dataset}", dataset, StringComparison.Ordinal)
+            .Replace("{reading}", readingText, StringComparison.Ordinal)
+            .Replace("{collected}", collected.ToString(), StringComparison.Ordinal)
+            .Replace("{remaining}", remaining, StringComparison.Ordinal);
     }
 
     private string FormatRemainingStations(bool zh)
     {
         var names = new List<string>(2);
         if (!_journal.Contains(FactCoreLegacy)) names.Add(zh ? "旧双岛测风桩" : "Legacy");
-        if (!_journal.Contains(FactCoreKittiwake)) names.Add(zh ? "Kittiwake 气压台" : "Kittiwake");
+        if (!_journal.Contains(FactCoreKittiwake)) names.Add(zh ? "基蒂韦克气压台" : "Kittiwake");
         if (!_journal.Contains(FactCoreSpit)) names.Add(zh ? "浅滩水文站" : "Spit Shoal");
         return string.Join(zh ? "、" : ", ", names);
     }
 
-    private void BeginRaceHome()
+    private void BeginRaceHome(string finalCoreCall)
     {
         Phase = EvacuationPhase.RaceToWatch;
         _voyage.TuneBeaconToHome();
@@ -337,8 +356,10 @@ internal sealed partial class EvacuationDirector : Node
             float targetDistance = Mathf.Max(RaceWallMinDistanceMeters, DistanceToWatchMeters() + RaceWallLeadMeters);
             _station.Ocean.AdjustCloudWallApproach(targetDistance, WallSpeedMetersPerSecond);
         }
-        _radio.Play("evac.alert.core_synced", interrupt: true);
-        _radio.Play("tx.evac.race_home", interrupt: false);
+        _selfTalk.PlaySteelBreath();
+        _radio.Play(finalCoreCall, interrupt: true);
+        _radio.Play("evac.act3.all_cores_cutoff", interrupt: false);
+        _radio.Play("evac.act3.race_home", interrupt: false);
         QueueHint("EVAC_HINT_RACE_HOME");
     }
 
@@ -357,7 +378,8 @@ internal sealed partial class EvacuationDirector : Node
         _station.SetTowerGridPower(0f, 0f);
         _station.SetBeaconPowered(false);
         Phase = EvacuationPhase.BlackoutBypass;
-        _radio.Play("evac.alert.overload_trip", interrupt: true);
+        _selfTalk.PlayBlackoutFlinch();
+        _radio.Play("evac.act4.blackout_trip", interrupt: true);
         QueueHint("EVAC_HINT_EMERGENCY_BYPASS");
         if (!IsPlayerLanternLit())
             _voyage.ShowInteractionNotice(UiText.Label("EVAC_HINT_EMERGENCY_BYPASS"));
@@ -370,6 +392,8 @@ internal sealed partial class EvacuationDirector : Node
         Phase = EvacuationPhase.OverloadBroadcast;
         _telegraphHoldSeconds = 0f;
         _broadcastAudioStarted = false;
+        _selfTalk.PlayStoryEffort(heavy: true);
+        _radio.Play("evac.act4.bypass_closed", interrupt: true);
         _interactables.SetTelegraphProgress(active: true, 0f);
         QueueHint("EVAC_HINT_HOLD_TELEGRAPH");
     }
@@ -377,11 +401,18 @@ internal sealed partial class EvacuationDirector : Node
     private void ResetTelegraphHold()
     {
         if (_telegraphHoldSeconds <= 0f && !_broadcastAudioStarted) return;
+        bool abortedMidHold = _telegraphHoldSeconds >= 0.35f;
         _telegraphHoldSeconds = 0f;
         _broadcastAudioStarted = false;
         _radio.Stop();
         _station.SetTowerGridPower(0.35f, 0.72f);
         _interactables.SetTelegraphProgress(active: true, 0f);
+        if (abortedMidHold)
+        {
+            _selfTalk.PlayTsk();
+            _radio.Play("evac.act4.telegraph_abort", interrupt: true);
+            _hints.EmitTip("EVAC_TIP_TELEGRAPH_RETRY", showOnce: false);
+        }
     }
 
     private void CompleteBroadcast()
@@ -390,6 +421,10 @@ internal sealed partial class EvacuationDirector : Node
         _interactables.SetTelegraphProgress(active: false, 1f);
         _station.SetTowerGridPower(0f, 0f);
         _station.SetBeaconPowered(false);
+        _radio.Stop();
+        _postSilencePending = true;
+        _postSighPlayed = false;
+        _postSilenceElapsed = 0f;
         Phase = EvacuationPhase.Epilogue;
         EpilogueTriggered?.Invoke(ShiftElapsed, CountCampaignFacts(), CampaignFactTotal);
     }
@@ -401,12 +436,13 @@ internal sealed partial class EvacuationDirector : Node
         if (!_anomalyAlerted && interference >= AnomalyAlertThreshold)
         {
             _anomalyAlerted = true;
-            _radio.Play("evac.alert.anomaly_detected", interrupt: false);
+            _radio.Play("evac.act2.anomaly_enter", interrupt: false);
         }
         if (!_bearingLostAlerted && interference >= BearingLostThreshold)
         {
             _bearingLostAlerted = true;
-            _radio.Play("evac.alert.bearing_lost", interrupt: false);
+            _radio.Play("evac.act2.bearing_lost", interrupt: false);
+            _hints.EmitTip("EVAC_TIP_BEARING_LOST");
         }
     }
 
@@ -463,12 +499,13 @@ internal sealed partial class EvacuationDirector : Node
         return count;
     }
 
-    private void QueueHint(string key) => HintRequested?.Invoke(UiText.Label(key));
+    private void QueueHint(string key) => _hints.EmitTask(key);
 
     public override void _ExitTree()
     {
         HintRequested = null;
         EpilogueTriggered = null;
+        DisposeAudioAndHints();
         if (IsInstanceValid(_player)) _player.DetachEvacuation(this);
         if (IsInstanceValid(_voyage)) _voyage.SavedStateRestored -= SyncFromSavedJournal;
         if (_interactables != null)

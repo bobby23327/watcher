@@ -20,7 +20,7 @@
 | 确认版本、启动、导入、编译或选验证用例 | [工程概况](project.md) · [构建与验证](validation.md#快速验证入口) |
 | 新增或扩展玩法、场景、资产或运行时系统，确定性能预算与提交门禁 | [玩法与场景扩展性能规约](guides/performance-rules.md) · [扩展改动性能验证](validation.md#扩展改动性能验证) |
 | 改巡视、运行时调试、输入交互、站点装配、接触或设备 | [巡视与站点](guides/runtime.md) |
-| 改主线剧情、调查线索、值班簿、多语种字幕或配音/侧边提示 | [叙事配置与本地化](guides/narrative-data.md) · [主线剧情与解谜](gdd/narrative.md) · [英文配音导演手册](voice-direction.md) · [撤离片段配音表](evac-voice-recording-sheet.csv) · [撤离片段侧边提示表](evac-side-hints-sheet.csv) |
+| 改主线剧情、调查线索、值班簿、多语种字幕或配音/侧边提示 | [叙事配置与本地化](guides/narrative-data.md) · [主线剧情与解谜](gdd/narrative.md) · [英文配音导演手册](voice-direction.md) · [撤离片段配音表](evac-voice-recording-sheet.csv) · [撤离片段侧边提示表](evac-side-hints-sheet.csv) · [男主人声效表](keeper-vocal-sfx-sheet.csv) |
 | 改工作艇驾驶、海图流送、近岸细浪、原点迁移或导出 | [群岛航行](guides/voyage.md) |
 | 改环境混音、交互声音、室内和水下听感 | [音频与声场](guides/audio.md) · [非人声音效需求](sfx-requirements-guide.md) · [音频搜集](audio-sourcing.md) |
 | 改地形、建筑、巡检线、悬索桥、接地细节、风暴设施或海鸥 | [岛体与资产](guides/assets.md) · [音频搜集](audio-sourcing.md) |

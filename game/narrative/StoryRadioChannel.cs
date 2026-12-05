@@ -10,17 +10,26 @@ internal sealed partial class StoryRadioChannel : Node
     private const string OutputScene = "res://game/narrative/station_radio_output.tscn";
     private const int MaxQueuedCalls = 32;
     private const float CleanSpeechDb = -4f, WeakSpeechDb = -14f;
-    private const float CleanCarrierDb = -37f, WeakCarrierDb = -28f;
+    private const float CleanCarrierDb = -37f, WeakCarrierDb = -28f, SilentCarrierDb = -80f;
     private const float PowerSagLoss = 0.55f, InterferenceLoss = 0.75f;
 
-    private readonly record struct Request(TransmissionDefinition Definition, Vector3? WorldSource);
-    private sealed record Playback(Request Request, VoiceTrackDefinition Track, AudioStream? Voice)
+    private readonly record struct Request(TransmissionDefinition Definition, Vector3? WorldSource, string? SingleCueKey = null);
+    private sealed record Playback(Request Request, VoiceTrackDefinition Track, AudioStream? Voice, SubtitleCueDefinition? SingleCue)
     {
-        internal StationRadioCaption? CaptionAt(double seconds) =>
-            Track.CueAt(seconds) is { } cue ? new(Request.Definition.SpeakerKey, cue.TextKey) : null;
+        internal double EndSeconds => SingleCue?.EndSeconds ?? (Track.Cues.IsEmpty ? 0d : Track.Cues[^1].EndSeconds);
+        internal double StartSeconds => SingleCue?.StartSeconds ?? 0d;
+        internal bool IsDryRemark => Request.Definition.Channel == TransmissionChannel.KeeperRemark;
+        internal StationRadioCaption? CaptionAt(double seconds)
+        {
+            if (SingleCue is { } single)
+                return seconds >= single.StartSeconds && seconds <= single.EndSeconds
+                    ? new(Request.Definition.SpeakerKey, single.TextKey) : null;
+            return Track.CueAt(seconds) is { } cue ? new(Request.Definition.SpeakerKey, cue.TextKey) : null;
+        }
     }
 
     private readonly Queue<Request> _pending = new();
+    private ImmersionAudio? _mix;
     private NarrativeCatalog? _catalog;
     private Func<string> _voiceLocale = null!;
     private StationRadioOutput _world = null!;
@@ -56,6 +65,7 @@ internal sealed partial class StoryRadioChannel : Node
         AddChild(_world);
         AddChild(_speech);
         AddChild(_carrier);
+        _mix = mix;
         _catalog = catalog;
         _voiceLocale = voiceLocale;
     }
@@ -66,7 +76,20 @@ internal sealed partial class StoryRadioChannel : Node
         if (worldSource is { } position && !position.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldSource));
         if (_catalog is not { } catalog || !IsInsideTree())
             throw new InvalidOperationException("Bind the story radio channel and add it to the tree before playing.");
-        var request = new Request(catalog.RequireTransmission(transmissionId), worldSource);
+        EnqueueOrPlay(new Request(catalog.RequireTransmission(transmissionId), worldSource), interrupt);
+    }
+
+    internal void PlayCue(string transmissionId, string textKey, bool interrupt = false)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(transmissionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(textKey);
+        if (_catalog is not { } catalog || !IsInsideTree())
+            throw new InvalidOperationException("Bind the story radio channel and add it to the tree before playing.");
+        EnqueueOrPlay(new Request(catalog.RequireTransmission(transmissionId), null, textKey), interrupt);
+    }
+
+    private void EnqueueOrPlay(Request request, bool interrupt)
+    {
         if (!interrupt && (IsPlaying || _pending.Count > 0))
         {
             if (_pending.Count == MaxQueuedCalls) throw new InvalidOperationException("The story radio queue is full.");
@@ -117,7 +140,7 @@ internal sealed partial class StoryRadioChannel : Node
         if (playback.Voice == null)
         {
             _seconds += delta;
-            if (playback.Track.Cues.IsEmpty || _seconds >= playback.Track.Cues[^1].EndSeconds)
+            if (playback.EndSeconds <= playback.StartSeconds || _seconds >= playback.EndSeconds)
             {
                 CompletePlayback();
                 return;
@@ -129,6 +152,11 @@ internal sealed partial class StoryRadioChannel : Node
                 ? _world.Speech.GetPlaybackPosition() : _speech.GetPlaybackPosition();
             double heard = position + AudioServer.GetTimeSinceLastMix() - _outputLatency;
             _seconds = Math.Max(_seconds, heard);
+            if (playback.SingleCue != null && _seconds >= playback.EndSeconds)
+            {
+                CompletePlayback();
+                return;
+            }
         }
         Present(playback.CaptionAt(_seconds));
     }
@@ -137,15 +165,24 @@ internal sealed partial class StoryRadioChannel : Node
     {
         string locale = _voiceLocale(), fallback = _catalog!.DefaultVoiceLocale;
         var track = request.Definition.ResolveVoice(locale, fallback);
+        var singleCue = FindSingleCue(track, request.SingleCueKey);
         var voice = track.Status == VoiceAssetStatus.InUse ? LoadVoice(request.Definition, track, locale, fallback) : null;
-        var playback = new Playback(request, track, voice);
+        var playback = new Playback(request, track, voice, singleCue);
         ReleasePlayback();
         _active = playback;
-        _seconds = 0d;
+        _seconds = playback.StartSeconds;
         UpdateMix();
         if (!ReferenceEquals(_active, playback)) return;
         ApplyPause();
-        Present(_paused ? null : playback.CaptionAt(0d));
+        Present(_paused ? null : playback.CaptionAt(_seconds));
+    }
+
+    private static SubtitleCueDefinition? FindSingleCue(VoiceTrackDefinition track, string? textKey)
+    {
+        if (string.IsNullOrEmpty(textKey)) return null;
+        foreach (var cue in track.Cues)
+            if (string.Equals(cue.TextKey, textKey, StringComparison.Ordinal)) return cue;
+        return null;
     }
 
     private AudioStream LoadVoice(TransmissionDefinition definition, VoiceTrackDefinition track, string locale, string fallback)
@@ -163,6 +200,7 @@ internal sealed partial class StoryRadioChannel : Node
         else
             _speech.StreamPaused = _carrier.StreamPaused = _paused;
         if (!_paused && !_started) BeginAudio(playback);
+        if (_mix != null) _mix.DialogueActive = !_paused;
         SetProcess(!_paused);
     }
 
@@ -170,18 +208,20 @@ internal sealed partial class StoryRadioChannel : Node
     {
         _outputLatency = playback.Voice == null ? 0d : AudioServer.GetOutputLatency();
         _started = true;
+        float startFrom = (float)playback.StartSeconds;
         if (playback.Request.WorldSource is { } position)
         {
             _world.GlobalPosition = position;
             _world.Speech.Stream = playback.Voice;
             _world.Carrier.Play();
-            if (playback.Voice != null) _world.Speech.Play();
+            if (playback.Voice != null) _world.Speech.Play(startFrom);
         }
         else
         {
+            _speech.Bus = playback.IsDryRemark && _mix != null ? _mix.KeeperVoiceBus : _mix!.RadioBus;
             _speech.Stream = playback.Voice;
             _carrier.Play();
-            if (playback.Voice != null) _speech.Play();
+            if (playback.Voice != null) _speech.Play(startFrom);
         }
     }
 
@@ -202,6 +242,7 @@ internal sealed partial class StoryRadioChannel : Node
 
     private void ReleasePlayback()
     {
+        if (_mix != null) _mix.DialogueActive = false;
         if (_active is not { } playback) return;
         _active = null;
         _started = false;
@@ -226,8 +267,8 @@ internal sealed partial class StoryRadioChannel : Node
         if (_active is { } playback)
         {
             integrity = (1f - PowerSagLoss * _powerSag) * (1f - InterferenceLoss * _interference);
-            float speech = Mathf.Lerp(WeakSpeechDb, CleanSpeechDb, integrity);
-            float carrier = Mathf.Lerp(WeakCarrierDb, CleanCarrierDb, integrity);
+            float speech = playback.IsDryRemark ? CleanSpeechDb : Mathf.Lerp(WeakSpeechDb, CleanSpeechDb, integrity);
+            float carrier = playback.IsDryRemark ? SilentCarrierDb : Mathf.Lerp(WeakCarrierDb, CleanCarrierDb, integrity);
             if (playback.Request.WorldSource.HasValue)
             {
                 _world.Speech.VolumeDb = speech;
@@ -269,6 +310,8 @@ internal sealed partial class StoryRadioChannel : Node
         _world.QueueFree();
         _speech.QueueFree();
         _carrier.QueueFree();
+        if (_mix != null) _mix.DialogueActive = false;
+        _mix = null;
         _catalog = null;
         _voiceLocale = null!;
         _world = null!;

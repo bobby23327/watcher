@@ -260,6 +260,7 @@ public partial class Main
     {
         bool patrol = !VoyageExitOpen && _session == Session.Patrol && !HasDebugControl && !_mouseCaptureSuspended;
         _presentation.SetPresenting(patrol);
+        if (!patrol && _session == Session.Epilogue) _presentation.Story.SetPresenting(true);
         _keeperHealthOverlay?.SetPresenting(patrol || _session == Session.KeeperDefeat);
         _presentation.SetReading(_session == Session.Logbook);
         _environmentCaptions.SetPresenting(patrol && !IsAnyRadioActive());

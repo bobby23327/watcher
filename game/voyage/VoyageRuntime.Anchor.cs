@@ -9,6 +9,7 @@ internal sealed partial class VoyageRuntime
     private AnchorWindlass _windlass;
     private Kind _windlassCommand;
     private float _windlassElapsed;
+    internal event System.Action<bool> AnchorChanged;
 
     private bool AnchorDown => _boat.Mooring == BoatMooring.Anchored;
 
@@ -54,6 +55,7 @@ internal sealed partial class VoyageRuntime
         }
         _boat.SetAnchor(lower);
         ResetWindlass();
+        AnchorChanged?.Invoke(lower);
         NotifyPlayer(UiText.Label(AnchorDown ? "UI_VOYAGE_ANCHOR_LOWERED" : "UI_VOYAGE_ANCHOR_RAISED"));
     }
 

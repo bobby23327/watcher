@@ -19,6 +19,9 @@ internal sealed partial class VoyageRuntime
     private SpotLight3D _instrumentLight;
     private OmniLight3D _cabinLight;
     private float _instrumentEnergy, _cabinEnergy;
+    internal float BilgeLiters => _bilge.Liters;
+    internal bool BilgePumpRunning => _bilge.PumpRunning;
+    internal bool WiperActive => _windscreen != null && _windscreen.Mode != WiperMode.Off;
 
     private void PrepareBoatSystems()
     {

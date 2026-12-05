@@ -10,6 +10,7 @@ internal sealed partial class VoyageRuntime
     private const float PunchReachMeters = 1.65f;
     private const float PunchFacingCosine = .82f;
     private SavePunchClock _saveClock;
+    internal event Action PunchClockSaved;
 
     private void PrepareSaveClock()
     {
@@ -67,7 +68,11 @@ internal sealed partial class VoyageRuntime
 
     private void PresentPunchReceipt(SavePunchClock clock, int minute, SaveOutcome result)
     {
-        if (result == SaveOutcome.Saved && IsInstanceValid(clock) && clock.IsInsideTree()) clock.PresentStamp(minute);
+        if (result == SaveOutcome.Saved && IsInstanceValid(clock) && clock.IsInsideTree())
+        {
+            clock.PresentStamp(minute);
+            PunchClockSaved?.Invoke();
+        }
         NotifyPlayer(result == SaveOutcome.Saved
             ? UiText.Format("UI_SAVE_CARD_PUNCHED", Supplies.SaveCards) : SaveNotice(result));
     }

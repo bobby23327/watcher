@@ -4,7 +4,26 @@ using System.Collections.Generic;
 using Watcher.Domain.Investigation;
 using Watcher.Domain.Keeper;
 
-internal enum PlayerRemarkKind { VoyageBoundary = 1, MagneticAnomaly = 2, DeadCalm = 3, CloudWall = 4 }
+internal enum PlayerRemarkKind
+{
+    VoyageBoundary = 1,
+    MagneticAnomaly = 2,
+    DeadCalm = 3,
+    CloudWall = 4,
+    WaveSlam = 5,
+    BilgeWater = 6,
+    ShallowWater = 7,
+    EngineStall = 8,
+    AnchorOp = 9,
+    WeatherShift = 10,
+    NearThunder = 11,
+    ShelterTransition = 12,
+    DarknessLight = 13,
+    WaterCold = 14,
+    InjuryVitals = 15,
+    PhysicalExertion = 16,
+    SolitudeDuty = 17,
+}
 
 internal readonly record struct PlayerRemark(PlayerRemarkKind Kind, string LineId, string TranslationKey, string? TransmissionId = null);
 
@@ -76,6 +95,7 @@ internal sealed class PlayerRemarks
         {
             TensionSource.Injury => group.InjuredLine ?? calm,
             TensionSource.Story => group.StoryUrgentLine ?? calm,
+            TensionSource.WaterEntry => group.StoryUrgentLine ?? group.InjuredLine ?? calm,
             _ => calm,
         };
     }

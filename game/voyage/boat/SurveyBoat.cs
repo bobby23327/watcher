@@ -29,6 +29,7 @@ public partial class SurveyBoat : RigidBody3D
     public Marker3D StarboardLadder { get; private set; }
     public IslandBearingReceiver BearingReceiver { get; private set; }
     internal HelmPanel Panel { get; private set; }
+    internal BoatFeedback Feedback => _feedback;
 
     private const float RemoteStepSeconds = 0.5f;
     private const float DeckContactSearchMeters = 6f;

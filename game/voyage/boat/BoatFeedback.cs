@@ -48,6 +48,7 @@ public partial class BoatFeedback : Node3D
     private bool _engineQuiet;
     private bool _scrubbing;
     private bool _playedHelmSettle;
+    internal event Action<float> ImpactPlayed;
 
     internal void BindAudio(ImmersionAudio audio)
     {
@@ -206,6 +207,7 @@ public partial class BoatFeedback : Node3D
         _impact.VolumeDb = Mathf.Lerp(ImpactMinimumDb, ImpactMaximumDb, strength);
         if (_audio == null) _impact.Play();
         else _audio.Voices.Play(_impact, AcousticVoiceClass.Focus);
+        ImpactPlayed?.Invoke(strength);
     }
 
     private void TurnWheel(float target, float delta)

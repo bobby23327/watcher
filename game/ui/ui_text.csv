@@ -34,7 +34,7 @@ UI_LOGBOOK_EMPTY,暂无值班记录,No log entries yet
 UI_STATION_SEVEN,Station No. 7,Station No. 7
 UI_STATION_SEVEN_FACT_TITLE,已确认第七海事岸台呼号,Station No. 7 call sign confirmed
 UI_STATION_SEVEN_FACT_BODY,WATCH 04 接收到第七海事岸台的例行通联，在值班室记录来讯呼号。,WATCH 04 received a routine transmission from Coast Station No. 7 and recorded its call sign in the watch room.
-UI_FACT_NOTE,[ 04 站记录 · {0} ] {1},[ WATCH 04 · {0} ] {1}
+UI_FACT_NOTE,{0} · 我拿到了数据：{1},{0} · I got the data: {1}
 RADIO_STATION_07_RADIO_CHECK,试音，一、二、三、四。,"Testing, one, two, three, four."
 UI_SETTINGS_TAB_DISPLAY,显示,Display
 UI_SETTINGS_TAB_QUALITY,画质,Graphics
@@ -204,8 +204,8 @@ UI_KEEPER_RESTED,休息后恢复了全部生命值,Restored to full health
 UI_ITEM_FIELD_DRESSING,急救敷料（恢复 {0} 点生命）,Field dressing (+{0} health)
 UI_TREATMENT_USED,已处理伤口,Wounds treated
 UI_TREATMENT_FULL_HEALTH,没有需要处理的伤口,No wounds to treat
-UI_KEEPER_REMARK_BOUNDARY_CALM,到航区边界了。该转向了。,Chart limit. Time to turn back.
-UI_KEEPER_REMARK_BOUNDARY_HURT,撑住。得先把船掉个头。,Steady. Get the boat turned around.
-UI_KEEPER_REMARK_BOUNDARY_STORY,快转向。这时候不能再往外走了。,Turn now. We can't go any farther out.
-UI_KEEPER_REMARK_BOUNDARY_CALM_2,再往前就出海图了。回去吧。,The chart ends here. Head back.
+UI_KEEPER_REMARK_BOUNDARY_CALM,我还有没有完成的事情……,I still have work left unfinished...
+UI_KEEPER_REMARK_BOUNDARY_HURT,我有我的使命……,I have a duty to see through...
+UI_KEEPER_REMARK_BOUNDARY_STORY,快转向。这时候不能再往外走了。,Turn now. I can't head any farther out.
+UI_KEEPER_REMARK_BOUNDARY_CALM_2,我不能再逃避了。,I can't keep running away.
 UI_KEEPER_REMARK_BOUNDARY_CALM_3,这边到头了。找个地方掉头。,That's as far as we go. Find room to turn.

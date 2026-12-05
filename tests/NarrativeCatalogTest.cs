@@ -52,6 +52,8 @@ public partial class NarrativeCatalogTest : AsyncSceneTest
 
         var carrier = radio.GetNode<AudioStreamPlayer>("LocalCarrier");
         CheckPlannedCalls(radio, catalog, carrier);
+        CheckDryVoiceAndSingleCue(radio, mix, carrier);
+        CheckKeeperVocalSfx(mix);
         await CheckRecordedCall(radio, mix);
         radio.Play(PlannedCall);
         mix.RemoveChild(radio);
@@ -124,11 +126,63 @@ public partial class NarrativeCatalogTest : AsyncSceneTest
         void OnCaption(StationRadioCaption? caption) => heardCaption |= caption?.TranslationKey == "RADIO_STATION_07_RADIO_CHECK";
     }
 
+    private static void CheckDryVoiceAndSingleCue(StoryRadioChannel radio, ImmersionAudio mix, AudioStreamPlayer carrier)
+    {
+        var speech = radio.GetNode<AudioStreamPlayer>("LocalSpeech");
+        radio.Play("evac.act0.wall_inbound");
+        Require(speech.Bus == mix.RadioBus && carrier.VolumeDb > -60f && mix.DialogueActive,
+            "Radio calls must route through RadioBus with audible carrier and active dialogue ducking.");
+        radio.PlayCue("tx.keeper.wave_slam_normal", "KEEPER_REMARK_WAVE_SLAM_NORMAL_02", interrupt: true);
+        Require(speech.Bus == mix.KeeperVoiceBus && carrier.VolumeDb <= -79f &&
+            radio.Caption?.TranslationKey == "KEEPER_REMARK_WAVE_SLAM_NORMAL_02",
+            "Dry keeper remarks must route through KeeperVoiceBus with silent carrier and exact single-cue start.");
+        radio._Process(3.0);
+        Require(!radio.IsPlaying && !mix.DialogueActive, "Single-cue remark playback did not finish at cue end.");
+    }
+
+    private static void CheckKeeperVocalSfx(ImmersionAudio mix)
+    {
+        var sfx = new KeeperVocalSfx { Name = "VocalSfxTest" };
+        mix.AddChild(sfx);
+        sfx.Bind(mix);
+        Require(sfx.EntryCount == 27, $"Expected 27 keeper vocal SFX entries, got {sfx.EntryCount}.");
+        Require(sfx.TryPlay("sfx.keeper.effort_helm_brace"), "First vocal SFX trigger must succeed.");
+        Require(!sfx.TryPlay("sfx.keeper.effort_helm_brace"), "Vocal SFX retriggered before cooldown elapsed.");
+        sfx.StepBreathing(8.5f, 0.8f, 100f, false);
+        Require(sfx.TryPlay("sfx.keeper.effort_helm_brace"), "Vocal SFX did not re-enable after cooldown.");
+        sfx.StepBreathing(0.5f, 0.2f, 20f, true);
+        mix.RemoveChild(sfx);
+        sfx.Free();
+    }
+
     private static void CheckLocale(UiLanguage language, NarrativeCatalog catalog, MusicCatalog music)
     {
         UiText.ApplyLanguage(language);
         NarrativeCatalogLoader.ValidateRuntimeAssets(catalog, music);
         foreach (var kind in Enum.GetValues<PlayerRemarkKind>()) CheckRemarkRotation(catalog, kind);
+        CheckEvacuationSideHints(language);
+    }
+
+    private static void CheckEvacuationSideHints(UiLanguage language)
+    {
+        string lena = UiText.Label("EVAC_SPEAKER_LENA");
+        Require(language == UiLanguage.Chinese ? lena.Contains("莱娜", StringComparison.Ordinal) : lena.Contains("Lena", StringComparison.Ordinal),
+            $"Expected Lena speaker label, got '{lena}'.");
+        string[] hintKeys =
+        [
+            "EVAC_HINT_RETURN_HARBOUR", "EVAC_TIP_BOAT_STEER", "EVAC_TIP_HELM_DOCK", "EVAC_HINT_LANTERN_CLUTCH",
+            "EVAC_TIP_ONFOOT_INTERACT", "EVAC_HINT_START_DIESEL", "EVAC_HINT_RELAY_CORES", "EVAC_TIP_RDF_BEACON",
+            "EVAC_TIP_LOGBOOK_OPEN", "EVAC_TIP_STORM_HELM_GEAR", "EVAC_TIP_BEARING_LOST", "EVAC_TIP_LEGACY_SITE",
+            "EVAC_TIP_KITTIWAKE_SITE", "EVAC_TIP_SPIT_SOUNDING", "EVAC_HINT_RACE_HOME", "EVAC_TIP_RACE_RETURN",
+            "EVAC_HINT_EMERGENCY_BYPASS", "EVAC_TIP_USE_LANTERN", "EVAC_HINT_HOLD_TELEGRAPH",
+            "EVAC_TIP_TELEGRAPH_HOLD", "EVAC_TIP_TELEGRAPH_RETRY",
+        ];
+        foreach (string key in hintKeys)
+        {
+            string formatted = EvacuationSideHints.FormatControls(UiText.Label(key));
+            Require(!string.IsNullOrWhiteSpace(formatted) && formatted.IndexOf('{') < 0,
+                $"Hint '{key}' has unresolved placeholder or blank text: '{formatted}'.");
+        }
     }
 
     private static void CheckRemarkRotation(NarrativeCatalog catalog, PlayerRemarkKind kind)

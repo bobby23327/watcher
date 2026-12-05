@@ -31,7 +31,11 @@ public partial class ImmersionAudio
     private StringName OutputBus { get; set; }
     internal StringName WorldEffectsBus { get; private set; }
     internal StringName RadioBus { get; private set; }
+    internal StringName KeeperVoiceBus { get; private set; }
+    internal StringName KeeperEffortBus { get; private set; }
     internal bool StationReceptionActive { get; set; }
+    internal bool DialogueActive { get; set; }
+    internal event Action<float> ThunderAccented;
 
     private void CreateOutputMix()
     {
@@ -54,6 +58,8 @@ public partial class ImmersionAudio
         int radio = AudioServer.GetBusIndex(RadioBus);
         AudioServer.AddBusEffect(radio, new AudioEffectLowPassFilter { CutoffHz = 3200 });
         AudioServer.AddBusEffect(radio, new AudioEffectDistortion { Mode = AudioEffectDistortion.ModeEnum.Atan, Drive = 0.09f });
+        KeeperVoiceBus = AddBus("KeeperVoice", AirBus);
+        KeeperEffortBus = AddBus("KeeperEffort", LocalBus);
         AudioServer.AddBusEffect(AudioServer.GetBusIndex(AmbienceBus), _carve);
         AudioServer.AddBusEffect(AudioServer.GetBusIndex(ShelterAmbienceBus), _carve);
     }
@@ -68,7 +74,9 @@ public partial class ImmersionAudio
         Adjust(LocalBus, feel.Effects);
         Adjust(WorldEffectsBus, feel.Effects);
         Adjust(ThunderBus, feel.Effects);
+        Adjust(KeeperEffortBus, feel.Effects);
         Adjust(RadioBus, feel.Dialogue);
+        Adjust(KeeperVoiceBus, feel.Dialogue);
         AudioServer.SetBusEffectEnabled(AudioServer.GetBusIndex(OutputBus), 0, feel.DynamicRange == AudioDynamicRange.Night);
     }
 
@@ -77,6 +85,7 @@ public partial class ImmersionAudio
         if (strength <= 0) return;
         _thunderTarget = Mathf.Max(_thunderTarget, strength);
         _thunderHold = ThunderDuckSeconds;
+        ThunderAccented?.Invoke(strength);
     }
 
     internal void UpdateThunderFocus(float delta)
@@ -140,7 +149,7 @@ public partial class ImmersionAudio
     private void UpdateDialogue(float delta)
     {
         bool playing = _radio.Playing;
-        float target = (playing || StationReceptionActive) && AudioPreferences.Current.Dialogue > 0 ? DialogueCarveDb : 0;
+        float target = (playing || StationReceptionActive || DialogueActive) && AudioPreferences.Current.Dialogue > 0 ? DialogueCarveDb : 0;
         float gain = Approach(_dialogueGain, target, delta, 0.04f, 0.32f);
         if (gain != _dialogueGain)
         {
