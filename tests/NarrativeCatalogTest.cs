@@ -1,5 +1,7 @@
+#nullable enable
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -9,10 +11,12 @@ using Watcher.Domain.Keeper;
 
 public partial class NarrativeCatalogTest : AsyncSceneTest
 {
-    private const int MainlineFactCount = 12;
+    private const int MainlineFactCount = 6;
     private const int StoryMinute = 511;
+    private const string PlannedCall = "tx.keeper.boundary_calm";
+    private const string QueuedCall = "tx.keeper.dead_calm";
 
-    protected override Task RunTest()
+    protected override async Task RunTest()
     {
         var journal = new InvestigationJournal();
         var catalog = NarrativeCatalogLoader.ReloadForTests();
@@ -30,9 +34,94 @@ public partial class NarrativeCatalogTest : AsyncSceneTest
             TranslationServer.SetLocale(previousLocale);
         }
         CheckJournal(journal, catalog);
-        GD.Print("Narrative catalogs passed bilingual assets, remark rotation, and the twelve-fact journal round trip.");
+        await CheckStoryRadio(catalog);
+        GD.Print($"Narrative catalogs passed bilingual assets, remark rotation, the {MainlineFactCount}-fact journal round trip, and story radio.");
         Quit();
-        return Task.CompletedTask;
+    }
+
+    private async Task CheckStoryRadio(NarrativeCatalog catalog)
+    {
+        var mix = new ImmersionAudio();
+        foreach (string name in new[] { "WaterBed", "Plunge", "Surface" })
+            mix.AddChild(new AudioStreamPlayer { Name = name });
+        mix.AddChild(new Camera3D { Current = true });
+        var radio = new StoryRadioChannel();
+        mix.AddChild(radio);
+        Root.AddChild(mix);
+        radio.Bind(mix, catalog, () => "zh-CN");
+
+        var carrier = radio.GetNode<AudioStreamPlayer>("LocalCarrier");
+        CheckPlannedCalls(radio, catalog, carrier);
+        await CheckRecordedCall(radio, mix);
+        radio.Play(PlannedCall);
+        mix.RemoveChild(radio);
+        Require(!radio.IsPlaying && radio.Caption == null && radio.SignalIntegrity == 0f && !carrier.Playing,
+            "Story radio kept an active call after leaving the tree.");
+        await ToSignal(this, SignalName.ProcessFrame);
+        Require(radio.GetChildCount() == 0, "Story radio kept its audio players after leaving the tree.");
+        radio.Free();
+        mix.QueueFree();
+        await ToSignal(this, SignalName.ProcessFrame);
+    }
+
+    private static void CheckPlannedCalls(StoryRadioChannel radio, NarrativeCatalog catalog, AudioStreamPlayer carrier)
+    {
+        var first = catalog.RequireTransmission(PlannedCall).ResolveVoice("zh-CN", catalog.DefaultVoiceLocale);
+        var second = catalog.RequireTransmission(QueuedCall).ResolveVoice("zh-CN", catalog.DefaultVoiceLocale);
+        var completed = new List<string>();
+        radio.Finished += completed.Add;
+        radio.Play(PlannedCall);
+        radio.Play(QueuedCall, interrupt: false);
+        radio._Process(first.Cues[0].StartSeconds + 0.01);
+        Require(carrier.Playing && radio.Caption?.TranslationKey == first.Cues[0].TextKey,
+            "A planned call did not start static and present its cue.");
+        float clear = radio.SignalIntegrity;
+        radio.SetPowerSag(0.7f);
+        float sagged = radio.SignalIntegrity;
+        radio.SetInterference(0.8f);
+        Require(radio.SignalIntegrity < sagged && sagged < clear, "Both signal losses must affect integrity.");
+        radio.SetPaused(true);
+        radio._Process(first.Cues[^1].EndSeconds);
+        Require(completed.Count == 0 && carrier.StreamPaused && radio.Caption?.TranslationKey == first.Cues[0].TextKey,
+            "Pausing a planned call must suspend static and the cue clock.");
+        radio.SetPaused(false);
+        radio._Process(first.Cues[^1].EndSeconds);
+        radio._Process(second.Cues[0].StartSeconds + 0.01);
+        Require(completed.SequenceEqual(new[] { PlannedCall }) && radio.Caption?.TranslationKey == second.Cues[0].TextKey,
+            "Completing a planned call must advance to the queued call.");
+        radio.Play(PlannedCall);
+        radio._Process(first.Cues[0].StartSeconds + 0.01);
+        Require(radio.Caption?.TranslationKey == first.Cues[0].TextKey && completed.Count == 1,
+            "Interrupting a call must replace its cue without reporting a completion.");
+        radio.Stop();
+        radio.Finished -= completed.Add;
+    }
+
+    private async Task CheckRecordedCall(StoryRadioChannel radio, ImmersionAudio mix)
+    {
+        var output = radio.GetNode<StationRadioOutput>("StationRadioOutput");
+        var position = new Vector3(1f, 0f, -1f);
+        string? completed = null;
+        bool heardCaption = false;
+        radio.Finished += OnFinished;
+        radio.CaptionChanged += OnCaption;
+        radio.Play(StationRadio.DefaultTransmissionId, position);
+        Require(output.GlobalPosition.IsEqualApprox(position) && output.Speech.Bus == mix.RadioBus &&
+            output.Carrier.Bus == mix.RadioBus && output.Speech.Stream is AudioStreamWav,
+            "A recorded world call must route its WAV and carrier through the spatial radio mix.");
+        ulong deadline = Time.GetTicksMsec() + 9000;
+        while (radio.IsPlaying)
+        {
+            Require(Time.GetTicksMsec() < deadline, "Story radio did not finish its recorded call.");
+            await ToSignal(CreateTimer(0.02), SceneTreeTimer.SignalName.Timeout);
+        }
+        Require(heardCaption && completed == StationRadio.DefaultTransmissionId && radio.Caption == null && !output.Carrier.Playing,
+            "A recorded call did not present its cue and stop its carrier on completion.");
+        radio.Finished -= OnFinished;
+        radio.CaptionChanged -= OnCaption;
+
+        void OnFinished(string id) => completed = id;
+        void OnCaption(StationRadioCaption? caption) => heardCaption |= caption?.TranslationKey == "RADIO_STATION_07_RADIO_CHECK";
     }
 
     private static void CheckLocale(UiLanguage language, NarrativeCatalog catalog, MusicCatalog music)

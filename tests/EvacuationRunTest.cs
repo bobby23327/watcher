@@ -1,0 +1,391 @@
+using Godot;
+using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading.Tasks;
+
+public partial class EvacuationRunTest : WatchStartupTest
+{
+    private const int PhysicsFps = 60;
+    private static readonly TimeSpan StreamTimeout = TimeSpan.FromSeconds(120);
+    private bool _capture;
+    private string _customSavePath;
+    private bool _saveAtAct2Only;
+    private bool _resumeAtAct2;
+    protected override bool UseEvacuationCampaign => true;
+    private EvacuationDirector Evac => Game.Evacuation;
+
+    protected override async Task RunTest()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        _capture = args.Contains("--capture");
+        _saveAtAct2Only = TryReadArg(args, "--save-at-act2=", out _customSavePath);
+        if (!_saveAtAct2Only) _resumeAtAct2 = TryReadArg(args, "--resume-act2=", out _customSavePath);
+        if (!string.IsNullOrWhiteSpace(_customSavePath)) SetCustomSavePath(_customSavePath);
+        try
+        {
+            await OpenFromStartup(waitForHome: false);
+            if (_resumeAtAct2)
+            {
+                await CheckReloadedAct2ToEnd();
+            }
+            else
+            {
+                await CheckColdOpen();
+                await CheckHarbourArrivalAndAct1();
+                await CheckAct2CoresAndInterference();
+                if (_saveAtAct2Only)
+                {
+                    GD.Print($"Saved Act 2 checkpoint (2/3 cores) to {_customSavePath}.");
+                }
+                else
+                {
+                    await CheckAct3AndAct4BlackoutBroadcast();
+                    await CheckEpilogueTransitions();
+                    GD.Print("Evacuation 18-minute campaign end-to-end test passed all 4 acts, audio, magnetic anomaly, 8s telegraph hold, and epilogue.");
+                }
+            }
+        }
+        finally
+        {
+            ReleaseInteractKey();
+            await ClosePatrol(keepSave: _saveAtAct2Only);
+        }
+        Quit();
+    }
+
+    private async Task CheckColdOpen()
+    {
+        Require(Evac != null, "EvacuationDirector was not created for an official new voyage.");
+        Require(Game.OpeningLanding == Main.OpeningRoute.Offshore && Game.Voyage.OpenedAtSea,
+            $"Expected Offshore cold open, got {Game.OpeningLanding}.");
+        Require(Player.Piloting && Game.Voyage.Boat.Mooring == BoatMooring.Free,
+            "Cold open must place the player at the helm with anchor raised.");
+        var start = Game.Voyage.GlobalPlayerPosition;
+        var startXz = new Vector2((float)start.X, (float)start.Z);
+        Require(startXz.DistanceTo(new(-420f, 680f)) < 25f, $"Unexpected offshore start position {startXz}.");
+        Vector2 bow = BoatDrive.Forward(Game.Voyage.Boat.GlobalRotation.Y);
+        Vector2 toWatch = (-startXz).Normalized();
+        Require(bow.Dot(toWatch) > 0.95f, $"Boat bow {bow} is not aimed toward WATCH {toWatch}.");
+        Require(Math.Abs(IslandClock.DaySeconds - 720f) < 0.01f, $"Expected 12-minute day cycle, got {IslandClock.DaySeconds}.");
+        Require(Math.Abs(Station.Clock.Hour - 16.0) < 0.15, $"Expected 16:00 opening hour, got {Station.Clock.Hour:F2}.");
+        Require(Station.Ocean.CurrentProcess != null, "Expected evacuation_superstorm weather process to be running.");
+        Require(Station.Ocean.CloudWallActive && Station.Ocean.CloudWallStrength >= 0.99f,
+            "Cold open must begin with a mature Cloud Wall.");
+        Require(Math.Abs(Station.Ocean.CloudWallFromDegrees - 225f) < 0.1f,
+            $"Expected Cloud Wall from 225 deg, got {Station.Ocean.CloudWallFromDegrees}.");
+        float wallDist = Station.Ocean.CloudWallDistanceAt(Station.GlobalPosition);
+        Require(wallDist is > 14200f and < 15200f, $"Expected ~15 km wall distance from WATCH, got {wallDist:F0} m.");
+        Require(!Station.BeaconPowered && Station.TowerGridPower.BasePower == 0f,
+            "WATCH lighthouse and tower grid must start dormant.");
+        Require(Game.Voyage.OpeningDebrisActive, "Opening debris corridor must be active at launch.");
+        Require(Evac.Phase == EvacuationPhase.OffshoreEscape, $"Unexpected opening phase {Evac.Phase}.");
+        Require(Evac.Radio.IsPlaying, "Opening alert evac.alert.wall_inbound did not start on gameplay release.");
+        if (_capture && RenderingServer.GetRenderingDevice() != null) await CaptureColdOpenViews();
+        GD.Print($"Cold open verified at {startXz}, hour={Station.Clock.Hour:F2}, wall={wallDist:F0}m.");
+    }
+
+    private async Task CheckHarbourArrivalAndAct1()
+    {
+        var berth = Game.Voyage.Chart.HomeBerth;
+        await TeleportBoatToChart(new(-42f, 62f), 0f);
+        await WaitFor(() => Evac.Phase == EvacuationPhase.WakeLanternLever, "Entering WATCH harbour did not advance to Act 1a.");
+        Require(!Game.Voyage.OpeningDebrisActive, "Opening debris corridor was not disposed upon entering WATCH harbour.");
+        await WaitForHomeReady();
+
+        // Act 1 order enforcement: operating diesel BEFORE lantern clutch lever must NOT wake the tower.
+        var diesel = FindWatchDiesel();
+        Require(diesel != null, "WATCH harbour diesel bench not found.");
+        diesel.Operate();
+        await Ticks(4);
+        Require(Evac.Phase == EvacuationPhase.WakeLanternLever && !Station.BeaconPowered,
+            "Diesel must not wake the lighthouse before the top-floor lantern clutch lever is engaged.");
+
+        // Pull top-floor lantern clutch lever first.
+        await WaitFor(() => Evac.Interactables.LanternLever != null, "LanternClutchLever did not load on WATCH summit.");
+        var lever = Evac.Interactables.LanternLever;
+        await PlacePlayerFacing(lever.GlobalPosition, 1.35f, new(1f, 0f, 0f));
+        if (_capture && RenderingServer.GetRenderingDevice() != null) await CaptureViewport("evac-03-lantern-lever.png");
+        Require(Player.InteractionFocus.Kind == PatrolInteractionKind.PullLanternLever,
+            $"Expected PullLanternLever focus, got {Player.InteractionFocus.Kind}.");
+        await Tap("patrol_interact");
+        await WaitFor(() => Evac.Phase == EvacuationPhase.WakeHarbourDiesel, "Pulling lantern clutch lever did not advance to Act 1b.");
+
+        // Now start harbour diesel -> tower wakes up!
+        await WaitTicksForDieselCooldown();
+        diesel.Operate();
+        await WaitFor(() => Evac.Phase == EvacuationPhase.RetrieveCores, "Starting harbour diesel after clutch did not wake tower.");
+        Require(Station.BeaconPowered && Station.TowerGridPower.BasePower >= 0.99f,
+            "Tower grid and Fresnel beacon must be powered after Act 1 wake sequence.");
+        GD.Print("Act 1 verified: debris disposed, lever-before-diesel order enforced, WATCH lighthouse awakened.");
+    }
+
+    private async Task CheckAct2CoresAndInterference()
+    {
+        Vector3 beltWorld = Game.Voyage.LocalPosition(new(-560f, 2f, 1260f));
+        float initialInterference = Station.MagneticField.SampleAtWorld(beltWorld).ElectromagneticInterference;
+        Require(initialInterference >= 0.70f,
+            $"Expected strong electromagnetic anomaly belt interference >= 0.70, got {initialInterference:F2}.");
+
+        // Collect all 3 cores in non-sequential order: SPIT -> LEGACY -> KITTIWAKE.
+        await CollectIslandCore("spit_shoal", EvacuationDirector.FactCoreSpit, new(860f, 140f), verifyDrySpit: true);
+        float afterOne = Station.MagneticField.SampleAtWorld(Game.Voyage.LocalPosition(new(-560f, 2f, 1260f))).ElectromagneticInterference;
+        Require(afterOne < initialInterference - 0.12f,
+            $"Collecting 1st core must lower interference ({initialInterference:F2} -> {afterOne:F2}).");
+
+        await CollectIslandCore("legacy_watch", EvacuationDirector.FactCoreLegacy, new(-1120f, 860f), verifyDrySpit: false);
+        Require(Game.Voyage.SaveForExit() == VoyageRuntime.SaveOutcome.Saved, "Mid-campaign voyage save failed.");
+        if (_saveAtAct2Only) return;
+
+        await CollectIslandCore("kittiwake", EvacuationDirector.FactCoreKittiwake, new(0f, 1660f), verifyDrySpit: false);
+        Require(Evac.CollectedCoreCount == 3 && Evac.Phase == EvacuationPhase.RaceToWatch,
+            $"Expected RaceToWatch with 3 cores, got {Evac.Phase} ({Evac.CollectedCoreCount}/3).");
+        Require(Station.MagneticField.StoryOverrideCount == 0,
+            "All evacuation magnetic story overrides must clear once all 3 relay cores are aboard.");
+        float adjustedWall = Station.Ocean.CloudWallDistanceAt(Station.GlobalPosition);
+        Require(adjustedWall <= 2600f, $"Expected elastic tail-chase wall pull <= 2600 m, got {adjustedWall:F0} m.");
+        GD.Print($"Act 2 verified: 3/3 cores collected (SPIT->LEGACY->KITTIWAKE), interference {initialInterference:F2}->{afterOne:F2}->0, wall pulled to {adjustedWall:F0}m.");
+    }
+
+    private async Task CollectIslandCore(string coastId, string factId, Vector2 chartCenter, bool verifyDrySpit)
+    {
+        var sectors = Game.Voyage.GetNode<VoyageStreaming>("Sectors");
+        await TeleportBoatToChart(chartCenter + new Vector2(0f, -150f), 0f);
+        await WaitFor(() => sectors.RequiredReady(chartCenter) && Evac.Interactables.TryGetCoreNode(factId, out _),
+            $"Relay core {factId} did not mount on {coastId}.");
+        Require(Evac.Interactables.TryGetCoreNode(factId, out var coreNode), $"Missing mounted core {factId}.");
+        if (verifyDrySpit)
+            Require(coreNode.Position.Y >= 1.5f, $"SPIT core local height {coreNode.Position.Y:F2} m is too low (tide risk).");
+
+        await PlacePlayerFacing(coreNode.GlobalPosition, 1.55f, new(0f, 0f, 1f));
+        Require(Player.InteractionFocus.Kind == PatrolInteractionKind.CollectRelayCore,
+            $"Expected CollectRelayCore focus at {coastId}, got {Player.InteractionFocus.Kind}.");
+        await Tap("patrol_interact");
+        await Ticks(4);
+        Require(!Evac.Interactables.TryGetCoreNode(factId, out _), $"Relay core {factId} was not removed after collection.");
+    }
+
+    private async Task CheckAct3AndAct4BlackoutBroadcast()
+    {
+        await TeleportBoatToChart(new(-42f, 62f), 0f);
+        await WaitFor(() => Evac.Phase == EvacuationPhase.BlackoutBypass,
+            "Returning to WATCH in Act 3 did not trigger Act 4 blackout.");
+        Require(!Station.BeaconPowered && Station.TowerGridPower.BasePower == 0f,
+            "Act 4 blackout must extinguish both beacon and tower lighting.");
+        await WaitForHomeReady();
+
+        // Floor 1 EmergencyCutoff breaker.
+        await WaitFor(() => Evac.Interactables.EmergencyCutoff != null, "EmergencyCutoff did not load.");
+        var breaker = Evac.Interactables.EmergencyCutoff;
+        await PlacePlayerFacing(breaker.GlobalPosition, 1.35f, new(0f, 0f, 1f));
+        Require(Player.InteractionFocus.Kind == PatrolInteractionKind.ToggleEmergencyBreaker,
+            $"Expected ToggleEmergencyBreaker focus, got {Player.InteractionFocus.Kind}.");
+        await Tap("patrol_interact");
+        await WaitFor(() => Evac.Phase == EvacuationPhase.OverloadBroadcast,
+            "Pulling Floor 1 emergency breaker did not enable overload backup power.");
+        Require(Station.TowerGridPower.BasePower is > 0.25f and < 0.50f && Station.TowerGridPower.OverloadJitter >= 0.70f,
+            $"Expected flickering overload grid power, got {Station.TowerGridPower}.");
+
+        // Floor 2 Telegraph 8-second continuous hold.
+        await WaitFor(() => Evac.Interactables.Telegraph != null, "Telegraph did not load.");
+        var telegraph = Evac.Interactables.Telegraph;
+        await PlacePlayerFacing(telegraph.GlobalPosition, 1.35f, new(0f, 0f, 1f));
+        Require(Player.InteractionFocus.Kind == PatrolInteractionKind.HoldEvacTelegraph,
+            $"Expected HoldEvacTelegraph focus, got {Player.InteractionFocus.Kind}.");
+        Require(Player.InteractionStack.Count == 1,
+            $"Expected telegraph to be sole desk choice during blackout (count={Player.InteractionStack.Count}).");
+
+        PressInteractKey(true);
+        try
+        {
+            await Ticks(PhysicsFps * 3);
+            Require(Evac.TelegraphProgress > 0.30f && Evac.TelegraphProgress < 0.60f,
+                $"Expected ~37% telegraph progress after 3s hold, got {Evac.TelegraphProgress:P0}.");
+            await WaitFor(() => Evac.Phase == EvacuationPhase.Epilogue,
+                $"Holding E for 8s did not complete telegraph broadcast (progress={Evac.TelegraphProgress:P0}).");
+        }
+        finally { ReleaseInteractKey(); }
+
+        Require(Station.TowerGridPower.BasePower == 0f && !Station.BeaconPowered,
+            "Tower must drop to complete dark silence after broadcast finishes.");
+        Require(Game.EpilogueOverlay.CurrentPhase == ShiftEpilogueOverlay.Phase.HoldingSilence,
+            $"Expected HoldingSilence immediately after broadcast, got {Game.EpilogueOverlay.CurrentPhase}.");
+        GD.Print("Act 4 verified: blackout -> Floor 1 breaker -> Floor 2 8s telegraph hold -> silent darkness.");
+    }
+
+    private async Task CheckEpilogueTransitions()
+    {
+        var epilogue = Game.EpilogueOverlay;
+        int frames = 0;
+        while (epilogue.CurrentPhase != ShiftEpilogueOverlay.Phase.ShowingEpilogue)
+        {
+            Require(++frames <= PhysicsFps * 20,
+                $"Epilogue fade stalled in phase {epilogue.CurrentPhase} after {frames} frames.");
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
+        var openLogbook = epilogue.GetNode<Button>("Epilogue/Card/Page/Actions/OpenLogbook");
+        var freeRoam = epilogue.GetNode<Button>("Epilogue/Card/Page/Actions/FreeRoam");
+        await WaitFor(() => !openLogbook.Disabled, "Epilogue buttons did not become enabled after card fade.");
+        if (_capture && RenderingServer.GetRenderingDevice() != null) await CaptureViewport("evac-04-epilogue.png");
+
+        openLogbook.EmitSignal(BaseButton.SignalName.Pressed);
+        await Ticks(2);
+        Require(epilogue.CurrentPhase == ShiftEpilogueOverlay.Phase.Hidden, "Epilogue did not hide for logbook.");
+        SendKey(Key.Escape, true);
+        SendKey(Key.Escape, false);
+        await Ticks(2);
+        Require(epilogue.CurrentPhase == ShiftEpilogueOverlay.Phase.ShowingEpilogue,
+            "Closing logbook did not return to ShowingEpilogue.");
+
+        freeRoam.EmitSignal(BaseButton.SignalName.Pressed);
+        await Ticks(3);
+        Require(Evac.Phase == EvacuationPhase.FreeRoam && Station.BeaconPowered && !Station.Ocean.CloudWallActive &&
+            Station.Ocean.ControlMode == WeatherControlMode.Automatic,
+            "Free Roam did not restore tower power, clear the Cloud Wall, and resume automatic weather.");
+        Require(Player.HasControlInput, "Free Roam did not return player control.");
+    }
+
+    private async Task TeleportBoatToChart(Vector2 chartXz, float yaw)
+    {
+        Vector3 local = Game.Voyage.LocalPosition(new(chartXz.X, 0f, chartXz.Y));
+        local.Y = Station.SeaHeightAt(new(local.X, local.Z));
+        Game.Voyage.Boat.Place(local, yaw, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0f);
+        if (!Player.Piloting) Player.TakeHelm(Game.Voyage.Boat.Seat, yaw, 0f);
+        await Ticks(6);
+    }
+
+    private async Task PlacePlayerFacing(Vector3 targetWorld, float distance, Vector3 offsetDirection)
+    {
+        Vector3 stand = targetWorld + offsetDirection.Normalized() * distance;
+        stand.Y = targetWorld.Y - 1.15f;
+        var toTarget = (targetWorld + Vector3.Up * 0.25f) - (stand + Vector3.Up * 1.55f);
+        float yaw = Mathf.Atan2(-toTarget.X, -toTarget.Z);
+        float pitch = Mathf.Atan2(toTarget.Y, new Vector2(toTarget.X, toTarget.Z).Length());
+        Player.PlaceVoyager(stand, yaw, pitch, Vector3.Zero);
+        await Ticks(5);
+        await AimAt(targetWorld + Vector3.Up * 0.25f);
+        await Ticks(3);
+    }
+
+    private FacilityBench FindWatchDiesel() =>
+        Station.FindChildren("*", "Marker3D", true, false)
+            .OfType<FacilityBench>()
+            .FirstOrDefault(bench => bench.Test == FacilityBench.Equipment.Diesel);
+
+    private async Task WaitForHomeReady()
+    {
+        var berth = Game.Voyage.Chart.HomeBerth.Land;
+        var sectors = Game.Voyage.GetNode<VoyageStreaming>("Sectors");
+        await WaitFor(() => sectors.RequiredReady(new(berth.X, berth.Z)), "WATCH home berth did not stream in.");
+    }
+
+    private async Task WaitTicksForDieselCooldown() => await Ticks(PhysicsFps * 2);
+
+    private static void PressInteractKey(bool pressed)
+    {
+        using var key = new InputEventKey { PhysicalKeycode = Key.E, Pressed = pressed };
+        Input.ParseInputEvent(key);
+        Input.FlushBufferedEvents();
+    }
+
+    private static void ReleaseInteractKey() => PressInteractKey(false);
+
+    private async Task Ticks(int count)
+    {
+        for (int i = 0; i < count; i++) await ToSignal(this, SignalName.PhysicsFrame);
+    }
+
+    private async Task WaitFor(Func<bool> condition, string failure)
+    {
+        var timer = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (timer.Elapsed > StreamTimeout) throw new TimeoutException(failure);
+            await ToSignal(this, SignalName.PhysicsFrame);
+        }
+    }
+
+    private async Task CaptureColdOpenViews()
+    {
+        await MeasureSteadyFrames("cold_open_bow", 120);
+        await CaptureViewport("evac-01-cold-open-bow.png");
+        var eye = Player.Lens;
+        var sternCam = new Camera3D { Fov = eye.Fov, Far = eye.Far, Near = eye.Near, Environment = eye.Environment, Compositor = eye.Compositor };
+        Game.AddChild(sternCam);
+        Vector3 pos = eye.GlobalPosition + Vector3.Up * 0.4f;
+        sternCam.LookAtFromPosition(pos, pos + new Vector3(-0.707f, 0.08f, 0.707f) * 500f, Vector3.Up);
+        sternCam.MakeCurrent();
+        await CaptureViewport("evac-02-cold-open-stern.png");
+        eye.MakeCurrent();
+        sternCam.QueueFree();
+    }
+
+    private async Task MeasureSteadyFrames(string label, int frameCount)
+    {
+        for (int i = 0; i < 12; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        var deltas = new double[frameCount];
+        long prev = Stopwatch.GetTimestamp();
+        for (int i = 0; i < frameCount; i++)
+        {
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            long now = Stopwatch.GetTimestamp();
+            deltas[i] = Stopwatch.GetElapsedTime(prev, now).TotalMilliseconds;
+            prev = now;
+        }
+        Array.Sort(deltas);
+        double p50 = deltas[frameCount / 2];
+        double p95 = deltas[(int)(frameCount * 0.95)];
+        double p99 = deltas[Math.Min(frameCount - 1, (int)(frameCount * 0.99))];
+        double max = deltas[^1];
+        GD.Print($"FrameTiming {label}: n={frameCount} P50={p50:F2}ms P95={p95:F2}ms P99={p99:F2}ms Max={max:F2}ms");
+    }
+
+    private async Task CaptureViewport(string fileName)
+    {
+        for (int i = 0; i < 6; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        string dir = ProjectSettings.GlobalizePath("res://.godot/validation/evac-captures");
+        System.IO.Directory.CreateDirectory(dir);
+        using var img = Root.GetTexture().GetImage();
+        img.SavePng(System.IO.Path.Combine(dir, fileName));
+    }
+
+    private async Task CheckReloadedAct2ToEnd()
+    {
+        await WaitFor(() => !Game.Voyage.IsPlacing && Player.HasControlInput, "Saved Act 2 reload did not settle.");
+        Require(Evac.Phase == EvacuationPhase.RetrieveCores && Evac.CollectedCoreCount == 2,
+            $"Expected RetrieveCores with 2/3 cores after cold reload, got {Evac.Phase} ({Evac.CollectedCoreCount}/3).");
+        Require(Station.BeaconPowered && Station.TowerGridPower.BasePower >= 0.99f,
+            "Reloaded Act 2 tower must stay awake.");
+        float reloadedInterference = Station.MagneticField.SampleAtWorld(Game.Voyage.LocalPosition(new(-560f, 2f, 1260f))).ElectromagneticInterference;
+        Require(reloadedInterference is > 0.10f and < 0.55f,
+            $"Expected 1/3 remaining electromagnetic interference after cold reload, got {reloadedInterference:F2}.");
+        GD.Print($"Cold process reload verified: phase={Evac.Phase}, cores={Evac.CollectedCoreCount}/3, interference={reloadedInterference:F2}.");
+        await CollectIslandCore("kittiwake", EvacuationDirector.FactCoreKittiwake, new(0f, 1660f), verifyDrySpit: false);
+        Require(Evac.CollectedCoreCount == 3 && Evac.Phase == EvacuationPhase.RaceToWatch,
+            $"Expected RaceToWatch with 3/3 cores, got {Evac.Phase}.");
+        await CheckAct3AndAct4BlackoutBroadcast();
+        await CheckEpilogueTransitions();
+        GD.Print("Cold-process save/reload -> Act 3 -> Act 4 -> Epilogue verified.");
+    }
+
+    private static bool TryReadArg(string[] args, string prefix, out string value)
+    {
+        foreach (string arg in args)
+        {
+            if (arg.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                value = arg[prefix.Length..];
+                return true;
+            }
+        }
+        value = null;
+        return false;
+    }
+
+    private void SendKey(Key key, bool pressed)
+    {
+        using var input = new InputEventKey { PhysicalKeycode = key, Pressed = pressed };
+        Input.ParseInputEvent(input);
+        Input.FlushBufferedEvents();
+    }
+}

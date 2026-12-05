@@ -121,6 +121,18 @@ public sealed partial class VoyageStorage
     internal Task<VoyageKeeperCheckpoint> WriteAsync(VoyageSnapshot snapshot, VoyageKeeperCheckpoint checkpoint, bool punch) =>
         Task.Run(() => Save(snapshot, checkpoint, punch)!);
 
+    internal void DeleteFiles()
+    {
+        using var gate = new Mutex(false, _fileGateName);
+        EnterFileGate(gate);
+        try
+        {
+            if (File.Exists(_primaryPath)) File.Delete(_primaryPath);
+            if (File.Exists(BackupPath)) File.Delete(BackupPath);
+        }
+        finally { gate.ReleaseMutex(); }
+    }
+
     private VoyageKeeperCheckpoint? Save(VoyageSnapshot snapshot, VoyageKeeperCheckpoint? checkpoint, bool punch)
     {
         VoyageSnapshotValidation.ValidateStructure(snapshot);

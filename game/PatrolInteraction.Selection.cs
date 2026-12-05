@@ -52,6 +52,8 @@ internal sealed partial class PatrolInteraction
         if (!pressed || _selectionSource.HasValue || input is not InputEventKey || !input.IsAction(_use.Action) ||
             !ControlBinding.TryReadEvent(input, out var binding) ||
             binding != ControlBindingRuntime.ReadForPrompt(_use.Action, BindingDevice.KeyboardMouse)) return false;
+        // Continuous telegraph hold starts immediately on key down instead of opening the scroll selector.
+        if (enabled && _stackChoices.Count == 1 && _stackChoices[0].Kind == Kind.HoldEvacTelegraph) return false;
         _selectionSource = source;
         if (!enabled || !SelectionAvailable) return true;
         if (input.IsAction(ControlCatalog.Climb)) _interactionClaimedClimbPress = true;

@@ -142,6 +142,8 @@ internal sealed partial class VoyageRuntime
         NotifyPlayer(UiText.Format("UI_VOYAGE_DESTINATION", next.Callsign));
     }
 
+    internal void TuneBeaconToHome() => _tunedBeacon = _chart.BeaconFrom("");
+
     private void OperatePanel(HelmButton key)
     {
         switch (key)

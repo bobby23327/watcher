@@ -21,6 +21,10 @@ internal static class PatrolInteractionLabel
         Kind.ClimbLadder => ControlText.Action(ControlCommand.Climb),
         Kind.TuneBearing => ControlText.Local("切换测向", "Switch bearing"),
         Kind.LeaveHelm => ControlText.Local("离开驾驶位", "Leave the helm"),
+        Kind.PullLanternLever => ControlText.Local("合上灯室离合拉杆", "Engage lantern clutch lever"),
+        Kind.CollectRelayCore => ControlText.Local("取下抗干扰信号源", "Pull anti-jamming relay core"),
+        Kind.ToggleEmergencyBreaker => ControlText.Local("合上应急旁路开关", "Close emergency bypass breaker"),
+        Kind.HoldEvacTelegraph => ControlText.Local("按住发报键 (8秒)", "Hold telegraph key (8s)"),
         Kind.RetryPlacement or Kind.RetryGeometry => UiText.Label("UI_RETRY_LANDING"),
         _ => UiText.Label(ActionKey(kind)),
     };

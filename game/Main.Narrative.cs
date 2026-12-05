@@ -6,6 +6,7 @@ using Watcher.Domain.Investigation;
 
 public partial class Main
 {
+    private const string StartupScenePath = "res://game/startup.tscn";
     private ImmutableArray<InvestigationFact> _logbookFacts;
     private string _logbookLocale;
 
@@ -15,32 +16,95 @@ public partial class Main
         _receiver = new() { Name = "StationReceiver" };
         AddChild(_receiver);
         _receiver.Bind(Station, Player, _investigation);
-        _receiver.CaptionChanged += OnRadioCaption;
+        _receiver.CaptionChanged += OnReceiverCaption;
         _receiver.ListeningChanged += OnListeningChanged;
-        _receiver.SignalIntegrityChanged += _presentation.Story.SetSignalIntegrity;
+        _receiver.SignalIntegrityChanged += OnReceiverSignalIntegrity;
         _investigation.FactDiscovered += OnDiscovered;
         var button = GetNode<Button>("%Logbook");
         button.Show();
         button.Pressed += ShowLogbook;
     }
 
+    private void PrepareEvacuation(VoyageOpeningPlan.Departure departure)
+    {
+        _evacuation = new EvacuationDirector { Name = "EvacuationDirector" };
+        AddChild(_evacuation);
+        _evacuation.Bind(Station, Player, _voyage, _investigation, freshRun: departure.OpeningSnapshot != null);
+        _evacuation.Radio.CaptionChanged += OnEvacuationRadioCaption;
+        _evacuation.Radio.SignalIntegrityChanged += OnEvacuationSignalIntegrity;
+        _evacuation.HintRequested += _presentation.Story.QueueNote;
+        _evacuation.EpilogueTriggered += OnEvacuationEpilogue;
+        _epilogue = new ShiftEpilogueOverlay { Name = "ShiftEpilogue" };
+        _presentation.AddChild(_epilogue);
+        _epilogue.OpenLogbookRequested += OnEpilogueOpenLogbook;
+        _epilogue.FreeRoamRequested += OnEpilogueFreeRoam;
+        _epilogue.RestartShiftRequested += OnEpilogueRestartShift;
+    }
+
     private void ReleaseStationReceiver()
     {
         if (_receiver == null) return;
-        _receiver.CaptionChanged -= OnRadioCaption;
+        _receiver.CaptionChanged -= OnReceiverCaption;
         _receiver.ListeningChanged -= OnListeningChanged;
-        _receiver.SignalIntegrityChanged -= _presentation.Story.SetSignalIntegrity;
+        _receiver.SignalIntegrityChanged -= OnReceiverSignalIntegrity;
         _investigation.FactDiscovered -= OnDiscovered;
         if (_logbook != null) _logbook.BackRequested -= CloseLogbookPage;
     }
 
-    private void OnRadioCaption(StationRadioCaption? caption)
+    private void ReleaseEvacuation()
     {
-        if (caption is not { } cue) _presentation.Story.ClearCaption();
-        else _presentation.Story.SetCaption(UiText.Label(cue.SpeakerKey), UiText.Subtitle(cue.TranslationKey), _receiver.SignalIntegrity);
+        if (_evacuation != null)
+        {
+            if (IsInstanceValid(_evacuation.Radio))
+            {
+                _evacuation.Radio.CaptionChanged -= OnEvacuationRadioCaption;
+                _evacuation.Radio.SignalIntegrityChanged -= OnEvacuationSignalIntegrity;
+            }
+            _evacuation.HintRequested -= _presentation.Story.QueueNote;
+            _evacuation.EpilogueTriggered -= OnEvacuationEpilogue;
+            _evacuation = null;
+        }
+        if (_epilogue != null)
+        {
+            _epilogue.OpenLogbookRequested -= OnEpilogueOpenLogbook;
+            _epilogue.FreeRoamRequested -= OnEpilogueFreeRoam;
+            _epilogue.RestartShiftRequested -= OnEpilogueRestartShift;
+            _epilogue = null;
+        }
     }
 
-    private void OnListeningChanged(bool listening) => _environmentCaptions.SetPresenting(!listening &&
+    private bool IsAnyRadioActive() => (_receiver?.IsListening ?? false) || (_evacuation?.Radio.IsPlaying ?? false);
+
+    private void OnReceiverCaption(StationRadioCaption? caption) => RefreshActiveRadioCaption();
+    private void OnEvacuationRadioCaption(StationRadioCaption? caption)
+    {
+        RefreshActiveRadioCaption();
+        SyncEnvironmentCaptions();
+    }
+
+    private void OnReceiverSignalIntegrity(float integrity)
+    {
+        if (_evacuation?.Radio.IsPlaying != true) _presentation.Story.SetSignalIntegrity(integrity);
+    }
+
+    private void OnEvacuationSignalIntegrity(float integrity)
+    {
+        if (_evacuation?.Radio.IsPlaying == true) _presentation.Story.SetSignalIntegrity(integrity);
+    }
+
+    private void RefreshActiveRadioCaption()
+    {
+        if (_evacuation?.Radio is { IsPlaying: true, Caption: { } evacCue } radio)
+            _presentation.Story.SetCaption(UiText.Label(evacCue.SpeakerKey), UiText.Subtitle(evacCue.TranslationKey), radio.SignalIntegrity);
+        else if (_receiver?.Caption is { } receiverCue)
+            _presentation.Story.SetCaption(UiText.Label(receiverCue.SpeakerKey), UiText.Subtitle(receiverCue.TranslationKey), _receiver.SignalIntegrity);
+        else
+            _presentation.Story.ClearCaption();
+    }
+
+    private void OnListeningChanged(bool listening) => SyncEnvironmentCaptions();
+
+    private void SyncEnvironmentCaptions() => _environmentCaptions.SetPresenting(!IsAnyRadioActive() &&
         _session == Session.Patrol && !HasDebugControl && !_mouseCaptureSuspended);
 
     private void OnDiscovered(InvestigationFactDiscovered occurrence)
@@ -50,6 +114,34 @@ public partial class Main
         string text = string.Format(CultureInfo.InvariantCulture, UiText.Label("UI_FACT_NOTE"),
             FormatTime(fact.StoryMinuteOfDay), UiText.Label(entry.TitleKey));
         _presentation.Story.QueueNote(text);
+    }
+
+    private void OnEvacuationEpilogue(TimeSpan elapsed, int loggedFacts, int totalFacts)
+    {
+        SetSession(Session.Epilogue);
+        _epilogue.BeginBlackoutSequence(elapsed, loggedFacts, totalFacts, _presentation.InkTheme);
+    }
+
+    private void OnEpilogueOpenLogbook()
+    {
+        _epilogue.HideForLogbook();
+        _logbookReturnsToEpilogue = true;
+        ShowLogbook();
+    }
+
+    private void OnEpilogueFreeRoam()
+    {
+        _logbookReturnsToEpilogue = false;
+        _epilogue.ResetToHidden();
+        _evacuation?.EnterFreeRoam();
+        SetSession(Session.Patrol);
+    }
+
+    private void OnEpilogueRestartShift()
+    {
+        _logbookReturnsToEpilogue = false;
+        _voyage?.ClearSavedFiles();
+        GetTree().ChangeSceneToFile(StartupScenePath);
     }
 
     private void ShowLogbook()
@@ -95,7 +187,14 @@ public partial class Main
     private void CloseLogbookPage()
     {
         if (_logbook.GoBack()) return;
-        _logbook.CloseBook();
+        _logbook.CloseBook(immediate: _logbookReturnsToEpilogue);
+        if (_logbookReturnsToEpilogue && _epilogue != null)
+        {
+            _logbookReturnsToEpilogue = false;
+            SetSession(Session.Epilogue);
+            _epilogue.ReturnFromLogbook();
+            return;
+        }
         SetSession(Session.PauseMenu);
     }
 }

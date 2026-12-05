@@ -6,3 +6,17 @@ https://creativecommons.org/licenses/by/3.0/
 
 Watcher selects the first spoken take, remasters it as mono PCM, and plays it
 through an in-game radio filter. Station No. 7 is a fictional sender.
+
+WATCH 04 cloud-wall evacuation voice tracks
+
+Watcher scripts were synthesized with Microsoft Edge Read Aloud neural voices
+using edge-tts 7.4.2 (https://github.com/rany2/edge-tts).
+
+Role                     en                  zh_CN
+Alerts and coast station  en-GB-SoniaNeural   zh-CN-XiaoxiaoNeural
+Keeper                    en-GB-RyanNeural    zh-CN-YunjianNeural
+
+The selected 24 kHz mono MP3 takes were decoded and resampled to 48 kHz.
+Each 16-bit mono PCM WAV peaks at -3 dBFS and has head and tail silence.
+The game mixes the carrier and applies its radio effects through RadioBus.
+Per-take synthesis settings and measured cue times are in evac_voice_manifest.json.

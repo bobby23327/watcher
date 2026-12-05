@@ -9,6 +9,7 @@ internal enum PatrolInteractionKind
     TakeBoatHook, ReturnBoatHook, ListenRadio, RecordRadio,
     OpenOffshoreCanister, RepairOffshoreHull, PryRustedBox, TakeBoxItem, TakeLooseItem, PunchSaveClock, TakeSupplyDrop,
     RestAtCot, TakeStrandedFlotsam, ClimbLadder,
+    PullLanternLever, CollectRelayCore, ToggleEmergencyBreaker, HoldEvacTelegraph,
 }
 
 internal readonly record struct PatrolFocus(PatrolInteractionKind Kind, ulong TargetId, StringName Action, bool Engaged);
@@ -19,7 +20,7 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
     private const float BoatFocusFacing = 0.5f;
     private enum Priority { Nearby, VoyageState }
     internal bool Offered => Kind != PatrolInteractionKind.None;
-    internal bool Sustained => Kind == PatrolInteractionKind.PushDoor;
+    internal bool Sustained => Kind is PatrolInteractionKind.PushDoor or PatrolInteractionKind.HoldEvacTelegraph;
     internal bool IsRadio => Kind is PatrolInteractionKind.ListenRadio or PatrolInteractionKind.RecordRadio;
     internal bool HasLiveTarget => GodotObject.IsInstanceValid(Target) && Target.IsInsideTree() && !Target.IsQueuedForDeletion();
 
@@ -34,7 +35,9 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
             PatrolInteractionKind.LowerAnchor or PatrolInteractionKind.RaiseAnchor or
             PatrolInteractionKind.ListenRadio or PatrolInteractionKind.RecordRadio or
             PatrolInteractionKind.PryRustedBox or PatrolInteractionKind.TakeBoxItem or PatrolInteractionKind.TakeLooseItem or
-            PatrolInteractionKind.PunchSaveClock or PatrolInteractionKind.TakeSupplyDrop or PatrolInteractionKind.RestAtCot => HasLiveTarget,
+            PatrolInteractionKind.PunchSaveClock or PatrolInteractionKind.TakeSupplyDrop or PatrolInteractionKind.RestAtCot or
+            PatrolInteractionKind.PullLanternLever or PatrolInteractionKind.CollectRelayCore or
+            PatrolInteractionKind.ToggleEmergencyBreaker or PatrolInteractionKind.HoldEvacTelegraph => HasLiveTarget,
         _ => false,
     };
 
@@ -135,6 +138,7 @@ internal sealed partial class PatrolInteraction : IDisposable
     private readonly ScopedSceneNodes _facilities;
     private readonly PatrolBoxSalvage _boxes;
     private VoyageRuntime _voyage;
+    private EvacuationDirector _evacuation;
     private Func<PatrolInteractionChoice> _chooseRadio;
     private Action<PatrolInteractionKind> _executeRadio;
     private FacilityBench _focusedBench;
@@ -201,6 +205,20 @@ internal sealed partial class PatrolInteraction : IDisposable
         ArgumentNullException.ThrowIfNull(execute);
         if (_chooseRadio != null) throw new InvalidOperationException("Patrol interaction already has a radio source.");
         (_chooseRadio, _executeRadio) = (choose, execute);
+    }
+
+    internal void AttachEvacuation(EvacuationDirector evacuation)
+    {
+        ArgumentNullException.ThrowIfNull(evacuation);
+        if (_evacuation != null) throw new InvalidOperationException("Patrol interaction already has an evacuation director.");
+        _evacuation = evacuation;
+    }
+
+    internal void DetachEvacuation(EvacuationDirector evacuation)
+    {
+        if (!ReferenceEquals(_evacuation, evacuation)) return;
+        if (_use.Held.Kind == PatrolInteractionKind.HoldEvacTelegraph) ClearHeld(_use);
+        _evacuation = null;
     }
 
     internal bool Receive(InputEvent input, bool acceptsInput)
@@ -287,6 +305,7 @@ internal sealed partial class PatrolInteraction : IDisposable
         AdvanceSelector(delta);
         var doorFocus = _use.PressedSources == 0 ? _use.Focus : _use.Held;
         _storm.PresentInteraction(_use.Held.Kind, doorFocus.Kind == PatrolInteractionKind.PushDoor);
+        _evacuation?.PresentTelegraphHold(_use.Held.Kind == PatrolInteractionKind.HoldEvacTelegraph, delta);
         UpdateHandContacts(delta);
         var (choice, focusBinding, engaged) = VisibleSelectorFocus();
         FocusBench(choice.Target as FacilityBench);
@@ -316,6 +335,12 @@ internal sealed partial class PatrolInteraction : IDisposable
     private void AdvanceHeld(Binding binding)
     {
         if (!binding.Held.Offered) return;
+        if (binding.Held.Kind == PatrolInteractionKind.HoldEvacTelegraph)
+        {
+            if (_evacuation == null || _evacuation.TelegraphComplete || !_evacuation.CanContinueTelegraph())
+                ClearHeld(binding);
+            return;
+        }
         if (binding == _use && _confirmedHold && _storm.PushComplete) ClearHeld(binding);
         else if (!_player.HasControlInput || !_storm.CanContinue(binding.Held.Kind))
             ClearHeld(binding);
@@ -324,6 +349,7 @@ internal sealed partial class PatrolInteraction : IDisposable
     private void ClearHeld(Binding binding)
     {
         if (binding.Held.Kind == PatrolInteractionKind.PushDoor) _storm.CancelInteraction();
+        if (binding.Held.Kind == PatrolInteractionKind.HoldEvacTelegraph) _evacuation?.PresentTelegraphHold(false, 0f);
         binding.Held = default;
         if (binding == _use) _confirmedHold = false;
     }
@@ -333,6 +359,8 @@ internal sealed partial class PatrolInteraction : IDisposable
         if (choice.Kind == PatrolInteractionKind.ClimbLadder && choice.Target is PatrolLadder ladder)
             _player.BeginStackClimb(ladder);
         else if (choice.IsRadio) _executeRadio(choice.Kind);
+        else if (choice.Kind is PatrolInteractionKind.PullLanternLever or PatrolInteractionKind.CollectRelayCore or PatrolInteractionKind.ToggleEmergencyBreaker)
+            _evacuation?.ExecuteInteraction(choice.Kind, choice.StableId);
         else if (choice.Target is FacilityBench bench) StartBench(bench, held);
         else if (PatrolBoxSalvage.Handles(choice)) _boxes.Execute(choice);
         else _voyage.ExecuteInteraction(choice.Kind, choice.Target);
@@ -465,7 +493,8 @@ internal sealed partial class PatrolInteraction : IDisposable
             _boxes.CollectChoices(_stackChoices);
         if (!_storm.CanUseOnFoot) return;
         OfferCandidate(_stackChoices, _storm.DoorChoice());
-        OfferCandidate(_stackChoices, RadioChoice());
+        if (_evacuation?.SuppressesFixedReceiver != true) OfferCandidate(_stackChoices, RadioChoice());
+        _evacuation?.CollectInteractionChoices(_stackChoices, _player.Lens);
         foreach (var (bench, stableId) in _benches)
         {
             if (bench.IsQueuedForDeletion()) continue;

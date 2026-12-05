@@ -40,6 +40,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private bool _savedOcclusionCulling;
     private bool _harbourFirst;
     private OffshoreVoyageOpening _offshoreOpening;
+    private OpeningDebrisCorridor _openingDebris;
     private bool _playerActive;
     private ApproachBlock _approachBlock;
     private string _notice = "";
@@ -55,6 +56,7 @@ internal sealed partial class VoyageRuntime : Node3D
     internal VoyagePosition GlobalPlayerPosition => ChartPosition(_player.GlobalPosition);
     internal bool IsPlacing => _pending != null || _keeperRestoreAfterSave;
     internal bool OpenedAtSea => _offshoreOpening != null;
+    internal bool OpeningDebrisActive => _openingDebris?.IsActive == true;
     private bool HasPatrolInput => _playerActive && !_player.DebugInputBlocked;
     private PatrolPlayer OnFootPlayer => _player.Piloting || _player.IsDebugFlying ? null : _player;
 
@@ -90,8 +92,20 @@ internal sealed partial class VoyageRuntime : Node3D
         PrepareInterface();
         _player.ConfigureWater(PlayerWaterHeight);
         _player.AttachVoyage(this);
-        OpenSavedVoyage(departure.Saved);
+        OpenSavedVoyage(departure);
     }
+
+    internal void ActivateOpeningDebris()
+    {
+        if (_openingDebris == null)
+        {
+            _openingDebris = new OpeningDebrisCorridor { Name = "OpeningDebris" };
+            AddChild(_openingDebris);
+        }
+        if (!_openingDebris.IsActive) _openingDebris.Activate(Sea, _frame);
+    }
+
+    internal void DisposeOpeningDebris() => _openingDebris?.DisposeCorridor();
 
     private void PrepareWorld(VoyageOpeningPlan.Departure departure, ResourcePreloader opening)
     {
@@ -106,7 +120,12 @@ internal sealed partial class VoyageRuntime : Node3D
         AddChild(_stream);
         PrepareObstacles();
         if (departure.Route == Main.OpeningRoute.Offshore)
-            _offshoreOpening = new(_station, Xz(departure.Saved.Snapshot.Player.Position), _watchVisuals);
+        {
+            var startPosition = departure.Saved.HasSnapshot
+                ? departure.Saved.Snapshot.Player.Position
+                : departure.OpeningSnapshot.Player.Position;
+            _offshoreOpening = new(_station, Xz(startPosition), _watchVisuals);
+        }
         else
         {
             SelectShelf(Xz(_chart.HomeBerth.Boat));
@@ -239,6 +258,7 @@ internal sealed partial class VoyageRuntime : Node3D
         ReleaseOffshorePresentation();
         ReleaseWhirlpools();
         ReleaseObstacles();
+        _openingDebris?.DisposeCorridor();
         ReleaseBoatEffects();
         ReleaseSupplySources();
         ReleaseSaveClock();
@@ -303,6 +323,7 @@ internal sealed partial class VoyageRuntime : Node3D
         var block = FindApproachBlock(velocity, delta);
         SetApproachBlock(block);
         _buoys.Step(delta, _player.Lens.GlobalPosition, _boat);
+        _openingDebris?.Step(delta);
         StepOffshore(delta);
         StepWhirlpools(delta);
         _player.StepInteractions();
@@ -357,6 +378,7 @@ internal sealed partial class VoyageRuntime : Node3D
         _obstacleStreaming.SetOrigin(_frame.Origin);
         _station.Ocean.SetVoyageOrigin(_frame.Origin);
         _buoys.SetOrigin(_frame.Origin);
+        _openingDebris?.Rebase(shift);
         RebaseOffshore(shift);
         RebaseWhirlpools(shift);
         RebaseSupplyTimbers(shift);

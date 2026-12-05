@@ -10,8 +10,10 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
     private const string StartupPath = "res://game/startup.tscn";
     private const string PatrolPath = "res://game/main.tscn";
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromMinutes(3);
-    protected readonly string SavePath = $"user://watch-patrol-review-{Guid.NewGuid():N}.json";
+    protected string SavePath = $"user://watch-patrol-review-{Guid.NewGuid():N}.json";
+    protected void SetCustomSavePath(string path) => SavePath = path;
     protected Main Game { get; private set; }
+    protected virtual bool UseEvacuationCampaign => false;
     protected WatchStation Station => Game.Station;
     protected PatrolPlayer Player => Game.Player;
 
@@ -44,6 +46,7 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
     {
         if (node is StartupSetup setup) setup.GetParent().SetMeta(StartupSetup.BypassMetadata, true);
         if (node is not Main main) return;
+        main.EnableEvacuationCampaign = UseEvacuationCampaign;
         main.VoyageSavePath = SavePath;
         main.SuspendOnFocusLoss = false;
     }

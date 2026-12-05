@@ -11,7 +11,7 @@ internal sealed partial class VoyageRuntime
     private const float RestoreWarningSeconds = 8f;
     private VoyageStorage _storage;
     private InvestigationJournal _investigation;
-    private enum PlacementIntent { Resume, ResumeAtBerth, Recovery, KeeperCheckpoint, KeeperCheckpointAtBerth }
+    private enum PlacementIntent { Resume, ResumeAtBerth, Recovery, KeeperCheckpoint, KeeperCheckpointAtBerth, EvacuationColdOpen }
     private enum SavePayment { Free, Card }
     internal enum SaveOutcome { Saved, AwaitingPlacement, NoCards, FutureVersion, Oversized, Failed }
     private sealed record Placement(VoyageSnapshot Snapshot, PlacementIntent Intent, VoyageSaveSource? Source = null)
@@ -31,6 +31,7 @@ internal sealed partial class VoyageRuntime
     private bool _openingAtDefaultQuay;
     internal SupplyInventory Supplies { get; private set; }
     internal bool IsSaveInFlight => _saveWrite != null;
+    internal event Action SavedStateRestored;
     internal bool IsSavePending => IsPlacing || _player.PresentingBoatTransfer ||
         _player.IsClimbing || _player.Vitals.Health <= 0f;
 
@@ -48,8 +49,16 @@ internal sealed partial class VoyageRuntime
             throw new InvalidOperationException("The WATCH quay must provide a floor at the starting position.");
     }
 
-    private void OpenSavedVoyage(VoyageLoadResult result)
+    private void OpenSavedVoyage(VoyageOpeningPlan.Departure departure)
     {
+        var result = departure.Saved;
+        if (result.Status == VoyageLoadStatus.Missing && departure.OpeningSnapshot is { } opening)
+        {
+            _openingAtDefaultQuay = false;
+            BeginPlacement(new(opening, PlacementIntent.EvacuationColdOpen));
+            RestoreOpenWaterVoyage(opening.Player.Position);
+            return;
+        }
         _keeperCheckpoint = result.HasSnapshot ? result.KeeperCheckpoint : new(CreateSnapshot());
         if (result.Status == VoyageLoadStatus.Missing) return;
         if (result.HasSnapshot)
@@ -64,6 +73,12 @@ internal sealed partial class VoyageRuntime
         NotifyPlayer(result.RequiresProtection
             ? ProtectedSaveNotice(result.Status)
             : UiText.Label("UI_VOYAGE_CORRUPT_SAVE"));
+    }
+
+    internal void ClearSavedFiles()
+    {
+        if (_saveWrite != null) FinishSave(present: false);
+        _storage.DeleteFiles();
     }
 
     private void RestoreOpenWaterVoyage(VoyageSavePosition position)
@@ -446,6 +461,7 @@ internal sealed partial class VoyageRuntime
         {
             RestoreEnvironment(snapshot);
             _investigation.Restore(snapshot.Journal?.Restore() ?? []);
+            SavedStateRestored?.Invoke();
         }
         ReleaseDepartureHull();
         ReturnBoatHook();
@@ -459,7 +475,8 @@ internal sealed partial class VoyageRuntime
         if (placement.Intent != PlacementIntent.Recovery)
             _player.Vitals.Restore(snapshot.Player.Health ?? KeeperVitals.FullHealth);
         if (placement.RestoresKeeperCheckpoint) RestoreCheckpointSupplies(snapshot.Supplies);
-        if (placement.Intent != PlacementIntent.Resume) _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
+        if (placement.Intent != PlacementIntent.Resume && placement.Intent != PlacementIntent.EvacuationColdOpen)
+            _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
         FinishPlacement(placement);
     }
 
@@ -473,7 +490,7 @@ internal sealed partial class VoyageRuntime
         _loadingSeconds = 0f;
         ApplyPlayerControl();
         _submersion.CameraRelocated(_player.Lens);
-        if (placement.RestoresKeeperCheckpoint) return;
+        if (placement.RestoresKeeperCheckpoint || placement.Intent == PlacementIntent.EvacuationColdOpen) return;
         NotifyPlayer(UiText.Label(placement.Intent switch
         {
             PlacementIntent.Recovery => "UI_VOYAGE_BERTH_RETURNED",
