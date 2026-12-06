@@ -20,6 +20,7 @@
 [ext_resource type="AudioStream" uid="uid://cghna4oeydhpt" path="res://game/voyage/buoys/audio/drum_impact.wav" id="voyage_buoy_drum"]
 [ext_resource type="AudioStream" uid="uid://bacvgpcjjkp0s" path="res://game/voyage/buoys/audio/fender_rub.wav" id="voyage_buoy_fender"]
 [ext_resource type="AudioStream" uid="uid://c1uhfq76tjjyh" path="res://game/voyage/buoys/audio/air_horn.wav" id="voyage_buoy_horn"]
+[ext_resource type="AudioStream" path="res://game/voyage/buoys/audio/air_horn_deep.wav" id="voyage_buoy_horn_deep"]
 [ext_resource type="AudioStream" uid="uid://u63inwkcnhkd" path="res://game/voyage/buoys/audio/air_intake.wav" id="voyage_buoy_intake"]
 
 [sub_resource type="Resource" id="shore_rock_light"]
@@ -116,7 +117,7 @@ RangeMeters = 450.0
 [sub_resource type="Resource" id="voyage_buoy_horn"]
 script = ExtResource("cue")
 Id = "buoy.route.horn"
-Clips = [ExtResource("voyage_buoy_horn")]
+Clips = [ExtResource("voyage_buoy_horn"), ExtResource("voyage_buoy_horn_deep")]
 MinimumGainDb = -19.0
 MaximumGainDb = 0.0
 RangeMeters = 420.0

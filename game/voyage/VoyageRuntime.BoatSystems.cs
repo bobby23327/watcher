@@ -36,7 +36,7 @@ internal sealed partial class VoyageRuntime
         AddChild(_hornAudio);
         var bus = _station.Coast.Soundscape.AmbienceBus;
         _hornAudio.Bind(_frame, bus);
-        _boat.GetNode<BoatFeedback>("Deck/Feedback").BindAudio(bus);
+        _windscreen.BindAudio(_station.Audio);
         _voyageGulls = _station.Ocean.Birds;
         _voyageGulls.BindLaunchPerch(_boat.DeckDevices.BowPerch, () => _boat.VelocityXZ.Length());
         if (_station.Coast.Harbour.GetNodeOrNull<Node3D>("WarningBuoy/FloatingHull") is { } buoy)
@@ -57,6 +57,7 @@ internal sealed partial class VoyageRuntime
             return;
         }
         _bilgeView = _boat.GetNode<BoatBilgeView>("Deck/BilgeView");
+        _bilgeView.BindAudio(_station.Audio);
         panel.ManualPump += SetManualPump;
         PrepareRimProbes();
     }

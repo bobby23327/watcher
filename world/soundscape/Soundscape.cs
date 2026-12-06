@@ -29,11 +29,23 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
     private AudioStreamPlayer _windward;
     private float _windwardGain;
     private AudioStreamPlayer3D _surfPortal, _windPortal;
+    private const float DieselAttackSeconds = 0.45f;
+    private const float DieselReleaseSeconds = 0.65f;
+    private const float DieselPitchResponseSeconds = 0.25f;
+    private const float FogHornInitialDelaySeconds = 26f;
+    private const float FogHornBaseIntervalSeconds = 46f;
+    private const float FogHornWindThresholdMps = 11.5f;
+    private const float FogHornBaseDb = -16f;
     private AudioStreamPlayer3D _bell;
     private AudioStreamPlayer3D _diesel;
+    private AudioStreamPlayer3D _fogHorn;
     private float _dieselBaseLinear = 1f;
-    private float _dieselGain = 1f;
-    private float _dieselPitch = 1f;
+    private float _dieselTargetGain = 1f;
+    private float _dieselCurrentGain;
+    private float _dieselTargetPitch = 1f;
+    private float _dieselCurrentPitch = 1f;
+    private float _fogHornWait = FogHornInitialDelaySeconds;
+    private int _fogHornSequence;
     private ShoreAcoustics _shore;
     private readonly List<ScopedSceneNodes> _sourceScopes = new();
     private BuoyClapper _clapper;
@@ -53,6 +65,7 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
             _immersion.Voices.Pause(_windPortal, paused);
             _immersion.Voices.Pause(_bell, paused);
             _immersion.Voices.Pause(_diesel, paused);
+            if (_fogHorn != null) _immersion.Voices.Pause(_fogHorn, paused);
         }
     }
 
@@ -65,8 +78,10 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         _windward = GetNode<AudioStreamPlayer>("Windward");
         _bell = GetNode<AudioStreamPlayer3D>("BuoyBell");
         _diesel = GetNode<AudioStreamPlayer3D>("Diesel");
+        _fogHorn = GetNodeOrNull<AudioStreamPlayer3D>("FogHorn");
         _dieselBaseLinear = Mathf.DbToLinear(_diesel.VolumeDb);
         _surf.Bus = _wind.Bus = _diesel.Bus = _immersion.AmbienceBus;
+        if (_fogHorn != null) _fogHorn.Bus = _immersion.AmbienceBus;
         _bell.Bus = _immersion.WorldEffectsBus;
         _windward.Bus = _immersion.WindBus;
         _surfPortal ??= AddPortalVoice("SurfPortal", _surf.Stream);
@@ -115,18 +130,34 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
 
     internal void SetDieselOutput(float gain, float pitchScale = 1f)
     {
-        _dieselGain = Mathf.Clamp(gain, 0f, 1.5f);
-        _dieselPitch = Mathf.Clamp(pitchScale, 0.4f, 1.4f);
-        if (_diesel == null) return;
-        _diesel.PitchScale = _dieselPitch;
-        if (_dieselGain <= 0.001f)
+        _dieselTargetGain = Mathf.Clamp(gain, 0f, 1.5f);
+        _dieselTargetPitch = Mathf.Clamp(pitchScale, 0.4f, 1.4f);
+        if (_diesel == null || _immersion == null) return;
+        if (_dieselTargetGain > 0.001f && _clockRate != 0 && AcousticPlayback.Enabled && !_diesel.Playing)
         {
+            _diesel.VolumeLinear = _dieselBaseLinear * _dieselCurrentGain;
+            _diesel.PitchScale = _dieselCurrentPitch;
+            _immersion.Voices.Play(_diesel, AcousticVoiceClass.Bed, loop: true);
+        }
+    }
+
+    private void MixDiesel(float delta)
+    {
+        if (_diesel == null || _immersion == null) return;
+        float tau = _dieselTargetGain >= _dieselCurrentGain ? DieselAttackSeconds : DieselReleaseSeconds;
+        float gainBlend = 1f - Mathf.Exp(-delta / tau);
+        _dieselCurrentGain = Mathf.Lerp(_dieselCurrentGain, _dieselTargetGain, gainBlend);
+        _dieselCurrentPitch = Mathf.Lerp(_dieselCurrentPitch, _dieselTargetPitch, 1f - Mathf.Exp(-delta / DieselPitchResponseSeconds));
+        _diesel.PitchScale = _dieselCurrentPitch;
+        if (_dieselCurrentGain <= 0.001f && _dieselTargetGain <= 0.001f)
+        {
+            _dieselCurrentGain = 0f;
             _diesel.VolumeLinear = 0f;
-            if (_immersion != null) _immersion.Voices.Stop(_diesel);
+            _immersion.Voices.Stop(_diesel);
             return;
         }
-        _diesel.VolumeLinear = _dieselBaseLinear * _dieselGain;
-        if (_clockRate != 0 && AcousticPlayback.Enabled && !_diesel.Playing && _immersion != null)
+        _diesel.VolumeLinear = _dieselBaseLinear * _dieselCurrentGain;
+        if (_clockRate != 0 && AcousticPlayback.Enabled && !_diesel.Playing)
             _immersion.Voices.Play(_diesel, AcousticVoiceClass.Bed, loop: true);
     }
 
@@ -137,10 +168,10 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         if (!_wind.Playing) _immersion.Voices.Play(_wind, AcousticVoiceClass.Bed, loop: true);
         if (!_windward.Playing)
             _immersion.Voices.Play(_windward, AcousticVoiceClass.Bed, loop: true, offset: (float)_wind.Stream.GetLength() * 0.36f);
-        if (_dieselGain > 0.001f)
+        if (_dieselTargetGain > 0.001f || _dieselCurrentGain > 0.001f)
         {
-            _diesel.VolumeLinear = _dieselBaseLinear * _dieselGain;
-            _diesel.PitchScale = _dieselPitch;
+            _diesel.VolumeLinear = _dieselBaseLinear * _dieselCurrentGain;
+            _diesel.PitchScale = _dieselCurrentPitch;
             if (!_diesel.Playing) _immersion.Voices.Play(_diesel, AcousticVoiceClass.Bed, loop: true);
         }
         else
@@ -221,7 +252,32 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         float wash = _shore == null ? 0 : 4 * _shore.Crowding;
         float diffuseLoss = _wallLoss * (1 - mix.Portal);
         MixPortal(_surf, _surfPortal, SurfDb[(int)_state] + wash + diffuseLoss - 6f * mix.Water, blend, mix);
-        if (eye != null) MixWind(eye.GetCameraTransform(), _bedElapsed, mix);
+        MixDiesel(_bedElapsed);
+        if (eye != null)
+        {
+            MixWind(eye.GetCameraTransform(), _bedElapsed, mix);
+            UpdateFogHorn(_bedElapsed, eye);
+        }
+    }
+
+    private void UpdateFogHorn(float delta, Camera3D eye)
+    {
+        if (_fogHorn == null || _clockRate == 0 || !AcousticPlayback.Enabled) return;
+        float windSpeed = Listener.Surface.SampleAt(eye.GlobalPosition).Wind.Speed;
+        bool heavyWeather = _state == WatchStation.SeaState.Squall || windSpeed >= FogHornWindThresholdMps;
+        if (!heavyWeather)
+        {
+            _fogHornWait = Mathf.Max(_fogHornWait, FogHornInitialDelaySeconds * 0.5f);
+            return;
+        }
+        _fogHornWait -= delta;
+        if (_fogHornWait > 0f || _fogHorn.Playing) return;
+        float storm = Mathf.SmoothStep(FogHornWindThresholdMps, HorizontalWind.GaleSpeed, windSpeed);
+        _fogHorn.GlobalPosition = _bellMount.GlobalPosition + Vector3.Up * 12f;
+        _fogHorn.VolumeDb = FogHornBaseDb + Mathf.Lerp(-2.5f, 2f, storm) + _wallLoss;
+        _fogHorn.PitchScale = Mathf.Lerp(0.97f, 1.02f, (_fogHornSequence % 3) * 0.5f);
+        _immersion.Voices.Play(_fogHorn, AcousticVoiceClass.World);
+        _fogHornWait = FogHornBaseIntervalSeconds + (_fogHornSequence++ % 5) * 5.5f;
     }
 
     private Vector3? UpdateBell(float delta)

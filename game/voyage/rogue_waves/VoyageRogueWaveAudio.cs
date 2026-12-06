@@ -7,16 +7,24 @@ internal sealed class VoyageRogueWaveAudio
 {
     private const int SampleRate = 22050;
     private const int LoopSeconds = 2;
+    private const string RoarLoopPath = "res://game/voyage/rogue_waves/audio/rogue_wave_roar_loop.wav";
     private const float RoarMinDb = -36f;
-    private const float RoarMaxDb = -7.5f;
+    private const float RoarMaxDb = -8.5f;
     private const float HissMinDb = -38f;
     private const float HissMaxDb = -10.5f;
+    private const float FadeAttackSeconds = 0.75f;
+    private const float FadeReleaseSeconds = 1.10f;
+    private const float SilentEnvelope = 0.002f;
 
     private readonly ImmersionAudio _audio;
     private readonly AudioStreamPlayer3D _roar;
     private readonly AudioStreamPlayer3D _hiss;
     private bool _roarPlaying;
     private bool _hissPlaying;
+    private float _roarEnvelope;
+    private float _hissEnvelope;
+    private float _roarBaseDb = RoarMinDb;
+    private float _hissBaseDb = HissMinDb;
 
     internal VoyageRogueWaveAudio(Node3D parent, ImmersionAudio audio)
     {
@@ -24,6 +32,8 @@ internal sealed class VoyageRogueWaveAudio
         _audio = audio;
 
         string bus = audio != null ? audio.WorldEffectsBus : "Master";
+        using var roarClip = GD.Load<AudioStream>(RoarLoopPath)
+            ?? throw new InvalidOperationException($"Missing rogue wave audio '{RoarLoopPath}'.");
         _roar = new AudioStreamPlayer3D
         {
             Name = "RogueWaveRoar",
@@ -31,7 +41,7 @@ internal sealed class VoyageRogueWaveAudio
             MaxDistance = 640f,
             UnitSize = 48f,
             AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
-            Stream = BuildRoarLoop(),
+            Stream = roarClip,
         };
         _hiss = new AudioStreamPlayer3D
         {
@@ -46,11 +56,17 @@ internal sealed class VoyageRogueWaveAudio
         parent.AddChild(_hiss);
     }
 
-    internal void Update(ReadOnlySpan<RogueWaveSlot> slots, Vector2 origin, float seaLevelY, Vector3 eyePos)
+    internal void Update(ReadOnlySpan<RogueWaveSlot> slots, Vector2 origin, float seaLevelY, Vector3 eyePos, float delta = 1f / 60f)
     {
-        if (slots.Length == 0 || !AcousticPlayback.Enabled)
+        if (!AcousticPlayback.Enabled)
         {
             StopAll();
+            return;
+        }
+        if (slots.Length == 0)
+        {
+            FadeLayer(_roar, ref _roarPlaying, ref _roarEnvelope, 0f, _roarBaseDb, delta);
+            FadeLayer(_hiss, ref _hissPlaying, ref _hissEnvelope, 0f, _hissBaseDb, delta);
             return;
         }
 
@@ -67,9 +83,9 @@ internal sealed class VoyageRogueWaveAudio
             if (slot.Strength <= 0.02f) continue;
 
             // Project camera onto the active ridge segment so roaring stereo pans smoothly as the wall sweeps past.
-            Vector2 delta = eyeChart - new Vector2(slot.ChartX, slot.ChartZ);
+            Vector2 offset = eyeChart - new Vector2(slot.ChartX, slot.ChartZ);
             Vector2 trans = new(-slot.DirZ, slot.DirX);
-            float t = Mathf.Clamp(delta.Dot(trans), -slot.HalfLength * 0.85f, slot.HalfLength * 0.85f);
+            float t = Mathf.Clamp(offset.Dot(trans), -slot.HalfLength * 0.85f, slot.HalfLength * 0.85f);
             Vector2 nearestChart = new Vector2(slot.ChartX, slot.ChartZ) + trans * t;
             float dist = nearestChart.DistanceTo(eyeChart);
             if (dist > slot.AudioRangeMeters) continue;
@@ -88,27 +104,42 @@ internal sealed class VoyageRogueWaveAudio
 
         if (bestWeight <= 0.01f)
         {
-            StopAll();
+            FadeLayer(_roar, ref _roarPlaying, ref _roarEnvelope, 0f, _roarBaseDb, delta);
+            FadeLayer(_hiss, ref _hissPlaying, ref _hissEnvelope, 0f, _hissBaseDb, delta);
             return;
         }
 
         _roar.GlobalPosition = bestPos;
         _roar.MaxDistance = bestRange;
         float roarGain = Mathf.Clamp(bestIntensity * (1f - Mathf.SmoothStep(bestRange * 0.2f, bestRange, bestDist) * 0.72f), 0f, 1f);
-        _roar.VolumeDb = Mathf.Lerp(RoarMinDb, RoarMaxDb, roarGain);
+        _roarBaseDb = Mathf.Lerp(RoarMinDb, RoarMaxDb, roarGain);
         _roar.PitchScale = Mathf.Lerp(0.84f, 1.12f, roarGain);
-        EnsurePlaying(_roar, ref _roarPlaying);
+        FadeLayer(_roar, ref _roarPlaying, ref _roarEnvelope, 1f, _roarBaseDb, delta);
 
         float hissProx = 1f - Mathf.SmoothStep(18f, 220f, bestDist);
         float hissGain = Mathf.Clamp(bestIntensity * hissProx, 0f, 1f);
         if (hissGain > 0.03f)
         {
             _hiss.GlobalPosition = bestPos + Vector3.Up * 1.2f;
-            _hiss.VolumeDb = Mathf.Lerp(HissMinDb, HissMaxDb, hissGain);
+            _hissBaseDb = Mathf.Lerp(HissMinDb, HissMaxDb, hissGain);
             _hiss.PitchScale = Mathf.Lerp(0.88f, 1.24f, hissGain);
-            EnsurePlaying(_hiss, ref _hissPlaying);
+            FadeLayer(_hiss, ref _hissPlaying, ref _hissEnvelope, 1f, _hissBaseDb, delta);
         }
-        else StopPlayer(_hiss, ref _hissPlaying);
+        else FadeLayer(_hiss, ref _hissPlaying, ref _hissEnvelope, 0f, _hissBaseDb, delta);
+    }
+
+    private void FadeLayer(AudioStreamPlayer3D player, ref bool playing, ref float envelope, float target, float baseDb, float delta)
+    {
+        float duration = target >= envelope ? FadeAttackSeconds : FadeReleaseSeconds;
+        envelope = Mathf.MoveToward(envelope, target, Mathf.Max(0f, delta) / duration);
+        if (envelope <= SilentEnvelope && target <= SilentEnvelope)
+        {
+            envelope = 0f;
+            StopPlayer(player, ref playing);
+            return;
+        }
+        player.VolumeDb = baseDb + Mathf.LinearToDb(Mathf.Max(SilentEnvelope, envelope * envelope));
+        if (target > SilentEnvelope) EnsurePlaying(player, ref playing);
     }
 
     internal void Rebase(Vector3 shift)
@@ -119,6 +150,7 @@ internal sealed class VoyageRogueWaveAudio
 
     internal void StopAll()
     {
+        _roarEnvelope = _hissEnvelope = 0f;
         StopPlayer(_roar, ref _roarPlaying);
         StopPlayer(_hiss, ref _hissPlaying);
     }
@@ -153,34 +185,6 @@ internal sealed class VoyageRogueWaveAudio
         player.Stop();
         player.Stream = null;
         player.QueueFree();
-    }
-
-    private static AudioStreamWav BuildRoarLoop()
-    {
-        int samples = SampleRate * LoopSeconds;
-        byte[] data = new byte[samples * sizeof(short)];
-        var rng = new Random(84127);
-        float b0 = 0f, b1 = 0f;
-        for (int i = 0; i < samples; i++)
-        {
-            float white = (float)rng.NextDouble() * 2f - 1f;
-            b0 = Mathf.Lerp(b0, white, 0.022f);
-            b1 = Mathf.Lerp(b1, b0, 0.045f);
-            float t = (float)i / SampleRate;
-            float surge = 0.78f + 0.22f * Mathf.Sin(Mathf.Tau * 0.5f * t) + 0.10f * Mathf.Sin(Mathf.Tau * 1.5f * t);
-            float val = Mathf.Clamp((b1 * 3.1f + b0 * 0.7f) * surge, -1f, 1f);
-            short pcm = (short)(short.MaxValue * val);
-            data[2 * i] = (byte)pcm;
-            data[2 * i + 1] = (byte)(pcm >> 8);
-        }
-        return new AudioStreamWav
-        {
-            Data = data,
-            Format = AudioStreamWav.FormatEnum.Format16Bits,
-            MixRate = SampleRate,
-            LoopMode = AudioStreamWav.LoopModeEnum.Forward,
-            LoopEnd = samples,
-        };
     }
 
     private static AudioStreamWav BuildHissLoop()

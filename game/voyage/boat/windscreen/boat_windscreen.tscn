@@ -1,7 +1,10 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://game/voyage/boat/windscreen/BoatWindscreen.cs" id="windscreen"]
 [ext_resource type="Shader" path="res://game/voyage/boat/windscreen/windscreen_drops.gdshader" id="wet_glazing"]
+[ext_resource type="AudioStream" path="res://game/voyage/boat/windscreen/wiper_sweep_loop.wav" id="wiper_sweep"]
+[ext_resource type="AudioStream" path="res://game/voyage/boat/windscreen/wiper_relay_click.wav" id="wiper_relay"]
+[ext_resource type="AudioStream" path="res://game/voyage/boat/windscreen/defrost_blower_loop.wav" id="defrost_blower"]
 
 [sub_resource type="ShaderMaterial" id="WetGlazing"]
 resource_local_to_scene = true
@@ -78,9 +81,17 @@ mesh = SubResource("BladeBracket")
 
 [node name="Friction" type="AudioStreamPlayer3D" parent="."]
 position = Vector3(-0.10, -0.3641523, -0.02)
+stream = ExtResource("wiper_sweep")
 max_distance = 9.0
 
 [node name="Relay" type="AudioStreamPlayer3D" parent="."]
 position = Vector3(-0.44, -0.9091523, 0.03)
+stream = ExtResource("wiper_relay")
 volume_db = -24.0
 max_distance = 9.0
+
+[node name="DefrostBlower" type="AudioStreamPlayer3D" parent="."]
+position = Vector3(-0.18, -0.78, 0.08)
+stream = ExtResource("defrost_blower")
+volume_db = -24.0
+max_distance = 8.0

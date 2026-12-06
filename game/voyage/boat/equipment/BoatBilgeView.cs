@@ -7,7 +7,10 @@ public partial class BoatBilgeView : Node3D
     private const float CubicMetersPerLiter = 0.001f;
     private const int SurfaceSearchSteps = 18;
     private const float MinimumProjectedWidthMeters = 0.00001f;
-    private const float PumpVolumeDb = -16f;
+    private const float PumpVolumeDb = -17f;
+    private const float PumpFadeInSeconds = 0.35f;
+    private const float PumpInitialFade = 0.04f;
+    private const string PumpLoopPath = "res://game/voyage/boat/equipment/bilge_pump_loop.wav";
     private static readonly Aabb Well = new(new(-0.68f, 0.012f, -0.255f), new(1.36f, 0.44f, 0.51f));
     private static readonly float WellCapacityCubicMeters = Well.Size.X * Well.Size.Y * Well.Size.Z;
     private static readonly StringName SurfaceFrameParameter = "well_from_surface";
@@ -17,12 +20,21 @@ public partial class BoatBilgeView : Node3D
     private MeshInstance3D _surface;
     private MeshInstance3D _jet;
     private AudioStreamPlayer3D _pump;
+    private ImmersionAudio _audio;
     private ShaderMaterial _waterMaterial;
     private ShaderMaterial _jetMaterial;
     private Vector3 _surfaceUp = Vector3.Up;
     private float _surfaceLiters;
     private float _flowScale;
     private float _flowCycle;
+    private float _pumpFade;
+
+    internal void BindAudio(ImmersionAudio audio)
+    {
+        ArgumentNullException.ThrowIfNull(audio);
+        _audio = audio;
+        if (IsInstanceValid(_pump)) UpdatePumpBus();
+    }
 
     public override void _Ready()
     {
@@ -44,6 +56,7 @@ public partial class BoatBilgeView : Node3D
         _pump.Stream = null;
         _flowScale = 0f;
         _flowCycle = 0f;
+        _pumpFade = 0f;
         _surfaceLiters = 0f;
         _surfaceUp = Vector3.Up;
         RequestReady();
@@ -51,8 +64,18 @@ public partial class BoatBilgeView : Node3D
 
     public override void _Process(double delta)
     {
-        _flowCycle = (_flowCycle + (float)delta) % 1f;
+        float dt = (float)delta;
+        _flowCycle = (_flowCycle + dt) % 1f;
         _jetMaterial.SetShaderParameter(CycleParameter, _flowCycle);
+        if (_flowScale > 0f && _pump.Playing)
+        {
+            if (_audio != null) UpdatePumpBus();
+            if (_pumpFade < 1f)
+            {
+                _pumpFade = Mathf.Min(1f, _pumpFade + dt / PumpFadeInSeconds);
+                ApplyPumpVolume();
+            }
+        }
     }
 
     internal void Present(float liters, float flowLitersPerSecond, Vector3 localGravity)
@@ -94,16 +117,33 @@ public partial class BoatBilgeView : Node3D
         _jetMaterial.SetShaderParameter(FlowParameter, scale);
         if (!active)
         {
+            _pumpFade = 0f;
             _pump.Stop();
             return;
         }
         if (_pump.Stream == null)
         {
-            using var sound = PumpLoop();
+            using var sound = GD.Load<AudioStream>(PumpLoopPath)
+                ?? throw new InvalidOperationException($"Missing bilge pump audio '{PumpLoopPath}'.");
             _pump.Stream = sound;
         }
-        _pump.VolumeDb = PumpVolumeDb + Mathf.LinearToDb(scale);
-        if (!_pump.Playing) _pump.Play();
+        if (_audio != null) UpdatePumpBus();
+        if (!_pump.Playing)
+        {
+            _pumpFade = PumpInitialFade;
+            ApplyPumpVolume();
+            _pump.Play();
+        }
+        else ApplyPumpVolume();
+    }
+
+    private void ApplyPumpVolume() =>
+        _pump.VolumeDb = PumpVolumeDb + Mathf.LinearToDb(_flowScale * Mathf.Clamp(_pumpFade, PumpInitialFade, 1f));
+
+    private void UpdatePumpBus()
+    {
+        var route = _audio.ListenerRoom == AcousticRoom.Wheelhouse ? _audio.NearBus : _audio.WorldEffectsBus;
+        if (_pump.Bus != route) _pump.Bus = route;
     }
 
     private static float SurfaceOffset(float fraction, Vector3 projected)
@@ -149,31 +189,5 @@ public partial class BoatBilgeView : Node3D
             volume += sign * (widths.Length switch { 1 => depth, 2 => depth * depth, _ => depth * depth * depth });
         }
         return volume;
-    }
-
-    private static AudioStreamWav PumpLoop()
-    {
-        const int SampleRate = 22050;
-        const float MotorHz = 92f;
-        byte[] data = new byte[SampleRate * sizeof(short)];
-        for (int i = 0; i < SampleRate; i++)
-        {
-            float phase = Mathf.Tau * i / SampleRate;
-            float motor = phase * MotorHz;
-            float ripple = 0.80f + 0.20f * Mathf.Sin(phase * 23f);
-            float tone = ripple * (0.40f * Mathf.Sin(motor) + 0.20f * Mathf.Sin(motor * 2f)
-                + 0.07f * Mathf.Sin(motor * 4f + 0.22f * Mathf.Sin(motor * 0.5f)) + 0.03f * Mathf.Sin(motor * 8f));
-            short sample = (short)(short.MaxValue * tone);
-            data[2 * i] = (byte)sample;
-            data[2 * i + 1] = (byte)(sample >> 8);
-        }
-        return new AudioStreamWav
-        {
-            Data = data,
-            Format = AudioStreamWav.FormatEnum.Format16Bits,
-            MixRate = SampleRate,
-            LoopMode = AudioStreamWav.LoopModeEnum.Forward,
-            LoopEnd = SampleRate,
-        };
     }
 }

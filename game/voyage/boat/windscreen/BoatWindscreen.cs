@@ -17,6 +17,7 @@ public partial class BoatWindscreen : Node3D
     private WindscreenSound _sound;
     private WindscreenGlazing _glazing;
     private Action _reverse;
+    private ImmersionAudio _audio;
     private Vector3 _glassVelocity;
     private double _seconds;
     private bool _nearby;
@@ -28,6 +29,13 @@ public partial class BoatWindscreen : Node3D
     internal float MotorLoad => _wiper.MotorLoad;
     internal event Action WiperReversed;
 
+    internal void BindAudio(ImmersionAudio audio)
+    {
+        ArgumentNullException.ThrowIfNull(audio);
+        _audio = audio;
+        _sound?.BindAudio(audio);
+    }
+
     public override void _Ready()
     {
         _wiperArm = GetNode<Node3D>("Wiper");
@@ -35,7 +43,11 @@ public partial class BoatWindscreen : Node3D
         _wiperArm.PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off;
         FitWiper();
         _reverse = Reverse;
-        _sound = new(GetNode<AudioStreamPlayer3D>("Friction"), GetNode<AudioStreamPlayer3D>("Relay"));
+        _sound = new(
+            GetNode<AudioStreamPlayer3D>("Friction"),
+            GetNode<AudioStreamPlayer3D>("Relay"),
+            GetNodeOrNull<AudioStreamPlayer3D>("DefrostBlower"));
+        if (_audio != null) _sound.BindAudio(_audio);
         var sweep = RenderingServer.GetRenderingDevice() == null ? null : new WindscreenSweepHistory();
         _water = new(sweep);
         if (sweep != null) _glazing = new(GetNode<MultiMeshInstance3D>("WetGlazing"), sweep, PaneSize, BladeSector);
@@ -65,7 +77,7 @@ public partial class BoatWindscreen : Node3D
         var rain = WindscreenRain.FromWeather(GlobalBasis.Inverse(), air, worldGlassVelocity);
         AdvanceWater(delta, rain);
         _glazing?.Present(nearby, _water, rain.Runoff, (float)_seconds);
-        _sound.Present(nearby, _wiper.Speed, MotorLoad);
+        _sound.Present(nearby, _wiper.Speed, MotorLoad, Defrost, delta);
     }
 
     internal bool Splash(Vector3 origin, Vector3 velocity, float strength)

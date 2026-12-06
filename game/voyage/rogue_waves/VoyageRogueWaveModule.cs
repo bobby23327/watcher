@@ -89,7 +89,7 @@ internal sealed class VoyageRogueWaveModule : IVoyageSeaModule
         }
 
         var slots = _director.Slots;
-        _audio.Update(slots, frame.Origin, frame.SeaLevelY, camera.GlobalPosition);
+        _audio.Update(slots, frame.Origin, frame.SeaLevelY, camera.GlobalPosition, delta);
         if (slots.Length == 0)
         {
             _visuals.Present(slots, frame.Origin, frame.SeaLevelY, camera.GlobalPosition, frame.WaveClock,

@@ -8,6 +8,7 @@ internal sealed class VoyageBuoySamples(AcousticBank bank)
     internal AcousticCue Horn { get; } = bank.Require("buoy.route.horn");
     internal AcousticCue Intake { get; } = bank.Require("buoy.route.intake");
     internal AcousticCue Drum { get; } = bank.Require("buoy.route.drum");
+    internal AcousticCue Chain { get; } = bank.Require("buoy.route.chain");
     internal AcousticCue Rubber { get; } = bank.Require("buoy.route.fender");
 }
 
@@ -33,13 +34,14 @@ internal sealed class VoyageBuoySound
         _kind = kind;
         _visuals = visuals;
         _audio = audio;
+        int variant = Math.Abs(Mathf.RoundToInt(body.Position.X * 0.1f + body.Position.Z * 0.1f));
         (_primary, _secondary, _contact) = kind switch
         {
-            VoyageBuoyKind.BellLight => (CreateVoice("BellVoice", bank.Bell, 32f), (BuoyVoice)null, (BuoyVoice)null),
-            VoyageBuoyKind.WhistleSpar => (CreateVoice("HornVoice", bank.Horn, 42f),
-                CreateVoice("IntakeVoice", bank.Intake, 5f), null),
-            VoyageBuoyKind.MooringDrum => (CreateVoice("DrumVoice", bank.Drum, 8f),
-                null, CreateVoice("FenderVoice", bank.Rubber, 3f)),
+            VoyageBuoyKind.BellLight => (CreateVoice("BellVoice", bank.Bell, 32f, variant), (BuoyVoice)null, (BuoyVoice)null),
+            VoyageBuoyKind.WhistleSpar => (CreateVoice("HornVoice", bank.Horn, 42f, variant),
+                CreateVoice("IntakeVoice", bank.Intake, 5f, variant), null),
+            VoyageBuoyKind.MooringDrum => (CreateVoice("DrumVoice", bank.Drum, 8f, variant),
+                CreateVoice("ChainVoice", bank.Chain, 6f, variant), CreateVoice("FenderVoice", bank.Rubber, 3f, variant)),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
@@ -102,12 +104,8 @@ internal sealed class VoyageBuoySound
 
     private void AirPressure(float lastSpeed, bool deadCalm, float time, float windGain)
     {
-        if (deadCalm)
-        {
-            _audio.Voices.Stop(_primary.Player);
-            _audio.Voices.Stop(_secondary.Player);
-            return;
-        }
+        // Let any sounding one-shot decay naturally instead of chopping mid-blast when entering dead calm.
+        if (deadCalm) return;
         const float CompressionSpeed = 0.19f, IntakeSpeed = -0.17f;
         if (lastSpeed < CompressionSpeed && _heaveSpeed >= CompressionSpeed && time >= _nextPrimary)
         {
@@ -128,6 +126,11 @@ internal sealed class VoyageBuoySound
             Play(_primary, Mathf.Clamp(-_heaveSpeed * 0.57f, 0.2f, 1f), -6f);
             _nextPrimary = time + 0.6f;
         }
+        if (_secondary != null && lastSpeed < 0.48f && _heaveSpeed >= 0.48f && time >= _nextSecondary)
+        {
+            Play(_secondary, Mathf.Clamp((_heaveSpeed - 0.35f) * 0.9f, 0.22f, 0.85f), -12f);
+            _nextSecondary = time + 2.6f;
+        }
         if (time >= _nextContact && AtFender(boat))
         {
             Play(_contact, Mathf.Clamp(boat.VelocityXZ.Length() + Mathf.Abs(_heaveSpeed), 0.3f, 1f), -15f);
@@ -145,11 +148,11 @@ internal sealed class VoyageBuoySound
         return Mathf.Abs(local.Y) < 1.8f && gap.LengthSquared() <= FenderReach * FenderReach;
     }
 
-    private BuoyVoice CreateVoice(string name, AcousticCue cue, float unit)
+    private BuoyVoice CreateVoice(string name, AcousticCue cue, float unit, int variant)
     {
         var player = new AudioStreamPlayer3D
         {
-            Name = name, Stream = cue.Select(0), MaxDistance = cue.RangeMeters, UnitSize = unit,
+            Name = name, Stream = cue.Select(variant), MaxDistance = cue.RangeMeters, UnitSize = unit,
             Bus = _audio.WorldEffectsBus, MaxPolyphony = 1
         };
         _body.AddChild(player);

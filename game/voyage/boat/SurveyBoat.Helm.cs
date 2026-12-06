@@ -75,7 +75,7 @@ public partial class SurveyBoat
         if (nearby)
         {
             float surfAudio = Mathf.Clamp(HandlingAdjustment.SurfIntensity01 * 0.88f + HandlingAdjustment.QuarteringCut01 * 0.45f, 0f, 1f);
-            _feedback.PresentMechanical(Telemetry, _helmControl.Shifted, Engine.LeverTremorDegrees, WakeInput, _propeller.ScrubStrength, authority, surfAudio);
+            _feedback.PresentMechanical(Telemetry, _helmControl.Shifted, Engine.LeverTremorDegrees, WakeInput, _propeller.ScrubStrength, authority, surfAudio, delta);
         }
     }
 

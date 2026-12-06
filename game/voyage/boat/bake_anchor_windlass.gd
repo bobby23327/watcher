@@ -23,7 +23,7 @@ func _initialize() -> void:
 		var detail := model.get_node(path) as GeometryInstance3D
 		detail.visibility_range_end = DETAIL_RANGE_METERS
 	var motor := model.get_node(^"Motor") as AudioStreamPlayer3D
-	motor.stream = _motor_loop()
+	motor.stream = load("res://game/voyage/boat/audio/windlass_chain_loop.wav") as AudioStreamWAV
 	var baked := PackedScene.new()
 	var error := baked.pack(model)
 	if error == OK:

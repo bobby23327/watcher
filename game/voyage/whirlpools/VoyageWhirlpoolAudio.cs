@@ -7,12 +7,19 @@ internal sealed class VoyageWhirlpoolAudio
 {
     private const int WorldVoiceCount = 3;
     private const float HydrophoneRangeMeters = 1400f;
+    private const float FadeAttackSeconds = 0.65f;
+    private const float FadeReleaseSeconds = 0.95f;
+    private const float SilentEnvelope = 0.002f;
     private const string RoarPath = "res://game/voyage/whirlpools/audio/whirlpool_roar.wav";
     private const string PulsePath = "res://game/voyage/whirlpools/audio/whirlpool_deep_pulse.wav";
 
     private readonly ImmersionAudio _audio;
     private readonly AudioStreamPlayer3D[] _worldVoices = new AudioStreamPlayer3D[WorldVoiceCount];
+    private readonly float[] _worldEnvelope = new float[WorldVoiceCount];
+    private readonly float[] _worldBaseDb = new float[WorldVoiceCount];
     private readonly AudioStreamPlayer3D _hydrophoneVoice;
+    private float _hydrophoneEnvelope;
+    private float _hydrophoneBaseDb = -18f;
     private readonly int[] _ranked = new int[WorldVoiceCount];
     private readonly float[] _rankedScore = new float[WorldVoiceCount];
 
@@ -53,16 +60,10 @@ internal sealed class VoyageWhirlpoolAudio
         parent.AddChild(_hydrophoneVoice);
     }
 
-    internal void Update(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, Vector3 listenerPos, bool hydrophoneDeployed)
+    internal void Update(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, Vector3 listenerPos, bool hydrophoneDeployed, float delta = 1f / 60f)
     {
-        if (slots.Length == 0)
-        {
-            StopAll();
-            return;
-        }
-
-        UpdateWorldVoices(slots, origin, seaLevelY, listenerPos);
-        UpdateHydrophone(slots, origin, seaLevelY, listenerPos, hydrophoneDeployed);
+        UpdateWorldVoices(slots, origin, seaLevelY, listenerPos, delta);
+        UpdateHydrophone(slots, origin, seaLevelY, listenerPos, hydrophoneDeployed, delta);
     }
 
     internal void Rebase(Vector3 shift)
@@ -74,6 +75,8 @@ internal sealed class VoyageWhirlpoolAudio
 
     internal void StopAll()
     {
+        Array.Clear(_worldEnvelope);
+        _hydrophoneEnvelope = 0f;
         foreach (var voice in _worldVoices) _audio.Voices.Stop(voice);
         _audio.Voices.Stop(_hydrophoneVoice);
     }
@@ -86,7 +89,7 @@ internal sealed class VoyageWhirlpoolAudio
         if (GodotObject.IsInstanceValid(_hydrophoneVoice)) _hydrophoneVoice.QueueFree();
     }
 
-    private void UpdateWorldVoices(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, Vector3 listenerPos)
+    private void UpdateWorldVoices(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, Vector3 listenerPos, float delta)
     {
         for (int k = 0; k < WorldVoiceCount; k++)
         {
@@ -113,7 +116,7 @@ internal sealed class VoyageWhirlpoolAudio
             int idx = _ranked[k];
             if (idx < 0)
             {
-                _audio.Voices.Stop(voice);
+                FadeVoice(voice, ref _worldEnvelope[k], 0f, _worldBaseDb[k], AcousticVoiceClass.World, delta);
                 continue;
             }
             ref readonly var slot = ref slots[idx];
@@ -128,7 +131,7 @@ internal sealed class VoyageWhirlpoolAudio
                 WhirlpoolTier.Large => -8.5f,
                 _ => -5f,
             };
-            voice.VolumeDb = baseDb + Mathf.LinearToDb(Mathf.Max(0.02f, slot.Strength));
+            _worldBaseDb[k] = baseDb + Mathf.LinearToDb(Mathf.Max(0.02f, slot.Strength));
             voice.PitchScale = slot.Tier switch
             {
                 WhirlpoolTier.Small => 1.18f,
@@ -136,15 +139,15 @@ internal sealed class VoyageWhirlpoolAudio
                 WhirlpoolTier.Large => 0.84f,
                 _ => 0.70f,
             };
-            if (!voice.Playing) _audio.Voices.Play(voice, AcousticVoiceClass.World, loop: true);
+            FadeVoice(voice, ref _worldEnvelope[k], 1f, _worldBaseDb[k], AcousticVoiceClass.World, delta);
         }
     }
 
-    private void UpdateHydrophone(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, Vector3 listenerPos, bool deployed)
+    private void UpdateHydrophone(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, Vector3 listenerPos, bool deployed, float delta)
     {
         if (!deployed)
         {
-            _audio.Voices.Stop(_hydrophoneVoice);
+            FadeVoice(_hydrophoneVoice, ref _hydrophoneEnvelope, 0f, _hydrophoneBaseDb, AcousticVoiceClass.Focus, delta);
             return;
         }
 
@@ -168,15 +171,29 @@ internal sealed class VoyageWhirlpoolAudio
 
         if (bestIdx < 0)
         {
-            _audio.Voices.Stop(_hydrophoneVoice);
+            FadeVoice(_hydrophoneVoice, ref _hydrophoneEnvelope, 0f, _hydrophoneBaseDb, AcousticVoiceClass.Focus, delta);
             return;
         }
         ref readonly var target = ref slots[bestIdx];
         Vector2 pos = new Vector2(target.ChartX, target.ChartZ) - origin;
         _hydrophoneVoice.GlobalPosition = new Vector3(pos.X, seaLevelY - 4f, pos.Y);
-        _hydrophoneVoice.VolumeDb = Mathf.Lerp(-18f, -7f, Mathf.Clamp(bestScore, 0f, 1f));
+        _hydrophoneBaseDb = Mathf.Lerp(-18f, -7f, Mathf.Clamp(bestScore, 0f, 1f));
         _hydrophoneVoice.PitchScale = target.Tier == WhirlpoolTier.ExtraLarge ? 0.78f : 0.96f;
-        if (!_hydrophoneVoice.Playing) _audio.Voices.Play(_hydrophoneVoice, AcousticVoiceClass.Focus, loop: true);
+        FadeVoice(_hydrophoneVoice, ref _hydrophoneEnvelope, 1f, _hydrophoneBaseDb, AcousticVoiceClass.Focus, delta);
+    }
+
+    private void FadeVoice(AudioStreamPlayer3D voice, ref float envelope, float target, float baseDb, AcousticVoiceClass group, float delta)
+    {
+        float duration = target >= envelope ? FadeAttackSeconds : FadeReleaseSeconds;
+        envelope = Mathf.MoveToward(envelope, target, Mathf.Max(0f, delta) / duration);
+        if (envelope <= SilentEnvelope && target <= SilentEnvelope)
+        {
+            envelope = 0f;
+            if (voice.Playing) _audio.Voices.Stop(voice);
+            return;
+        }
+        voice.VolumeDb = baseDb + Mathf.LinearToDb(Mathf.Max(SilentEnvelope, envelope * envelope));
+        if (!voice.Playing && target > SilentEnvelope) _audio.Voices.Play(voice, group, loop: true);
     }
 
     private void InsertRanked(int slotIndex, float score)
