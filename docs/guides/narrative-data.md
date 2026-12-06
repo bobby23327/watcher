@@ -31,7 +31,7 @@ TX_EXAMPLE_PRESSURE,气压在降，完毕。,"Pressure falling, over."
 | `transmissions[]` | `id` 唯一，`act` 是从 1 起算的幕次，`channel` 用 `station_radio`、`handheld_radio`、`field_tape` 或 `keeper_remark`。填已有 `speakerKey`。可选的 `factOnComplete` 引用事实 ID，若登记证据，`sourceId` 填该事实的确切来源。 |
 | `voices[locale]` | 每段都含默认语种的条目。字段为 `audioPath`、`status`、`cues`。已录音导入且能在游戏播放的音轨用 `in_use`，制作中的目标条目用 `planned`。播放入口要求所选音轨为可加载的单次播放资源。 |
 | `cues[]` | `startSeconds`、`endSeconds` 为同一实际干声文件从零开始的秒数，`textKey` 指向已登记的字幕。每句起点大于等于 0，终点大于起点，下一句起点至少等于上一句终点。按实际文件时长截齐，句间可留空。 |
-| `remarkGroups[]` | `kind` 使用既有 `VoyageBoundary`、`MagneticAnomaly`、`DeadCalm`、`CloudWall`，组名唯一。`cooldownSeconds` 为正数，`calmLines` 至少一条，可配 `injuredLine`、`storyUrgentLine`。各句 `id` 唯一，`textKey` 查文案，可用 `transmissionId` 关联已有通联。 |
+| `remarkGroups[]` | `kind` 对应 `PlayerRemarkKind` 枚举名（共 26 组，涵盖海图边界、磁异常、静海、云墙、常规航海、深海巨兽、疯狗浪、漩涡与器具自语），组名唯一。`cooldownSeconds` 为正数，`calmLines` 至少一条，可配 `injuredLine`、`storyUrgentLine`。各句 `id` 唯一，`textKey` 查文案，可用 `transmissionId` 关联已有通联。 |
 
 接收机依据真实播放位置更新 Cue。播完且事实前置满足后，`factOnComplete` 才使「记录」可用。调用 `SelectTransmission(id)` 可在未播放时换段，重置上段的收听完成状态。手台、磁带及自语可按相同目录注册素材，现场触发和播放各自由对应装配调用。Keeper 的已接入自语使用组别、冷却及语句轮转出字幕。[固定接收机状态](../../game/narrative/StationRadio.cs) · [音轨与 Cue](../../game/narrative/StationRadioOutput.cs) · [Keeper 自语](../../game/narrative/PlayerRemarks.cs)
 
@@ -131,7 +131,7 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 | 回归 | 核对要点 |
 | --- | --- |
 | `dotnet test` | 检查目录字段与版本、重复 ID、前置环和未知引用、音轨语种回退、Cue 顺序、目标 CSV 解析校验与事实写入约束。[目录单测](../../architecture/Watcher.Domain.Tests/Investigation/NarrativeCatalogTests.cs) · [目标表单测](../../architecture/Watcher.Domain.Tests/Investigation/ObjectiveCatalogTests.cs) · [调查领域单测](../../architecture/Watcher.Domain.Tests/Investigation/InvestigationJournalTests.cs) |
-| `NarrativeCatalogTest.cs` | 检查两种 locale 的键、插画资源、已启用的音轨与 Cue 边界、四组自语轮转、主线事实写入及快照恢复。主线数量用例验证 12 项约定。[目录资源回归](../../tests/NarrativeCatalogTest.cs) |
+| `NarrativeCatalogTest.cs` | 检查两种 locale 的键、插画资源、已启用的音轨与 Cue 边界、全部 26 组自语轮转、30 项男主人声效、侧边提示占位符、主线事实写入及快照恢复。[目录资源回归](../../tests/NarrativeCatalogTest.cs) |
 | `ObjectiveTrackerTest.cs` | 检查 `objectives.csv` 实表加载、按键占位符格式化、左上角完成划除与刷新状态机、Act 2 子项独立勾选、减少动态效果降级、热路径零托管分配及 D3D12 视觉采样。[左上角目标回归](../../tests/ObjectiveTrackerTest.cs) |
 | `StationRadioTest.cs` | 检查实际接收机播放、字幕键、暂停与取消、压降信号、听完整段后手动记录一次，以及重播。[固定接收机回归](../../tests/StationRadioTest.cs) |
 | `VoyageStorageRecoveryTest.cs` | 检查既有航程、旧调查存档、带天气及船况的事实快照、无效来源和损坏文件的备份恢复。[航程恢复回归](../../tests/VoyageStorageRecoveryTest.cs) · [调查快照用例](../../tests/VoyageStorageRecoveryTest.Journal.cs) |

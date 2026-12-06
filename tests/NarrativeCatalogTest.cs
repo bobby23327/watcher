@@ -145,9 +145,12 @@ public partial class NarrativeCatalogTest : AsyncSceneTest
         var sfx = new KeeperVocalSfx { Name = "VocalSfxTest" };
         mix.AddChild(sfx);
         sfx.Bind(mix);
-        Require(sfx.EntryCount == 27, $"Expected 27 keeper vocal SFX entries, got {sfx.EntryCount}.");
+        Require(sfx.EntryCount == 30, $"Expected 30 keeper vocal SFX entries, got {sfx.EntryCount}.");
         Require(sfx.TryPlay("sfx.keeper.effort_helm_brace"), "First vocal SFX trigger must succeed.");
         Require(!sfx.TryPlay("sfx.keeper.effort_helm_brace"), "Vocal SFX retriggered before cooldown elapsed.");
+        Require(sfx.TryPlay("sfx.keeper.dread_gasp_leviathan"), "Leviathan dread gasp vocal SFX must be registered.");
+        Require(sfx.TryPlay("sfx.keeper.underhull_breath_hold"), "Under-hull breath-hold vocal SFX must be registered.");
+        Require(sfx.TryPlay("sfx.keeper.dread_exhale_aftermath"), "Leviathan aftermath exhale vocal SFX must be registered.");
         sfx.StepBreathing(8.5f, 0.8f, 100f, false);
         Require(sfx.TryPlay("sfx.keeper.effort_helm_brace"), "Vocal SFX did not re-enable after cooldown.");
         sfx.StepBreathing(0.5f, 0.2f, 20f, true);
@@ -176,6 +179,9 @@ public partial class NarrativeCatalogTest : AsyncSceneTest
             "EVAC_TIP_KITTIWAKE_SITE", "EVAC_TIP_SPIT_SOUNDING", "EVAC_HINT_RACE_HOME", "EVAC_TIP_RACE_RETURN",
             "EVAC_HINT_EMERGENCY_BYPASS", "EVAC_TIP_USE_LANTERN", "EVAC_HINT_HOLD_TELEGRAPH",
             "EVAC_TIP_TELEGRAPH_HOLD", "EVAC_TIP_TELEGRAPH_RETRY",
+            "EVAC_TIP_LEVIATHAN_LIGHT", "EVAC_TIP_LEVIATHAN_HORN", "EVAC_TIP_LEVIATHAN_FALSE_BOTTOM",
+            "EVAC_TIP_LEVIATHAN_SHALLOW", "EVAC_TIP_RING_ROGUE_WAVE", "EVAC_TIP_WHIRLPOOL_ESCAPE",
+            "EVAC_TIP_SWIM_BOARD_BOAT", "EVAC_TIP_HEAL_INJURY",
         ];
         foreach (string key in hintKeys)
         {

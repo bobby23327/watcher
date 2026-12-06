@@ -48,7 +48,8 @@ internal sealed partial class EvacuationDirector
         _vocalSfx = new KeeperVocalSfx { Name = "KeeperVocalSfx" };
         AddChild(_vocalSfx);
         _vocalSfx.Bind(_station.Audio);
-        _selfTalk = new EvacuationSelfTalk(_station, _player, _voyage, _vocalSfx, () => Phase, OnOpeningDebrisHit);
+        _selfTalk = new EvacuationSelfTalk(_station, _player, _voyage, _vocalSfx, () => Phase, OnOpeningDebrisHit,
+            _hints.EmitTip, OnHazardStoryTransmission);
         _voyage.BeaconCycled += OnBeaconCycled;
         _voyage.HelmPanelUsed += OnHelmPanelUsed;
     }
@@ -78,6 +79,9 @@ internal sealed partial class EvacuationDirector
         _selfTalk.PlayTsk();
         _radio.Play("evac.act0.debris_hit", interrupt: false);
     }
+
+    private void OnHazardStoryTransmission(string transmissionId) =>
+        _radio.Play(transmissionId, interrupt: false);
 
     private void StepDynamicBeats(float dt)
     {
@@ -295,6 +299,7 @@ internal sealed partial class EvacuationDirector
         _telegraphReadyPlayed = false;
         _logbookTipArmed = false;
         _logbookTipDelay = 0f;
+        _selfTalk?.ResetHazardBeats(Phase, cores);
     }
 
     private void SyncMusicForCurrentPhase(float fadeSeconds)

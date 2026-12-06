@@ -326,6 +326,43 @@
         "res://game/keeper/audio/vocal/keeper_exhausted_sigh_end_01.wav",
         "res://game/keeper/audio/vocal/keeper_exhausted_sigh_end_02.wav"
       ]
+    },
+    {
+      "id": "sfx.keeper.dread_gasp_leviathan",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 14,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_dread_gasp_leviathan_01.wav",
+        "res://game/keeper/audio/vocal/keeper_dread_gasp_leviathan_02.wav",
+        "res://game/keeper/audio/vocal/keeper_dread_gasp_leviathan_03.wav",
+        "res://game/keeper/audio/vocal/keeper_dread_gasp_leviathan_04.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.underhull_breath_hold",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 20,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_underhull_breath_hold_01.wav",
+        "res://game/keeper/audio/vocal/keeper_underhull_breath_hold_02.wav",
+        "res://game/keeper/audio/vocal/keeper_underhull_breath_hold_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.dread_exhale_aftermath",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 18,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_dread_exhale_aftermath_01.wav",
+        "res://game/keeper/audio/vocal/keeper_dread_exhale_aftermath_02.wav",
+        "res://game/keeper/audio/vocal/keeper_dread_exhale_aftermath_03.wav"
+      ]
     }
   ]
 }

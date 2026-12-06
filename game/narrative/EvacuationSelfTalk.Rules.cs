@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using Watcher.Domain.Voyage;
 
 internal sealed partial class EvacuationSelfTalk
 {
@@ -72,6 +73,78 @@ internal sealed partial class EvacuationSelfTalk
     internal const string KeyDutyBackToWork = "KEEPER_REMARK_DUTY_NORMAL_03";
     internal const string KeyDutySteadyHands = "KEEPER_REMARK_DUTY_TENSE_02";
 
+    internal const string KeyLeviathanCallDeep = "KEEPER_REMARK_LEVIATHAN_CALL_NORMAL_01";
+    internal const string KeyLeviathanCallHull = "KEEPER_REMARK_LEVIATHAN_CALL_NORMAL_02";
+    internal const string KeyLeviathanCallMulti = "KEEPER_REMARK_LEVIATHAN_CALL_TENSE_01";
+    internal const string KeyLeviathanCallClose = "KEEPER_REMARK_LEVIATHAN_CALL_TENSE_02";
+
+    internal const string KeyLeviathanBoil = "KEEPER_REMARK_LEVIATHAN_BREACH_NORMAL_01";
+    internal const string KeyLeviathanBreachSize = "KEEPER_REMARK_LEVIATHAN_BREACH_NORMAL_02";
+    internal const string KeyLeviathanBreachClose = "KEEPER_REMARK_LEVIATHAN_BREACH_TENSE_01";
+    internal const string KeyLeviathanRingWave = "KEEPER_REMARK_LEVIATHAN_BREACH_TENSE_02";
+
+    internal const string KeyLeviathanTailSlap = "KEEPER_REMARK_LEVIATHAN_ATTACK_NORMAL_01";
+    internal const string KeyLeviathanBubbleNet = "KEEPER_REMARK_LEVIATHAN_ATTACK_NORMAL_02";
+    internal const string KeyLeviathanSurgeMist = "KEEPER_REMARK_LEVIATHAN_ATTACK_TENSE_01";
+    internal const string KeyLeviathanSurgeImpact = "KEEPER_REMARK_LEVIATHAN_ATTACK_TENSE_02";
+
+    internal const string KeyLeviathanStalkShadow = "KEEPER_REMARK_LEVIATHAN_STALK_NORMAL_01";
+    internal const string KeyLeviathanFalseBottom = "KEEPER_REMARK_LEVIATHAN_STALK_NORMAL_02";
+    internal const string KeyLeviathanStalkKeel = "KEEPER_REMARK_LEVIATHAN_STALK_TENSE_01";
+    internal const string KeyLeviathanStalkShallows = "KEEPER_REMARK_LEVIATHAN_STALK_TENSE_02";
+
+    internal const string KeyLeviathanDeterLight = "KEEPER_REMARK_LEVIATHAN_DETER_LIGHT_01";
+    internal const string KeyLeviathanDeterHorn = "KEEPER_REMARK_LEVIATHAN_DETER_HORN_01";
+    internal const string KeyLeviathanDeterLightTense = "KEEPER_REMARK_LEVIATHAN_DETER_LIGHT_02";
+    internal const string KeyLeviathanDeterShallow = "KEEPER_REMARK_LEVIATHAN_DETER_SHALLOW_01";
+
+    internal const string KeyLeviathanShore = "KEEPER_REMARK_LEVIATHAN_SHORE_01";
+    internal const string KeyLeviathanSwim = "KEEPER_REMARK_LEVIATHAN_SWIM_01";
+    internal const string KeyLeviathanSwarm = "KEEPER_REMARK_LEVIATHAN_SWARM_01";
+    internal const string KeyLeviathanClosePass = "KEEPER_REMARK_LEVIATHAN_CLOSE_PASS_01";
+
+    internal const string KeyRogueWaveAngle = "KEEPER_REMARK_ROGUE_WAVE_NORMAL_01";
+    internal const string KeyRogueWaveSurf = "KEEPER_REMARK_ROGUE_WAVE_NORMAL_02";
+    internal const string KeyRogueWaveWall = "KEEPER_REMARK_ROGUE_WAVE_TENSE_01";
+    internal const string KeyRogueWaveCrest = "KEEPER_REMARK_ROGUE_WAVE_TENSE_02";
+
+    internal const string KeyWhirlpoolSpot = "KEEPER_REMARK_WHIRLPOOL_NORMAL_01";
+    internal const string KeyWhirlpoolTangent = "KEEPER_REMARK_WHIRLPOOL_NORMAL_02";
+    internal const string KeyWhirlpoolCore = "KEEPER_REMARK_WHIRLPOOL_TENSE_01";
+    internal const string KeyWhirlpoolUndertow = "KEEPER_REMARK_WHIRLPOOL_TENSE_02";
+
+    internal const string KeyFieldGearHorn = "KEEPER_REMARK_FIELD_GEAR_NORMAL_01";
+    internal const string KeyFieldGearTelescope = "KEEPER_REMARK_FIELD_GEAR_NORMAL_02";
+    internal const string KeyFieldGearBandage = "KEEPER_REMARK_FIELD_GEAR_TENSE_01";
+    internal const string KeyFieldGearBackOnDeck = "KEEPER_REMARK_FIELD_GEAR_TENSE_02";
+
+    internal const string TipLeviathanLight = "EVAC_TIP_LEVIATHAN_LIGHT";
+    internal const string TipLeviathanHorn = "EVAC_TIP_LEVIATHAN_HORN";
+    internal const string TipLeviathanFalseBottom = "EVAC_TIP_LEVIATHAN_FALSE_BOTTOM";
+    internal const string TipLeviathanShallow = "EVAC_TIP_LEVIATHAN_SHALLOW";
+    internal const string TipRingRogueWave = "EVAC_TIP_RING_ROGUE_WAVE";
+    internal const string TipWhirlpoolEscape = "EVAC_TIP_WHIRLPOOL_ESCAPE";
+    internal const string TipSwimBoardBoat = "EVAC_TIP_SWIM_BOARD_BOAT";
+    internal const string TipHealInjury = "EVAC_TIP_HEAL_INJURY";
+
+    internal const string TxLeviathanAwake = "evac.act1.leviathan_awake";
+    internal const string TxSkuaLeviathan = "evac.act2.skua_leviathan";
+
+    private const float LeviathanCallMaxMeters = 560f;
+    private const float LeviathanCallCloseMeters = 180f;
+    private const float LeviathanBoilMaxMeters = 260f;
+    private const float LeviathanBreachMaxMeters = 380f;
+    private const float LeviathanBreachCloseMeters = 160f;
+    private const float LeviathanRingWaveMaxMeters = 280f;
+    private const float LeviathanTailSlapMaxMeters = 240f;
+    private const float LeviathanBubbleNetMaxMeters = 220f;
+    private const float LeviathanSurgeMistMaxMeters = 100f;
+    private const float LeviathanHornTipMaxMeters = 140f;
+    private const float RogueWaveSpotMeters = 165f;
+    internal const float LeviathanShallowEscapeDepthMeters = 14f;
+    internal const float LeviathanSwimAlertMeters = 360f;
+    internal const float HealInjuryTipHealthThreshold = 65f;
+
     private static readonly string[] DarknessPitchKeys = [KeyLightPitchHand, KeyLightPitchBlack];
     private static readonly string[] DarknessFadingKeys = [KeyLightFading];
     private static readonly string[] EngineStartCalmKeys = [KeyEngineTemperamental, KeyEngineSteady];
@@ -91,6 +164,16 @@ internal sealed partial class EvacuationSelfTalk
     private static readonly string[] WaterWadeKeys = [KeyWaterFreezing, KeyWaterDryRocks];
     private static readonly string[] InjuryLightOnFootKeys = [KeyInjuryAnkle, KeyInjuryCanWalk];
     private static readonly string[] InjuryHeavyKeys = [KeyInjuryHoldOn, KeyInjuryCanDo];
+    private static readonly string[] LeviathanCallCalmKeys = [KeyLeviathanCallDeep, KeyLeviathanCallHull];
+    private static readonly string[] LeviathanCallMultiKeys = [KeyLeviathanCallMulti];
+    private static readonly string[] LeviathanCallCloseKeys = [KeyLeviathanCallClose];
+    private static readonly string[] RogueWaveAngleKeys = [KeyRogueWaveAngle];
+    private static readonly string[] RogueWaveSurfKeys = [KeyRogueWaveSurf];
+    private static readonly string[] RogueWaveWallKeys = [KeyRogueWaveWall];
+    private static readonly string[] RogueWaveCrestKeys = [KeyRogueWaveCrest];
+    private static readonly string[] WhirlpoolRimKeys = [KeyWhirlpoolSpot, KeyWhirlpoolTangent];
+    private static readonly string[] WhirlpoolCoreKeys = [KeyWhirlpoolCore];
+    private static readonly string[] WhirlpoolUndertowKeys = [KeyWhirlpoolUndertow];
 
     internal readonly record struct LightEnvironment(
         float SunElevation,
@@ -200,4 +283,104 @@ internal sealed partial class EvacuationSelfTalk
 
     internal static string SelectRestDutyKey(bool tense) =>
         tense ? KeyDutySteadyHands : KeyDutyBackToWork;
+
+    internal static ReadOnlySpan<string> SelectLeviathanCallKeys(
+        int activeBeastCount, float distanceMeters, bool sheltered, bool tense)
+    {
+        if (sheltered || distanceMeters > LeviathanCallMaxMeters) return ReadOnlySpan<string>.Empty;
+        if (activeBeastCount >= 2 && (tense || distanceMeters <= 360f)) return LeviathanCallMultiKeys;
+        if (distanceMeters <= LeviathanCallCloseMeters || tense) return LeviathanCallCloseKeys;
+        return LeviathanCallCalmKeys;
+    }
+
+    internal static (PlayerRemarkKind Kind, string Key)? SelectLeviathanBreachRemark(
+        LeviathanEventKind kind, float distanceMeters, bool sheltered, bool piloting, bool onLand, bool tense)
+    {
+        if (sheltered) return null;
+        return kind switch
+        {
+            LeviathanEventKind.PreBreachBoil when distanceMeters <= LeviathanBoilMaxMeters =>
+                (PlayerRemarkKind.LeviathanBreach, KeyLeviathanBoil),
+            LeviathanEventKind.BreachErupt when distanceMeters <= LeviathanBreachMaxMeters =>
+                !piloting && onLand
+                    ? (PlayerRemarkKind.LeviathanEscape, KeyLeviathanShore)
+                    : (PlayerRemarkKind.LeviathanBreach,
+                        distanceMeters <= LeviathanBreachCloseMeters || tense ? KeyLeviathanBreachClose : KeyLeviathanBreachSize),
+            LeviathanEventKind.SplashdownImpact when piloting && distanceMeters <= LeviathanRingWaveMaxMeters =>
+                (PlayerRemarkKind.LeviathanBreach, KeyLeviathanRingWave),
+            _ => null,
+        };
+    }
+
+    internal static string? SelectLeviathanAttackKey(LeviathanEventKind kind, float distanceMeters, bool sheltered)
+    {
+        if (sheltered && kind != LeviathanEventKind.SurgeBoatImpact) return null;
+        return kind switch
+        {
+            LeviathanEventKind.TailSlapTelegraph or LeviathanEventKind.TailSlapImpact
+                when distanceMeters <= LeviathanTailSlapMaxMeters => KeyLeviathanTailSlap,
+            LeviathanEventKind.BubbleNetStart or LeviathanEventKind.VortexFormed
+                when distanceMeters <= LeviathanBubbleNetMaxMeters => KeyLeviathanBubbleNet,
+            LeviathanEventKind.SurgeBlowMist when distanceMeters <= LeviathanSurgeMistMaxMeters => KeyLeviathanSurgeMist,
+            LeviathanEventKind.SurgeBoatImpact => KeyLeviathanSurgeImpact,
+            _ => null,
+        };
+    }
+
+    internal static string SelectLeviathanStalkKey(bool falseBottomSounding, bool tense, bool injured)
+    {
+        if (falseBottomSounding) return KeyLeviathanFalseBottom;
+        if (injured) return KeyLeviathanStalkShallows;
+        return tense ? KeyLeviathanStalkKeel : KeyLeviathanStalkShadow;
+    }
+
+    internal static string? SelectLeviathanDeterKey(LeviathanEventKind kind, bool tense) => kind switch
+    {
+        LeviathanEventKind.DeterredByLight => tense ? KeyLeviathanDeterLightTense : KeyLeviathanDeterLight,
+        LeviathanEventKind.DeterredByHorn => KeyLeviathanDeterHorn,
+        _ => null,
+    };
+
+    internal static string? SelectLeviathanTipKey(
+        LeviathanEventKind kind, float distanceMeters, bool piloting, bool searchlightPowered,
+        bool deterredByLightBefore, bool deterredByHornBefore)
+    {
+        if (!piloting) return null;
+        return kind switch
+        {
+            LeviathanEventKind.PreBreachBoil when !searchlightPowered && !deterredByLightBefore
+                && distanceMeters <= LeviathanBoilMaxMeters => TipLeviathanLight,
+            LeviathanEventKind.SurgeBlowMist when !searchlightPowered && !deterredByLightBefore => TipLeviathanLight,
+            LeviathanEventKind.SurgeBlowMist when !deterredByHornBefore => TipLeviathanHorn,
+            LeviathanEventKind.TailSlapTelegraph or LeviathanEventKind.BubbleNetStart
+                when !deterredByHornBefore && distanceMeters <= LeviathanHornTipMaxMeters => TipLeviathanHorn,
+            LeviathanEventKind.SplashdownImpact when distanceMeters <= LeviathanRingWaveMaxMeters => TipRingRogueWave,
+            LeviathanEventKind.SurgeBoatImpact => TipLeviathanShallow,
+            _ => null,
+        };
+    }
+
+    internal static ReadOnlySpan<string> SelectRogueWaveKeys(
+        RogueWaveTier? nearestTier, float nearestDistanceMeters,
+        float crestFactor, float frontFaceFactor, float backSlopeFactor, float withWave, bool piloting, bool tense)
+    {
+        if (!piloting) return ReadOnlySpan<string>.Empty;
+        if (crestFactor >= 0.45f) return RogueWaveCrestKeys;
+        if (frontFaceFactor >= 0.35f || (nearestTier == RogueWaveTier.MonsterWall && nearestDistanceMeters <= RogueWaveSpotMeters))
+            return RogueWaveWallKeys;
+        if (backSlopeFactor >= 0.38f && withWave >= 0.55f && !tense) return RogueWaveSurfKeys;
+        if (nearestTier is RogueWaveTier.FreakWave or RogueWaveTier.CrossSwell && nearestDistanceMeters <= RogueWaveSpotMeters)
+            return RogueWaveAngleKeys;
+        return ReadOnlySpan<string>.Empty;
+    }
+
+    internal static ReadOnlySpan<string> SelectWhirlpoolKeys(
+        WhirlpoolTier dominantTier, float rimFactor, float coreFactor, float undertowSpeed, bool piloting, bool swimming)
+    {
+        if (swimming && undertowSpeed >= 0.35f) return WhirlpoolUndertowKeys;
+        if (!piloting || dominantTier < WhirlpoolTier.Medium) return ReadOnlySpan<string>.Empty;
+        if (coreFactor >= 0.35f) return WhirlpoolCoreKeys;
+        if (rimFactor >= 0.25f) return WhirlpoolRimKeys;
+        return ReadOnlySpan<string>.Empty;
+    }
 }

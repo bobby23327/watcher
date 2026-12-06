@@ -120,6 +120,7 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
     internal ReadOnlySpan<LeviathanAgentView> Views => _views.AsSpan(0, _viewCount);
     internal ReadOnlySpan<RingWaveSlot> PublishedRings => _publishedRings.AsSpan(0, _ringCount);
     internal ReadOnlySpan<LeviathanSplashBurst> ActiveBursts => _bursts.AsSpan(0, _burstCount);
+    internal event Action<LeviathanEvent> EventOccurred;
 
     public void ApplyConfig(LeviathanConfig config)
     {
@@ -192,6 +193,26 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
     internal bool TrySampleFalseBottomDepth(Vector2 boatChart, out float depthMeters) =>
         _simulation.SampleUnderHullDepthOverride(boatChart.X, boatChart.Y, out depthMeters);
 
+    internal bool IsBeastStalkingUnderHull(ulong beastId)
+    {
+        for (int i = 0; i < _viewCount; i++)
+            if (_views[i].BeastId == beastId)
+                return _views[i].Action == LeviathanActionKind.UnderHullStalk;
+        return false;
+    }
+
+    internal bool HasActiveBeastWithin(Vector2 chartPos, float maxDistanceMeters)
+    {
+        float maxSq = maxDistanceMeters * maxDistanceMeters;
+        for (int i = 0; i < _viewCount; i++)
+        {
+            float dx = _views[i].ChartX - chartPos.X;
+            float dz = _views[i].ChartZ - chartPos.Y;
+            if (dx * dx + dz * dz <= maxSq) return true;
+        }
+        return false;
+    }
+
     public void ClearAll()
     {
         _simulation.ClearAll();
@@ -218,6 +239,7 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
     {
         if (_released) return;
         _released = true;
+        EventOccurred = null;
         if (GodotObject.IsInstanceValid(_station)) _station.BeaconIgnitionStruck -= OnBeaconIgnitionStruck;
         if (GodotObject.IsInstanceValid(_boat) && _boat.DeckDevices != null) _boat.DeckDevices.HornSounded -= OnHornSounded;
         ClearAll();
@@ -336,6 +358,7 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
                 ApplySurgeBoatImpact(in ev, in frame);
                 break;
         }
+        EventOccurred?.Invoke(ev);
     }
 
     private void AddEventBurst(in LeviathanEvent ev, Vector2 pos, float waveClock)

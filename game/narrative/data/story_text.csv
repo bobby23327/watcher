@@ -298,3 +298,51 @@ EVAC_TIP_RACE_RETURN,推满油门 {forward} 往回赶；视线被雨糊住时，
 EVAC_TIP_USE_LANTERN,里面太黑了。按住 {inspect} 低头看胸前挂钩，用 {use_left}/{use_right} 取下防风灯，再按对应手按键点亮。,"It's pitch black in here. Hold {inspect} to look down at my chest hooks, use {use_left}/{use_right} to take the storm lantern, then press that same hand key to light it."
 EVAC_TIP_TELEGRAPH_HOLD,对准发报机持续按住 {interact} ，让三份汇总数据一次性传完，中途不能松手。,Aim at the transmitter and keep holding {interact} so the combined logs finish uploading in one pass—I can't let go midway.
 EVAC_TIP_TELEGRAPH_RETRY,上传断了。我得重新对准发报机，一直按住 {interact} 直到发送完成。,The upload cut out. I need to line up on the transmitter again and hold {interact} until the transmission finishes.
+EVAC_LEVIATHAN_AWAKE_01,……等等。刚才外海炸起那么大一道水柱，是什么东西？,...Wait. Something huge just broke the surface out there—what the hell was that?
+EVAC_LEVIATHAN_AWAKE_02,那绝不是普通的鲸……主灯一亮，它就醒了。,"That's no ordinary whale... the moment the beacon lit, it woke."
+EVAC_ACT2_SKUA_LEVIATHAN_01,……四号监测站……刚才从我们船底擦过去的不是暗礁——,...WATCH Zero Four... whatever just slid under our keel wasn't a reef—
+EVAC_ACT2_SKUA_LEVIATHAN_02,测深仪全乱了，水下有活物在绕船……这片海到底怎么了……,Sounder's gone mad—something alive is circling below... what is in this water...
+KEEPER_REMARK_LEVIATHAN_CALL_NORMAL_01,听见了吗……是从深水底下传上来的。,Hear that...? Coming up from deep water.
+KEEPER_REMARK_LEVIATHAN_CALL_NORMAL_02,船壳在跟着那阵低鸣震动……,The hull's humming with that low call...
+KEEPER_REMARK_LEVIATHAN_CALL_TENSE_01,不只一只……它们在黑水里互相回应。,More than one... they're answering each other down there.
+KEEPER_REMARK_LEVIATHAN_CALL_TENSE_02,声音近得发颤……别在这片深水里停下。,That call's way too close... don't linger in deep water.
+KEEPER_REMARK_LEVIATHAN_BREACH_NORMAL_01,前面水面在翻沸……有什么正往上冲！,Water's boiling ahead... something's coming up!
+KEEPER_REMARK_LEVIATHAN_BREACH_NORMAL_02,天哪……它比整条船大出好几倍。,Christ... it's ten times the size of this boat.
+KEEPER_REMARK_LEVIATHAN_BREACH_TENSE_01,我操，它全腾空了——抓稳！,"Shit, it cleared the water—hold on!"
+KEEPER_REMARK_LEVIATHAN_BREACH_TENSE_02,砸下来了——环浪压过来了，把船头迎上去！,Impact—ring wave coming in! Bring the bow around!
+KEEPER_REMARK_LEVIATHAN_ATTACK_NORMAL_01,尾鳍抬出水面了——它要把浪拍过来！,Fluke's clearing the surface—it's throwing a wave at us!
+KEEPER_REMARK_LEVIATHAN_ATTACK_NORMAL_02,它在绕着船吐气泡网……水开始旋起来了！,It's circling—bubble ring... water's starting to spin!
+KEEPER_REMARK_LEVIATHAN_ATTACK_TENSE_01,水雾全喷在玻璃上了——它正贴着水面冲过来！,Blow mist across the glass—it's charging right on the surface!
+KEEPER_REMARK_LEVIATHAN_ATTACK_TENSE_02,我操，它撞上船壳了——撑住，发动机正在重启！,"Shit, it rammed the hull—hold on, engine's catching back!"
+KEEPER_REMARK_LEVIATHAN_STALK_NORMAL_01,水底下有一大片黑影……正顺着船底往前滑。,Massive dark shape below... gliding right along my keel.
+KEEPER_REMARK_LEVIATHAN_STALK_NORMAL_02,等等，深水里怎么测出不到十米……它就在我脚底下。,Wait—under ten metres in deep water... it's right under my feet.
+KEEPER_REMARK_LEVIATHAN_STALK_TENSE_01,它在蹭船底龙骨……拉响雾笛，或者赶紧开走！,"Right under the keel... blast the horn, or get moving!"
+KEEPER_REMARK_LEVIATHAN_STALK_TENSE_02,别再往下看了，Lucas……往浅滩方向切过去。,"Stop looking down, Lucas... cut for the shallows."
+KEEPER_REMARK_LEVIATHAN_DETER_LIGHT_01,探照灯管用——它畏光，沉下去了。,The searchlight worked—it hates the beam. Going back down.
+KEEPER_REMARK_LEVIATHAN_DETER_HORN_01,雾笛把它惊走了……但短时间内未必还管用。,Foghorn turned it off... won't hold it back twice in a row.
+KEEPER_REMARK_LEVIATHAN_DETER_LIGHT_02,退下去了——把远光灯一直开着，别松劲。,"Backed off—keep the light burning, don't let up."
+KEEPER_REMARK_LEVIATHAN_DETER_SHALLOW_01,进浅水了……它过不来。先喘口气。,Into the shallows... it can't follow here. Catch my breath.
+KEEPER_REMARK_LEVIATHAN_SHORE_01,从岸上看更吓人……整片海都在它背下起伏。,Looks even bigger from shore... the whole sea lifts under its back.
+KEEPER_REMARK_LEVIATHAN_SWIM_01,水里还有那东西——快游回船梯，别回头！,"That thing's in this water—swim for the ladder, don't look back!"
+KEEPER_REMARK_LEVIATHAN_SWARM_01,风暴把它们全逼上水面了……三头都在外海，我得咬死航线回港。,The storm drove them all up... three out there. Hold the line for harbour.
+KEEPER_REMARK_LEVIATHAN_CLOSE_PASS_01,差一点……离这片黑水越远越好。,Too damn close... get clear of this black water.
+KEEPER_REMARK_ROGUE_WAVE_NORMAL_01,侧面有道大涌过来了——把船头斜切进去。,Big cross swell coming off the beam—angle the bow into it.
+KEEPER_REMARK_ROGUE_WAVE_NORMAL_02,借着浪背滑过去……手别乱打舵。,Riding the back slope... easy on the wheel.
+KEEPER_REMARK_ROGUE_WAVE_TENSE_01,这哪是浪，简直是一堵水墙——迎上去，别横着挨！,"That's not a wave, it's a wall—head into it, don't go broadside!"
+KEEPER_REMARK_ROGUE_WAVE_TENSE_02,浪顶砸下来了……船头抬起来，快！,"Crest's breaking over us... come up, bow, come up!"
+KEEPER_REMARK_WHIRLPOOL_NORMAL_01,前面海面塌下去一块……是大漩涡，绕开它。,Sea's dipping in ahead... whirlpool. Give it a wide berth.
+KEEPER_REMARK_WHIRLPOOL_NORMAL_02,水流在拽船尾——顺着切线往外切出去。,Current's grabbing the stern—cut outward along the spin.
+KEEPER_REMARK_WHIRLPOOL_TENSE_01,漩涡眼在把船往下吸——满油门往外甩！,"The core's pulling us in—full throttle, break the rim!"
+KEEPER_REMARK_WHIRLPOOL_TENSE_02,水底暗流在往下拉——撑住，别被卷进涡心！,"Undertow's dragging down—hold on, stay out of the eye!"
+KEEPER_REMARK_FIELD_GEAR_NORMAL_01,听听回声……前面应该有岩壁。,Listen for the echo... rock wall somewhere ahead.
+KEEPER_REMARK_FIELD_GEAR_NORMAL_02,雾里还能辨出一点轮廓。,Just enough silhouette left in this fog.
+KEEPER_REMARK_FIELD_GEAR_TENSE_01,绷带裹紧了……先止住血，继续走。,Dressing's tight... stops the bleeding. Keep moving.
+KEEPER_REMARK_FIELD_GEAR_TENSE_02,总算爬回甲板了……浑身透湿。,Back on deck... soaked straight through.
+EVAC_TIP_LEVIATHAN_LIGHT,海下有庞然大物在逼近。按住 {inspect} 用 {helm_press} 打开驾驶台「远光灯」，把船头光束稳稳照向翻沸水面或黑影，能逼它退回深处。,"Something massive is closing in beneath me. Hold {inspect} and press {helm_press} on Searchlight at the helm, then hold the beam steady on the boiling water or shadow to drive it back down."
+EVAC_TIP_LEVIATHAN_HORN,那东西贴船太近了。按住 {inspect} 瞄准驾驶位左侧垂下的配重球，按住 {helm_press} 拉响雾笛，能惊退逼近船身的巨兽。,"It's too close to the hull. Hold {inspect}, aim at the counterweight cord hanging left of the helm, and hold {helm_press} to blast the foghorn—it can turn the beast away."
+EVAC_TIP_LEVIATHAN_FALSE_BOTTOM,深水区突然测出不到十米的水深——不是暗礁，是巨兽正贴着船底潜行。稳住舵，拉响雾笛或尽快驶离。,"Under ten metres on the sounder in deep open water—that's no reef. Something massive is gliding right beneath my keel. Hold steady, sound the foghorn, or get clear."
+EVAC_TIP_LEVIATHAN_SHALLOW,深水里甩不开它。实在撑不住就切向岛岸浅滩或驶进内港，浅水区里它不敢跟进来。,"I can't shake it in deep water. If it keeps pressing, cut for island shallows or a harbour basin—it won't follow into shallow water."
+EVAC_TIP_RING_ROGUE_WAVE,巨浪墙压过来了。千万别让船舷横着挨浪——把船头正对或微斜切进浪峰，顺着浪背还能借势稳住航速。,"A wall of water is bearing down. Don't take it broadside—point the bow head-on or at a slight angle into the crest, and ride the back slope steady."
+EVAC_TIP_WHIRLPOOL_ESCAPE,卷进漩涡外缘了。别硬往反方向死拧——顺着水流旋转切线推满油门 {forward} 往外切，就能挣脱吸力。,Caught in a whirlpool's rim. Don't fight straight across the pull—hold full throttle ({forward}) and steer outward along the spin tangent to break free.
+EVAC_TIP_SWIM_BOARD_BOAT,掉进水里了。游向工作艇船尾任意一侧的登船梯，靠近后按 {interact} 就能爬回甲板。,I'm in the water. Swim to either boarding ladder at the stern of the launch and press {interact} to climb back aboard.
+EVAC_TIP_HEAL_INJURY,伤得不轻。避开外伤后体力会慢慢恢复；也可回塔在铁床休整，或从锈蚀补给箱取急救包按 {use_left}/{use_right} 包扎。,"That hurt. Staying clear of harm lets me recover slowly, or I can rest on the tower cot—or grab a field dressing from a rusted supply box and press {use_left}/{use_right} to bandage up."

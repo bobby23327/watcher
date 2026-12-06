@@ -27,6 +27,8 @@ internal sealed partial class EvacuationSelfTalk : IDisposable
     private readonly KeeperVocalSfx _sfx;
     private readonly Func<EvacuationPhase> _phase;
     private readonly Action _onDebrisImpact;
+    private readonly Action<string, bool>? _emitTip;
+    private readonly Action<string>? _playStoryTransmission;
     private readonly Callable _shelterCallable;
 
     private SurveyWalker.Medium _lastMedium;
@@ -51,7 +53,8 @@ internal sealed partial class EvacuationSelfTalk : IDisposable
     internal bool IsDarkForBlackout => IsDarkForBlackoutLantern(SampleLightEnvironment());
 
     internal EvacuationSelfTalk(WatchStation station, PatrolPlayer player, VoyageRuntime voyage,
-        KeeperVocalSfx sfx, Func<EvacuationPhase> phase, Action onDebrisImpact)
+        KeeperVocalSfx sfx, Func<EvacuationPhase> phase, Action onDebrisImpact,
+        Action<string, bool>? emitTip = null, Action<string>? playStoryTransmission = null)
     {
         _station = station;
         _player = player;
@@ -59,6 +62,8 @@ internal sealed partial class EvacuationSelfTalk : IDisposable
         _sfx = sfx;
         _phase = phase;
         _onDebrisImpact = onDebrisImpact;
+        _emitTip = emitTip;
+        _playStoryTransmission = playStoryTransmission;
         _lastMedium = player.CurrentMedium;
         _lastHealth = player.Vitals.Health;
         _lastFaultStage = voyage.Boat.HazardFault.Stage;
@@ -76,6 +81,7 @@ internal sealed partial class EvacuationSelfTalk : IDisposable
         _voyage.PunchClockSaved += OnPunchClockSaved;
         _voyage.KeeperRested += OnKeeperRested;
         RustedBox.AnyBoxOpened += OnRustedBoxOpened;
+        BindHazards();
     }
 
     internal void Step(float delta, bool gameplayActive, bool radioBusy)
@@ -89,6 +95,7 @@ internal sealed partial class EvacuationSelfTalk : IDisposable
         StepWater(delta);
         StepBoatState(delta, tension, radioBusy);
         StepEnvironment(tension, air);
+        StepHazards(delta, tension, radioBusy);
     }
 
     internal void PlayStoryEffort(bool heavy) =>
@@ -198,6 +205,12 @@ internal sealed partial class EvacuationSelfTalk : IDisposable
             {
                 _sfx.TryPlay("sfx.keeper.water_plunge_gasp", volumeDb: -7f);
                 EmitLine(PlayerRemarkKind.WaterCold, KeyWaterPlungeCold);
+                HandleSwimBoardTip();
+            }
+            else if (_lastMedium != SurveyWalker.Medium.Land && medium == SurveyWalker.Medium.Land && IsStandingOnBoat())
+            {
+                _sfx.TryPlay("sfx.keeper.exhale_relief_normal", volumeDb: -11f);
+                EmitLine(PlayerRemarkKind.FieldGear, KeyFieldGearBackOnDeck);
             }
             else if (_lastMedium == SurveyWalker.Medium.Diving && medium == SurveyWalker.Medium.Surface)
             {
@@ -345,6 +358,7 @@ internal sealed partial class EvacuationSelfTalk : IDisposable
 
     private void OnSoundingMeasured(float depth)
     {
+        if (TryHandleFalseBottomSounding()) return;
         var candidates = SelectSoundingKeys(depth);
         if (candidates.IsEmpty) return;
         if (depth <= GroundingDepthMeters) _sfx.TryPlay("sfx.keeper.tsk_frustration_tense", volumeDb: -8f);
@@ -384,11 +398,19 @@ internal sealed partial class EvacuationSelfTalk : IDisposable
     {
         float drop = _lastHealth - health;
         _lastHealth = health;
+        if (drop < -0.5f && _player.Vitals.LastChangeReason == HealthChangeReason.Treatment)
+        {
+            _healedOrRestedBefore = true;
+            _sfx.TryPlay("sfx.keeper.exhale_relief_normal", volumeDb: -11f);
+            EmitLine(PlayerRemarkKind.FieldGear, KeyFieldGearBandage);
+            return;
+        }
         if (drop <= 0.5f) return;
         if (health <= 0f) { _sfx.TryPlay("sfx.keeper.defeat_collapse", volumeDb: -6f); return; }
         bool heavy = health < 60f || drop >= 18f;
         _sfx.TryPlay(heavy ? "sfx.keeper.hurt_heavy" : "sfx.keeper.hurt_light", volumeDb: -7f);
         EmitFromIfAny(PlayerRemarkKind.InjuryVitals, SelectInjuryKeys(health, drop, _player.Piloting, _player.CurrentMedium));
+        if (health < HealInjuryTipHealthThreshold && !_healedOrRestedBefore) EmitTip(TipHealInjury);
     }
 
     private void OnLanded(float impactSpeed)
@@ -405,6 +427,7 @@ internal sealed partial class EvacuationSelfTalk : IDisposable
 
     private void OnKeeperRested()
     {
+        _healedOrRestedBefore = true;
         _sfx.TryPlay("sfx.keeper.exhale_relief_normal", volumeDb: -11f);
         EmitLine(PlayerRemarkKind.SolitudeDuty, SelectRestDutyKey(IsTense(EffectiveTension())));
     }
@@ -429,6 +452,7 @@ internal sealed partial class EvacuationSelfTalk : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        DisposeHazards();
         if (GodotObject.IsInstanceValid(_station))
         {
             if (_station.IsConnected(WatchStation.SignalName.ShelterChanged, _shelterCallable))

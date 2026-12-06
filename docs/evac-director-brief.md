@@ -277,20 +277,21 @@ flowchart LR
 - **常态（`tension < 0.65`）**：低沉、平实、带着独自面对异常海域的隐约戒备。
 - **紧张态（`tension ≥ 0.65`）**：压低喉位、气息收窄发紧，但**依然绝不喊叫**，靠克制与微颤传递黑海未知威压。
 
-### 6.2 17 组实时情境自语（常态 / 紧张态双轨）
+### 6.2 26 组实时情境自语与海险节拍（常态 / 紧张态双轨）
 
-覆盖航海、气象、空间与生理全场景（均有独立冷却，绝不打断主线电台）：
+覆盖航海、深海巨兽、气象、空间、器具与生理全场景（均有独立冷却，绝不打断主线电台）：
 
-- **航海工况**：船艏拍浪（`WaveSlam`）、舱底进水（`BilgeWater`）、浅滩擦底/搁浅（`ShallowWater`）、柴油机顿挫/熄火/漩涡（`EngineStall`）、下锚/急起锚（`AnchorOp`）、逼近海图边界（`VoyageBoundary`）。
+- **深海巨兽线（Lucas 主导 + 贼鸥号外海印证）**：灯塔初亮唤醒首只巨兽远海跃海（`evac.act1.leviathan_awake`）、双兽升阶后贼鸥号船底异动印证（`evac.act2.skua_leviathan`）、远海低鸣与多兽呼应（`LeviathanCall`）、翻沸预警／破水腾空／360° 环浪（`LeviathanBreach`）、巨尾拍海／气泡网漩涡／贴面喷雾／撞船熄火（`LeviathanAttack`）、船底潜行黑影与深水测深假海底（`LeviathanStalk`）、探照灯直射驱离／雾笛惊退／浅水脱战（`LeviathanDeter`）、岸上远眺／落水遇兽／三兽环伺返航与擦肩脱险（`LeviathanEscape`）。
+- **航海与海险工况**：船艏拍浪（`WaveSlam`）、疯狗浪／巨型浪墙与顺浪骑浪（`RogueWave`）、海面大漩涡切线脱困与水下暗流（`Whirlpool`）、舱底进水（`BilgeWater`）、浅滩擦底/搁浅（`ShallowWater`）、柴油机顿挫/熄火/漩涡（`EngineStall`）、下锚/急起锚（`AnchorOp`）、逼近海图边界（`VoyageBoundary`）。
 - **气象与异象**：风向骤变/暴雨糊窗（`WeatherShift`）、远雷/头顶裂雷（`NearThunder`）、磁场偏转与诡异环境（`MagneticAnomaly`）、反常无风死寂（`DeadCalm`）、云墙逼近（`CloudWall`）。
-- **空间与身体**：进出防风门避雨（`ShelterTransition`）、天色骤暗/点亮提灯或探照灯（`DarknessLight`）、涉冷浅滩/坠入冰海（`WaterCold`）、轻磕碰/重伤濒危（`InjuryVitals`）、爬梯/撬箱/顶风推门（`PhysicalExertion`）、长时间独航/打卡/休整心境（`SolitudeDuty`，如 *“守灯塔没什么花哨的。”* / *“稳住手，Lucas。一件事一件事做完。”*）。
+- **空间、器具与身体**：进出防风门避雨（`ShelterTransition`）、天色骤暗/点亮提灯或探照灯（`DarknessLight`）、雾笛听回声／望远镜辨影／绷带包扎／落水爬回甲板（`FieldGear`）、涉冷浅滩/坠入冰海（`WaterCold`）、轻磕碰/重伤濒危（`InjuryVitals`）、爬梯/撬箱/顶风推门（`PhysicalExertion`）、长时间独航/打卡/休整心境（`SolitudeDuty`，如 *“守灯塔没什么花哨的。”* / *“稳住手，Lucas。一件事一件事做完。”*）。
 
-### 6.3 27 项生理与人声效矩阵
+### 6.3 30 项生理与人声效矩阵
 
-- **呼吸与喘息（5 项）**：3 档无缝切换的呼吸循环底轨（室内静谧警觉呼吸 → 高紧张/黑塔压抑屏息呼吸 → 血量 ≤25 重伤发闷呼吸）+ 2 项急行/攀爬停步后的克制缓气喘息（常态 / 紧张态）。
+- **呼吸与喘息（6 项）**：3 档无缝切换的呼吸循环底轨（室内静谧警觉呼吸 → 高紧张/黑塔压抑屏息呼吸 → 血量 ≤25 重伤发闷呼吸）+ 2 项急行/攀爬停步后的克制缓气喘息（常态 / 紧张态）+ 巨兽贴船底潜行或测出假海底时的低沉屏息微吐气（`sfx.keeper.underhull_breath_hold`）。
 - **发力与动作（6 项）**：轻发力、爬梯节奏呼气（常态/急攀）、拉重闸与拔数据筒（常态/顶风重拉）、横浪砸船咬牙稳舵。
 - **受击与寒水（9 项）**：轻落地、轻伤咽痛、重摔震空闷哼、倒地泄气（4 项）；涉冰浅滩轻吸、户外寒气呼出、坠入深海惊寒骤吸、浮出水面压抑呛咳、湿透低体温微颤（5 项）。
-- **微反应与情绪收放（7 项）**：暗处异响微怔屏息、近雷/全塔跳闸瞬间抽气惊滞、操作受阻/松手压抑啧声（3 项）；进屋暂缓轻呼、查看仪器低应“嗯”、**重大高危行动前定神深呼吸（角色标志音）**、终局全黑卸力微颤长吐气（4 项）。
+- **微反应与情绪收放（9 项）**：暗处异响微怔屏息、近雷/全塔跳闸瞬间抽气惊滞、巨兽破水/掠袭震慑倒抽凉气（`sfx.keeper.dread_gasp_leviathan`）、操作受阻/松手压抑啧声（4 项）；进屋暂缓轻呼、查看仪器低应“嗯”、**重大高危行动前定神深呼吸（角色标志音）**、探照灯或雾笛逼退巨兽后的劫后紧吐气（`sfx.keeper.dread_exhale_aftermath`）、终局全黑卸力微颤长吐气（5 项）。
 
 ### 6.4 失败与死亡的氛围一致性
 
@@ -318,7 +319,7 @@ flowchart LR
 1. **玩法、天气与剧情状态机已 100% 实机跑通**：开局外海冷启动、7 处物理残骸、三层离合→码头柴油机强顺序、电磁失锁区、三岛差异化实测仪器、云墙动态追尾、全塔跳闸与过载闪颤、8 秒长按发报与容错、静默尾声与结语三入口均已实装并有端到端回归覆盖。
 2. **音频与配音当前状态**：
    - 早期占位 TTS 音轨（`evac.alert.*` / `tx.evac.*`）当前仍在仓库用于运行占位；
-   - 定稿新版 20 分钟演出台词（`evac.act0.*` 至 `evac.act4.*` 及 17 组双态自语，共 118 条 Cue）与 27 项男主生理人声效已 **100% 完成代码与配置接线**，当前 `status` 为 `planned`，待 Voicebench / 录音棚交付正式 WAV 母带后直接按路径入库并切 `in_use`。
+   - 定稿新版 20 分钟演出台词（`evac.act0.*` 至 `evac.act4.*`、深海巨兽初醒／贼鸥号印证及 26 组双态情境自语，共 158 条 Cue）与 30 项男主生理人声效已 **100% 完成代码与配置接线**，当前 `status` 为 `planned`，待 Voicebench / 录音棚交付正式 WAV 母带后直接按路径入库并切 `in_use`。
    - 撤离篇五段无缝循环配乐与两条过渡短乐句（`stem.evac_stage1_dark_harbour` 至 `stem.evac_stage5_blackout_eight_seconds`、`stem.evac_stinger_beacon_ignition`、`stem.evac_stinger_blackout_drop`）已完成尾音回折循环母带与 `in_use` 运行时接线（含 `MusicBus` 对白避让、3.18 s 主灯爆发卡点、8 s 发报张力推升、第 8.00 s 50 ms 硬切静音与自由巡航天气双向循环）；长线留声机唱片与早期氛围条目仍保留为 `planned`。
 3. **待收口文案提醒**：结语界面（`ShiftEpilogueOverlay.cs`）与部分旧值班簿正文仍保留早期“撤离警报已发出”的表述，而定稿台本已统一收口为**“三岛气候数据汇总上传，供第七岸台计算避险航道”**；后续统一文案验收时可一并对齐。
 
@@ -326,10 +327,10 @@ flowchart LR
 
 | 资料 | 路径 |
 | --- | --- |
-| 撤离篇完整配音与自语表（118 条 Cue） | [evac-voice-recording-sheet.csv](evac-voice-recording-sheet.csv) |
+| 撤离篇完整配音与自语表（158 条 Cue） | [evac-voice-recording-sheet.csv](evac-voice-recording-sheet.csv) |
 | 撤离篇左上角当前目标配置表（7 阶段 + 3 子项） | [objectives.csv](../game/narrative/data/objectives.csv) |
-| 撤离篇右侧操作提示台账 | [evac-side-hints-sheet.csv](evac-side-hints-sheet.csv) |
-| 男主 Lucas 生理与情绪人声效表（27 项） | [keeper-vocal-sfx-sheet.csv](keeper-vocal-sfx-sheet.csv) |
+| 撤离篇右侧操作提示台账（33 条） | [evac-side-hints-sheet.csv](evac-side-hints-sheet.csv) |
+| 男主 Lucas 生理与情绪人声效表（30 项） | [keeper-vocal-sfx-sheet.csv](keeper-vocal-sfx-sheet.csv) |
 | 非人声音效需求与采购总指南 | [sfx-requirements-guide.md](sfx-requirements-guide.md) · [sfx-production-sheet.csv](sfx-production-sheet.csv) |
 | 英文配音录制规范与长线世界观参照 | [voice-direction.md](voice-direction.md) · [主线剧情与解谜](gdd/narrative.md) |
 | 核心导演与天气运行源码 | [EvacuationDirector.cs](../game/narrative/EvacuationDirector.cs) · [EvacuationDirector.Beats.cs](../game/narrative/EvacuationDirector.Beats.cs) · [EvacuationSelfTalk.cs](../game/narrative/EvacuationSelfTalk.cs) · [evacuation_superstorm.tres](../world/weather/processes/evacuation_superstorm.tres) |

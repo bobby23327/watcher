@@ -23,6 +23,15 @@ internal enum PlayerRemarkKind
     InjuryVitals = 15,
     PhysicalExertion = 16,
     SolitudeDuty = 17,
+    LeviathanCall = 18,
+    LeviathanBreach = 19,
+    LeviathanAttack = 20,
+    LeviathanStalk = 21,
+    LeviathanDeter = 22,
+    LeviathanEscape = 23,
+    RogueWave = 24,
+    Whirlpool = 25,
+    FieldGear = 26,
 }
 
 internal readonly record struct PlayerRemark(PlayerRemarkKind Kind, string LineId, string TranslationKey, string? TransmissionId = null);
