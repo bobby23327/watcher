@@ -5,6 +5,7 @@
 #include "res://world/voyage/obstacles/surface/voyage_obstacle_water.gdshaderinc"
 #include "res://world/weather/whirlpool/whirlpool_surface.gdshaderinc"
 #include "res://world/weather/rogue_wave/rogue_wave_surface.gdshaderinc"
+#include "res://world/weather/ring_wave/ring_wave_surface.gdshaderinc"
 
 #include "res://world/weather/coast_frame.gdshaderinc"
 #include "res://world/weather/tide_pools.gdshaderinc"
@@ -78,14 +79,22 @@ vec3 limit_coupled_orbit(vec2 source, vec3 wave) {
 	return wave;
 }
 
+// Height, coast-space gradient, and ambient FFT gain for the two transient breakers.
+vec4 sample_breaking_wave_surface(vec2 source, float span) {
+	RogueWaveSurface rogue = sample_rogue_wave_surface(source, span);
+	vec4 waves = vec4(rogue.height, rogue.gradient, rogue.ambient_gain);
+	add_ring_wave_surface(source, span, waves);
+	return waves;
+}
+
 float sample_hill_fft_input(vec2 source, float span, float clock, float offset_s,
 		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form,
 		out vec4 hill, out HillWaveFrame frame, out vec4 curvature, out VoyageObstacleMotion shelter,
-		out WhirlpoolSurface whirlpool, out RogueWaveSurface rogue) {
+		out WhirlpoolSurface whirlpool, out vec4 breaking_wave) {
 	float attenuation = tide_wave_at_source(source);
 	whirlpool = sample_whirlpool_surface(source, span);
-	rogue = sample_rogue_wave_surface(source, span);
-	float env_gain = whirlpool.ambient_gain * rogue.ambient_gain;
+	breaking_wave = sample_breaking_wave_surface(source, span);
+	float env_gain = whirlpool.ambient_gain * breaking_wave.w;
 	hill = hill_at_footprint(source, span);
 	shelter = voyage_obstacle_motion(source, span, clock);
 	vec2 hill_slope = hill.x * shelter.transmission_slope * whirlpool.ambient_gain;
@@ -93,8 +102,8 @@ float sample_hill_fft_input(vec2 source, float span, float clock, float offset_s
 	vec3 coast = hill_wave_control_mask(source);
 	frame = hill_wave_frame(hill, coast);
 	if (hill_macro_only()) {
-		displacement = vec3(0.0, hill.x + attenuation * (whirlpool.height + rogue.height), 0.0);
-		gradient = hill.yz + attenuation * (whirlpool.gradient + rogue.gradient);
+		displacement = vec3(0.0, hill.x + attenuation * (whirlpool.height + breaking_wave.x), 0.0);
+		gradient = hill.yz + attenuation * (whirlpool.gradient + breaking_wave.yz);
 		shelter.lift = vec3(0.0, hill_slope);
 		mapping = mat2(1.0);
 		compression = vec4(0.0);
@@ -134,8 +143,8 @@ float sample_mesh_hill_orbits(vec2 source, float span, float orbit_pitch, float 
 	vec4 compression;
 	VoyageObstacleMotion shelter;
 	WhirlpoolSurface whirlpool;
-	RogueWaveSurface rogue;
-	float attenuation = sample_hill_fft_input(source, span, clock, 0.0, displacement, gradient, mapping, compression, short_form, hill, frame, curvature, shelter, whirlpool, rogue);
+	vec4 breaking_wave;
+	float attenuation = sample_hill_fft_input(source, span, clock, 0.0, displacement, gradient, mapping, compression, short_form, hill, frame, curvature, shelter, whirlpool, breaking_wave);
 	whirlpool_height = attenuation * whirlpool.height;
 	projection = vec3(0.0, 0.0, 1.0);
 	if (hill_surface_active && !hill_macro_only()) {
@@ -146,10 +155,10 @@ float sample_mesh_hill_orbits(vec2 source, float span, float orbit_pitch, float 
 	}
 	add_sea_surface_ring(source, span, attenuation, displacement, gradient);
 	if (!hill_macro_only()) {
-		displacement.y += whirlpool_height + attenuation * rogue.height;
-		gradient += attenuation * (whirlpool.gradient + rogue.gradient);
+		displacement.y += whirlpool_height + attenuation * breaking_wave.x;
+		gradient += attenuation * (whirlpool.gradient + breaking_wave.yz);
 	}
-	projection.z *= shelter.transmission * whirlpool.ambient_gain * rogue.ambient_gain;
+	projection.z *= shelter.transmission * whirlpool.ambient_gain * breaking_wave.w;
 	displacement.y += shelter.lift.x;
 	gradient += shelter.lift.yz;
 	raw_orbit = displacement.xz;
@@ -183,13 +192,13 @@ float sample_unlimited_hill_swell_orbits(vec2 source, float span, float clock, f
 	vec4 curvature;
 	VoyageObstacleMotion shelter;
 	WhirlpoolSurface whirlpool;
-	RogueWaveSurface rogue;
-	float attenuation = sample_hill_fft_input(source, span, clock, offset_s, displacement, gradient, mapping, compression, short_form, hill, frame, curvature, shelter, whirlpool, rogue);
+	vec4 breaking_wave;
+	float attenuation = sample_hill_fft_input(source, span, clock, offset_s, displacement, gradient, mapping, compression, short_form, hill, frame, curvature, shelter, whirlpool, breaking_wave);
 	if (hill_surface_active && !hill_macro_only()) couple_hill_surface(source, span, hill, frame, displacement, gradient, mapping, short_form);
 	add_sea_surface_ring(source, span, attenuation, displacement, gradient);
 	if (!hill_macro_only()) {
-		displacement.y += attenuation * (whirlpool.height + rogue.height);
-		gradient += attenuation * (whirlpool.gradient + rogue.gradient);
+		displacement.y += attenuation * (whirlpool.height + breaking_wave.x);
+		gradient += attenuation * (whirlpool.gradient + breaking_wave.yz);
 	}
 	displacement.y += shelter.lift.x;
 	gradient += shelter.lift.yz;

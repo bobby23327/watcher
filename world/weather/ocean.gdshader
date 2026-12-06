@@ -120,6 +120,7 @@ uniform sampler2D whitecap_breakup : repeat_enable, filter_linear_mipmap_anisotr
 #include "res://world/voyage/obstacles/surface/voyage_structure_contact.gdshaderinc"
 #include "res://world/weather/whirlpool/whirlpool_optics.gdshaderinc"
 #include "res://world/weather/rogue_wave/rogue_wave_optics.gdshaderinc"
+#include "res://world/weather/ring_wave/ring_wave_optics.gdshaderinc"
 
 struct RetainedFoam {
 	float wall;
@@ -1166,7 +1167,7 @@ float shade_voyage_depth(vec3 ray, vec3 macro_normal, float view_range, float ma
 		volume += whirlpool_turquoise_radiance(wp, sky_col, sun_through_wave(), squall, foam) * (1.0 - anomaly);
 	}
 	if (rw.crest_glow > 0.0) {
-		volume += rogue_wave_crest_radiance(rw, sky_col, sun_through_wave(), squall, foam) * (1.0 - anomaly);
+		volume += ring_wave_crest_radiance(rw, sky_col, sun_through_wave(), squall, foam) * (1.0 - anomaly);
 	}
 	vec3 far_reflect = reflect(ray, world_normal);
 	vec3 far_sample_ray = normalize(vec3(far_reflect.x, max(far_reflect.y, MIN_REFLECTION_SKY_Y), far_reflect.z));
@@ -1341,8 +1342,11 @@ void fragment() {
 	face_wave.zw = crest.xw;
 	WhirlpoolOptics wp_opt = FRONT_FACING && !hill_analysis && anomaly < 1.0
 			? sample_whirlpool_optics(water_position.xz, offshore_pixel, view_range) : empty_whirlpool_optics();
-	RogueWaveOptics rw_opt = FRONT_FACING && !hill_analysis && anomaly < 1.0
-			? sample_rogue_wave_optics(water_position.xz, offshore_pixel, view_range) : empty_rogue_wave_optics();
+	RogueWaveOptics rw_opt = empty_rogue_wave_optics();
+	if (FRONT_FACING && !hill_analysis && anomaly < 1.0) {
+		rw_opt = sample_rogue_wave_optics(water_position.xz, offshore_pixel, view_range);
+		add_ring_wave_optics(parcel, offshore_pixel, rw_opt);
+	}
 	vec2 wavelet_ink = FRONT_FACING && capillary_gain > 0.0 ? capillary_gain * (1.0 - wp_opt.swirl_weight) * wavelet_ink_coverage(parcel, mat2(parcel_dx, parcel_dy),
 			pixel_span, view_range, column_m, vec3(short_wave_slope, mesh_short.z), mesh_short.xy) : vec2(0.0);
 	float crest_film = FRONT_FACING ? ordinary_crest_foam(column_m, offshore_pixel, crest.yz) : 0.0;
@@ -1366,13 +1370,12 @@ void fragment() {
 		if (optical_weight > 0.0) {
 			float grid_span = swell_grid_span_at(parcel);
 			WhirlpoolSurface wp_surf = sample_whirlpool_surface(parcel, grid_span);
-			RogueWaveSurface rw_surf = rogue_wave_count > 0
-					? sample_rogue_wave_surface(parcel, grid_span) : RogueWaveSurface(0.0, vec2(0.0), 1.0, 0.0);
-			vec4 amplitude = fft_band_gains() * (wave_gains.x * wp_surf.ambient_gain * rw_surf.ambient_gain) * vec4(1.0, wind_gains) * optical_band_scale;
+			vec4 breaking_wave = sample_breaking_wave_surface(parcel, grid_span);
+			vec4 amplitude = fft_band_gains() * (wave_gains.x * wp_surf.ambient_gain * breaking_wave.w) * vec4(1.0, wind_gains) * optical_band_scale;
 			if (amplitude.x > 0.0) amplitude.x *= offshore_swell_transmission(parcel);
 			vec3 optics = filtered_fft_optics_cached(fft_parcel, slope_footprint, view_range, 1.0, amplitude, slope_cache);
 			// Replace the interpolated spectral slope with the projected pixel's resolved slope.
-			optics.xy += hill_face.yz + wp_surf.gradient + rw_surf.gradient - surface_gradient;
+			optics.xy += hill_face.yz + wp_surf.gradient + breaking_wave.yz - surface_gradient;
 			if ((sea_surface_mask & SEA_SURFACE_FOOTPRINT) != 0)
 				optics.xy += sea_surface_ring(parcel, grid_span).yz;
 			offshore_face = mix(offshore_face, optics, optical_weight);
@@ -1513,7 +1516,7 @@ void fragment() {
 				EMISSION += whirlpool_turquoise_radiance(wp_opt, water_column_skylight(), sun_through_wave(), squall, foam) * (1.0 - anomaly);
 			}
 			if (rw_opt.crest_glow > 0.0) {
-				EMISSION += rogue_wave_crest_radiance(rw_opt, water_column_skylight(), sun_through_wave(), squall, foam) * (1.0 - anomaly);
+				EMISSION += ring_wave_crest_radiance(rw_opt, water_column_skylight(), sun_through_wave(), squall, foam) * (1.0 - anomaly);
 			}
 			float near_ripple_tone = wind_ripple_tone(wind_slope, ocean_wind, foam);
 			if (wp_opt.swirl_weight > 0.0) {
