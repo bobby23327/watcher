@@ -24,6 +24,7 @@ internal sealed partial class VoyageRuntime
     private bool _offshoreReplayActive = true;
 
     internal int OffshoreStormCycle => _flotsam?.StormCycle ?? 0;
+    internal bool OffshoreEncountersEnabled => _flotsam != null;
 
     private void PrepareOffshore(VoyageLoadResult saved)
     {
@@ -103,7 +104,7 @@ internal sealed partial class VoyageRuntime
         _boatWind = air.Velocity;
         _sampledBoatWind = true;
         return new(_station.Clock.PlaybackSeconds, delta, boat, _frame.Origin, BoatDrive.Forward(_boat.GlobalRotation.Y),
-            velocity, air, Sea.GlobalPosition.Y + Sea.TideLevel, Sea.WaveRmsMeters, night,
+            velocity, air, Sea.MeanVoyageSurfaceLevelAt(Xz(boat)), Sea.WaveRmsMeters, night,
             weather.IsFormalSquallApproaching(SquallLookaheadSeconds), underway, throttle);
     }
 

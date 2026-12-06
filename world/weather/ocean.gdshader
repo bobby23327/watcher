@@ -120,6 +120,7 @@ uniform sampler2D whitecap_breakup : repeat_enable, filter_linear_mipmap_anisotr
 #include "res://world/weather/whirlpool/whirlpool_optics.gdshaderinc"
 #include "res://world/weather/rogue_wave/rogue_wave_optics.gdshaderinc"
 #include "res://world/weather/ring_wave/ring_wave_optics.gdshaderinc"
+#include "res://world/weather/bioluminescence_optics.gdshaderinc"
 
 struct RetainedFoam {
 	float wall;
@@ -1552,8 +1553,11 @@ void fragment() {
 		apply_pool_cover(connected, ALBEDO, EMISSION, SPECULAR, ALPHA);
 	}
 	float live_surface = FRONT_FACING && !hill_analysis ? sea_reference_optics * (1.0 - anomaly) : 0.0;
-	if (FRONT_FACING && !hill_analysis && !hill_macro_only())
-		EMISSION += sea_surface_bioluminescence(water_position.xz, surface_coverage, wake.rg);
+	if (FRONT_FACING && !hill_analysis && !hill_macro_only()) {
+		float biolum_ndotv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+		EMISSION += ocean_bioluminescence_radiance(water_position.xz, surface_coverage, sea_foam_light.x,
+				wake.rg, crest_compression, shaded_crest_height, surface_gradient, biolum_ndotv, view_range, pixel_span);
+	}
 	sea_open_face = live_surface * (1.0 - surface_coverage);
 	sea_sun_visibility = FRONT_FACING ? sun_through_wave() * mix(1.0, 0.10, wp_opt.bowl_occlusion * (1.0 - anomaly)) : sea_sun_visibility;
 	float wet_edge = max(surface_coverage, 0.20 * sea_thin_crest(shaded_crest_height, crest_compression));

@@ -10,6 +10,7 @@ script = ExtResource("config")
 WaveRhythmEnabled = true
 RogueWavesEnabled = true
 LeviathanEnabled = true
+BioluminescenceEnabled = true
 EnableBowWaveResistance = true
 EnablePropellerVentilation = true
 EnableEngineFaults = false

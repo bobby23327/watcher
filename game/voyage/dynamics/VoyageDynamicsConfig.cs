@@ -9,6 +9,7 @@ public partial class VoyageDynamicsConfig : Resource
     [Export] public bool WaveRhythmEnabled { get; set; } = true;
     [Export] public bool RogueWavesEnabled { get; set; } = true;
     [Export] public bool LeviathanEnabled { get; set; } = true;
+    [Export] public bool BioluminescenceEnabled { get; set; } = true;
 
     [ExportGroup("Boat physics modifiers")]
     [Export] public bool EnableBowWaveResistance { get; set; } = true;

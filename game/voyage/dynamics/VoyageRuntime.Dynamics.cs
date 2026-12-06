@@ -16,6 +16,7 @@ internal sealed partial class VoyageRuntime
     private WaveRhythmModifier _waveRhythm;
     private VoyageRogueWaveModule _rogueWaveModule;
     private VoyageLeviathanModule _leviathanModule;
+    private VoyageBioluminescenceModule _bioluminescenceModule;
     private float _rhythmKickCooldown;
     private float _rhythmSplashCooldown;
 
@@ -24,6 +25,7 @@ internal sealed partial class VoyageRuntime
     internal VoyageRogueWaveDirector RogueWaves => _rogueWaveModule?.Director;
     internal VoyageLeviathanDirector Leviathans => _leviathanModule?.Director;
     internal VoyageLeviathanVisuals LeviathanVisuals => _leviathanModule?.Visuals;
+    internal VoyageBioluminescenceDirector Bioluminescence => _bioluminescenceModule?.Director;
     internal InvestigationJournal Investigation => _investigation;
     internal bool HydrophoneDeployed => _hydrophoneDeployed;
 
@@ -57,6 +59,7 @@ internal sealed partial class VoyageRuntime
             _dynamicsConfig.WaveRhythmEnabled = false;
             _dynamicsConfig.RogueWavesEnabled = false;
             _dynamicsConfig.LeviathanEnabled = false;
+            _dynamicsConfig.BioluminescenceEnabled = false;
             return BoatSpeedModifiers.None;
         }
         return _dynamicsConfig.SpeedModifiers();
@@ -100,6 +103,9 @@ internal sealed partial class VoyageRuntime
         leviathanConfig.Enabled = _dynamicsConfig.LeviathanEnabled;
         _leviathanModule = new VoyageLeviathanModule(leviathanConfig, leviathanSeed, enabled: _dynamicsConfig.LeviathanEnabled);
         RegisterSeaModule(_leviathanModule);
+
+        _bioluminescenceModule = new VoyageBioluminescenceModule(enabled: _dynamicsConfig.BioluminescenceEnabled);
+        RegisterSeaModule(_bioluminescenceModule);
     }
 
     private void StepDynamics(float delta)
@@ -127,7 +133,7 @@ internal sealed partial class VoyageRuntime
             air.WindSpeed,
             air.Velocity,
             Sea.AnomalyWeight,
-            Sea.GlobalPosition.Y + Sea.TideLevel,
+            Sea.MeanVoyageSurfaceLevelAtChart(observerChart),
             Sea.VoyageWaveSeconds);
 
         for (int i = 0; i < _seaModules.Count; i++)
@@ -164,7 +170,7 @@ internal sealed partial class VoyageRuntime
         if (!IsInstanceValid(camera)) return;
         var presentFrame = _lastDynamicsFrame with
         {
-            SeaLevelY = Sea.GlobalPosition.Y + Sea.TideLevel,
+            SeaLevelY = Sea.MeanVoyageSurfaceLevelAtChart(_lastDynamicsFrame.ObserverChart),
             WaveClock = Sea.VoyageWaveSeconds,
         };
         for (int i = 0; i < _seaModules.Count; i++)
@@ -194,6 +200,7 @@ internal sealed partial class VoyageRuntime
             _seaModules[i].Release();
         _seaModules.Clear();
         _leviathanModule = null;
+        _bioluminescenceModule = null;
         _rogueWaveModule = null;
         _waveRhythm = null;
         _seaModuleContext = null;

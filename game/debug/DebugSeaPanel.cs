@@ -28,6 +28,7 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
         AddWhirlpoolSearchEntries(entries);
         AddDynamicsSearchEntries(entries);
         AddLeviathanSearchEntries(entries);
+        AddBioluminescenceSearchEntries(entries);
         return entries.ToArray();
     }
 
@@ -38,6 +39,7 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
         BuildWhirlpoolSection(AddSection(body, "海面漩涡"));
         BuildDynamicsSection(AddSection(body, "航行浪态与疯狗浪"));
         BuildLeviathanSection(AddSection(body, "深海巨兽"));
+        BuildBioluminescenceSection(AddSection(body, "荧光浮游带"));
         return new(body, Refresh, () => Dismiss(_hillView.GetPopup()) || Dismiss(_leviathanCount.GetPopup()));
     }
 
@@ -67,5 +69,6 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
         RefreshWhirlpools();
         RefreshDynamics();
         RefreshLeviathan();
+        RefreshBioluminescence();
     }
 }

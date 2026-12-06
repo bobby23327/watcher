@@ -14,6 +14,10 @@ public partial class Ocean
     private ulong _seaSurfaceWaveRevision = 1;
     private float _seaSurfaceNight;
 
+    internal IBioluminescenceController BioluminescenceController { get; set; }
+    internal SeaSurfaceKind ActiveSeaSurfaceMask => _seaSurfaceMask;
+    internal float ActiveSeaSurfaceNight => _seaSurfaceNight;
+
     internal void SetSeaSurfaceModulation(in SeaSurfaceFrame frame, float nightFactor)
     {
         RequireVoyage();
@@ -28,10 +32,15 @@ public partial class Ocean
     private void SetSeaSurfacePatches(in SeaSurfaceFrame frame)
     {
         frame.Validate();
-        if (_seaSurfaceFrame.FirstDamp != frame.FirstDamp || _seaSurfaceFrame.SecondDamp != frame.SecondDamp
-            || _seaSurfaceFrame.Footprint != frame.Footprint) _shoreQueryVersion++;
+        bool physicalChanged = _seaSurfaceFrame.FirstDamp != frame.FirstDamp
+            || _seaSurfaceFrame.SecondDamp != frame.SecondDamp
+            || _seaSurfaceFrame.Footprint != frame.Footprint;
+        if (physicalChanged)
+        {
+            _shoreQueryVersion++;
+            _seaSurfaceWaveRevision++;
+        }
         _seaSurfaceFrame = frame;
-        _seaSurfaceWaveRevision++;
         var mask = frame.Mask;
         if (mask != SeaSurfaceKind.None)
         {

@@ -156,7 +156,7 @@ WATCH 大陆架由同一份 1 米格距测绘生成完整网格和 16 个渲染�
 
 航行运行时向共享海面发布四个槽，每槽两个 `vec4`。藻毯和密冰取离船进路最近的两个圆区，通过同一海图位置调低短风浪。CPU 浮力、水线查询、海面顶点和泡沫源共用该权重，长涌继续通过。鲸尾涡在出生后的短时间给出有界环纹，之后仍在 18 米半径内平滑毛细纹和粗糙度。
 
-荧光带使用现有白沫和桨后扰动。在夜间，定向带状区域只给有效扰动自发光。远处复用海面已有破浪信号。白天、静水和空槽经过原有海面着色。远处来物批次与近处浮体共用长涌采样和原点偏移。[表面调制实现](../../world/weather/Ocean.SeaSurfaceModulation.cs)
+荧光带复用海面已有白沫、充气破浪核、涌坡、船尾迹以及 `breakup` / `wind_sea_detail` 纹理，在夜间或云墙黑暴下由 [bioluminescence_optics.gdshaderinc](../../world/weather/bioluminescence_optics.gdshaderinc) 渲染域扭曲洋流浮游带、水下幽蓝散射光晕、软羽化浪脊／尾迹电光蓝脉络与近景微星点闪烁；不进入物理水线求解，也不触发 CPU 水线缓存失效。白天和空槽直接早退经过原有海面着色。[表面调制实现](../../world/weather/Ocean.SeaSurfaceModulation.cs) · [荧光带调度](../../game/voyage/bioluminescence/VoyageBioluminescenceDirector.cs)
 
 ### 海面随机漩涡
 
