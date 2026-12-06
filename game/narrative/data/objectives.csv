@@ -1,0 +1,11 @@
+id,phase,parent_id,fact_id,order,zh_CN,en,notes
+return_harbour,OffshoreEscape,,,1,我得赶在风暴前驶回守望台内港,I need to get back into WATCH harbour,Act 0 开局外海逃港
+lantern_clutch,WakeLanternLever,,,2,我得上三层灯室，合上主灯离合,I need to engage the lantern clutch on the third floor,Act 1A 黑塔苏醒先合三层离合
+start_diesel,WakeHarbourDiesel,,,3,我得回码头机房启动柴油机,I need to start the diesel in the harbour shed,Act 1B 码头机房启动柴油机
+retrieve_cores,RetrieveCores,,,4,我得出海取回三座离岛的气候数据,I need to retrieve the three offshore climate logs,Act 2 三座离岛自由顺序采集
+core_legacy,RetrieveCores,retrieve_cores,evac.core-legacy,1,旧双岛（LEGACY）· 风场数据,Legacy (LEGACY) · Wind log,Act 2 子项：旧双岛副岛测风桩
+core_kittiwake,RetrieveCores,retrieve_cores,evac.core-kittiwake,2,基蒂韦克（KITTIWAKE）· 气压数据,Kittiwake (KITTIWAKE) · Barograph log,Act 2 子项：基蒂韦克红顶信号屋
+core_spit,RetrieveCores,retrieve_cores,evac.core-spit,3,浅潮沙嘴（SPIT）· 潮涌数据,Spit Shoal (SPIT) · Tide log,Act 2 子项：浅潮沙嘴东侧沙脊水文绞盘
+race_home,RaceToWatch,,,5,我得立刻返航回守望台上传数据,I need to race back to WATCH to upload the logs,Act 3 三份收齐后全速返航
+emergency_bypass,BlackoutBypass,,,6,我得去一层楼梯口合上红色应急旁路,I need to close the red emergency bypass on the ground floor,Act 4A 全塔跳闸后合一层红旁路
+hold_telegraph,OverloadBroadcast,,,7,我得上二层值班室，持续发报上传数据,I need to upload the climate logs from the second-floor watch room,Act 4B 二层值班室持续按住 8 秒上传
