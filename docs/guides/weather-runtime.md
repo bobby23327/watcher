@@ -86,7 +86,7 @@ flowchart TD
 
 `WeatherStage` 的 `RegionalClimateWindWeight` 与 `RegionalClimateShowerWeight` 分别控制风场和阵雨，`-1` 采用当前模式默认权重，`RegionalClimateTransitionSeconds` 指定过渡时长。导演可调用 `SetDirectorClimateBlend` 平滑调整两路权重，通过 `ClearDirectorClimateBlend` 交还阶段控制。天气快照立即静默气候，手动风雨设置分别接管自己的通道。 [阶段配置](../../world/weather/processes/WeatherStage.cs)
 
-终局云墙使锋前局地风向朝低压入流方向收敛，阵雨选址避开云墙覆盖区，夜间绕开北侧极光视野。撤离前三个阶段的气候权重目标为 0，进入「晴空待风」后将风场、阵雨权重分别渐增至 1 和 0.55。撤离战役运行期间同步启用基于 `IslandClock.PlaybackSeconds` 的时间渐强基础风雨地板（`SetBaselineEscalation(StormEscalationProfile.Evacuation)`），在 18 分钟进程内将基础风速地板由 **5.5 → 26.0 m/s**、基础雨量地板由 **0 → 52.0 mm/h**、大气暴雨权重地板由 **0 → 0.85** 持续单调抬升，并将主导风逐步牵引向西南 225° 锋面来向；同时覆盖常规采样、海面区域天气与统一雨场，保留手动风雨覆盖优先级，读档自动按已保存的环境时钟无缝衔接，进入自由巡航时自动清除。 [撤离过程](../../world/weather/processes/evacuation_superstorm.tres) · [时间渐强曲线](../../architecture/Watcher.Domain/Weather/StormEscalation.cs) · [天气接入](../../world/weather/Weather.Escalation.cs) · [终局云墙](#终局云墙)
+终局云墙使锋前局地风向朝低压入流方向收敛，阵雨选址避开云墙覆盖区，夜间绕开北侧极光视野。撤离前三个阶段的气候权重目标为 0，进入「晴空待风」后将风场、阵雨权重分别渐增至 1 和 0.55。撤离战役运行期间同步启用基于 `IslandClock.PlaybackSeconds` 的时间渐强基础风雨地板（`SetBaselineEscalation(StormEscalationProfile.Evacuation)`），在 18 分钟进程内将基础风速地板由 **5.5 → 26.0 m/s**、基础雨量地板由 **0 → 52.0 mm/h**、大气暴雨权重地板由 **0 → 0.85**、雷击频率倍率由 **1.0× → 2.5×**（满 18 分钟及云墙压顶后锁定在固定上限）持续单调抬升，并将主导风逐步牵引向西南 225° 锋面来向；同时覆盖常规采样、海面区域天气、统一雨场与后期海面落雷，保留手动风雨覆盖优先级，读档自动按已保存的环境时钟无缝衔接，进入自由巡航时自动清除。 [撤离过程](../../world/weather/processes/evacuation_superstorm.tres) · [时间渐强曲线](../../architecture/Watcher.Domain/Weather/StormEscalation.cs) · [天气接入](../../world/weather/Weather.Escalation.cs) · [终局云墙](#终局云墙)
 
 海风开场沿用编排的双涌，常态远涌随大尺度主导风跨小时慢变，近处短浪、细纹、白沫和飞沫随观察者位置的局地风平滑调整。 [海面响应](../../world/weather/Ocean.cs)
 
@@ -154,7 +154,7 @@ flowchart TD
 | 风线、植被和设备 | 区域风驱动海洋风场。存在局部风影响时，场景风接收器按各自位置采样，风线在镜头周围 5 × 5 网格插值并结合站点风障和海面采样。设备可订阅站点 `WeatherChanged(SeaState)` 匹配海况参数。[风效果](../../world/weather/wind/WindEffects.cs) · [接收器分发](../../world/weather/wind/SceneWind.cs) · [站点信号](../../world/WatchStation.cs) |
 | 海面、岸浪与海鸥 | 海况权重影响海谱、岸部浪花和海鸥撤离，观察者处的局地风调整短浪、细纹和近岸运动，近镜头降雨输入浪峰表现。潮汐另有随岛时运行的输入。[海面](../../world/weather/Ocean.cs) · [潮汐](../../world/weather/Ocean.Tides.cs) · [天气分发](../../world/weather/Weather.cs) |
 | 玩家与遮蔽 | 玩家按眼部位置读风雨，经暴露区与地形射线修正后驱动逆风、镜头雨滴与冷雾等。塔内遮蔽影响近身雨和外部声场，窗外保留降雨表现。潜水镜头切换自己的环境。[玩家暴露](../../game/storm/PatrolExposure.cs) · [遮蔽](../../world/ExposureField.cs) · [水下切换](../../world/weather/submersion/CoastalSubmersion.cs) |
-| 闪电与雷声 | 暴雨、超级单体、小雷雨以及乳状云暴雨阶段可放电，照亮云、雨与波面并连到实时波高。环境时间调度放电及雷声波前（343 m/环境秒），闪光视觉包络受真实帧步长上限约束以保留快进回击。[放电](../../world/weather/StormDischarges.cs) · [场景光](../../world/weather/MaritimeLight.cs) · [雷声传播](../../world/soundscape/thunder/StormThunder.cs) |
+| 闪电与雷声 | 暴雨、超级单体、小雷雨、云墙及撤离后期渐强暴雨可放电，照亮云、雨与波面并连到实时波高。基础间隔为暴雨/雷阵雨 **5–12 s**、超级单体 **3.5–7.5 s**、云墙 **6–13.5 s**（相对早期翻倍频率）；撤离进程与逼近云墙将频率倍率平滑抬升至固定上限 **2.5×**。站内所有放电源共享 **2.5 环境秒**雷击冷却（CD）与先等待优先调度，防止不同雷击重叠闪爆。环境时间调度放电及雷声波前（343 m/环境秒），闪光视觉包络受真实帧步长上限约束以保留快进回击。[放电](../../world/weather/StormDischarges.cs) · [站内协调](../../world/weather/Weather.StormDischarges.cs) · [场景光](../../world/weather/MaritimeLight.cs) · [雷声传播](../../world/soundscape/thunder/StormThunder.cs) |
 
 ### 实现边界
 

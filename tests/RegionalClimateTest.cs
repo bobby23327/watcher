@@ -237,20 +237,30 @@ public partial class RegionalClimateTest : AsyncSceneTest
         weather.PlayProcess(process);
         weather.SetBaselineEscalation(StormEscalationProfile.Evacuation);
         var atStart = weather.SampleAt(WatchPosition);
+        float lightningStart = weather.CurrentLightningFrequencyScale;
         Advance(weather, 360d);
         var at6Min = weather.SampleAt(WatchPosition);
+        float lightning6Min = weather.CurrentLightningFrequencyScale;
         Advance(weather, 360d);
         var at12Min = weather.SampleAt(WatchPosition);
+        float lightning12Min = weather.CurrentLightningFrequencyScale;
         Advance(weather, 360d);
         var at18Min = weather.SampleAt(WatchPosition);
+        float lightning18Min = weather.CurrentLightningFrequencyScale;
 
         Require(at6Min.WindSpeed > atStart.WindSpeed && at12Min.WindSpeed > at6Min.WindSpeed && at18Min.WindSpeed > at12Min.WindSpeed,
             $"Baseline wind must grow over time: {atStart.WindSpeed:F2} -> {at6Min.WindSpeed:F2} -> {at12Min.WindSpeed:F2} -> {at18Min.WindSpeed:F2}.");
         Require(at6Min.RainRate > atStart.RainRate && at12Min.RainRate > at6Min.RainRate && at18Min.RainRate > at12Min.RainRate,
             $"Baseline rain must grow over time: {atStart.RainRate:F2} -> {at6Min.RainRate:F2} -> {at12Min.RainRate:F2} -> {at18Min.RainRate:F2}.");
+        Require(lightning6Min > lightningStart && lightning12Min > lightning6Min && lightning18Min > lightning12Min,
+            $"Lightning frequency multiplier must grow over time: {lightningStart:F2} -> {lightning6Min:F2} -> {lightning12Min:F2} -> {lightning18Min:F2}.");
         Require(at18Min.WindSpeed >= StormEscalationProfile.DefaultPeakWindSpeed - 0.1f &&
-            at18Min.RainRate >= StormEscalationProfile.DefaultPeakRainRate - 0.1f,
-            $"Peak baseline escalation was not reached at 18 min ({at18Min.WindSpeed:F2} m/s, {at18Min.RainRate:F2} mm/h).");
+            at18Min.RainRate >= StormEscalationProfile.DefaultPeakRainRate - 0.1f &&
+            Mathf.IsEqualApprox(lightning18Min, StormEscalationProfile.DefaultPeakLightningFrequencyMultiplier),
+            $"Peak baseline escalation was not reached at 18 min ({at18Min.WindSpeed:F2} m/s, {at18Min.RainRate:F2} mm/h, lightning {lightning18Min:F2}x).");
+        Advance(weather, 360d);
+        Require(Mathf.IsEqualApprox(weather.CurrentLightningFrequencyScale, StormEscalationProfile.DefaultPeakLightningFrequencyMultiplier),
+            $"Lightning frequency multiplier failed to stay capped at 24 min ({weather.CurrentLightningFrequencyScale:F2}x).");
 
         weather.SetRainUpgrade(RainUpgradeFeatures.SharedField);
         float sharedRain = weather.RainRateAt(WatchPosition);
@@ -264,7 +274,8 @@ public partial class RegionalClimateTest : AsyncSceneTest
             $"Manual weather override must take precedence over baseline escalation ({manual}).");
 
         weather.ClearBaselineEscalation();
-        Require(weather.BaselineEscalation == null, "ClearBaselineEscalation did not reset active escalation profile.");
+        Require(weather.BaselineEscalation == null && Mathf.IsEqualApprox(weather.CurrentLightningFrequencyScale, 1f),
+            "ClearBaselineEscalation did not reset active escalation profile.");
     }
 
     private static bool IsFiniteClimate(SynopticState synoptic, WindReading wind) =>

@@ -7,11 +7,13 @@ public readonly record struct StormEscalationReading(
     float MinWindSpeed,
     float MinRainRate,
     float WindDirectionWeight,
-    float MinSquallWeight)
+    float MinSquallWeight,
+    float LightningFrequencyMultiplier = StormEscalationProfile.DefaultStartLightningFrequencyMultiplier)
 {
-    public static StormEscalationReading None { get; } = new(0f, 0f, 0f, 0f, 0f);
+    public static StormEscalationReading None { get; } = new(0f, 0f, 0f, 0f, 0f, StormEscalationProfile.DefaultStartLightningFrequencyMultiplier);
 
-    public bool IsActive => MinWindSpeed > 0f || MinRainRate > 0f || MinSquallWeight > 0f;
+    public bool IsActive => MinWindSpeed > 0f || MinRainRate > 0f || MinSquallWeight > 0f
+        || LightningFrequencyMultiplier > StormEscalationProfile.DefaultStartLightningFrequencyMultiplier;
 
     public WindReading ApplyWind(WindReading baseline, bool overridesWind)
     {
@@ -42,6 +44,9 @@ public sealed record StormEscalationProfile
     public const float DefaultMaxWindDirectionWeight = 0.85f;
     public const double DefaultSquallWeightStartSeconds = 300.0d;
     public const float DefaultMaxSquallWeight = 0.85f;
+    public const float DefaultStartLightningFrequencyMultiplier = 1.0f;
+    public const float DefaultPeakLightningFrequencyMultiplier = 2.5f;
+    public const float DefaultLightningFrequencyExponent = 1.35f;
 
     public static StormEscalationProfile Evacuation { get; } = new(
         DefaultEvacuationBearingDegrees,
@@ -54,7 +59,10 @@ public sealed record StormEscalationProfile
         DefaultRainExponent,
         DefaultMaxWindDirectionWeight,
         DefaultSquallWeightStartSeconds,
-        DefaultMaxSquallWeight);
+        DefaultMaxSquallWeight,
+        DefaultStartLightningFrequencyMultiplier,
+        DefaultPeakLightningFrequencyMultiplier,
+        DefaultLightningFrequencyExponent);
 
     public float WindFromDegrees { get; }
     public float StartWindSpeed { get; }
@@ -67,6 +75,9 @@ public sealed record StormEscalationProfile
     public float MaxWindDirectionWeight { get; }
     public double SquallWeightStartSeconds { get; }
     public float MaxSquallWeight { get; }
+    public float StartLightningFrequencyMultiplier { get; }
+    public float PeakLightningFrequencyMultiplier { get; }
+    public float LightningFrequencyExponent { get; }
 
     public StormEscalationProfile(
         float windFromDegrees,
@@ -79,7 +90,35 @@ public sealed record StormEscalationProfile
         float rainExponent = DefaultRainExponent,
         float maxWindDirectionWeight = DefaultMaxWindDirectionWeight,
         double squallWeightStartSeconds = DefaultSquallWeightStartSeconds,
-        float maxSquallWeight = DefaultMaxSquallWeight)
+        float maxSquallWeight = DefaultMaxSquallWeight,
+        float startLightningFrequencyMultiplier = DefaultStartLightningFrequencyMultiplier,
+        float peakLightningFrequencyMultiplier = DefaultPeakLightningFrequencyMultiplier,
+        float lightningFrequencyExponent = DefaultLightningFrequencyExponent)
+    {
+        ValidateAirBounds(windFromDegrees, startWindSpeed, peakWindSpeed, startRainRate, peakRainRate,
+            rampDurationSeconds, windExponent, rainExponent, maxWindDirectionWeight, squallWeightStartSeconds, maxSquallWeight);
+        ValidateLightningBounds(startLightningFrequencyMultiplier, peakLightningFrequencyMultiplier, lightningFrequencyExponent);
+
+        WindFromDegrees = windFromDegrees % 360f;
+        StartWindSpeed = startWindSpeed;
+        PeakWindSpeed = peakWindSpeed;
+        StartRainRate = startRainRate;
+        PeakRainRate = peakRainRate;
+        RampDurationSeconds = rampDurationSeconds;
+        WindExponent = windExponent;
+        RainExponent = rainExponent;
+        MaxWindDirectionWeight = maxWindDirectionWeight;
+        SquallWeightStartSeconds = squallWeightStartSeconds;
+        MaxSquallWeight = maxSquallWeight;
+        StartLightningFrequencyMultiplier = startLightningFrequencyMultiplier;
+        PeakLightningFrequencyMultiplier = peakLightningFrequencyMultiplier;
+        LightningFrequencyExponent = lightningFrequencyExponent;
+    }
+
+    private static void ValidateAirBounds(
+        float windFromDegrees, float startWindSpeed, float peakWindSpeed, float startRainRate, float peakRainRate,
+        double rampDurationSeconds, float windExponent, float rainExponent, float maxWindDirectionWeight,
+        double squallWeightStartSeconds, float maxSquallWeight)
     {
         if (!float.IsFinite(windFromDegrees) || windFromDegrees is < 0f or > 360f)
             throw new ArgumentOutOfRangeException(nameof(windFromDegrees));
@@ -103,18 +142,16 @@ public sealed record StormEscalationProfile
             throw new ArgumentOutOfRangeException(nameof(squallWeightStartSeconds));
         if (!float.IsFinite(maxSquallWeight) || maxSquallWeight is < 0f or > 1f)
             throw new ArgumentOutOfRangeException(nameof(maxSquallWeight));
+    }
 
-        WindFromDegrees = windFromDegrees % 360f;
-        StartWindSpeed = startWindSpeed;
-        PeakWindSpeed = peakWindSpeed;
-        StartRainRate = startRainRate;
-        PeakRainRate = peakRainRate;
-        RampDurationSeconds = rampDurationSeconds;
-        WindExponent = windExponent;
-        RainExponent = rainExponent;
-        MaxWindDirectionWeight = maxWindDirectionWeight;
-        SquallWeightStartSeconds = squallWeightStartSeconds;
-        MaxSquallWeight = maxSquallWeight;
+    private static void ValidateLightningBounds(float startMultiplier, float peakMultiplier, float exponent)
+    {
+        if (!float.IsFinite(startMultiplier) || startMultiplier <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(startMultiplier));
+        if (!float.IsFinite(peakMultiplier) || peakMultiplier < startMultiplier)
+            throw new ArgumentOutOfRangeException(nameof(peakMultiplier));
+        if (!float.IsFinite(exponent) || exponent <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(exponent));
     }
 
     public StormEscalationReading Evaluate(double elapsedSeconds)
@@ -127,7 +164,9 @@ public sealed record StormEscalationProfile
         float directionWeight = SmoothStep(0.10f, 0.85f, progress) * MaxWindDirectionWeight;
         float squallSpan = (float)((elapsedSeconds - SquallWeightStartSeconds) / (RampDurationSeconds - SquallWeightStartSeconds));
         float squallWeight = SmoothStep(0f, 1f, squallSpan) * MaxSquallWeight;
-        return new(WindFromDegrees, wind, rain, directionWeight, squallWeight);
+        float lightningFrequency = StartLightningFrequencyMultiplier
+            + (PeakLightningFrequencyMultiplier - StartLightningFrequencyMultiplier) * MathF.Pow(progress, LightningFrequencyExponent);
+        return new(WindFromDegrees, wind, rain, directionWeight, squallWeight, lightningFrequency);
     }
 
     private static float SmoothStep(float edge0, float edge1, float value)

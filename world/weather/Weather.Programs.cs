@@ -215,6 +215,7 @@ public partial class Weather
         _cloudWind.Rebase(-_voyageOrigin * WeatherKilometresPerMetre);
         _backgroundWind.Rebase(-_voyageOrigin * WeatherKilometresPerMetre);
         _lightning = CreateDischarges();
+        ResetDischargeCoordination();
         _stageCellPending = false;
         ResetStageCoverage();
         ApplyWeather(Vector2.Zero);
@@ -233,7 +234,11 @@ public partial class Weather
         _activeStage = stage;
         var cell = CellPreset(stage.Cell);
         _stageAir = stage.Air.Value;
-        if (first) _lightning.Reseed(_director.PlacementSeed, stage.OpeningDischarge);
+        if (first)
+        {
+            if (preview) ResetDischargeCoordination();
+            _lightning.Reseed(_director.PlacementSeed, stage.OpeningDischarge);
+        }
         else if (newCourse || stage.OpeningDischarge.HasValue) _lightning.Reset(stage.OpeningDischarge);
         if (newCourse) ChangeStageCell();
         Preset = preview && _director.Program.PreviewPreset is WeatherPreset selected ? selected :

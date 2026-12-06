@@ -1,3 +1,4 @@
+using System;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Watcher.Domain.Stations;
 using Watcher.Domain.Weather;
@@ -15,6 +16,7 @@ public sealed class StormEscalationTests
         Assert.AreEqual(StormEscalationProfile.DefaultStartWindSpeed, previous.MinWindSpeed, 1e-4f);
         Assert.AreEqual(0f, previous.MinRainRate, 1e-4f);
         Assert.AreEqual(0f, previous.MinSquallWeight, 1e-4f);
+        Assert.AreEqual(StormEscalationProfile.DefaultStartLightningFrequencyMultiplier, previous.LightningFrequencyMultiplier, 1e-4f);
 
         for (double seconds = 60d; seconds <= profile.RampDurationSeconds + 120d; seconds += 60d)
         {
@@ -25,12 +27,20 @@ public sealed class StormEscalationTests
                 $"Rain decreased at {seconds}s: {previous.MinRainRate} -> {current.MinRainRate}");
             Assert.IsTrue(current.MinSquallWeight >= previous.MinSquallWeight,
                 $"Squall weight decreased at {seconds}s: {previous.MinSquallWeight} -> {current.MinSquallWeight}");
+            Assert.IsTrue(current.LightningFrequencyMultiplier >= previous.LightningFrequencyMultiplier,
+                $"Lightning frequency decreased at {seconds}s: {previous.LightningFrequencyMultiplier} -> {current.LightningFrequencyMultiplier}");
             if (seconds <= profile.RampDurationSeconds)
             {
                 Assert.IsTrue(current.MinWindSpeed > previous.MinWindSpeed,
                     $"Wind failed to increase at {seconds}s.");
                 Assert.IsTrue(current.MinRainRate > previous.MinRainRate,
                     $"Rain failed to increase at {seconds}s.");
+                Assert.IsTrue(current.LightningFrequencyMultiplier > previous.LightningFrequencyMultiplier,
+                    $"Lightning frequency failed to increase at {seconds}s.");
+            }
+            else
+            {
+                Assert.AreEqual(StormEscalationProfile.DefaultPeakLightningFrequencyMultiplier, current.LightningFrequencyMultiplier, 1e-4f);
             }
             previous = current;
         }
@@ -38,6 +48,20 @@ public sealed class StormEscalationTests
         Assert.AreEqual(StormEscalationProfile.DefaultPeakWindSpeed, previous.MinWindSpeed, 1e-4f);
         Assert.AreEqual(StormEscalationProfile.DefaultPeakRainRate, previous.MinRainRate, 1e-4f);
         Assert.AreEqual(StormEscalationProfile.DefaultMaxSquallWeight, previous.MinSquallWeight, 1e-4f);
+        Assert.AreEqual(StormEscalationProfile.DefaultPeakLightningFrequencyMultiplier, previous.LightningFrequencyMultiplier, 1e-4f);
+        Assert.AreEqual(StormEscalationProfile.DefaultPeakLightningFrequencyMultiplier,
+            profile.Evaluate(profile.RampDurationSeconds * 3d).LightningFrequencyMultiplier, 1e-4f);
+    }
+
+    [TestMethod]
+    public void EscalationRejectsInvalidLightningFrequencyBounds()
+    {
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => new StormEscalationProfile(
+            225f, 5f, 20f, 0f, 40f, 600d, startLightningFrequencyMultiplier: 0f));
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => new StormEscalationProfile(
+            225f, 5f, 20f, 0f, 40f, 600d, startLightningFrequencyMultiplier: 2f, peakLightningFrequencyMultiplier: 1.5f));
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => new StormEscalationProfile(
+            225f, 5f, 20f, 0f, 40f, 600d, lightningFrequencyExponent: 0f));
     }
 
     [TestMethod]

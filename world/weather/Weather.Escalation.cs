@@ -4,10 +4,26 @@ using Watcher.Domain.Weather;
 
 public partial class Weather
 {
+    private const float EscalatedSquallLightningStartWeight = 0.15f;
+    private const float EscalatedSquallLightningMinScale = 0.35f;
     private StormEscalationProfile _escalation;
     private StormEscalationReading _escalationReading = StormEscalationReading.None;
     internal StormEscalationProfile BaselineEscalation => _escalation;
     internal StormEscalationReading CurrentEscalation => _escalationReading;
+    internal float EscalatedLightningFrequencyMultiplier =>
+        _escalationReading.IsActive ? _escalationReading.LightningFrequencyMultiplier : 1f;
+    internal float EscalatedBackgroundLightningWeight
+    {
+        get
+        {
+            if (!_escalationReading.IsActive || _escalation == null || _stageWeatherBlend.Y > 0.01f) return 0f;
+            float wallCover = CloudWallActive ? CloudWallCoverAt(RainObserverPosition) : 0f;
+            float squall = Mathf.Max(_escalationReading.MinSquallWeight, wallCover * _escalation.MaxSquallWeight);
+            if (squall < EscalatedSquallLightningStartWeight || _escalation.MaxSquallWeight <= EscalatedSquallLightningStartWeight)
+                return 0f;
+            return Mathf.SmoothStep(EscalatedSquallLightningStartWeight, _escalation.MaxSquallWeight, squall);
+        }
+    }
 
     public void SetBaselineEscalation(StormEscalationProfile profile)
     {
