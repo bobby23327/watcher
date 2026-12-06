@@ -16,6 +16,9 @@ const int ERUPTION = 0;
 const int CURTAIN = 1;
 const int CROWN = 2;
 const int CREST = 3;
+// Match the CPU range and opacity cutoff in VoyageLeviathanVisuals.
+const float SPRAY_RANGE_M = 700.0;
+const float MIN_SPRAY_OPACITY = 0.012;
 const mat2 ROTATE_PLUME = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
 const mat2 ROTATE_FOAM = mat2(vec2(0.60, -0.80), vec2(0.80, 0.60));
 
@@ -119,16 +122,16 @@ vec3 particle_shape(vec2 uv, int mode) {
 	float seed = particle.z;
 	float direction = seed > 0.5 ? 1.0 : -1.0;
 	float curl = uv.x - direction * uv.y * uv.y * mix(0.16, 0.28, life);
-	float clock = splash_clock * 0.85 + seed * 13.7;
-	vec2 flow = vec2(curl * 4.3 - direction * clock * 0.64, uv.y * 4.6 - life * 2.25);
+	float clock = splash_clock * 0.28 + seed * 13.7;
+	vec2 flow = vec2(curl * 4.3 - direction * clock * 0.22, uv.y * 4.6 - life * 1.15);
 	if (mode == ERUPTION) {
 		float aspect = clamp(sheet_size.y / max(0.55, sheet_size.x), 1.0, 8.0);
 		flow.x += sin(uv.y * (3.5 + aspect) - clock + curl * 2.3) * 0.72;
-		flow.y = uv.y * (3.8 + aspect * 1.6) - clock * 0.89;
+		flow.y = uv.y * (3.8 + aspect * 1.6) - clock * 0.34;
 	}
-	if (mode == CURTAIN) flow = vec2(curl * 6.2 + seed * 5.0, uv.y * 4.4 - splash_clock * 2.0);
+	if (mode == CURTAIN) flow = vec2(curl * 6.2 + seed * 5.0, uv.y * 4.4 - splash_clock * 0.72);
 	float billow = spray_fbm(flow + seed * 7.7);
-	float lace = spray_fbm(flow * vec2(2.3, 2.0) + vec2(-1.8, -clock * 1.14));
+	float lace = spray_fbm(flow * vec2(2.3, 2.0) + vec2(-1.8, -clock * 0.36));
 	float shape = sheet_mask(vec2(curl, uv.y), mode, life, billow, lace) * (mode == ERUPTION ? 0.95 : 0.80);
 	float drops = mode >= CROWN && uv.y > 0.24 ? lifted_drops(uv, seed, life, direction) : 0.0;
 	return vec3(shape, drops, lace);
@@ -147,18 +150,19 @@ void fragment() {
 	float v = mode == CURTAIN ? UV.y : 1.0 - UV.y;
 	float u = UV.x * 2.0 - 1.0;
 	float radial = length(vec2(u, v * 2.0 - 1.0));
-	if (radial >= 0.94 || particle.x <= 0.01) discard;
+	if (radial >= 0.94 || particle.x <= MIN_SPRAY_OPACITY) discard;
 	float border = 1.0 - smoothstep(0.28, 0.94, radial);
 	border *= border;
 	vec3 away = spray_world - CAMERA_POSITION_WORLD;
 	float distance_m = length(away);
-	float range_fade = smoothstep(2.0, 7.0, distance_m) * (1.0 - smoothstep(470.0, 700.0, distance_m));
+	float range_fade = smoothstep(2.0, 7.0, distance_m) * (1.0 - smoothstep(470.0, SPRAY_RANGE_M, distance_m));
 	float surface_fade = smoothstep(-0.55, 0.85, spray_world.y - sea_level_y);
 	float alpha = particle.x * range_fade * surface_fade;
-	if (alpha * border <= 0.012) discard;
+	if (alpha * border <= MIN_SPRAY_OPACITY) discard;
 	vec3 spray = particle_shape(vec2(u, v), mode);
 	alpha *= max(spray.x, spray.y) * border;
-	if (alpha <= 0.012) discard;
+	if (alpha <= MIN_SPRAY_OPACITY) discard;
 	ALBEDO = maritime_scatter(away / max(distance_m, 0.001), v, spray, mode);
-	ALPHA = min(alpha, mode == ERUPTION ? 0.78 : 0.71);
+	float opacity_fade = smoothstep(MIN_SPRAY_OPACITY, 2.0 * MIN_SPRAY_OPACITY, alpha);
+	ALPHA = min(alpha, mode == ERUPTION ? 0.78 : 0.71) * opacity_fade;
 }

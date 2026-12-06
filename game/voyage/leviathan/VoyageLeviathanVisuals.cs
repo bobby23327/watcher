@@ -8,9 +8,14 @@ internal sealed class VoyageLeviathanVisuals
     private const int MaxSplashInstances = 420;
     private const int FloatsPerInstance = 16;
     private const float SprayRange = 700f;
+    private const float SprayFadeStart = SprayRange - 150f;
+    private const float SprayCullMargin = 40f;
     private const float MinSprayOpacity = 0.012f;
     private const float Gravity = 9.81f;
-    private const float FrontSprayArc = 220f * Mathf.Pi / 180f;
+    private const float GoldenAngleTurns = 0.61803398875f;
+    private const float RingSpacingPerMeter = 0.085f;
+    private const float BallisticStartMaxRadii = 0.60f;
+    private const float BallisticTravelMaxRadii = 3.15f;
     private const int SprayAfterSea = 3;
     private const string SkinShader = "res://game/voyage/leviathan/leviathan_skin.gdshader";
     private const string SplashShader = "res://game/voyage/leviathan/leviathan_splash.gdshader";
@@ -50,7 +55,7 @@ internal sealed class VoyageLeviathanVisuals
 
     private enum SplashMode { Eruption, Curtain, Crown, Crest }
 
-    private readonly record struct SprayFrame(Vector2 Origin, float SeaY, Vector3 Camera, float Clock, Vector2 Wind);
+    private readonly record struct SprayFrame(Vector2 Origin, float SeaY, Vector2 CameraXZ, float Clock, Vector2 Wind);
     private readonly record struct BurstView(Vector2 Center, float Age, LeviathanBurstKind Kind);
     private readonly record struct Sprite(Vector3 Point, Vector2 Heading, Vector3 Up, Vector2 Lean, Vector2 Size);
 
@@ -100,7 +105,7 @@ internal sealed class VoyageLeviathanVisuals
         if (!float.IsFinite(qualityScale)) throw new ArgumentOutOfRangeException(nameof(qualityScale));
 
         PresentBeasts(beasts, delta, waveClock);
-        var frame = new SprayFrame(origin, seaLevelY, cameraPos, waveClock, windVelocity);
+        var frame = new SprayFrame(origin, seaLevelY, new(cameraPos.X, cameraPos.Z), waveClock, windVelocity);
         _written = 0;
         if (qualityScale > 0f) PopulateSplash(bursts, rings, in frame, Mathf.Min(qualityScale, 1f));
         PublishSplash(in frame, skyFill, sunColor, sunDir);
@@ -174,7 +179,8 @@ internal sealed class VoyageLeviathanVisuals
             throw new ArgumentOutOfRangeException(nameof(burst), "A live burst needs a positive duration and radius and a nonnegative height.");
         float age = (frame.Clock - burst.StartClock) / burst.DurationSeconds;
         Vector2 center = burst.ChartPosition - frame.Origin;
-        if (age < 0f || age >= 1f || !InSprayRange(center, frame.Camera, burst.BaseRadiusMeters * 3f)) return false;
+        float extent = burst.BaseRadiusMeters * (BallisticStartMaxRadii + BallisticTravelMaxRadii);
+        if (age < 0f || age >= 1f || !InSprayRange(center, frame.CameraXZ, extent)) return false;
         source = new(center, age, (LeviathanBurstKind)burst.BurstKind);
         return true;
     }
@@ -182,17 +188,24 @@ internal sealed class VoyageLeviathanVisuals
     private static bool TryRing(in LeviathanRingVisualSpec ring, in SprayFrame frame, out Vector2 center)
     {
         center = new Vector2(ring.ChartX, ring.ChartZ) - frame.Origin;
-        if (ring.Strength * ring.SprayIntensity <= MinSprayOpacity) return false;
+        if (ring.Strength <= 0f || ring.SprayIntensity <= 0f) return false;
         if (!(ring.RadiusMeters >= 0f && ring.HalfThicknessMeters > 0f && ring.Height >= 0f))
             throw new ArgumentOutOfRangeException(nameof(ring), "A live ring needs a positive thickness and a nonnegative radius and height.");
         return ring.RadiusMeters > 1f && ring.Height > 0f &&
-            InSprayRange(center, frame.Camera, ring.RadiusMeters + ring.HalfThicknessMeters);
+            InSprayRange(center, frame.CameraXZ, ring.RadiusMeters + ring.HalfThicknessMeters);
     }
 
-    private static bool InSprayRange(Vector2 center, Vector3 camera, float extent)
+    private static bool InSprayRange(Vector2 center, Vector2 camera, float extent)
     {
-        float range = SprayRange + extent;
-        return center.DistanceSquaredTo(new(camera.X, camera.Z)) <= range * range;
+        float range = SprayRange + extent + SprayCullMargin;
+        return center.DistanceSquaredTo(camera) <= range * range;
+    }
+
+    private static float SprayDistanceFade(Vector2 position, Vector2 camera)
+    {
+        float distanceSquared = position.DistanceSquaredTo(camera);
+        if (distanceSquared <= SprayFadeStart * SprayFadeStart) return 1f;
+        return 1f - Mathf.SmoothStep(SprayFadeStart, SprayRange, Mathf.Sqrt(distanceSquared));
     }
 
     private static int BurstDemand(LeviathanBurstKind kind) => kind switch
@@ -216,7 +229,7 @@ internal sealed class VoyageLeviathanVisuals
         {
             float seed = Hash01(burst.Id, index + 53);
             float spread = Hash01(burst.Id, index + 119);
-            float angle = Mathf.Tau * (turn + (index + 0.5f + (seed - 0.5f) * 0.72f) / count);
+            float angle = SpraySlotAngle(turn, index, (seed - 0.5f) * 0.04f);
             var outward = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
             float delay = 0.10f * spread;
             float life = (source.Age - delay) / (1f - delay);
@@ -254,8 +267,9 @@ internal sealed class VoyageLeviathanVisuals
         Vector2 position = source.Center + outward * spread + wind * (life * life);
         Vector2 lean = (outward * (core ? 0.28f + seed * 0.26f : 0.61f) + wind * 0.19f).LimitLength();
         float baseY = frame.SeaY + (core ? -0.24f : height * 0.045f);
+        float opacity = alpha * SprayDistanceFade(position, frame.CameraXZ) * (core ? 0.90f : 0.66f);
         WriteSplash(new(AtHeight(position, baseY), outward, Vector3.Up, lean, new(width, height)),
-            SplashMode.Eruption, alpha * (core ? 0.90f : 0.66f), life, seed);
+            SplashMode.Eruption, opacity, life, seed);
     }
 
     private void EmitBallistic(in LeviathanSplashBurst burst, Vector2 center, in SprayFrame frame,
@@ -267,13 +281,14 @@ internal sealed class VoyageLeviathanVisuals
         float t = flight * life;
         float verticalSpeed = Gravity * (flight * 0.5f - t);
         float lift = Gravity * t * (flight - t) * 0.5f;
-        float speed = burst.BaseRadiusMeters * Mathf.Lerp(1.18f, 3.15f, seed) / flight;
+        float speed = burst.BaseRadiusMeters * Mathf.Lerp(1.18f, BallisticTravelMaxRadii, seed) / flight;
         Vector2 velocity = outward * speed + frame.Wind * (droplets ? 0.14f : 0.07f);
-        Vector2 position = center + outward * (burst.BaseRadiusMeters * Mathf.Lerp(0.16f, 0.60f, spread)) + velocity * t;
+        float startRadius = burst.BaseRadiusMeters * Mathf.Lerp(0.16f, BallisticStartMaxRadii, spread);
+        Vector2 position = center + outward * startRadius + velocity * t;
         Vector3 up = AtHeight(velocity, verticalSpeed).Normalized();
         float width = droplets ? Mathf.Lerp(0.27f, 0.97f, seed) : Mathf.Clamp(burst.BaseRadiusMeters * 0.34f, 1.15f, 6.1f);
         float height = droplets ? (0.70f + spread) * (0.78f + 0.08f * Mathf.Abs(verticalSpeed)) : width * (1.3f + spread);
-        float opacity = alpha * (droplets ? 0.88f : 0.69f);
+        float opacity = alpha * SprayDistanceFade(position, frame.CameraXZ) * (droplets ? 0.88f : 0.69f);
         WriteSplash(new(AtHeight(position, frame.SeaY + lift), outward, up, outward * 0.18f, new(width, height)),
             SplashMode.Crown, opacity, life, seed);
     }
@@ -286,45 +301,49 @@ internal sealed class VoyageLeviathanVisuals
         float lift = Mathf.Min(2.1f, burst.PeakHeightMeters * 0.46f) * Parabola(life);
         float width = Mathf.Clamp(burst.BaseRadiusMeters * 0.41f, 0.9f, 7f) * Mathf.Lerp(0.65f, 1.13f, seed);
         float height = Mathf.Clamp(0.36f + width * 0.16f + lift * 0.34f, 0.45f, 2.9f);
+        float opacity = alpha * SprayDistanceFade(position, frame.CameraXZ) * 0.65f;
         WriteSplash(new(AtHeight(position, frame.SeaY + lift * 0.22f), outward, Vector3.Up,
-            outward * 0.44f, new(width, height)), SplashMode.Crest, alpha * 0.65f, life, seed);
+            outward * 0.44f, new(width, height)), SplashMode.Crest, opacity, life, seed);
     }
 
     private void EmitRing(in LeviathanRingVisualSpec ring, Vector2 center, in SprayFrame frame, int count)
     {
-        Vector2 toCamera = new Vector2(frame.Camera.X, frame.Camera.Z) - center;
-        float facing = Mathf.Atan2(toCamera.Y, toCamera.X);
-        int wholeCircle = (count * 3 + 2) / 5;
+        float spacing = ring.RadiusMeters * RingSpacingPerMeter;
         for (int index = 0; index < count; index++)
         {
             float seed = Hash01(ring.Id, index + 307);
-            bool front = index >= wholeCircle;
-            int sectorCount = front ? count - wholeCircle : wholeCircle;
-            float cell = ((front ? index - wholeCircle : index) + Mathf.Lerp(0.13f, 0.87f, seed)) / sectorCount;
-            float arc = front ? FrontSprayArc : Mathf.Tau;
-            float start = front ? facing - FrontSprayArc * 0.5f : ring.SeedFraction * Mathf.Tau;
-            float angle = start + cell * arc;
-            float spacing = ring.RadiusMeters * arc / sectorCount;
+            float angle = SpraySlotAngle(ring.SeedFraction, index, (seed - 0.5f) * 0.004f);
             EmitCrest(in ring, center, in frame, angle, spacing, seed, index);
         }
     }
+
+    // A golden-angle prefix covers the circle without moving slots when the budget changes.
+    private static float SpraySlotAngle(float turn, int index, float jitter) =>
+        Mathf.Tau * Mathf.PosMod(turn + index * GoldenAngleTurns + jitter, 1f);
 
     private void EmitCrest(in LeviathanRingVisualSpec ring, Vector2 center, in SprayFrame frame,
         float angle, float spacing, float seed, int index)
     {
         var outward = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
         float variation = Hash01(ring.Id, index + 613);
-        float life = Mathf.PosMod(frame.Clock * Mathf.Lerp(0.69f, 1.15f, seed) + variation + ring.Phase * 0.12f, 1f);
+        float life = Mathf.PosMod(frame.Clock * Mathf.Lerp(0.24f, 0.40f, seed) + variation, 1f);
         var (radius, crest) = RingCrest(in ring, angle);
         float lead = ring.HalfThicknessMeters * Mathf.Lerp(-0.051f, 0.065f, seed);
         Vector2 position = center + outward * Mathf.Max(1f, radius + lead + life * 0.56f);
         float arc = Parabola(life);
-        float scale = Mathf.Clamp(0.95f + crest * 0.46f, 0.95f, 5.25f);
-        float height = scale * Mathf.Lerp(0.62f, 1.42f, variation);
-        float width = Mathf.Clamp(spacing * 1.12f, scale * 1.14f, 17f) * Mathf.Lerp(0.74f, 1.18f, seed);
+        float strengthFade = Mathf.Clamp(ring.Strength, 0f, 1f);
+        float heightFade = Mathf.Clamp(crest / 2.2f, 0f, 1.2f);
+        float strengthScale = Mathf.Lerp(0.32f, 1f, strengthFade);
+        float sizeFade = Mathf.SmoothStep(0f, 0.10f, heightFade);
+        float scale = Mathf.Clamp((0.35f + crest * 0.48f) * strengthScale, 0.18f, 5.25f);
+        float height = scale * Mathf.Lerp(0.62f, 1.42f, variation) * sizeFade;
+        float width = Mathf.Max(Mathf.Min(spacing * 1.12f, 17f) * strengthScale, scale * 1.14f);
+        width *= Mathf.Lerp(0.74f, 1.18f, seed) * sizeFade;
         var point = AtHeight(position, frame.SeaY + crest + height * (arc * 0.19f - 0.12f));
         Vector2 lean = (outward * 0.57f + frame.Wind * 0.032f).LimitLength();
-        float alpha = ring.SprayIntensity * (crest / ring.Height) * Envelope(life, 0.13f, 0.69f) * Mathf.Lerp(0.61f, 0.97f, seed);
+        float distFade = SprayDistanceFade(position, frame.CameraXZ);
+        float alpha = ring.SprayIntensity * strengthFade * heightFade * distFade
+            * Envelope(life, 0.16f, 0.68f) * Mathf.Lerp(0.61f, 0.97f, seed);
         WriteSplash(new(point, outward, Vector3.Up, lean, new(width, height)), SplashMode.Crest, alpha, life, seed);
     }
 
@@ -438,7 +457,7 @@ internal sealed class VoyageLeviathanVisuals
     internal void Release()
     {
         if (_splashNode == null) return;
-        foreach (BeastView beast in _beasts) Retire(beast.Node);
+        foreach (BeastView beast in _beasts) beast.Release();
         Retire(_splashNode);
         ActiveVisibleBeasts = ActiveSplashInstances = 0;
         _beasts = null;
@@ -474,10 +493,87 @@ internal sealed class VoyageLeviathanVisuals
         return (h & 0xFFFFFFUL) / (float)0x1000000UL;
     }
 
+    private sealed class SpineUniforms
+    {
+        private const int JointCount = LeviathanSoftBodySpine.JointCount;
+        private readonly ShaderMaterial _material;
+        private readonly Callable _publish;
+        private readonly Godot.Collections.Array<Vector4> _positions = [];
+        private readonly Godot.Collections.Array<Vector4> _ups = [];
+        private Variant _positionUniform;
+        private Variant _upUniform;
+        private readonly object _publication = new();
+        private Vector4[] _pending = new Vector4[JointCount * 2];
+        private Vector4[] _reading = new Vector4[JointCount * 2];
+        private bool _queued;
+
+        internal SpineUniforms(ShaderMaterial material)
+        {
+            _material = material;
+            _positions.Resize(JointCount);
+            _ups.Resize(JointCount);
+            _positionUniform = _positions;
+            _upUniform = _ups;
+            _publish = Callable.From(Publish);
+        }
+
+        internal void Present(LeviathanSoftBodySpine spine)
+        {
+            if (RenderingServer.IsOnRenderThread())
+            {
+                Upload(spine.PackedPositions, spine.PackedUps);
+                return;
+            }
+
+            lock (_publication)
+            {
+                spine.PackedPositions.AsSpan().CopyTo(_pending);
+                spine.PackedUps.AsSpan().CopyTo(_pending.AsSpan(JointCount));
+                if (_queued) return;
+                _queued = true;
+            }
+            RenderingServer.CallOnRenderThread(_publish);
+        }
+
+        private void Publish()
+        {
+            lock (_publication)
+            {
+                (_pending, _reading) = (_reading, _pending);
+                _queued = false;
+            }
+            Upload(_reading.AsSpan(0, JointCount), _reading.AsSpan(JointCount));
+        }
+
+        private void Upload(ReadOnlySpan<Vector4> positions, ReadOnlySpan<Vector4> ups)
+        {
+            // Reuse Variant arrays on the render thread because Godot reads their shared contents when filling uniforms.
+            for (int index = 0; index < JointCount; index++)
+            {
+                _positions[index] = positions[index];
+                _ups[index] = ups[index];
+            }
+            Rid material = _material.GetRid();
+            RenderingServer.MaterialSetParam(material, SpinePosParam, _positionUniform);
+            RenderingServer.MaterialSetParam(material, SpineUpParam, _upUniform);
+        }
+
+        internal void Release() => RenderingServer.CallOnRenderThread(Callable.From(DisposeUniforms));
+
+        private void DisposeUniforms()
+        {
+            _positionUniform.Dispose();
+            _upUniform.Dispose();
+            ((Godot.Collections.Array)_positions).Dispose();
+            ((Godot.Collections.Array)_ups).Dispose();
+        }
+    }
+
     private sealed class BeastView
     {
         private readonly ShaderMaterial _material;
         private readonly LeviathanSoftBodySpine _spine = new();
+        private readonly SpineUniforms _spineUniforms;
         private Vector4 _wet = new(1f, 0f, 0f, 0f);
         private float _opacity = 1f;
 
@@ -489,6 +585,7 @@ internal sealed class VoyageLeviathanVisuals
         {
             _material = new ShaderMaterial { Shader = skin };
             _material.SetShaderParameter(SpineActiveParam, 1);
+            _spineUniforms = new(_material);
             Node = new MeshInstance3D
             {
                 Name = $"Leviathan{index + 1}", Mesh = mesh, MaterialOverride = _material,
@@ -505,8 +602,7 @@ internal sealed class VoyageLeviathanVisuals
             float scale = pose.BodyLengthMeters / LeviathanMeshBuilder.LengthMeters;
             Node.Transform = new Transform3D(Basis.Identity.Scaled(Vector3.One * scale), _spine.RootOrigin);
             Node.CustomAabb = _spine.LocalBounds;
-            _material.SetShaderParameter(SpinePosParam, _spine.PackedPositions);
-            _material.SetShaderParameter(SpineUpParam, _spine.PackedUps);
+            _spineUniforms.Present(_spine);
             float opacity = Mathf.Clamp(pose.Opacity, 0f, 1f);
             if (_opacity != opacity) _material.SetShaderParameter(OpacityParam, _opacity = opacity);
             SetWet(new(Mathf.Clamp(pose.Wetness, 0f, 1f), Mathf.Clamp(pose.BreachFoam, 0f, 1f), clock, pose.WaterlineLocalY));
@@ -524,6 +620,12 @@ internal sealed class VoyageLeviathanVisuals
             _spine.Rebase(shift);
             Node.Transform = new Transform3D(Node.Transform.Basis, _spine.RootOrigin);
             SetWet(_wet + new Vector4(0f, 0f, 0f, shift.Y));
+        }
+
+        internal void Release()
+        {
+            Retire(Node);
+            _spineUniforms.Release();
         }
 
         private void SetWet(Vector4 wet)

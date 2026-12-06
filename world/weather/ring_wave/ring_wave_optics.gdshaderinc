@@ -9,10 +9,10 @@ vec4 ring_wave_whitewater(float u, float lobe, float strength, vec2 noise, float
 	float breaks = smoothstep(0.26, 0.74, 0.62 * noise.x + 0.38 * lace);
 	float veins = smoothstep(0.39, 0.76, 0.68 * lace + 0.32 * noise.y);
 	float lobe_lift = clamp(0.5 + (lobe - 0.62) * 0.9, 0.45, 1.20);
-	float foam = clamp(intensities.x * ring_wave_optical.x, 0.0, 1.75) * strength;
+	float foam = clamp(intensities.x * ring_wave_optical.x, 0.0, 1.75);
 	float lip_density = lip * breaks * lobe_lift;
-	float core = 0.90 * smoothstep(0.25, 1.0, lip_density * foam);
-	float strands = min(0.88, foam * max(lip_density, veins * (0.80 * spill + 0.48 * back)));
+	float core = 0.90 * strength * smoothstep(0.25, 1.0, lip_density * foam);
+	float strands = min(0.88, strength * foam * max(lip_density, veins * (0.80 * spill + 0.48 * back)));
 	float spray = clamp(intensities.y * ring_wave_optical.w, 0.0, 2.0);
 	float air = min(0.88, strength * ((0.46 + 0.16 * spray) * lip + 0.42 * spill + 0.23 * back));
 	float light = smoothstep(-0.45, -0.03, u) * (1.0 - smoothstep(0.08, 0.42, u));
@@ -54,15 +54,18 @@ void add_ring_wave_slot_optics(vec2 chart, float span, vec2 lods, int base, inou
 
 	float band = on_ring ? smoothstep(-1.65, -0.89, u) * (1.0 - smoothstep(0.55, 1.02, u)) : 0.0;
 	float fade = ring_wave_center_fade(radius).x;
-	// Stretch the texture across the face in chart space so the radial streaks have no angular seam.
-	vec2 stretched = on_ring ? delta - dir * (u * center.w * band * fade * 0.65) : delta;
-	vec2 flow = motion.y * vec2(0.032, -0.021) + motion.z * vec2(2.71, 4.13);
-	vec2 noise = textureLod(breakup, delta * RING_WAVE_BREAKUP_UV_PER_M + flow, lods.x).rg;
+	// Advect the crest's texture with the ring and blend back into chart space where it meets the impact boil.
+	vec2 comoving = on_ring ? delta - dir * (center.z * 0.80 * band * fade) : delta;
+	vec2 stretched = on_ring ? comoving - dir * (u * center.w * band * fade * 0.55) : delta;
+	vec2 flow = motion.y * vec2(0.011, -0.007) + motion.z * vec2(2.71, 4.13);
+	vec2 noise = textureLod(breakup, comoving * RING_WAVE_BREAKUP_UV_PER_M + flow, lods.x).rg;
 	const mat2 ROTATE = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
-	vec2 lace_uv = ROTATE * stretched * RING_WAVE_LACE_UV_PER_M + 0.38 * noise + flow.yx;
+	vec2 lace_uv = ROTATE * stretched * RING_WAVE_LACE_UV_PER_M + 0.34 * noise + flow.yx * 0.65;
 	vec4 lace = textureLod(wind_sea_detail, lace_uv, lods.y);
-	vec4 foam = on_ring ? ring_wave_whitewater(u, shape.z, motion.x * fade, noise, lace.b, ring_wave_slots[base + 3].xy) : vec4(0.0);
-	add_ring_wave_whitewater(waves, chart_slope, foam, boil, motion.x * fade * band, noise, lace);
+	// A ring's radial height taper reaches zero independently of its slot strength.
+	float strength = motion.x * fade * smoothstep(0.0, 0.50, profile.x);
+	vec4 foam = on_ring ? band * ring_wave_whitewater(u, shape.z, strength, noise, lace.b, ring_wave_slots[base + 3].xy) : vec4(0.0);
+	add_ring_wave_whitewater(waves, chart_slope, foam, boil, strength * band, noise, lace);
 }
 
 void add_ring_wave_optics(vec2 coast_xz, float pixel_m, inout RogueWaveOptics waves) {
