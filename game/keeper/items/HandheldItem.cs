@@ -123,6 +123,7 @@ public partial class HandheldItem : Node3D
     protected virtual void OnUseChanged(bool pressed) { }
     protected virtual void OnImmersionChanged(bool immersed) { }
     protected virtual void OnThumbTravel(float fraction) { }
+    protected virtual void OnDynamics(Vector3 localAcceleration, Vector3 localWind, float delta) { }
 
     private void AdvanceThumb(float delta)
     {
@@ -182,5 +183,7 @@ public partial class HandheldItem : Node3D
         var align = new Quaternion(restDown, down);
         var rotation = socket.Transposed() * new Basis(Quaternion.Identity.Slerp(align, swingWeight)) * socket;
         Seat(new Transform3D(rotation, Vector3.Zero) * _handFit, delta);
+        var toLocal = (socket * Transform.Basis).Orthonormalized().Transposed();
+        OnDynamics(toLocal * acceleration, toLocal * wind, delta);
     }
 }

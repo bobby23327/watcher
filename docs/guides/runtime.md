@@ -71,7 +71,7 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 脚底绕脚踝滚动所需的高度极值来自正式制服的鞋底轮廓。加载骨架时缓存投影凸包，运行时按当前角度计算最低点。平踩使用已缓存的最低点。脚底用例逐角对照正式网格，传入 `--benchmark` 会按原扫描、凸包、凸包、原扫描的顺序测量局部耗时。[蒙皮与脚底求解](../../game/keeper/KeeperMotionRig.cs) · [脚底用例](../../tests/KeeperSoleOutlineTest.cs)
 
-默认左手持海事对讲机，右手提防风灯。按键盘 `X` 换手，`1`、`2` 分别在左、右手与挂具之间取放。手柄对应十字键上、左、右。鼠标左、右键或手柄 LT、RT 使用对应手中的物品。提灯键切换灯态并带动手腕沿肘部弧线抬灯。工位、登艇、操舵或入水时，需要让出的手先停用物品，物品回原挂具或暂存在该手的保管位。让手时熄灯，恢复持握后由玩家重新点亮。[取放与换手](../../game/keeper/KeeperHands.cs) · [举灯姿态](../../game/keeper/KeeperLanternLift.cs) · [防风灯](../../game/keeper/items/hurricane_lantern.tscn)
+默认左手持海事对讲机，右手提防风灯。按键盘 `X` 换手，`1`、`2` 分别在左、右手与挂具之间取放。手柄对应十字键上、左、右。鼠标左、右键或手柄 LT、RT 使用对应手中的物品。提灯键切换灯态并带动手腕沿肘部弧线抬灯。防风灯采用双层暖光结构（带阴影 `Wick` 16.5 m、无阴影柔和外溢 `WideSpill` 28 m，举灯探路时分别延展至 19.5 m / 34 m，室内自动平滑收束至 14 m 防穿墙漏光），配合四层煤油光谱动态火苗、清澈吹制光学玻璃罩与贴灯空气暖晕，实时响应风速、雨湿、摆动惯性、昼夜与闪光减弱/镜头稳定设置；熄灭或入水后自动停用每帧光学更新。工位、登艇、操舵或入水时，需要让出的手先停用物品，物品回原挂具或暂存在该手的保管位。让手时熄灯，恢复持握后由玩家重新点亮。[取放与换手](../../game/keeper/KeeperHands.cs) · [举灯姿态](../../game/keeper/KeeperLanternLift.cs) · [防风灯](../../game/keeper/items/hurricane_lantern.tscn) · [光学控制](../../game/keeper/items/HurricaneLanternItem.cs)
 
 掌舵时，左手随轮缘上同一个点转过左右满舵并回正，右手握油门。按住对应手的使用键并水平或纵向拖动鼠标、拨右摇杆，可以直接操作舵或油门。工位支持 `F` 确认检测。够到操纵件时还可按住兼容键 `E` 拖动，跨过机械卡点。推门和单人工位只占操作手。空手遇到阵风或倾斜甲板时会沿近侧墙栏支撑，迎风暴雨时可抬袖遮面。[设备接触](../../game/PatrolPlayer.HandContacts.cs) · [舵轮握点](../../game/voyage/boat/BoatFeedback.cs) · [环境探测](../../game/keeper/KeeperHandSurroundings.cs)
 
@@ -198,7 +198,7 @@ float height = station.SeaHeightAt(new Vector2(12, 30));
 | 旧 WATCH 潮池首帧与蓄排、现行 WATCH 潮洞测绘和实景对位 | [FormerWatchTidePoolTest](../../tests/FormerWatchTidePoolTest.cs) · [WatchCoastSurveyTest](../../tests/WatchCoastSurveyTest.cs) · [现行测绘校验](../../world/weather/window_coast/verify_survey.gd) |
 | 移动、落脚、承托与水陆切换 | [PatrolLocomotionTest](../../tests/PatrolLocomotionTest.cs) · [PlayerContactTest](../../tests/PlayerContactTest.cs) · [SceneContacts](../../tests/SceneContacts.cs) · [CrossingGeometry](../../tests/CrossingGeometry.cs) · [CoastalTraversal](../../tests/CoastalTraversal.cs) |
 | 风压门、手持望远镜、设施响应与风暴反馈 | [PatrolStormTest](../../tests/PatrolStormTest.cs) · [KeeperTelescopeTest](../../tests/KeeperTelescopeTest.cs) · [StormFixtureTest](../../tests/StormFixtureTest.cs) · [实景与声场](storm-effects.md#回归) |
-| 挂钩、暂持、锈箱触达与物资续档 | [KeeperHookHardwareTest](../../tests/KeeperHookHardwareTest.cs) · [KeeperInventoryTest](../../tests/KeeperInventoryTest.cs) · [KeeperRustedBoxTest](../../tests/KeeperRustedBoxTest.cs) · [KeeperSalvageVoyageTest](../../tests/KeeperSalvageVoyageTest.cs) |
+| 挂钩、暂持、锈箱触达、防风灯光学与物资续档 | [KeeperHookHardwareTest](../../tests/KeeperHookHardwareTest.cs) · [KeeperInventoryTest](../../tests/KeeperInventoryTest.cs) · [KeeperLanternTest](../../tests/KeeperLanternTest.cs) · [KeeperRustedBoxTest](../../tests/KeeperRustedBoxTest.cs) · [KeeperSalvageVoyageTest](../../tests/KeeperSalvageVoyageTest.cs) |
 | 手持指南针、船载罗盘与统一 3D 磁场 | [KeeperCompassTest](../../tests/KeeperCompassTest.cs) · [BoatCabinReadoutsTest](../../tests/BoatCabinReadoutsTest.cs) · [VoyageMagneticInstrumentsTest](../../tests/VoyageMagneticInstrumentsTest.cs) · 领域单测 [MagneticFieldTests](../../architecture/Watcher.Domain.Tests/MagneticFieldTests.cs) |
 
 `PlayerPatrol` 完整模式从正式启动场景进入，等待塔区及其碰撞就绪后检查门槛、跳步和螺旋楼梯，再验证风暴过桥、水陆切换及四类脚步声。`--daylight-only` 专测剧情时钟与镜头交接。

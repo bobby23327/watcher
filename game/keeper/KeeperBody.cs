@@ -154,6 +154,17 @@ public partial class KeeperBody : Node3D
         var pair = SolvePair(dt, a, b, bothBusy, toWorld, toRig);
         pair = transferring ? TransferArms(pair, toRig) : _salvage.Advance(pair, dt);
         PresentArms(pair.Left, pair.Right, toWorld.Basis, dt);
+        UpdateLanternEnvironment();
+    }
+
+    private void UpdateLanternEnvironment()
+    {
+        var lantern = _hands.FindActiveLantern(out var heldHand);
+        if (lantern == null) return;
+        float lift = heldHand is { } hand ? _upper.LanternLiftWeight(hand) : 0f;
+        var air = _motion.Exposure;
+        lantern.SetEnvironment(lift, air.WindSpeed, air.GustLoad, air.Rain, air.Sheltered,
+            _player.StationDaylight, _player.ReducedFlashes || _player.Comfort.ReducedMotion);
     }
 
     private bool HandsCommitted(bool immersed) => immersed || _player.Piloting || _player.PresentingBoatTransfer ||

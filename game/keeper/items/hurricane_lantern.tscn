@@ -4,6 +4,11 @@
 [ext_resource type="PackedScene" path="res://game/keeper/items/lantern.glb" id="lantern"]
 [ext_resource type="PackedScene" path="res://game/keeper/items/lantern_shadow.scn" id="shadow"]
 [ext_resource type="Resource" path="res://game/keeper/items/hurricane_lantern_rig.tres" id="rig"]
+[ext_resource type="Material" path="res://game/keeper/items/lantern_halo.tres" id="halo"]
+
+[sub_resource type="QuadMesh" id="HaloQuad"]
+material = ExtResource("halo")
+size = Vector2(0.86, 0.86)
 
 [node name="HurricaneLantern" type="Node3D"]
 script = ExtResource("item")
@@ -33,14 +38,37 @@ position = Vector3(0, 0.318, 0)
 
 [node name="Wick" type="OmniLight3D" parent="."]
 position = Vector3(0, 0.094, 0)
-light_color = Color(1, 0.637, 0.295, 1)
-light_energy = 0.55
+light_color = Color(1, 0.72, 0.37, 1)
+light_energy = 1.28
+light_specular = 0.60
 light_bake_mode = 0
+light_volumetric_fog_energy = 0.68
+light_size = 0.045
+light_cull_mask = 4294967293
 shadow_enabled = true
-shadow_bias = 0.018
-shadow_normal_bias = 0.12
-omni_range = 2.8
-omni_attenuation = 1.55
+shadow_bias = 0.024
+shadow_normal_bias = 0.15
+shadow_blur = 1.45
+omni_range = 16.5
+omni_attenuation = 0.62
 omni_shadow_mode = 0
+
+[node name="WideSpill" type="OmniLight3D" parent="."]
+position = Vector3(0, 0.11, 0)
+light_color = Color(1, 0.61, 0.27, 1)
+light_energy = 0.56
+light_specular = 0.12
+light_bake_mode = 0
+light_volumetric_fog_energy = 0.11
+light_cull_mask = 4294967293
+shadow_enabled = false
+omni_range = 28.0
+omni_attenuation = 0.48
+
+[node name="Halo" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.096, 0)
+cast_shadow = 0
+gi_mode = 0
+mesh = SubResource("HaloQuad")
 
 [editable path="Model"]

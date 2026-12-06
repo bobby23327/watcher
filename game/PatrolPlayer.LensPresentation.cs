@@ -31,6 +31,9 @@ public partial class PatrolPlayer
     private float _telescopeBodyWeight, _telescopeFieldWeight;
     private float _exposureSampleIn, _targetExposureStops, _exposureStops, _ignitionGlareStops;
     private bool _lensSupportsDof, _lensReducedFlashes;
+    internal bool ReducedFlashes => _lensReducedFlashes;
+    internal float StationDaylight => _lensStation?.Clock is { } clock
+        ? Mathf.SmoothStep(-0.06f, 0.24f, clock.Daylight.SunDirection.Y) : 0f;
 
     private void BindLensPresentation(WatchStation station)
     {

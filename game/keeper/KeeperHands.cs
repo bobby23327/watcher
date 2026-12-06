@@ -76,6 +76,22 @@ public partial class KeeperHands : Node
 
     public HandheldItem GetEquipped(KeeperHand hand) => _slots[Slot(hand)].Assigned?.Item;
     public HandheldItem GetHeld(KeeperHand hand) => _slots[Slot(hand)].Held?.Item;
+
+    internal HurricaneLanternItem FindActiveLantern(out KeeperHand? heldHand)
+    {
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            if (_slots[i].Held?.Item is HurricaneLanternItem held)
+            {
+                heldHand = i == 0 ? KeeperHand.Left : KeeperHand.Right;
+                return held;
+            }
+        }
+        heldHand = null;
+        foreach (var item in _hookItems)
+            if (item is HurricaneLanternItem hooked) return hooked;
+        return null;
+    }
     internal void SetGripOffset(KeeperHand hand, Vector3 offset)
     {
         var socket = _slots[Slot(hand)].Socket;

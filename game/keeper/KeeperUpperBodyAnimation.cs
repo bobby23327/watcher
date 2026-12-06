@@ -33,6 +33,8 @@ internal sealed class KeeperUpperBodyAnimation(PatrolPlayer player, KeeperHands 
     private Vector3 _load, _voiceChest, _voiceHead;
     private float _storm, _contact, _ground;
 
+    internal float LanternLiftWeight(KeeperHand hand) => hand == Left ? _leftLift.Weight : _rightLift.Weight;
+
     internal KeeperMotionFrame Layer(KeeperMotionFrame frame, KeeperCarryNeutral neutral, KeeperHandMotion signal,
         bool leftAvailable, bool rightAvailable, float contact, float dt)
     {
