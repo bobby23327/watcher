@@ -1,11 +1,13 @@
 using Godot;
+using Watcher.Domain.Keeper;
 
 public partial class Main
 {
-    private enum DefeatPhase { Idle, Falling, ClosingEyes, Restarting }
+    private enum DefeatPhase { Idle, Falling, ClosingEyes, Restoring, OpeningEyes }
 
     private const float DefeatFallSeconds = .65f;
     private const float EyeCloseSeconds = .52f;
+    private const float EyeOpenSeconds = .72f;
     private KeeperHealthOverlay _keeperHealthOverlay;
     private Label _keeperHealthLabel;
     private DefeatPhase _defeatPhase;
@@ -63,6 +65,7 @@ public partial class Main
         _defeatTime = DefeatFallSeconds;
         Player.ReleaseKeeperForDefeat();
         SetSession(Session.KeeperDefeat);
+        Station.Audio.SessionFade.SetDefeatWorldMuted(true, ImmersionAudio.DeathFadeOutSeconds);
         Player.Lens.MakeCurrent();
         Player.DefeatRagdoll.Begin(eye, velocity);
         Player.Lens.Fov = fov;
@@ -87,10 +90,57 @@ public partial class Main
                 break;
             case DefeatPhase.ClosingEyes when _keeperHealthOverlay.Eyes.IsClosed:
                 Player.DefeatRagdoll.End();
-                _defeatPhase = DefeatPhase.Restarting;
-                RestartShift();
+                _receiver?.CancelListening();
+                _evacuation?.ResetTransientAudioForRestore();
+                if (_voyage != null)
+                {
+                    _voyage.RestoreKeeperCheckpoint();
+                    _defeatPhase = DefeatPhase.Restoring;
+                }
+                else
+                {
+                    SpawnPlayer();
+                    Player.Vitals.Restore(KeeperVitals.FullHealth);
+                    BeginOpeningEyesAfterRestore();
+                }
+                break;
+            case DefeatPhase.Restoring:
+                StepKeeperRestore();
+                break;
+            case DefeatPhase.OpeningEyes when _keeperHealthOverlay.Eyes.IsOpen:
+                _defeatPhase = DefeatPhase.Idle;
+                SetSession(_mouseCaptureSuspended ? Session.WindowUnfocused : Session.Patrol);
                 break;
         }
+    }
+
+    private void StepKeeperRestore()
+    {
+        if (_voyage.IsPlacing)
+        {
+            if (_voyage.KeeperCheckpointNeedsRetry) ShowKeeperRestoreRetry();
+            return;
+        }
+        if (_presentation.Prompts.Kind == LiquidPromptKind.KeeperRestore) _presentation.Prompts.Dismiss();
+        Player.PresentRecoveredKeeper();
+        BeginOpeningEyesAfterRestore();
+    }
+
+    private void BeginOpeningEyesAfterRestore()
+    {
+        _defeatPhase = DefeatPhase.OpeningEyes;
+        _keeperHealthOverlay.Eyes.Open(EyeOpenSeconds);
+        Station.Audio.SessionFade.SetDefeatWorldMuted(false, ImmersionAudio.WakeFadeInSeconds);
+    }
+
+    private void ShowKeeperRestoreRetry()
+    {
+        var prompt = _presentation.Prompts;
+        if (prompt.Kind == LiquidPromptKind.KeeperRestore) return;
+        prompt.Dismiss();
+        prompt.Present(LiquidPromptKind.KeeperRestore, new(UiText.Label("UI_VOYAGE_LOADING_LANDING"),
+            _voyage.KeeperCheckpointBlockReason(), new(UiText.Label("UI_RETRY_LANDING"), _voyage.RetrySavePlacement),
+            Alternative: new(UiText.Label("UI_EXIT_WITHOUT_SAVING"), RequestVoyageExit)));
     }
 
     private void PresentKeeperRemark(PlayerRemark remark)

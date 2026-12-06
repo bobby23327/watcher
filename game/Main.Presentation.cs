@@ -56,6 +56,8 @@ public partial class Main
         AddChild(_environmentCaptions);
         _environmentCaptions.UseSeaInk(_presentation.InkTheme);
         Station.Audio.AttachCaptions(_environmentCaptions);
+        Station.Audio.BindSessionScope(this);
+        Station.Audio.SessionFade.TreePauseFadeCompleted += OnTreePauseFadeCompleted;
         BindPresentationInputs();
         StylePauseMenu();
         UiText.LanguageChanged += RefreshPresentationLanguage;
@@ -257,14 +259,25 @@ public partial class Main
     private void SyncPresentation()
     {
         bool patrol = !VoyageExitOpen && _session == Session.Patrol && !HasDebugControl && !_mouseCaptureSuspended;
+        bool worldFrozen = IsWorldFrozen();
+        bool defeat = _session == Session.KeeperDefeat;
         _presentation.SetPresenting(patrol);
         if (!patrol && _session == Session.Epilogue) _presentation.Story.SetPresenting(true);
-        _keeperHealthOverlay?.SetPresenting(patrol || _session == Session.KeeperDefeat);
+        _keeperHealthOverlay?.SetPresenting(patrol || defeat);
         _presentation.SetReading(_session == Session.Logbook);
         _environmentCaptions.SetPresenting(patrol && !IsAnyRadioActive());
-        _receiver?.SetPaused(!patrol && _session != Session.ReturningToBerth);
-        _evacuation?.SetPaused(!patrol && _session != Session.ReturningToBerth && _session != Session.Epilogue);
+        bool receiverPaused = !patrol && _session != Session.ReturningToBerth;
+        _receiver?.SetPaused(receiverPaused, deferStreamPause: receiverPaused && (worldFrozen || defeat));
+        bool evacPaused = !patrol && _session != Session.ReturningToBerth && _session != Session.Epilogue;
+        _evacuation?.SetSessionAudio(evacPaused, deferStreamPause: evacPaused && (worldFrozen || defeat),
+            keepMusicLooping: defeat && !worldFrozen, defeatSuspended: defeat);
         if (_session == Session.ReturningToBerth) _receiver?.CancelListening();
+    }
+
+    private void OnTreePauseFadeCompleted()
+    {
+        _receiver?.CommitDeferredStreamPause();
+        _evacuation?.CommitDeferredStreamPause();
     }
 
     private void ReleasePresentation()
@@ -278,6 +291,11 @@ public partial class Main
         _settings.InkQualityChanged -= OnInkQualityChanged;
         _stormPresentation.InterfaceWindSampled -= OnInterfaceWindSampled;
         Station.FixtureVoltageSagChanged -= OnInterfaceVoltageSag;
+        if (IsInstanceValid(Station?.Audio))
+        {
+            Station.Audio.SessionFade.TreePauseFadeCompleted -= OnTreePauseFadeCompleted;
+            Station.Audio.SessionFade.ReleaseScope();
+        }
         ReleaseStationReceiver();
         ReleaseEvacuation();
         EndPauseCapture();

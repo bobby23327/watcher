@@ -62,11 +62,12 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
     {
         // Each station owns its exterior mix, including stations in independent viewports.
         CreateOutputMix();
-        AirBus = AddBus("WorldAir", OutputBus, _waterFilter, bypass: true);
+        CreateSessionFadeBuses();
+        AirBus = AddBus("WorldAir", WorldMixBus, _waterFilter, bypass: true);
         ExteriorBus = AddBus("Exterior", AirBus, _exteriorFilter, bypass: true);
         LocalBus = AddBus("Local", AirBus);
-        WaterBus = AddBus("Water", OutputBus);
-        WaterEffectsBus = AddBus("WaterEffects", OutputBus);
+        WaterBus = AddBus("Water", WorldMixBus);
+        WaterEffectsBus = AddBus("WaterEffects", WorldMixBus);
         AmbienceBus = AddBus("Ambience", ExteriorBus, _exteriorFocus);
         int ambience = AudioServer.GetBusIndex(AmbienceBus);
         AudioServer.AddBusEffect(ambience, _offshoreFogFilter);
@@ -222,6 +223,7 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
     public override void _ExitTree()
     {
         ThunderAccented = null;
+        ReleaseSessionFade();
         _spaces.Dispose();
         Voices.Clear();
         AudioPreferences.Changed -= ApplyPreferences;

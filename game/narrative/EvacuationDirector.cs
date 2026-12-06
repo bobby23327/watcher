@@ -76,6 +76,7 @@ internal sealed partial class EvacuationDirector : Node
     private bool _broadcastAudioStarted;
     private bool _anomalyAlerted;
     private bool _bearingLostAlerted;
+    private bool _defeatSuspended;
 
     internal EvacuationPhase Phase { get; private set; }
     internal StoryRadioChannel Radio => _radio;
@@ -128,6 +129,7 @@ internal sealed partial class EvacuationDirector : Node
         if (_freshRun && Phase == EvacuationPhase.OffshoreEscape)
         {
             _music?.TransitionTo(EvacuationMusicStage.Stage1DarkHarbour, Stage1FadeInSeconds);
+            _voyage.CaptureOpeningCheckpoint();
             _radio.Play("evac.act0.wall_inbound", interrupt: true);
             QueueHint("EVAC_HINT_RETURN_HARBOUR");
             return;
@@ -135,11 +137,36 @@ internal sealed partial class EvacuationDirector : Node
         SyncMusicForCurrentPhase(ResumeMusicFadeSeconds);
     }
 
-    internal void SetPaused(bool paused)
+    internal void SetPaused(bool paused) =>
+        SetSessionAudio(paused, deferStreamPause: false, keepMusicLooping: false, defeatSuspended: false);
+
+    internal void SetSessionAudio(bool paused, bool deferStreamPause, bool keepMusicLooping, bool defeatSuspended)
     {
-        _radio?.SetPaused(paused);
-        _vocalSfx?.SetPaused(paused);
-        _music?.SetPaused(paused);
+        _defeatSuspended = defeatSuspended;
+        _radio?.SetPaused(paused, deferStreamPause);
+        _vocalSfx?.SetPaused(paused, deferStreamPause);
+        _music?.SetPaused(paused && !keepMusicLooping, deferStreamPause);
+    }
+
+    internal void CommitDeferredStreamPause()
+    {
+        _radio?.CommitDeferredStreamPause();
+        _vocalSfx?.CommitDeferredStreamPause();
+        _music?.CommitDeferredStreamPause();
+    }
+
+    internal void ResetTransientAudioForRestore()
+    {
+        _wakeDialoguePending = false;
+        _wakeDialogueRemaining = 0f;
+        _postSilencePending = false;
+        _postSighPlayed = false;
+        _postSilenceElapsed = 0f;
+        _telegraphHoldSeconds = 0f;
+        _broadcastAudioStarted = false;
+        _radio?.Stop();
+        _vocalSfx?.ResetState();
+        _music?.SetTensionBoostDb(0f);
     }
     internal void SetPowerSag(float sag) => _radio?.SetPowerSag(sag);
 
@@ -198,11 +225,12 @@ internal sealed partial class EvacuationDirector : Node
         _station.SetBeaconPowered(true);
         _radio.SetInterference(0f);
         _music?.EnterFreeRoam(FreeRoamMusicFadeSeconds);
+        _voyage.RequestPhaseCheckpoint();
     }
 
     public override void _Process(double delta)
     {
-        if (_station == null || !IsInstanceValid(_player)) return;
+        if (_station == null || !IsInstanceValid(_player) || _defeatSuspended) return;
         float dt = (float)delta;
         if (_gameplayStarted && Phase != EvacuationPhase.Epilogue) _elapsedSeconds += delta;
         StepTowerWakeDialogue(dt);
@@ -234,6 +262,7 @@ internal sealed partial class EvacuationDirector : Node
         _voyage.TuneBeaconToHome();
         _voyage.ActivateOpeningDebris();
         ClearMagneticOverrides();
+        _voyage.CaptureOpeningCheckpoint();
     }
 
     private void SyncFromSavedJournal()
@@ -244,42 +273,86 @@ internal sealed partial class EvacuationDirector : Node
 
     private void RestorePhaseFromJournal()
     {
+        _wakeDialoguePending = false;
+        _wakeDialogueRemaining = 0f;
+        _postSilencePending = false;
+        _postSighPlayed = false;
+        _postSilenceElapsed = 0f;
+        _telegraphHoldSeconds = 0f;
+        _broadcastAudioStarted = false;
+        _anomalyAlerted = false;
+        _bearingLostAlerted = false;
+        _music?.SetTensionBoostDb(0f);
+        _interactables.SetTelegraphProgress(active: false, 0f);
+
         if (_journal.Contains(FactWarningSent))
         {
             Phase = EvacuationPhase.FreeRoam;
             _voyage.ClearBeaconFilter();
+            _voyage.DisposeOpeningDebris();
             _station.Ocean.ClearCloudWall();
             _station.Ocean.ClearBaselineEscalation();
             _station.Ocean.ResumeAutomatic();
             ClearMagneticOverrides();
+            _station.SetTowerGridPower(1f, 0f);
+            _station.SetBeaconPowered(true);
+            _radio.SetInterference(0f);
+            _interactables.SetLeverEngaged(true);
             _interactables.SyncExtractedStates(Phase);
+            ResetBeatsForRestoredPhase();
             return;
         }
         ApplyCampaignBeaconFilter();
         _station.Ocean.SetBaselineEscalation(StormEscalationProfile.Evacuation);
         if (CountCollectedCores() == 3)
         {
-            Phase = EvacuationPhase.RaceToWatch;
             ClearMagneticOverrides();
-            _station.SetTowerGridPower(1f, 0f);
-            _station.SetBeaconPowered(true);
+            _voyage.DisposeOpeningDebris();
+            _radio.SetInterference(0f);
+            _interactables.SetLeverEngaged(true);
+            if (ShouldTriggerBlackout())
+            {
+                Phase = EvacuationPhase.BlackoutBypass;
+                _station.SetTowerGridPower(0f, 0f);
+                _station.SetBeaconPowered(false);
+            }
+            else
+            {
+                Phase = EvacuationPhase.RaceToWatch;
+                _station.SetTowerGridPower(1f, 0f);
+                _station.SetBeaconPowered(true);
+            }
             _interactables.SyncExtractedStates(Phase);
+            ResetBeatsForRestoredPhase();
             return;
         }
         if (_journal.Contains(FactTowerAwake))
         {
             Phase = EvacuationPhase.RetrieveCores;
+            _voyage.DisposeOpeningDebris();
             _station.SetTowerGridPower(1f, 0f);
             _station.SetBeaconPowered(true);
             ApplyElectromagneticState();
+            _interactables.SetLeverEngaged(true);
             _interactables.SyncExtractedStates(Phase);
+            ResetBeatsForRestoredPhase();
             return;
         }
         bool nearWatch = DistanceToWatchMeters() <= HarbourArrivalMeters;
         Phase = nearWatch ? EvacuationPhase.WakeLanternLever : EvacuationPhase.OffshoreEscape;
+        ClearMagneticOverrides();
+        _radio.SetInterference(0f);
+        if (Phase == EvacuationPhase.OffshoreEscape)
+        {
+            _voyage.ActivateOpeningDebris();
+            _voyage.TuneBeaconToHome();
+        }
+        else _voyage.DisposeOpeningDebris();
         _station.SetTowerGridPower(0f, 0f);
         _station.SetBeaconPowered(false);
+        _interactables.SetLeverEngaged(false);
         _interactables.SyncExtractedStates(Phase);
+        ResetBeatsForRestoredPhase();
     }
 
     private void StepPhaseChecks(float stepDt)
@@ -334,6 +407,7 @@ internal sealed partial class EvacuationDirector : Node
         Phase = EvacuationPhase.RetrieveCores;
         _logbookTipArmed = true;
         ApplyElectromagneticState();
+        _voyage.RequestPhaseCheckpoint();
         _wakeDialoguePending = true;
         _wakeDialogueRemaining = TowerWakeSequence.BeaconLitDialogueDelaySeconds;
     }
@@ -387,7 +461,7 @@ internal sealed partial class EvacuationDirector : Node
             _radio.Play(coreCall, interrupt: true);
             _radio.Play(collected == 1 ? "evac.act2.progress_1of3" : "evac.act2.progress_2of3", interrupt: false);
             if (collected == 1) _skuaMidScheduled = true;
-            if (collected == 2) _music?.TransitionTo(EvacuationMusicStage.Stage3ClosingStorm, Stage3FadeSeconds);
+            if (collected == 2) TransitionMusicWithCheckpoint(EvacuationMusicStage.Stage3ClosingStorm, Stage3FadeSeconds);
             _hints.EmitTaskRaw(FormatExtractionProgressHint(factId, reading, collected));
         }
     }
@@ -431,7 +505,7 @@ internal sealed partial class EvacuationDirector : Node
             _station.Ocean.AdjustCloudWallApproach(targetDistance, WallSpeedMetersPerSecond);
         }
         _selfTalk.PlaySteelBreath();
-        _music?.TransitionTo(EvacuationMusicStage.Stage4RaceToWatch, Stage4FadeSeconds);
+        TransitionMusicWithCheckpoint(EvacuationMusicStage.Stage4RaceToWatch, Stage4FadeSeconds);
         _radio.Play(finalCoreCall, interrupt: true);
         _radio.Play("evac.act3.all_cores_cutoff", interrupt: false);
         _radio.Play("evac.act3.race_home", interrupt: false);
@@ -454,6 +528,7 @@ internal sealed partial class EvacuationDirector : Node
         _station.SetBeaconPowered(false);
         Phase = EvacuationPhase.BlackoutBypass;
         _music?.TriggerBlackoutDrop();
+        _voyage.RequestPhaseCheckpoint();
         _selfTalk.PlayBlackoutFlinch();
         _radio.Play("evac.act4.blackout_trip", interrupt: true);
         QueueHint("EVAC_HINT_EMERGENCY_BYPASS");
@@ -586,6 +661,13 @@ internal sealed partial class EvacuationDirector : Node
         if (_journal.Contains(FactTowerAwake)) count++;
         if (_journal.Contains(FactWarningSent)) count++;
         return count;
+    }
+
+    private void TransitionMusicWithCheckpoint(EvacuationMusicStage stage, float fadeSeconds)
+    {
+        bool stageChanged = _music != null && _music.EffectiveStage != stage;
+        _music?.TransitionTo(stage, fadeSeconds);
+        if (stageChanged) _voyage.RequestPhaseCheckpoint();
     }
 
     private void QueueHint(string key) => _hints.EmitTask(key);

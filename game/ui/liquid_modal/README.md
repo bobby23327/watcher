@@ -10,7 +10,7 @@
   - 展开：`1.35s easeOutQuart`，关闭：`0.65s easeInQuart`（非阻塞异步消散，按下取消立即隐藏交互并交还控制权）。
   - 参数：`turbulence = 1.70`、`flowSpeed = 0.60`、`bleedRadius = 76.0`（按 1080p 短边自适应缩放）、`splatter = 0.85`、`maxDpr = 1.5`。
   - 错峰内容显现：`progress >= 0.45` 或 `t >= 0.14` 触发 `380 ms ease-out` 淡入与上移归位；按钮点击不弹出蓝色扩散圆环，直接保持深海墨迹过渡质感。
-  - 语义主题：常规确认使用 `Abyssal` 深海墨；危机弹窗（`RestartVoyage` / `VoyageExit` / `SettingsReset`）自动切换 `Crimson`。
+  - 语义主题：常规确认使用 `Abyssal` 深海墨；危机弹窗（`KeeperRestore` / `RestartVoyage` / `VoyageExit` / `SettingsReset`）自动切换 `Crimson`。
 
 ## 正式路线与合成预算
 

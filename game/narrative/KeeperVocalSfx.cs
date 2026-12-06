@@ -36,6 +36,7 @@ internal sealed partial class KeeperVocalSfx : Node
     private string? _activeBreathId;
     private float _breathDb = SilentDb;
     private bool _paused;
+    private bool _streamsPaused;
 
     internal int EntryCount => _entries.Count;
     internal int TriggeredCount { get; private set; }
@@ -52,10 +53,23 @@ internal sealed partial class KeeperVocalSfx : Node
         AddChild(_effort);
     }
 
-    internal void SetPaused(bool paused)
+    internal void SetPaused(bool paused, bool deferStreamPause = false)
     {
-        if (_paused == paused) return;
+        bool targetStreamsPaused = paused && !deferStreamPause;
+        if (_paused == paused && _streamsPaused == targetStreamsPaused) return;
         _paused = paused;
+        if (!paused || !deferStreamPause) ApplyStreamsPaused(targetStreamsPaused);
+    }
+
+    internal void CommitDeferredStreamPause()
+    {
+        if (_paused && !_streamsPaused) ApplyStreamsPaused(true);
+    }
+
+    private void ApplyStreamsPaused(bool paused)
+    {
+        if (_streamsPaused == paused) return;
+        _streamsPaused = paused;
         if (_breath != null) _breath.StreamPaused = paused;
         if (_effort != null) _effort.StreamPaused = paused;
     }

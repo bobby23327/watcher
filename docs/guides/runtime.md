@@ -25,7 +25,7 @@
 
 ### 正式暂停与安全回泊
 
-巡视或驾驶时按 `Esc` 或手柄 Start，或让游戏窗口失焦，暂停角色、艇刚体、岛时、环境秒、浪钟及设备计时。抓帧前撤销待交接和待放下的输入，背景保留暂停瞬间的世界构图，隐藏挂钩提示与望远镜分划。继续巡视后，用新的按下动作操作物品。独立灯塔预览使用冻结的世界重绘，暂停中打开 Debug 控制台可以实时观察世界。[会话](../../game/Main.cs) · [菜单输入](../../game/PatrolMenu.cs)
+巡视或驾驶时按 `Esc` 或手柄 Start，或让游戏窗口失焦，即刻暂停角色、艇刚体、岛时、环境秒、浪钟及设备计时，并将世界音效与配乐平滑渐弱至静音后再暂停声流，恢复巡视时平滑淡回。抓帧前撤销待交接和待放下的输入，背景保留暂停瞬间的世界构图，隐藏挂钩提示与望远镜分划。继续巡视后，用新的按下动作操作物品。独立灯塔预览使用冻结的世界重绘，暂停中打开 Debug 控制台可以实时观察世界。[会话](../../game/Main.cs) · [菜单输入](../../game/PatrolMenu.cs) · [音频淡出](../../world/soundscape/ImmersionAudio.SessionFade.cs)
 
 抓帧失败时以海墨背景打开同一暂停菜单，恢复界面提示并将焦点交给「继续」。渲染线程回收本次失败分配，下一次暂停可以重新抓帧。[暂停会话](../../game/Main.Presentation.cs) · [故障回归](../../tests/PatrolPauseCaptureFailureTest.cs)
 
@@ -45,7 +45,7 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 [KeeperTension](../../architecture/Watcher.Domain/Keeper/KeeperTension.cs) 汇总伤势下限、落水余波和剧情输入，输出归一化强度与主因。伤势在 60% 生命以下逐渐增加紧张度，25% 及以下保持拉满。重复落水刷新短暂余波。剧情可以调用 `SetStoryLevel` 设置持续压力。自语按主因选词并沿用原有冷却，持物动作读取强度。[自语](../../game/narrative/PlayerRemarks.cs) · [手部表现](../../game/keeper/KeeperHandMotion.cs)
 
-[KeeperHealthOverlay](../../game/ui/injury/KeeperHealthOverlay.cs) 在健康安静时关闭绘制，受伤时使用一个无需读取屏幕的边缘遮罩。短时血量读数与暂停页采用相同百分比。独立的 [EyeTransition](../../game/ui/injury/EyeTransition.cs) 支持闭眼、保持和睁眼。归零后镜头跟随布娃娃头部移动，用已有的碰撞扫描避开场景几何，跟随转角限制在 12° 内；开启减晕时镜头沿同一路径移动并保持倒地前朝向。闭眼完成后清空当前航程存档及备份（倒地期间关闭窗口也会先清空存档），并经 [startup.tscn](../../game/startup.tscn) 从头完全重开本次值班，系统设置保留。[倒地重开流程](../../game/Main.KeeperVitals.cs) · [正式流程回归](../../tests/KeeperDefeatTest.cs)
+[KeeperHealthOverlay](../../game/ui/injury/KeeperHealthOverlay.cs) 在健康安静时关闭绘制，受伤时使用一个无需读取屏幕的边缘遮罩。短时血量读数与暂停页采用相同百分比。独立的 [EyeTransition](../../game/ui/injury/EyeTransition.cs) 支持闭眼、保持和睁眼。归零后镜头跟随布娃娃头部移动，用已有的碰撞扫描避开场景几何，跟随转角限制在 12° 内；开启减晕时镜头沿同一路径移动并保持倒地前朝向。倒地时世界音效与电台对白采用与暂停一致的渐弱曲线淡出至静音，同时非剧情配乐继续循环播放不被打断。闭眼完成后恢复到最近一次检查点（撤离战役开局为阶段 1 海上开场检查点，此后每次音乐转阶段自动免费保存并更新检查点，值班室打卡机同样会更新检查点），满血并在睁眼期间平滑淡回世界声场；若落脚点受阻则经液态海墨弹窗提供重试，倒地期间关闭窗口保留已有检查点存档，而暂停菜单与尾声中的「重新开始」仍会清空存档并经 [startup.tscn](../../game/startup.tscn) 从头重开。[倒地重生流程](../../game/Main.KeeperVitals.cs) · [正式流程回归](../../tests/KeeperDefeatTest.cs)
 
 ### 玩家交互
 

@@ -260,14 +260,22 @@ public partial class Main : IslandVisit
         else Player.SetControlled(active, preserveStormOptics);
     }
 
+    private bool IsWorldFrozen() => VoyageExitOpen ? !WaitingForExitSettlement : !HasDebugControl && _session != Session.Opening &&
+        (UsesPauseBackdrop(_session) || _session == Session.WindowUnfocused || _mouseCaptureSuspended);
+
     private void SyncWorldPause()
     {
         // Opening needs live physics and weather frames for placement and sky reflection; FinishOpening applies WindowUnfocused afterwards.
-        bool freeze = VoyageExitOpen ? !WaitingForExitSettlement : !HasDebugControl && _session != Session.Opening &&
-            (UsesPauseBackdrop(_session) || _session == Session.WindowUnfocused || _mouseCaptureSuspended);
-        if (!freeze) ReleaseWorldPause();
-        else if (!GetTree().Paused)
+        bool freeze = IsWorldFrozen();
+        if (!freeze)
         {
+            ReleaseWorldPause();
+            if (IsInstanceValid(Station?.Audio)) Station.Audio.SessionFade.EndTreePause();
+            return;
+        }
+        if (!GetTree().Paused)
+        {
+            if (IsInstanceValid(Station?.Audio)) Station.Audio.SessionFade.BeginTreePause();
             _ownsTreePause = true;
             GetTree().Paused = true;
         }

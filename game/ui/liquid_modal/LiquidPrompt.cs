@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 public enum LiquidRevealPhase { Dormant, Opening, Open, Closing }
 
-internal enum LiquidPromptKind { DisplayTrial, SettingsBack, SettingsReset, ReturnToBerth, RestartVoyage, VoyageExit }
+internal enum LiquidPromptKind { DisplayTrial, SettingsBack, SettingsReset, ReturnToBerth, RestartVoyage, VoyageExit, KeeperRestore }
 internal enum LiquidPromptSlot { Confirm, Cancel, Alternative }
 
 internal readonly record struct LiquidPromptAction(string Label, Action Run, bool KeepOpen = false);
@@ -90,7 +90,7 @@ internal sealed partial class LiquidPrompt : CanvasLayer
 
     internal static InkThemePreset ThemeFor(LiquidPromptKind kind) => kind switch
     {
-        LiquidPromptKind.VoyageExit or LiquidPromptKind.SettingsReset
+        LiquidPromptKind.KeeperRestore or LiquidPromptKind.VoyageExit or LiquidPromptKind.SettingsReset
             or LiquidPromptKind.RestartVoyage => InkThemePreset.Crimson,
         _ => InkThemePreset.Abyssal,
     };

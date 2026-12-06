@@ -153,7 +153,7 @@ internal sealed partial class EvacuationDirector
             _station.Ocean.CloudWallDistanceAt(_station.GlobalPosition) <= WallPressureMeters)
         {
             _wallPressurePlayed = true;
-            _music?.TransitionTo(EvacuationMusicStage.Stage3ClosingStorm, Stage3FadeSeconds);
+            TransitionMusicWithCheckpoint(EvacuationMusicStage.Stage3ClosingStorm, Stage3FadeSeconds);
             _radio.Play("evac.act2.wall_pressure", interrupt: false);
         }
         if (_player.Piloting && !_voyage.WiperActive && !_voyage.Boat.Panel.Powered &&
@@ -267,12 +267,45 @@ internal sealed partial class EvacuationDirector
         }
     }
 
+    private void ResetBeatsForRestoredPhase()
+    {
+        bool offshore = Phase == EvacuationPhase.OffshoreEscape;
+        if (offshore)
+        {
+            _debrisSighted = false;
+            _debrisHitPlayed = false;
+            _skuaFirstPlayed = false;
+            _openingElapsed = 0f;
+        }
+        _legacyApproached = _journal.Contains(FactCoreLegacy);
+        _legacyBridgePlayed = _legacyApproached;
+        _kittiwakeApproached = _journal.Contains(FactCoreKittiwake);
+        _spitApproached = _journal.Contains(FactCoreSpit);
+        int cores = CountCollectedCores();
+        bool wallPressured = _station.Ocean.CloudWallActive &&
+            _station.Ocean.CloudWallDistanceAt(_station.GlobalPosition) <= WallPressureMeters;
+        _wallPressurePlayed = Phase != EvacuationPhase.RetrieveCores || wallPressured;
+        _skuaMidScheduled = Phase == EvacuationPhase.RetrieveCores && cores == 1;
+        _skuaMidPlayed = cores >= 2;
+        _skuaMidDelay = 0f;
+        _act2IdleElapsed = 0f;
+        _retrievePilotElapsed = 0f;
+        _skuaUrgentPlayed = Phase != EvacuationPhase.RaceToWatch;
+        _harbourFlickerPlayed = Phase != EvacuationPhase.RaceToWatch;
+        _racePilotElapsed = 0f;
+        _needLanternPlayed = false;
+        _blackoutOnFootElapsed = 0f;
+        _telegraphReadyPlayed = false;
+        _logbookTipArmed = false;
+        _logbookTipDelay = 0f;
+    }
+
     private void SyncMusicForCurrentPhase(float fadeSeconds)
     {
         if (_music == null) return;
         if (Phase == EvacuationPhase.FreeRoam)
         {
-            _music.EnterFreeRoam(fadeSeconds);
+            if (!_music.IsFreeRoamActive) _music.EnterFreeRoam(fadeSeconds);
             return;
         }
         bool wallPressured = _station.Ocean.CloudWallActive &&
@@ -290,6 +323,7 @@ internal sealed partial class EvacuationDirector
             EvacuationPhase.Epilogue => EvacuationMusicStage.Silence,
             _ => EvacuationMusicStage.Silence,
         };
+        if (_music.HasPendingStage && _music.PendingStage == stage) return;
         _music.TransitionTo(stage, fadeSeconds);
     }
 
@@ -301,7 +335,8 @@ internal sealed partial class EvacuationDirector
         bool wallActive = ocean.CloudWallActive;
         float wallCover = wallActive ? ocean.CloudWallCoverAt(_player.GlobalPosition) : 0f;
         float wallDist = wallActive ? ocean.CloudWallDistanceAt(_station.GlobalPosition) : float.PositiveInfinity;
-        _music.StepFreeRoamWeather(dt, ocean.Sea.WaveRmsMeters, air.WindSpeed, wallActive, wallCover, wallDist);
+        if (_music.StepFreeRoamWeather(dt, ocean.Sea.WaveRmsMeters, air.WindSpeed, wallActive, wallCover, wallDist))
+            _voyage.RequestPhaseCheckpoint();
     }
 
     private Vector2 PlayerChartXz()

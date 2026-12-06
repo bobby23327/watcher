@@ -12,8 +12,9 @@ flowchart LR
     Exterior --> Air[空气声与浸没滤波]
     Near --> Air
     Radio --> Air
-    Air --> Mix[游戏音效母线]
-    Water --> Mix
+    Air --> WorldMix[世界音效母线]
+    Water --> WorldMix
+    WorldMix --> Mix[游戏音效母线]
     Music[非剧情空间配乐] --> Mix
     Mix --> Master[Master]
 ```
@@ -31,7 +32,7 @@ flowchart LR
 
 外海巨构的低频共振随浪高、风和距实体轮廓的距离变化。喷孔低鸣和礁区雾钟使用现有世界声部与方向字幕。平台甲板下的雨声按顶盖遮蔽渐弱。黑礁内手持电台试音使用无线电总线叠加沙声，离开后恢复。[外海声源](../../world/voyage/obstacles/VoyageObstacleAudio.cs) · [礁区航行](voyage.md#北海区巨构与礁险)
 
-暂停菜单的声音页设置主音量、环境、音效、对白、配乐、自然或夜间动态范围与声音字幕。游戏混音在峰值限制器前提升 4 dB，限幅器设为 −2 dBFS。主音量 100% 使用该输出电平。夜间在游戏混音总线启用压缩。无线电试音使用设备频段与轻度饱和，同时降低环境与配乐总线的人声频段；非剧情空间配乐经独立 `MusicBus` 直连输出母线以避开室内与水下滤波，在无线电或近身对白期间平滑避让 −4.5 dB 并在近雷时瞬时让位。界面与辅助页可限制为必要声音，并调整背景和大小、来源和方向提示。字幕独立于总线音量，可在静音时提示必要事件。[音频设置](../../game/audio/AudioPreferences.cs) · [输出混音](../../world/soundscape/ImmersionAudio.Output.cs) · [撤离配乐调度](../../game/narrative/EvacuationMusicDirector.cs) · [字幕](../../game/audio/AcousticCaptions.cs)
+暂停菜单的声音页设置主音量、环境、音效、对白、配乐、自然或夜间动态范围与声音字幕。游戏混音在峰值限制器前提升 4 dB，限幅器设为 −2 dBFS。主音量 100% 使用该输出电平。夜间在游戏混音总线启用压缩。无线电试音使用设备频段与轻度饱和，同时降低环境与配乐总线的人声频段；非剧情空间配乐经独立 `MusicBus` 直连输出母线以避开室内与水下滤波，在无线电或近身对白期间平滑避让 −4.5 dB 并在近雷时瞬时让位。空气声与水声统一汇总至 `WorldMixBus`，暂停世界或窗口失焦时保持模拟即刻冻结，同时由常驻处理的会话淡入淡出器将 `WorldMixBus` 与 `MusicBus` 经 0.42 秒二次幂感知曲线平滑降至静音后再暂停声流，恢复巡视时在 0.28 秒内平滑淡回并续接对话位置；守望员倒地时以同等淡出曲线仅衰减 `WorldMixBus`、保持 `MusicBus` 持续循环不中断，并在最近检查点睁眼苏醒时平滑淡回世界声场。界面与辅助页可限制为必要声音，并调整背景和大小、来源和方向提示。字幕独立于总线音量，可在静音时提示必要事件。[音频设置](../../game/audio/AudioPreferences.cs) · [输出混音](../../world/soundscape/ImmersionAudio.Output.cs) · [会话淡入淡出](../../world/soundscape/ImmersionAudio.SessionFade.cs) · [撤离配乐调度](../../game/narrative/EvacuationMusicDirector.cs) · [字幕](../../game/audio/AcousticCaptions.cs)
 
 04 台值班室的接收机使用同一无线电总线播放七号台通联。接收机播放英文试音，简中字幕显示实际口播，七号台身份由游戏内的台站标识显示。字幕随音频播放进度推进，暂停会同时停住语音和静电。供电波动改变静电和信号指针，完整收听后可在接收机确认并记录。录音为 hgl 的《Testing 1 2 3 4》，按 CC BY 3.0 剪辑并转换成单声道。[固定接收机](../../game/narrative/StationRadio.cs) · [原始录音](https://freesound.org/people/hgl/sounds/157781/) · [许可](https://creativecommons.org/licenses/by/3.0/)
 

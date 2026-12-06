@@ -73,6 +73,7 @@ internal sealed partial class EvacuationMusicDirector : Node
     private AudioStreamPlayer _stinger = null!;
     private bool _bound;
     private bool _paused;
+    private bool _streamsPaused;
     private float _fadeElapsed;
     private float _fadeDuration;
     private bool _fading;
@@ -89,11 +90,16 @@ internal sealed partial class EvacuationMusicDirector : Node
 
     internal EvacuationMusicStage TargetStage { get; private set; }
     internal EvacuationMusicStage ActiveStage => _active?.Stage ?? EvacuationMusicStage.Silence;
+    internal EvacuationMusicStage PendingStage => _hasDelayedTarget ? _delayedStage : EvacuationMusicStage.Silence;
+    internal EvacuationMusicStage EffectiveStage => _hasDelayedTarget ? _delayedStage : TargetStage;
     internal EvacuationMusicStinger LastStinger { get; private set; }
     internal float ActiveDeckGain => _active?.Gain ?? 0f;
     internal float OutgoingDeckGain => _outgoing?.Gain ?? 0f;
     internal bool IsCrossfading => _fading;
     internal bool HasPendingStage => _hasDelayedTarget;
+    internal bool IsFreeRoamActive => _freeRoamActive;
+    internal bool AreStreamsPaused => _streamsPaused;
+    internal float ActivePlaybackPosition => _active?.Player != null && _active.Player.Playing ? _active.Player.GetPlaybackPosition() : 0f;
     internal float TensionBoostDb => _tensionBoostDb;
     internal bool IsStingerPlaying => _stinger != null && _stinger.Playing;
 
@@ -188,31 +194,45 @@ internal sealed partial class EvacuationMusicDirector : Node
         BeginStageFade(EvacuationMusicStage.Stage2MidnightVoyage, fadeSeconds);
     }
 
-    internal void StepFreeRoamWeather(float deltaSeconds, float waveRmsMeters, float windSpeedMps,
+    internal bool StepFreeRoamWeather(float deltaSeconds, float waveRmsMeters, float windSpeedMps,
         bool cloudWallActive, float cloudWallCover, float cloudWallDistanceMeters)
     {
-        if (!_bound || !_freeRoamActive || _paused) return;
+        if (!_bound || !_freeRoamActive || _paused) return false;
         if (_freeRoamCooldownRemaining > 0f)
         {
             _freeRoamCooldownRemaining = Mathf.Max(0f, _freeRoamCooldownRemaining - deltaSeconds);
-            return;
+            return false;
         }
         var desired = ResolveFreeRoamStage(TargetStage, waveRmsMeters, windSpeedMps,
             cloudWallActive, cloudWallCover, cloudWallDistanceMeters);
-        if (desired == TargetStage) return;
+        if (desired == TargetStage) return false;
         _freeRoamCooldownRemaining = FreeRoamSwitchCooldownSeconds;
         BeginStageFade(desired, FreeRoamSwitchFadeSeconds);
+        return true;
     }
 
-    internal void SetPaused(bool paused)
+    internal void SetPaused(bool paused, bool deferStreamPause = false)
     {
-        if (_paused == paused) return;
+        bool targetStreamsPaused = paused && !deferStreamPause;
+        if (_paused == paused && _streamsPaused == targetStreamsPaused) return;
         _paused = paused;
+        if (!paused || !deferStreamPause) ApplyStreamsPaused(targetStreamsPaused);
+        RefreshProcessing();
+    }
+
+    internal void CommitDeferredStreamPause()
+    {
+        if (_paused && !_streamsPaused) ApplyStreamsPaused(true);
+    }
+
+    private void ApplyStreamsPaused(bool paused)
+    {
+        if (_streamsPaused == paused) return;
+        _streamsPaused = paused;
         if (!_bound) return;
         _active.Player.StreamPaused = paused;
         _outgoing.Player.StreamPaused = paused;
         _stinger.StreamPaused = paused;
-        RefreshProcessing();
     }
 
     public override void _Process(double delta)
@@ -299,7 +319,7 @@ internal sealed partial class EvacuationMusicDirector : Node
         _active.Gain = 0f;
         _active.Player.Stream = _stageStreams[(int)stage];
         _active.Player.VolumeLinear = 0f;
-        _active.Player.StreamPaused = _paused;
+        _active.Player.StreamPaused = _streamsPaused;
         _active.Player.Play();
     }
 
@@ -327,7 +347,7 @@ internal sealed partial class EvacuationMusicDirector : Node
         _stinger.Stop();
         _stinger.Stream = stream;
         _stinger.VolumeLinear = 1f;
-        _stinger.StreamPaused = _paused;
+        _stinger.StreamPaused = _streamsPaused;
         _stinger.Play();
     }
 
@@ -464,6 +484,8 @@ internal sealed partial class EvacuationMusicDirector : Node
         _outgoing = null!;
         _stinger = null!;
         _bound = false;
+        _paused = false;
+        _streamsPaused = false;
         _fading = false;
         _hasDelayedTarget = false;
         _freeRoamActive = false;

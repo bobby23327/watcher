@@ -10,7 +10,7 @@ internal partial class StationReceiverInteraction : Node
     private WatchStation _station;
     private PatrolPlayer _player;
     private Node3D _receiver;
-    private bool _paused, _wasListening;
+    private bool _paused, _deferStreamPause, _wasListening;
     private float _publishedIntegrity;
 
     internal event Action<StationRadioCaption?> CaptionChanged;
@@ -70,13 +70,17 @@ internal partial class StationReceiverInteraction : Node
         }
     }
 
-    internal void SetPaused(bool paused)
+    internal void SetPaused(bool paused, bool deferStreamPause = false)
     {
-        if (_paused == paused) return;
+        bool effectiveDefer = paused && deferStreamPause;
+        if (_paused == paused && _deferStreamPause == effectiveDefer) return;
         _paused = paused;
-        _radio.SetPaused(paused);
+        _deferStreamPause = effectiveDefer;
+        _radio.SetPaused(paused, effectiveDefer);
         SyncPlayback();
     }
+
+    internal void CommitDeferredStreamPause() => _radio.CommitDeferredStreamPause();
 
     internal void SetPowerSag(float sag)
     {

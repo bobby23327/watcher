@@ -38,7 +38,8 @@ internal sealed partial class StoryRadioChannel : Node
     private Playback? _active;
     private double _seconds, _outputLatency;
     private float _powerSag, _interference;
-    private bool _paused, _started;
+    private float? _pauseSpeechPosition;
+    private bool _paused, _streamsPaused, _started;
 
     internal bool IsPlaying => _active != null;
     internal float SignalIntegrity { get; private set; }
@@ -108,12 +109,30 @@ internal sealed partial class StoryRadioChannel : Node
         UpdateMix();
     }
 
-    internal void SetPaused(bool paused)
+    internal void SetPaused(bool paused, bool deferStreamPause = false)
     {
-        if (_paused == paused) return;
+        bool targetStreamsPaused = paused && !deferStreamPause;
+        if (_paused == paused && _streamsPaused == targetStreamsPaused) return;
+        if (paused && !_paused && deferStreamPause) CapturePauseSpeechPosition();
         _paused = paused;
+        if (!paused) _streamsPaused = false;
+        else if (!deferStreamPause) _streamsPaused = true;
         ApplyPause();
         StartNext();
+    }
+
+    internal void CommitDeferredStreamPause()
+    {
+        if (!_paused || _streamsPaused) return;
+        _streamsPaused = true;
+        ApplyStreamPauseState();
+    }
+
+    private void CapturePauseSpeechPosition()
+    {
+        if (_active is not { Voice: not null } playback || !_started) return;
+        _pauseSpeechPosition = playback.Request.WorldSource.HasValue
+            ? _world.Speech.GetPlaybackPosition() : _speech.GetPlaybackPosition();
     }
 
     internal void SetPowerSag(float sag)
@@ -195,13 +214,39 @@ internal sealed partial class StoryRadioChannel : Node
     private void ApplyPause()
     {
         if (_active is not { } playback) return;
-        if (playback.Request.WorldSource.HasValue)
-            _world.Speech.StreamPaused = _world.Carrier.StreamPaused = _paused;
-        else
-            _speech.StreamPaused = _carrier.StreamPaused = _paused;
+        ApplyStreamPauseState();
         if (!_paused && !_started) BeginAudio(playback);
+        else if (!_paused && _started) RestorePausedSpeechPosition(playback);
         if (_mix != null) _mix.DialogueActive = !_paused;
         SetProcess(!_paused);
+    }
+
+    private void ApplyStreamPauseState()
+    {
+        if (_active is not { } playback) return;
+        if (playback.Request.WorldSource.HasValue)
+            _world.Speech.StreamPaused = _world.Carrier.StreamPaused = _streamsPaused;
+        else
+            _speech.StreamPaused = _carrier.StreamPaused = _streamsPaused;
+    }
+
+    private void RestorePausedSpeechPosition(Playback playback)
+    {
+        if (_pauseSpeechPosition is not { } position) return;
+        _pauseSpeechPosition = null;
+        if (playback.Voice == null) return;
+        if (playback.Request.WorldSource.HasValue)
+        {
+            if (_world.Speech.Playing) _world.Speech.Seek(position);
+            else _world.Speech.Play(position);
+            if (!_world.Carrier.Playing) _world.Carrier.Play();
+        }
+        else
+        {
+            if (_speech.Playing) _speech.Seek(position);
+            else _speech.Play(position);
+            if (!_carrier.Playing) _carrier.Play();
+        }
     }
 
     private void BeginAudio(Playback playback)
@@ -227,7 +272,7 @@ internal sealed partial class StoryRadioChannel : Node
 
     private void CompletePlayback()
     {
-        if (_active is not { } playback) return;
+        if (_paused || _active is not { } playback) return;
         ReleasePlayback();
         Present(null);
         UpdateMix();
@@ -246,6 +291,7 @@ internal sealed partial class StoryRadioChannel : Node
         if (_active is not { } playback) return;
         _active = null;
         _started = false;
+        _pauseSpeechPosition = null;
         SetProcess(false);
         if (playback.Request.WorldSource.HasValue)
         {
@@ -318,6 +364,8 @@ internal sealed partial class StoryRadioChannel : Node
         _speech = null!;
         _carrier = null!;
         _paused = false;
+        _streamsPaused = false;
+        _pauseSpeechPosition = null;
         _powerSag = _interference = 0f;
     }
 }

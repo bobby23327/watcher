@@ -26,8 +26,9 @@ internal sealed class StationRadio : IDisposable
     private Node3D? _source;
     private double _outputLatency, _heardSeconds;
     private float _playbackPosition;
+    private float? _pauseSpeechPosition;
     private float _powerSag;
-    private bool _listenedCompletely, _paused, _disposed;
+    private bool _listenedCompletely, _paused, _streamsPaused, _disposed;
 
     internal bool IsListening => _source != null;
     internal bool ReadyToRecord => RecordableFactId != null;
@@ -100,13 +101,32 @@ internal sealed class StationRadio : IDisposable
         return _journal.RecordFact(id, _currentDefinition.SourceId ?? InvestigationJournal.WatchReceiverSource, _storyMinute());
     }
 
-    internal void SetPaused(bool paused)
+    internal void SetPaused(bool paused, bool deferStreamPause = false)
     {
-        if (_paused == paused) return;
+        bool targetStreamsPaused = paused && !deferStreamPause;
+        if (_paused == paused && _streamsPaused == targetStreamsPaused) return;
+        if (paused && !_paused && deferStreamPause && IsListening)
+            _pauseSpeechPosition = _output.Speech.GetPlaybackPosition();
         _paused = paused;
+        if (!paused) _streamsPaused = false;
+        else if (!deferStreamPause) _streamsPaused = true;
         if (!IsListening) return;
-        _output.Speech.StreamPaused = _output.Carrier.StreamPaused = paused;
+        _output.Speech.StreamPaused = _output.Carrier.StreamPaused = _streamsPaused;
+        if (!_paused && _pauseSpeechPosition is { } position)
+        {
+            _pauseSpeechPosition = null;
+            if (_output.Speech.Playing) _output.Speech.Seek(position);
+            else _output.Speech.Play(position);
+            if (!_output.Carrier.Playing) _output.Carrier.Play();
+        }
         _mix.StationReceptionActive = !paused;
+    }
+
+    internal void CommitDeferredStreamPause()
+    {
+        if (!_paused || _streamsPaused) return;
+        _streamsPaused = true;
+        if (IsListening) _output.Speech.StreamPaused = _output.Carrier.StreamPaused = true;
     }
 
     internal void SetPowerSag(float amount)
@@ -171,6 +191,7 @@ internal sealed class StationRadio : IDisposable
 
     private void CompleteListening()
     {
+        if (_paused) return;
         if (IsListening && IsReceiver(_source!)) _listenedCompletely = true;
         CancelListening();
     }
@@ -179,6 +200,7 @@ internal sealed class StationRadio : IDisposable
     {
         if (!IsListening) return;
         _source = null;
+        _pauseSpeechPosition = null;
         _mix.StationReceptionActive = false;
         _output.Speech.Stop();
         _output.Carrier.Stop();

@@ -43,7 +43,6 @@ public partial class Main
     {
         if (Player.Vitals.IsDown || _session == Session.KeeperDefeat)
         {
-            _voyage?.ClearSavedFiles();
             GetTree().Quit();
             return;
         }

@@ -67,6 +67,7 @@ public partial class ImmersionAudio
         // Route non-diegetic score straight to OutputBus so indoor shelter and underwater filters never muffle it.
         MusicBus = AddBus("Music", OutputBus, _musicFocus);
         AudioServer.AddBusEffect(AudioServer.GetBusIndex(MusicBus), _carve);
+        AttachMusicSessionFade();
         AudioServer.AddBusEffect(AudioServer.GetBusIndex(AmbienceBus), _carve);
         AudioServer.AddBusEffect(AudioServer.GetBusIndex(ShelterAmbienceBus), _carve);
     }
