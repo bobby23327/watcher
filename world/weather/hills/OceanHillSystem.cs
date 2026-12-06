@@ -11,6 +11,7 @@ internal sealed partial class OceanHillSystem
 
     private OceanHillConfig _config;
     private Birth[] _births;
+    private RollingBirth[] _rollingBirths;
     private readonly List<OceanHillEvent> _events = new();
     private float _driftSpeed, _breathSpeed;
     private double _driftAtEpoch, _breathAtEpoch, _rateEpoch;
@@ -54,6 +55,7 @@ internal sealed partial class OceanHillSystem
         _breathSpeed = config.BreathSpeedScale;
         _config = config;
         _births = Generate(config);
+        _rollingBirths = GenerateRolling(config);
         Republish(waveSeconds);
     }
 
@@ -130,15 +132,28 @@ internal sealed partial class OceanHillSystem
     {
         double time = tick / (double)SnapshotHz;
         var entities = new OceanHillEntity[_births.Length];
+        var rolling = new Vector4[_rollingBirths.Length];
         var field = OceanHillSnapshot.WarpParameters(_config.DomainWarpStrength, time);
         double drift = DriftAt(time), breath = BreathAt(time);
         for (int i = 0; i < entities.Length; i++) entities[i] = Resident(_births[i], drift, breath);
+        for (int i = 0; i < rolling.Length; i++) rolling[i] = ResidentRolling(_rollingBirths[i], drift, breath);
         float slopeBudget = _config.MaximumSlope / OceanHillSnapshot.MaximumWarpStretch(field.X);
-        LimitOverlaps(entities, slopeBudget);
+        float rollingBound = LimitRollingWaves(rolling, slopeBudget * RollingSlopeShare);
+        float eventBudget = Mathf.Max(0f, slopeBudget - rollingBound);
+        Span<ulong> adjacency = stackalloc ulong[entities.Length];
+        LimitOverlaps(entities, eventBudget * ResidentSlopeShare, adjacency);
         foreach (var entity in entities) field.W += entity.MeanOverTile();
         var local = LocalEntities(time, field);
-        LimitLocalEvents(entities, local, slopeBudget);
-        return new(tick, field, entities, local);
+        LimitLocalEvents(entities, adjacency, local, eventBudget);
+        return new(tick, field, entities, local, rolling);
+    }
+
+    private static Vector4 ResidentRolling(RollingBirth birth, double drift, double breath)
+    {
+        float pulse = (float)Math.Sin(Math.Tau * breath / birth.BreathPeriod + birth.BreathPhase);
+        float amplitude = birth.BaseAmplitude * Mathf.Lerp(RollingBreathFloor, 1f, 0.5f + 0.5f * pulse);
+        float phase = (float)Math.IEEERemainder(birth.InitialPhase - birth.DriftOmega * drift, Math.Tau);
+        return new(birth.WaveVector.X, birth.WaveVector.Y, amplitude, phase);
     }
 
     private OceanHillEntity Resident(Birth birth, double drift, double breath)

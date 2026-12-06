@@ -295,7 +295,9 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         }
         var regional = RegionalAir;
         // The sea envelope already provides inertia when a restored preview reinstalls its air target.
-        _sea.SetRegionalSeaWeather(_influences.SampleGlobal(SynopticTargetAir()));
+        float escalatedHillFloor = _escalationReading.IsActive && !_atmosphere.OverridesWind && !_atmosphere.OverridesRain
+            ? _escalationReading.MinHillStrength : 0f;
+        _sea.SetRegionalSeaWeather(_influences.SampleGlobal(SynopticTargetAir()), escalatedHillFloor);
         if (_columnWind != regional.Velocity)
         {
             CloudShaderSource.Set(_air.Clouds, UniformRainSlope, regional.Velocity / RainFallSpeed);

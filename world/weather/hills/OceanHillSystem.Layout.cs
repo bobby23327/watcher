@@ -6,11 +6,41 @@ internal sealed partial class OceanHillSystem
     // Ten lengths of the 7.60 m watch boat across the narrowest load-bearing hill.
     private const float MinimumHillRadiusMeters = 38f;
     internal const int TrainMembers = 4;
-    private const float MainBreathFloor = 0.56f, ShoulderBreathFloor = 0.20f;
+    internal const int RollingWaveCount = 4;
+    private const float MainBreathFloor = 0.56f, ShoulderBreathFloor = 0.20f, RollingBreathFloor = 0.78f;
+    private const float RollingUniformAmplitudeMeters = 3.70f;
+    private static readonly (int Nx, int Nz, float Amplitude)[] RollingSpec =
+    [
+        (4, 1, 4.90f),
+        (3, 5, 4.00f),
+        (-4, 6, 3.30f),
+        (-8, 2, 2.75f)
+    ];
     private readonly record struct Shape(float Major, float Minor, float Amplitude, float Sharpness, float Period);
     private readonly record struct Birth(OceanHillArchetype Type, Vector2 Center, Vector2 Velocity, Vector2 Axis,
         Shape Shape, float BreathPhase, float BreathFloor);
     private readonly record struct Train(Vector2 Center, Vector2 Direction, float Speed);
+    private readonly record struct RollingBirth(Vector2 WaveVector, float BaseAmplitude, float DriftOmega,
+        float BreathPeriod, float InitialPhase, float BreathPhase);
+
+    private static RollingBirth[] GenerateRolling(OceanHillConfig config)
+    {
+        // Keep rolling-wave randomness independent from train placement so passage alignment is preserved.
+        var random = new Random(unchecked(config.Seed * 16777619 ^ 0x517CC1B7));
+        var births = new RollingBirth[RollingWaveCount];
+        float waveScale = Mathf.Tau / DomainMeters;
+        for (int i = 0; i < RollingSpec.Length; i++)
+        {
+            var (nx, nz, rawAmplitude) = RollingSpec[i];
+            var vector = new Vector2(nx, nz) * waveScale;
+            float amplitude = Mathf.Lerp(RollingUniformAmplitudeMeters, rawAmplitude, config.Heterogeneity) * config.HeightScale;
+            float direction = i == 3 ? -1f : 1f;
+            float driftOmega = direction * Between(random, 2.4f, 4.0f) * vector.Length();
+            births[i] = new(vector, amplitude, driftOmega, Between(random, 32f, 54f),
+                Between(random, 0f, Mathf.Tau), Between(random, 0f, Mathf.Tau));
+        }
+        return births;
+    }
 
     private static Birth[] Generate(OceanHillConfig config)
     {

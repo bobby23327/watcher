@@ -238,15 +238,19 @@ public partial class RegionalClimateTest : AsyncSceneTest
         weather.SetBaselineEscalation(StormEscalationProfile.Evacuation);
         var atStart = weather.SampleAt(WatchPosition);
         float lightningStart = weather.CurrentLightningFrequencyScale;
+        float hillsStart = weather.Sea.HillWeatherStrength;
         Advance(weather, 360d);
         var at6Min = weather.SampleAt(WatchPosition);
         float lightning6Min = weather.CurrentLightningFrequencyScale;
+        float hills6Min = weather.Sea.HillWeatherStrength;
         Advance(weather, 360d);
         var at12Min = weather.SampleAt(WatchPosition);
         float lightning12Min = weather.CurrentLightningFrequencyScale;
+        float hills12Min = weather.Sea.HillWeatherStrength;
         Advance(weather, 360d);
         var at18Min = weather.SampleAt(WatchPosition);
         float lightning18Min = weather.CurrentLightningFrequencyScale;
+        float hills18Min = weather.Sea.HillWeatherStrength;
 
         Require(at6Min.WindSpeed > atStart.WindSpeed && at12Min.WindSpeed > at6Min.WindSpeed && at18Min.WindSpeed > at12Min.WindSpeed,
             $"Baseline wind must grow over time: {atStart.WindSpeed:F2} -> {at6Min.WindSpeed:F2} -> {at12Min.WindSpeed:F2} -> {at18Min.WindSpeed:F2}.");
@@ -254,6 +258,8 @@ public partial class RegionalClimateTest : AsyncSceneTest
             $"Baseline rain must grow over time: {atStart.RainRate:F2} -> {at6Min.RainRate:F2} -> {at12Min.RainRate:F2} -> {at18Min.RainRate:F2}.");
         Require(lightning6Min > lightningStart && lightning12Min > lightning6Min && lightning18Min > lightning12Min,
             $"Lightning frequency multiplier must grow over time: {lightningStart:F2} -> {lightning6Min:F2} -> {lightning12Min:F2} -> {lightning18Min:F2}.");
+        Require(hills6Min > hillsStart + 0.20f && hills12Min > hills6Min + 0.12f && hills18Min > hills12Min + 0.10f && hills18Min >= 0.99f,
+            $"Ocean hill strength must grow progressively over time: {hillsStart:F3} -> {hills6Min:F3} -> {hills12Min:F3} -> {hills18Min:F3}.");
         Require(at18Min.WindSpeed >= StormEscalationProfile.DefaultPeakWindSpeed - 0.1f &&
             at18Min.RainRate >= StormEscalationProfile.DefaultPeakRainRate - 0.1f &&
             Mathf.IsEqualApprox(lightning18Min, StormEscalationProfile.DefaultPeakLightningFrequencyMultiplier),
@@ -298,6 +304,7 @@ public partial class RegionalClimateTest : AsyncSceneTest
             double step = Math.Min(maxStep, seconds - elapsed);
             weather.Clock._Process(step);
             weather._Process(step);
+            weather.Sea._Process(step);
         }
     }
 

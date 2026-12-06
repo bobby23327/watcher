@@ -535,7 +535,8 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         _sheltered = inside;
     }
 
-    internal void SetRegionalSeaWeather(AirConditions regional) => _regionalSeaWeather.SetRegionalReading(regional);
+    internal void SetRegionalSeaWeather(AirConditions regional, float minimumStrength = 0f) =>
+        _regionalSeaWeather.SetRegionalReading(regional, minimumStrength);
 
     public void SetAirVelocity(Vector2 velocity)
     {

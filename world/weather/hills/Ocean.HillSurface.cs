@@ -5,8 +5,8 @@ public partial class Ocean
     private const float HillReferenceHeightM = 8f;
     private const float ValleyCouplingLimit = 0.45f;
     private const float MaximumValleyWaveLoss = 0.05f;
-    private const float LastFullHillCellM = 32f;
-    private const float LastVisibleHillCellM = 120f;
+    private const float LastFullHillCellM = 56f;
+    private const float LastVisibleHillCellM = 190f;
     private float WindWaveFrequency => HillSurfaceActive ? HillConfig.WaveFreqScale : 1f;
 
     private readonly record struct CoupledSurfaceDisplacement(BandedWaveDisplacement Bands, float Y, float OpenWater);

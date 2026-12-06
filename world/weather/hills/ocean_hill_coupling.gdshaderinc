@@ -22,8 +22,8 @@ float hill_foam_threshold(vec2 source) {
 }
 
 float hill_footprint_coverage(float span) {
-	// A single coarse horizon vertex cannot represent a narrow peak passing between its neighbours.
-	return 1.0 - smoothstep(32.0, 120.0, span);
+	// Keep broad rolling hills visible into the mid-far sea while fading before horizon grid aliasing.
+	return 1.0 - smoothstep(56.0, 190.0, span);
 }
 
 vec4 hill_at_footprint(vec2 source, float span) {
