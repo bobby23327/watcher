@@ -23,15 +23,22 @@ public partial class Ocean
         var whirlpool = SampleWhirlpoolSurface(source, span);
         var rogue = SampleRogueWaveSurface(source, span);
         float envGain = whirlpool.AmbientWaveGain * rogue.AmbientWaveGain;
+        float breakingHeight = rogue.Height;
+        if (_ringWaveCount > 0)
+        {
+            var ring = SampleRingWaveSurface(source, span);
+            envGain *= ring.AmbientWaveGain;
+            breakingHeight += ring.Height;
+        }
         hill = HillAtFootprint(source, span) * (transmission * whirlpool.AmbientWaveGain);
-        if (HillMacroOnly) return Vector3.Up * (hill.X + attenuation * (whirlpool.Height + rogue.Height));
+        if (HillMacroOnly) return Vector3.Up * (hill.X + attenuation * (whirlpool.Height + breakingHeight));
         float coast = HillControlAt(source);
         var surface = SampleSeaSurfaceWaves(source, span);
         var wave = SurfaceSpectrum(source, span, coast, false, surface.ShortDamping) * (attenuation * transmission * envGain);
         wave.X *= _choppiness;
         wave.Z *= _choppiness;
         if (HillSurfaceActive) wave = CoupleWaveToHill(wave, hill, coast) + Vector3.Up * hill.X;
-        wave.Y += attenuation * (surface.RingHeight + VoyageReflectedHeight(chart, span, shelter.Y) + whirlpool.Height + rogue.Height);
+        wave.Y += attenuation * (surface.RingHeight + VoyageReflectedHeight(chart, span, shelter.Y) + whirlpool.Height + breakingHeight);
         return wave;
     }
 
@@ -48,8 +55,9 @@ public partial class Ocean
         float transmission = VoyageWaveTransmissionAt(source);
         float pitch = SimulationWavePitchMeters;
         float wpGain = SampleWhirlpoolSurface(source, pitch).AmbientWaveGain;
-        float rwGain = SampleRogueWaveSurface(source, pitch).AmbientWaveGain;
-        var velocity = SurfaceSpectrum(source, pitch, coast, true, SampleSeaSurfaceWaves(source, pitch).ShortDamping) * (transmission * wpGain * rwGain);
+        float gain = transmission * wpGain * SampleRogueWaveSurface(source, pitch).AmbientWaveGain;
+        if (_ringWaveCount > 0) gain *= SampleRingWaveSurface(source, pitch).AmbientWaveGain;
+        var velocity = SurfaceSpectrum(source, pitch, coast, true, SampleSeaSurfaceWaves(source, pitch).ShortDamping) * gain;
         velocity.X *= _choppiness;
         velocity.Z *= _choppiness;
         return Xz(HillSurfaceActive ? CoupleWaveToHill(velocity, HillAtFootprint(source, pitch) * (transmission * wpGain), coast) : velocity);
