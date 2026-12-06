@@ -144,6 +144,17 @@ public partial class IslandClock : Node
 
     internal static bool SupportsPlaybackSeconds(double seconds) => seconds >= 0d && float.IsFinite((float)seconds);
 
+    public static float GameHoursForDuration(float realSeconds, double rateMultiplier = StandardRate)
+    {
+        if (!float.IsFinite(realSeconds) || realSeconds < 0f)
+            throw new ArgumentOutOfRangeException(nameof(realSeconds));
+        if (!double.IsFinite(rateMultiplier) || rateMultiplier < 0d)
+            throw new ArgumentOutOfRangeException(nameof(rateMultiplier));
+        return (float)(realSeconds * rateMultiplier * HoursPerDay / DaySeconds);
+    }
+
+    internal float GameHoursFor(float realSeconds) => GameHoursForDuration(realSeconds, RateMultiplier);
+
     internal void RestoreVoyageClock(double hour, double playbackSeconds, IslandTime? story = null)
     {
         if (!SupportsPlaybackSeconds(playbackSeconds))

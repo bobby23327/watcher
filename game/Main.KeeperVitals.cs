@@ -49,7 +49,9 @@ public partial class Main
     private void OnKeeperHealthChanged(float health)
     {
         var preferences = _settings.PresentationPreferences;
-        _keeperHealthOverlay.Present(health, _session == Session.Patrol && Player.HasControlInput && health > 0f,
+        bool showReadout = _session == Session.Patrol && Player.HasControlInput && health > 0f &&
+            Player.Vitals.LastChangeReason != HealthChangeReason.Regeneration;
+        _keeperHealthOverlay.Present(health, showReadout,
             preferences.ReducedMotion || preferences.ReduceFlashes);
         if (health <= 0f && _defeatPhase == DefeatPhase.Idle) Callable.From(BeginKeeperDefeat).CallDeferred();
     }

@@ -41,7 +41,7 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 ### 生命值与紧张度
 
-[KeeperVitals](../../architecture/Watcher.Domain/Keeper/KeeperVitals.cs) 持有 0 到 100 的生命值。正式巡视从已有滑动接触取落地前相对速度，陆地和浅水触底统一在 5.5 m/s 以上开始扣血，14 m/s 达到一次扣满的上限。指定安全点在 WATCH 值班室床铺上。港边旧箱的急救敷料恢复 25 点生命并消耗一件，具体治疗量由物品配置。[玩家接触](../../game/PlayerContact.cs) · [玩家状态接入](../../game/PatrolPlayer.Vitals.cs)
+[KeeperVitals](../../architecture/Watcher.Domain/Keeper/KeeperVitals.cs) 持有 0 到 100 的生命值。正式巡视步行 2.35 m/s、疾跑 6.16 m/s（[player.tscn](../../game/player.tscn)）；从已有滑动接触取落地前相对速度，陆地和浅水触底统一在约 7.78 m/s（`5.5 × √2 m/s`，约 3.09 m 落差）以上开始扣血，伤害按原斜率减半，约 24.78 m/s（约 31.3 m 落差）达到一次扣满的上限。受伤后连续 30 秒真实游玩时间未再受伤且未倒地时，按 [IslandClock](../../world/weather/IslandClock.cs) 游戏时间每游戏小时静默恢复 5 点生命（1× 时钟下约 10 点/真实分钟），不弹出左下角短时血量读数，受伤或读档会重置 30 秒冷却。指定安全点在 WATCH 值班室床铺上。港边旧箱的急救敷料恢复 25 点生命并消耗一件，具体治疗量由物品配置。[玩家接触](../../game/PlayerContact.cs) · [玩家状态接入](../../game/PatrolPlayer.Vitals.cs) · [坠落与自然回血回归](../../tests/KeeperRegenerationTest.cs)
 
 [KeeperTension](../../architecture/Watcher.Domain/Keeper/KeeperTension.cs) 汇总伤势下限、落水余波和剧情输入，输出归一化强度与主因。伤势在 60% 生命以下逐渐增加紧张度，25% 及以下保持拉满。重复落水刷新短暂余波。剧情可以调用 `SetStoryLevel` 设置持续压力。自语按主因选词并沿用原有冷却，持物动作读取强度。[自语](../../game/narrative/PlayerRemarks.cs) · [手部表现](../../game/keeper/KeeperHandMotion.cs)
 
@@ -196,7 +196,7 @@ float height = station.SeaHeightAt(new Vector2(12, 30));
 | 海墨界面、值班室接收机和首次发现存档 | [SeaInkPatrolTest](../../tests/SeaInkPatrolTest.cs) · [StationRadioTest](../../tests/StationRadioTest.cs) · [图形与性能复测](../rendering.md#海墨界面与画质预览) |
 | 双站点设备、时钟、材料、变换及重入 | [StationConfigurationTest](../../tests/StationConfigurationTest.cs) · [集成验收](../tasks/station-architecture-integration.md) |
 | 旧 WATCH 潮池首帧与蓄排、现行 WATCH 潮洞测绘和实景对位 | [FormerWatchTidePoolTest](../../tests/FormerWatchTidePoolTest.cs) · [WatchCoastSurveyTest](../../tests/WatchCoastSurveyTest.cs) · [现行测绘校验](../../world/weather/window_coast/verify_survey.gd) |
-| 移动、落脚、承托与水陆切换 | [PatrolLocomotionTest](../../tests/PatrolLocomotionTest.cs) · [PlayerContactTest](../../tests/PlayerContactTest.cs) · [SceneContacts](../../tests/SceneContacts.cs) · [CrossingGeometry](../../tests/CrossingGeometry.cs) · [CoastalTraversal](../../tests/CoastalTraversal.cs) |
+| 移动、落脚、承托与水陆切换 | [PatrolLocomotionTest](../../tests/PatrolLocomotionTest.cs) · [PlayerContactTest](../../tests/PlayerContactTest.cs) · [SceneContacts](../../tests/SceneContacts.cs) · [CrossingGeometry](../../tests/CrossingGeometry.cs) · [CoastalTraversal](../../tests/CoastalTraversal.cs) · [KeeperImpactTest](../../tests/KeeperImpactTest.cs) · [KeeperRegenerationTest](../../tests/KeeperRegenerationTest.cs) |
 | 风压门、手持望远镜、设施响应与风暴反馈 | [PatrolStormTest](../../tests/PatrolStormTest.cs) · [KeeperTelescopeTest](../../tests/KeeperTelescopeTest.cs) · [StormFixtureTest](../../tests/StormFixtureTest.cs) · [实景与声场](storm-effects.md#回归) |
 | 挂钩、暂持、锈箱触达、防风灯光学与物资续档 | [KeeperHookHardwareTest](../../tests/KeeperHookHardwareTest.cs) · [KeeperInventoryTest](../../tests/KeeperInventoryTest.cs) · [KeeperLanternTest](../../tests/KeeperLanternTest.cs) · [KeeperRustedBoxTest](../../tests/KeeperRustedBoxTest.cs) · [KeeperSalvageVoyageTest](../../tests/KeeperSalvageVoyageTest.cs) |
 | 手持指南针、船载罗盘与统一 3D 磁场 | [KeeperCompassTest](../../tests/KeeperCompassTest.cs) · [BoatCabinReadoutsTest](../../tests/BoatCabinReadoutsTest.cs) · [VoyageMagneticInstrumentsTest](../../tests/VoyageMagneticInstrumentsTest.cs) · 领域单测 [MagneticFieldTests](../../architecture/Watcher.Domain.Tests/MagneticFieldTests.cs) |

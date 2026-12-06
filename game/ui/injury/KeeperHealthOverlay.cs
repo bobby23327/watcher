@@ -36,9 +36,11 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
     private bool _reducedMotion;
     private bool _warmingCanvas;
     private bool _badgeOpen;
+    private bool _crisisReadout;
     private InkQualityTier _inkQuality = InkQualityTier.Balanced;
 
     internal EyeTransition Eyes { get; } = new();
+    internal bool IsReadoutVisible => _readoutRemaining > 0f || _badgeOpen;
 
     public KeeperHealthOverlay() => Eyes.TargetChanged += OnEyeTargetChanged;
 
@@ -185,7 +187,11 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
         if (_badgeInk == null) return;
         bool crisis = _health < CrisisHealthThreshold;
         var theme = crisis ? InkThemePreset.Crimson : InkThemePreset.Abyssal;
-        _readout?.AddThemeColorOverride("font_color", crisis ? CrisisInk : ReadoutInk);
+        if (crisis != _crisisReadout)
+        {
+            _crisisReadout = crisis;
+            _readout?.AddThemeColorOverride("font_color", crisis ? CrisisInk : ReadoutInk);
+        }
 
         if (readoutVisible)
         {

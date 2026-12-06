@@ -100,6 +100,7 @@ public partial class PatrolPlayer : SurveyWalker
         ArgumentNullException.ThrowIfNull(storm);
         if (_storm != null) throw new InvalidOperationException("The player already has a bound storm.");
         storm.Bind(this, station);
+        BindVitalityClock(station.Clock);
         TelescopeSea = station.Ocean.Sea;
         TelescopeAudio = station.Audio;
         BindLensPresentation(station);
@@ -114,6 +115,7 @@ public partial class PatrolPlayer : SurveyWalker
         _storm.TreeExiting -= ReleaseStorm;
         _interaction.Dispose();
         _interaction = null;
+        BindVitalityClock(null);
         TelescopeSea = null;
         TelescopeAudio = null;
         ReleaseLensPresentation();
@@ -376,7 +378,7 @@ public partial class PatrolPlayer : SurveyWalker
         if (CanAcceptHandInput && !InspectingHooks && !UsingHelmPanel) _handInput.Advance(deltaSeconds, this);
         if (_interaction is { HasVoyage: false }) StepInteractions();
         float delta = (float)deltaSeconds;
-        AdvanceTension(delta);
+        AdvanceVitals(delta);
         if (Piloting) StepHelm(delta);
         else StepOnFoot(delta);
         StepBoatTransfer(delta);

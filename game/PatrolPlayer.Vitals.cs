@@ -4,8 +4,11 @@ public partial class PatrolPlayer
 {
     internal KeeperVitals Vitals { get; } = new();
     internal bool VitalityEnabled { get; set; }
+    private IslandClock _vitalityClock;
     private KeeperRagdoll _defeatRagdoll;
     internal KeeperRagdoll DefeatRagdoll => _defeatRagdoll ??= new(this);
+
+    internal void BindVitalityClock(IslandClock clock) => _vitalityClock = clock;
 
     internal void ReleaseKeeperForDefeat()
     {
@@ -29,9 +32,14 @@ public partial class PatrolPlayer
 
     protected override void OnSupportImpact(float speed) => Vitals.ApplyImpact(speed);
 
-    private void AdvanceTension(float delta)
+    private void AdvanceVitals(float delta)
     {
-        if (VitalityEnabled && HasControlInput) Vitals.Tension.Advance(delta);
+        if (!VitalityEnabled || !HasControlInput) return;
+        Vitals.Tension.Advance(delta);
+        float gameHours = _vitalityClock != null
+            ? _vitalityClock.GameHoursFor(delta)
+            : IslandClock.GameHoursForDuration(delta);
+        Vitals.AdvanceRegeneration(delta, gameHours);
     }
 
     private void ObserveWaterEntry(Medium previous)

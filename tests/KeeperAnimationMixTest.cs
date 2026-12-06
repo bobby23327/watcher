@@ -129,15 +129,19 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
         Input.ActionPress(Sprint);
         Input.ActionPress(LookDown);
         await Record(.72f, "sprint look down");
-        var down = await Record(.36f, "sprint at maximum down pitch");
+        // Sample collar clearance after PatrolPlayer and KeeperBody finish presenting the current frame's lens and rig.
+        var downView = await RecordView(.36f, "sprint at maximum down pitch");
+        var down = _frames.ToArray();
         Input.ActionPress(Turn);
-        var turning = await Record(.62f, "sprint turn while looking down");
+        var turningView = await RecordView(.62f, "sprint turn while looking down");
+        var turning = _frames.ToArray();
         foreach (string action in new[] { Forward, Sprint, LookDown, Turn }) Input.ActionRelease(action);
         CheckPace(down[^1], Move.Sprinting, _subject.FastWalkingSpeed);
         var samples = down.Concat(turning).ToArray();
-        float lowestPitch = Mathf.RadToDeg(samples.Min(frame => frame.ViewPitch));
+        var viewSamples = downView.Concat(turningView).ToArray();
+        float lowestPitch = Mathf.RadToDeg(viewSamples.Min(frame => frame.Pitch));
         float headExtent = samples.Max(frame => NeckExtent(frame.HeadAngles));
-        int visibleRim = samples.Max(frame => frame.VisibleCollarPoints);
+        int visibleRim = viewSamples.Max(frame => frame.VisibleCollarPoints);
         GD.Print($"Sprint view: lowest pitch {lowestPitch:F1}°, maximum neck extent {headExtent:F3}, {visibleRim} collar rim points in view.");
         Require(lowestPitch is < -65f and > -68f && headExtent <= 1.001f,
             "Running gaze did not reach its downward limit or over-rotated the neck.");
@@ -281,9 +285,23 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
             "Radio release did not clear the physical PTT immediately.");
     }
 
+    private async Task StartSprintRunway()
+    {
+        var island = Station.GetNode<WindowStationIsland>("BasaltIsland");
+        var route = island.Layout["route"].AsVector3Array();
+        int bridgeIndex = island.Layout["bridge_index"].AsInt32();
+        var start = island.ToGlobal(route[bridgeIndex].Lerp(route[bridgeIndex + 1], .15f)) + Vector3.Up * .12f;
+        var forward = (island.ToGlobal(route[bridgeIndex + 1]) - start).Slide(Vector3.Up);
+        Player.PlaceVoyager(start, Mathf.Atan2(-forward.X, -forward.Z), 0, Vector3.Zero);
+        var idle = await Record(SettleSeconds, "bridge idle");
+        Require(idle[^1].Grounded && Game.Voyage.AllowsHandInput, "The patrol is not ready for hand input on the bridge.");
+        Input.ActionPress(Forward);
+    }
+
     private async Task CheckSprintUse()
     {
-        await StartQuayWalk();
+        // At 6.16 m/s the continuous sprint-and-release sequence exceeds the 7 m harbour quay flat; use the official WATCH bridge span.
+        await StartSprintRunway();
         SendShift(true);
         bool lit = _lantern.Lit;
         try
@@ -347,9 +365,13 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
         CheckFlame(lit);
     }
 
-    private void CheckQuaySprint(IEnumerable<Frame> frames) =>
-        Require(frames.All(frame => frame.Grounded && frame.Movement == Move.Sprinting &&
-            frame.Speed > Player.FastWalkingSpeed * .90f), "The held actions did not preserve the sprint on the quay.");
+    private void CheckQuaySprint(IEnumerable<Frame> frames)
+    {
+        var bad = frames.FirstOrDefault(frame => !(frame.Grounded && frame.Movement == Move.Sprinting &&
+            frame.Speed > Player.FastWalkingSpeed * .90f));
+        Require(bad == default,
+            $"The held actions did not preserve the sprint on the quay (root={bad.Root}, grounded={bad.Grounded}, move={bad.Movement}, speed={bad.Speed:F2}/{Player.FastWalkingSpeed:F2}).");
+    }
 
     private static void CheckTransmit(Frame[] overlap, float lanternCarry, float radioCarry, string gait = "Walking")
     {

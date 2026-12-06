@@ -12,7 +12,7 @@
 physics_interpolation_mode = 1
 script = ExtResource("2")
 WalkingSpeed = 2.35
-FastWalkingSpeed = 3.85
+FastWalkingSpeed = 6.16
 GroundProfile = ExtResource("ground")
 ViewProfile = ExtResource("view")
 
