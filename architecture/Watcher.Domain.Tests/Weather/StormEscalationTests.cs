@@ -18,6 +18,7 @@ public sealed class StormEscalationTests
         Assert.AreEqual(0f, previous.MinSquallWeight, 1e-4f);
         Assert.AreEqual(StormEscalationProfile.DefaultStartLightningFrequencyMultiplier, previous.LightningFrequencyMultiplier, 1e-4f);
         Assert.AreEqual(StormEscalationProfile.DefaultStartHillStrength, previous.MinHillStrength, 1e-4f);
+        Assert.AreEqual(StormEscalationProfile.DefaultStartOffshoreRiseMeters, previous.MinOffshoreRiseMeters, 1e-4f);
 
         for (double seconds = 60d; seconds <= profile.RampDurationSeconds + 120d; seconds += 60d)
         {
@@ -32,6 +33,8 @@ public sealed class StormEscalationTests
                 $"Lightning frequency decreased at {seconds}s: {previous.LightningFrequencyMultiplier} -> {current.LightningFrequencyMultiplier}");
             Assert.IsTrue(current.MinHillStrength >= previous.MinHillStrength,
                 $"Hill strength decreased at {seconds}s: {previous.MinHillStrength} -> {current.MinHillStrength}");
+            Assert.IsTrue(current.MinOffshoreRiseMeters >= previous.MinOffshoreRiseMeters,
+                $"Offshore rise decreased at {seconds}s: {previous.MinOffshoreRiseMeters} -> {current.MinOffshoreRiseMeters}");
             if (seconds <= profile.RampDurationSeconds)
             {
                 Assert.IsTrue(current.MinWindSpeed > previous.MinWindSpeed,
@@ -42,11 +45,14 @@ public sealed class StormEscalationTests
                     $"Lightning frequency failed to increase at {seconds}s.");
                 Assert.IsTrue(current.MinHillStrength > previous.MinHillStrength,
                     $"Hill strength failed to increase at {seconds}s.");
+                Assert.IsTrue(current.MinOffshoreRiseMeters > previous.MinOffshoreRiseMeters,
+                    $"Offshore rise failed to increase at {seconds}s.");
             }
             else
             {
                 Assert.AreEqual(StormEscalationProfile.DefaultPeakLightningFrequencyMultiplier, current.LightningFrequencyMultiplier, 1e-4f);
                 Assert.AreEqual(StormEscalationProfile.DefaultPeakHillStrength, current.MinHillStrength, 1e-4f);
+                Assert.AreEqual(StormEscalationProfile.DefaultPeakOffshoreRiseMeters, current.MinOffshoreRiseMeters, 1e-4f);
             }
             previous = current;
         }
@@ -56,10 +62,13 @@ public sealed class StormEscalationTests
         Assert.AreEqual(StormEscalationProfile.DefaultMaxSquallWeight, previous.MinSquallWeight, 1e-4f);
         Assert.AreEqual(StormEscalationProfile.DefaultPeakLightningFrequencyMultiplier, previous.LightningFrequencyMultiplier, 1e-4f);
         Assert.AreEqual(StormEscalationProfile.DefaultPeakHillStrength, previous.MinHillStrength, 1e-4f);
+        Assert.AreEqual(StormEscalationProfile.DefaultPeakOffshoreRiseMeters, previous.MinOffshoreRiseMeters, 1e-4f);
         Assert.AreEqual(StormEscalationProfile.DefaultPeakLightningFrequencyMultiplier,
             profile.Evaluate(profile.RampDurationSeconds * 3d).LightningFrequencyMultiplier, 1e-4f);
         Assert.AreEqual(StormEscalationProfile.DefaultPeakHillStrength,
             profile.Evaluate(profile.RampDurationSeconds * 3d).MinHillStrength, 1e-4f);
+        Assert.AreEqual(StormEscalationProfile.DefaultPeakOffshoreRiseMeters,
+            profile.Evaluate(profile.RampDurationSeconds * 3d).MinOffshoreRiseMeters, 1e-4f);
     }
 
     [TestMethod]
@@ -77,6 +86,14 @@ public sealed class StormEscalationTests
             225f, 5f, 20f, 0f, 40f, 600d, startHillStrength: 0.7f, peakHillStrength: 0.5f));
         Assert.ThrowsException<ArgumentOutOfRangeException>(() => new StormEscalationProfile(
             225f, 5f, 20f, 0f, 40f, 600d, hillStrengthExponent: 0f));
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => new StormEscalationProfile(
+            225f, 5f, 20f, 0f, 40f, 600d, startOffshoreRiseMeters: -1f));
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => new StormEscalationProfile(
+            225f, 5f, 20f, 0f, 40f, 600d, startOffshoreRiseMeters: 20f, peakOffshoreRiseMeters: 10f));
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => new StormEscalationProfile(
+            225f, 5f, 20f, 0f, 40f, 600d, peakOffshoreRiseMeters: StormEscalationProfile.MaximumOffshoreRiseMeters + 1f));
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => new StormEscalationProfile(
+            225f, 5f, 20f, 0f, 40f, 600d, offshoreRiseExponent: 0f));
     }
 
     [TestMethod]

@@ -56,7 +56,8 @@ internal sealed class VoyageRogueWaveAudio
         parent.AddChild(_hiss);
     }
 
-    internal void Update(ReadOnlySpan<RogueWaveSlot> slots, Vector2 origin, float seaLevelY, Vector3 eyePos, float delta = 1f / 60f)
+    internal void Update(ReadOnlySpan<RogueWaveSlot> slots, Vector2 origin, float seaLevelY, Vector3 eyePos,
+        float delta = 1f / 60f, Func<Vector2, float> seaLevelAtChart = null)
     {
         if (!AcousticPlayback.Enabled)
         {
@@ -99,7 +100,8 @@ internal sealed class VoyageRogueWaveAudio
             bestRange = slot.AudioRangeMeters;
             bestIntensity = Mathf.Clamp(slot.Strength * (0.45f + 0.55f * Mathf.Clamp(slot.Height / 5.2f, 0f, 1.2f)), 0f, 1.15f);
             Vector2 local = nearestChart - origin;
-            bestPos = new Vector3(local.X, seaLevelY + slot.Height * 0.55f * slot.Strength, local.Y);
+            float localSeaY = seaLevelAtChart != null ? seaLevelAtChart(nearestChart) : seaLevelY;
+            bestPos = new Vector3(local.X, localSeaY + slot.Height * 0.55f * slot.Strength, local.Y);
         }
 
         if (bestWeight <= 0.01f)

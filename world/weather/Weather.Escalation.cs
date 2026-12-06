@@ -6,8 +6,10 @@ public partial class Weather
 {
     private const float EscalatedSquallLightningStartWeight = 0.15f;
     private const float EscalatedSquallLightningMinScale = 0.35f;
+    private const float EscalatedOffshoreRiseStepMeters = 0.005f;
     private StormEscalationProfile _escalation;
     private StormEscalationReading _escalationReading = StormEscalationReading.None;
+    private float? _offshoreRiseOverride;
     internal StormEscalationProfile BaselineEscalation => _escalation;
     internal StormEscalationReading CurrentEscalation => _escalationReading;
     internal float EscalatedLightningFrequencyMultiplier =>
@@ -34,10 +36,14 @@ public partial class Weather
 
     public void ClearBaselineEscalation()
     {
-        if (_escalation == null && !_escalationReading.IsActive) return;
+        bool hadEscalation = _escalation != null || _escalationReading.IsActive;
         _escalation = null;
-        UpdateBaselineEscalation(forceRefresh: true);
+        if (hadEscalation) UpdateBaselineEscalation(forceRefresh: true);
+        if (!_offshoreRiseOverride.HasValue && _sea != null && _sea.VoyageOpenWaterEnabled && _sea.OffshoreRiseMeters != 0f)
+            _sea.SetOffshoreRise(0f);
     }
+
+    internal void RefreshBaselineEscalation() => UpdateBaselineEscalation(forceRefresh: true);
 
     private void UpdateBaselineEscalation(bool forceRefresh = false)
     {
@@ -46,6 +52,7 @@ public partial class Weather
             : StormEscalationReading.None;
         bool changed = next != _escalationReading;
         _escalationReading = next;
+        ApplyEscalatedOffshoreRise();
         if (!changed && !forceRefresh) return;
         _airVersion++;
         ApplyWeather(_stageWeatherBlend);
@@ -54,6 +61,17 @@ public partial class Weather
             InvalidateCloudMaps();
             RefreshAir();
         }
+    }
+
+    private void ApplyEscalatedOffshoreRise()
+    {
+        if (_offshoreRiseOverride.HasValue || _sea == null) return;
+        if (_escalation == null || ControlMode == WeatherControlMode.PresetPreview || Clock == null) return;
+        float target = Mathf.Clamp(_escalationReading.MinOffshoreRiseMeters, 0f, Ocean.MaxOffshoreRiseM);
+        float current = _sea.OffshoreRiseMeters;
+        bool atEndpoint = (target == 0f || target >= _escalation.PeakOffshoreRiseMeters) && current != target;
+        if (atEndpoint || Mathf.Abs(current - target) >= EscalatedOffshoreRiseStepMeters)
+            _sea.SetOffshoreRise(target);
     }
 
     private AirReading EscalateAir(AirReading baseline) =>

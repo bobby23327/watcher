@@ -19,10 +19,12 @@ internal sealed class CrestSurveySites(CoastalBathymetry bed)
     private Vector2 _center;
     private bool _hasSoundings;
     private Func<Vector2, float> _voyageDepthAt;
+    private Func<Vector2, float> _voyageRiseHeightAt;
 
-    internal void EnableVoyageSoundings(Func<Vector2, float> depthAt)
+    internal void EnableVoyageSoundings(Func<Vector2, float> depthAt, Func<Vector2, float> riseHeightAt = null)
     {
         _voyageDepthAt = depthAt ?? throw new ArgumentNullException(nameof(depthAt));
+        _voyageRiseHeightAt = riseHeightAt;
         _hasSoundings = false;
     }
 
@@ -88,8 +90,12 @@ internal sealed class CrestSurveySites(CoastalBathymetry bed)
         {
             int sx = Mathf.Clamp(Mathf.RoundToInt(x + wave.X * orbital / Spacing), 0, LatticeSide - 1);
             int sz = Mathf.Clamp(Mathf.RoundToInt(z + wave.Z * orbital / Spacing), 0, LatticeSide - 1);
-            var bedSample = _soundings[sz * LatticeSide + sx];
-            return bedSample.X + rise * bedSample.Y;
+            int idx = sz * LatticeSide + sx;
+            var bedSample = _soundings[idx];
+            float localRise = _voyageRiseHeightAt != null
+                ? (rise > 0f ? _voyageRiseHeightAt(_sites[idx]) : 0f)
+                : rise * bedSample.Y;
+            return bedSample.X + localRise;
         }
     }
 

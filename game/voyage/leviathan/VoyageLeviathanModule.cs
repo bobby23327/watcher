@@ -23,6 +23,7 @@ internal sealed class VoyageLeviathanModule : IVoyageSeaModule
     private VoyageLeviathanDirector _director;
     private VoyageLeviathanVisuals _visuals;
     private VoyageLeviathanAudio _audio;
+    private Func<Vector2, float> _seaLevelAtChart;
     private bool _enabled;
     private float _splashCooldown;
     private float _kickCooldown;
@@ -62,6 +63,7 @@ internal sealed class VoyageLeviathanModule : IVoyageSeaModule
         _visuals = new VoyageLeviathanVisuals(context.Runtime);
         _audio = new VoyageLeviathanAudio(context.Runtime, context.Station.Audio);
         _director = new VoyageLeviathanDirector(context, placement, _audio, _seed, _initialConfig);
+        _seaLevelAtChart = context.Sea.MeanVoyageSurfaceLevelAtChart;
         context.Sea.LeviathanController = _director;
     }
 
@@ -91,13 +93,13 @@ internal sealed class VoyageLeviathanModule : IVoyageSeaModule
         bool hydrophone = _ctx.Runtime.HydrophoneDeployed;
 
         _audio.UpdateLoops(_presenceAudio.AsSpan(0, beastCount), _ringAudio.AsSpan(0, ringCount),
-            frame.Origin, frame.SeaLevelY, camera.GlobalPosition, hydrophone, delta);
+            frame.Origin, frame.SeaLevelY, camera.GlobalPosition, hydrophone, delta, _seaLevelAtChart);
 
         if (beastCount == 0 && ringCount == 0 && bursts.IsEmpty)
         {
             _visuals.Present(ReadOnlySpan<LeviathanVisualPose>.Empty, ReadOnlySpan<LeviathanSplashBurst>.Empty,
                 ReadOnlySpan<LeviathanRingVisualSpec>.Empty, frame.Origin, frame.SeaLevelY, camera.GlobalPosition,
-                frame.WaveClock, frame.WindVelocity, Vector3.One, Vector3.One, Vector3.Up, 1f);
+                frame.WaveClock, frame.WindVelocity, Vector3.One, Vector3.One, Vector3.Up, 1f, seaLevelAtChart: _seaLevelAtChart);
             return;
         }
 
@@ -105,7 +107,7 @@ internal sealed class VoyageLeviathanModule : IVoyageSeaModule
         float qualityScale = _ctx.QualityScale();
         _visuals.Present(_visualPoses.AsSpan(0, beastCount), bursts, _ringVisuals.AsSpan(0, ringCount),
             frame.Origin, frame.SeaLevelY, camera.GlobalPosition, frame.WaveClock, frame.WindVelocity,
-            skyFill, sunIrradiance, sunDir, qualityScale, delta);
+            skyFill, sunIrradiance, sunDir, qualityScale, delta, _seaLevelAtChart);
     }
 
     public void Rebase(Vector3 shift)
@@ -132,6 +134,7 @@ internal sealed class VoyageLeviathanModule : IVoyageSeaModule
         _director = null;
         _visuals = null;
         _audio = null;
+        _seaLevelAtChart = null;
     }
 
     private int PackBeastsAndAudio(ReadOnlySpan<LeviathanAgentView> views, in VoyageSeaModuleFrame frame)
@@ -140,7 +143,8 @@ internal sealed class VoyageLeviathanModule : IVoyageSeaModule
         for (int i = 0; i < count; i++)
         {
             ref readonly var v = ref views[i];
-            Vector3 localPos = new(v.ChartX - frame.Origin.X, frame.SeaLevelY + v.HeightMeters, v.ChartZ - frame.Origin.Y);
+            float localSeaY = _seaLevelAtChart != null ? _seaLevelAtChart(new(v.ChartX, v.ChartZ)) : frame.SeaLevelY;
+            Vector3 localPos = new(v.ChartX - frame.Origin.X, localSeaY + v.HeightMeters, v.ChartZ - frame.Origin.Y);
             float opacity = v.IsVisible ? Mathf.SmoothStep(-9.2f, -5.2f, v.HeightMeters) : 0f;
             float foam = v.Action switch
             {
@@ -151,7 +155,7 @@ internal sealed class VoyageLeviathanModule : IVoyageSeaModule
             };
             _visualPoses[i] = new LeviathanVisualPose(v.BeastId, v.IsVisible, localPos, v.YawRadians, v.PitchRadians,
                 v.RollRadians, v.BodyLengthMeters, v.SpineArch, v.LateralBend, v.FlukePhase, v.FlukeAmplitude,
-                1f, foam, opacity, v.IsAirborne, frame.SeaLevelY, (int)v.Action, v.ActionProgress,
+                1f, foam, opacity, v.IsAirborne, localSeaY, (int)v.Action, v.ActionProgress,
                 new(v.VelocityX, v.VelocityY, v.VelocityZ));
             float speed = MathF.Sqrt(v.VelocityX * v.VelocityX + v.VelocityZ * v.VelocityZ);
             float audioIntensity = v.Action == LeviathanActionKind.PatrolSubmerged ? PatrolRumbleIntensity : ActionRumbleIntensity;

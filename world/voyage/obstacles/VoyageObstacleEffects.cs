@@ -54,7 +54,8 @@ internal sealed partial class VoyageObstacleEffects : Node3D
             if (vent.Obstacle.DistanceTo(chartPoint) > VisualRange) continue;
             Vector3 position = VentPosition(vent);
             Vector2 mouth = vent.Obstacle.DirectionToChart(new Vector2(0f, -12f));
-            float head = _sea.SampleVoyageHeight(new Vector2(position.X, position.Z) + mouth) - _sea.TideLevel;
+            Vector2 sampleLocal = new Vector2(position.X, position.Z) + mouth;
+            float head = _sea.SampleVoyageHeight(sampleLocal) - _sea.MeanVoyageSurfaceLevelAt(sampleLocal);
             vent.Observe(seconds, head);
             if (canHit && vent.Erupting) HitBoat(boat, vent, SurgePosition(vent));
         }

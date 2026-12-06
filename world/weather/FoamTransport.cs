@@ -38,7 +38,7 @@ public partial class FoamTransport : Node
         "shore_wave_heading",
         "rock_chart", "rock_slices", "rock_lap_activity",
         "shoreline_extent", "shore_backwash_grid", "shore_backwash_blend",
-        "offshore_rise_m",
+        "offshore_rise_m", "voyage_open_water",
         "particle_wave_times",
         "particle_wave_gain",
         ..CrossSea.ShaderInputs,

@@ -60,10 +60,11 @@ internal sealed class VoyageWhirlpoolAudio
         parent.AddChild(_hydrophoneVoice);
     }
 
-    internal void Update(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, Vector3 listenerPos, bool hydrophoneDeployed, float delta = 1f / 60f)
+    internal void Update(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, Vector3 listenerPos,
+        bool hydrophoneDeployed, float delta = 1f / 60f, Func<Vector2, float> seaLevelAtChart = null)
     {
-        UpdateWorldVoices(slots, origin, seaLevelY, listenerPos, delta);
-        UpdateHydrophone(slots, origin, seaLevelY, listenerPos, hydrophoneDeployed, delta);
+        UpdateWorldVoices(slots, origin, seaLevelY, listenerPos, delta, seaLevelAtChart);
+        UpdateHydrophone(slots, origin, seaLevelY, listenerPos, hydrophoneDeployed, delta, seaLevelAtChart);
     }
 
     internal void Rebase(Vector3 shift)
@@ -89,7 +90,8 @@ internal sealed class VoyageWhirlpoolAudio
         if (GodotObject.IsInstanceValid(_hydrophoneVoice)) _hydrophoneVoice.QueueFree();
     }
 
-    private void UpdateWorldVoices(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, Vector3 listenerPos, float delta)
+    private void UpdateWorldVoices(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, Vector3 listenerPos,
+        float delta, Func<Vector2, float> seaLevelAtChart)
     {
         for (int k = 0; k < WorldVoiceCount; k++)
         {
@@ -121,7 +123,8 @@ internal sealed class VoyageWhirlpoolAudio
             }
             ref readonly var slot = ref slots[idx];
             Vector2 local = new Vector2(slot.ChartX, slot.ChartZ) - origin;
-            voice.GlobalPosition = new Vector3(local.X, seaLevelY - slot.Depth * slot.Strength * 0.25f, local.Y);
+            float slotSeaLevel = seaLevelAtChart != null ? seaLevelAtChart(new(slot.ChartX, slot.ChartZ)) : seaLevelY;
+            voice.GlobalPosition = new Vector3(local.X, slotSeaLevel - slot.Depth * slot.Strength * 0.25f, local.Y);
             voice.MaxDistance = slot.AudioRangeMeters;
             voice.UnitSize = Mathf.Max(18f, slot.OuterRadius * 1.15f);
             float baseDb = slot.Tier switch
@@ -143,7 +146,8 @@ internal sealed class VoyageWhirlpoolAudio
         }
     }
 
-    private void UpdateHydrophone(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, Vector3 listenerPos, bool deployed, float delta)
+    private void UpdateHydrophone(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, Vector3 listenerPos,
+        bool deployed, float delta, Func<Vector2, float> seaLevelAtChart)
     {
         if (!deployed)
         {
@@ -176,7 +180,8 @@ internal sealed class VoyageWhirlpoolAudio
         }
         ref readonly var target = ref slots[bestIdx];
         Vector2 pos = new Vector2(target.ChartX, target.ChartZ) - origin;
-        _hydrophoneVoice.GlobalPosition = new Vector3(pos.X, seaLevelY - 4f, pos.Y);
+        float targetSeaLevel = seaLevelAtChart != null ? seaLevelAtChart(new(target.ChartX, target.ChartZ)) : seaLevelY;
+        _hydrophoneVoice.GlobalPosition = new Vector3(pos.X, targetSeaLevel - 4f, pos.Y);
         _hydrophoneBaseDb = Mathf.Lerp(-18f, -7f, Mathf.Clamp(bestScore, 0f, 1f));
         _hydrophoneVoice.PitchScale = target.Tier == WhirlpoolTier.ExtraLarge ? 0.78f : 0.96f;
         FadeVoice(_hydrophoneVoice, ref _hydrophoneEnvelope, 1f, _hydrophoneBaseDb, AcousticVoiceClass.Focus, delta);

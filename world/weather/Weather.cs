@@ -94,7 +94,24 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     internal void BindOffshorePaint(OilPaintEffect paint) => _air.BindPainterlyFinish(paint);
     internal Gulls Birds => _gulls;
     public float OffshoreRiseMeters => _sea.OffshoreRiseMeters;
-    public void SetOffshoreRise(float meters) => _sea.SetOffshoreRise(meters);
+    public bool OffshoreRiseOverridden => _offshoreRiseOverride.HasValue;
+
+    public void SetOffshoreRise(float meters)
+    {
+        _sea.SetOffshoreRise(meters);
+        _offshoreRiseOverride = meters;
+    }
+
+    public void ClearOffshoreRiseOverride()
+    {
+        _offshoreRiseOverride = null;
+        if (_escalation == null)
+        {
+            if (_sea != null && _sea.VoyageOpenWaterEnabled && _sea.OffshoreRiseMeters != 0f) _sea.SetOffshoreRise(0f);
+            return;
+        }
+        ApplyEscalatedOffshoreRise();
+    }
     private MaritimeLight _air;
     private CloudShaderSource.State _cloudState;
     internal MaritimeLight Atmosphere => _air;
@@ -630,7 +647,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         Rain.SetSolarRainLighting(_cloudShadows, sun, UsesRainSolar && _cloudShadows.CanCapture);
         _air.Illuminate(sun, moon, _weatherBlend, overcast, lunarOvercast, pathGain, _cloudShadows.SolarCarrierGain, rainRate);
         if (_sea.VoyageOpenWaterEnabled)
-            _air.PublishVoyageVisibility(water, (_sea.GlobalPosition.Y + _sea.TideLevel) * WeatherKilometresPerMetre, _weatherBlend.X);
+            _air.PublishVoyageVisibility(water, (_sea.GlobalPosition.Y + _sea.TideLevel + _sea.OffshoreRiseMeters) * WeatherKilometresPerMetre, _weatherBlend.X);
         _sea.UpdateScattering(_air.Sun, _air.Environment, _air.Moon);
     }
 

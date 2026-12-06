@@ -1,5 +1,6 @@
 #include "res://world/weather/mesh_fft_sampling.gdshaderinc"
 #include "res://world/weather/hills/ocean_hill_coupling.gdshaderinc"
+#include "res://world/weather/offshore_rise_surface.gdshaderinc"
 #include "res://world/weather/sea_surface_modulation.gdshaderinc"
 #include "res://world/weather/swell_orbit_limit.gdshaderinc"
 #include "res://world/voyage/obstacles/surface/voyage_obstacle_water.gdshaderinc"
@@ -20,7 +21,6 @@ uniform float squall : hint_range(0.0, 1.0) = 0.0;
 uniform float shoreline_extent : hint_range(0.3, 2.0) = 1.0;
 uniform sampler2D crest_front_field : hint_default_black, repeat_disable, filter_linear;
 uniform vec4 crest_front_domain = vec4(0.0);
-uniform float offshore_rise_m = 0.0;
 uniform sampler2D u_PitWaveSupport : hint_default_black, repeat_disable, filter_linear;
 
 float tide_wave_at_source(vec2 source) {
@@ -39,10 +39,13 @@ float tide_wave_at_source(vec2 source) {
 
 float offshore_height(vec2 world_xz) {
 	if (offshore_rise_m == 0.0) return 0.0;
+	if (voyage_open_water) return voyage_offshore_rise_height(world_xz);
 	return offshore_rise_m * coastal_bed_sample(world_xz).b;
 }
 
 vec3 offshore_surface(vec2 world_xz) {
+	if (offshore_rise_m == 0.0) return vec3(0.0);
+	if (voyage_open_water) return voyage_offshore_rise_surface(world_xz);
 	float height = offshore_height(world_xz);
 	if (height == 0.0 || height == offshore_rise_m) return vec3(height, 0.0, 0.0);
 	float cell_m = sounding_spacing_m();

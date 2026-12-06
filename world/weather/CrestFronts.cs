@@ -76,9 +76,9 @@ public partial class CrestFronts : MultiMeshInstance3D
     private Vector2 _lastEye;
     private bool _voyageSoundings;
 
-    internal void EnableVoyageSoundings(Func<Vector2, float> depthAt)
+    internal void EnableVoyageSoundings(Func<Vector2, float> depthAt, Func<Vector2, float> riseHeightAt = null)
     {
-        _tracker.EnableVoyageSoundings(depthAt);
+        _tracker.EnableVoyageSoundings(depthAt, riseHeightAt);
         _voyageSoundings = true;
     }
 

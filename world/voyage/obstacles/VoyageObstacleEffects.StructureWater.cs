@@ -23,7 +23,7 @@ internal sealed partial class VoyageObstacleEffects
     private readonly record struct TideBinding(ulong Model, float Elevation);
 
     private readonly record struct ImpactTarget(string Key, IWaterlineSection Section, Transform3D Pose,
-        WaterlineContact[] Contacts, float DistanceMeters, Node3D WetnessReceiver);
+        WaterlineContact[] Contacts, float DistanceMeters, Node3D WetnessReceiver, float MeanSeaLevelY);
 
     private sealed class ImpactSlot(int index)
     {
@@ -158,7 +158,7 @@ internal sealed partial class VoyageObstacleEffects
             var bounds = shore.Waterline.ChartBounds;
             float distance = chart.DistanceTo(chart.Clamp(bounds.Position, bounds.End));
             _impactTargets.Add(new($"island:{shore.Waterline.Center}", shore.Waterline.Section,
-                new(Basis.Identity, origin), shore.Contacts, distance, null));
+                new(Basis.Identity, origin), shore.Contacts, distance, null, mean));
         }
         foreach (var visual in _visibleObstacles)
         {
@@ -168,8 +168,11 @@ internal sealed partial class VoyageObstacleEffects
                 ? _sea.VoyageStructureWaterlineAt(visual.Obstacle).Section
                 : VoyageReefKit.Waterline(visual.Obstacle);
             Node3D wetness = visual.Obstacle.IsMegastructure && visual.Near ? visual.Model : null;
+            float targetMean = visual.Obstacle.IsMegastructure
+                ? mean
+                : _sea.MeanVoyageSurfaceLevelAtChart(visual.Obstacle.Center);
             _impactTargets.Add(new($"obstacle:{visual.Obstacle.Id}", section,
-                visual.Model.GlobalTransform, null, distance, wetness));
+                visual.Model.GlobalTransform, null, distance, wetness, targetMean));
         }
         if (_impactTargets.Count > 1)
             _impactTargets.Sort(static (a, b) => a.DistanceMeters.CompareTo(b.DistanceMeters));
@@ -181,7 +184,7 @@ internal sealed partial class VoyageObstacleEffects
         WaterlineContact[] contacts = target.Contacts;
         if (contacts == null)
         {
-            float level = Mathf.Snapped(mean - target.Pose.Origin.Y, ContactTideStepMeters);
+            float level = Mathf.Snapped(target.MeanSeaLevelY - target.Pose.Origin.Y, ContactTideStepMeters);
             contacts = slot.ResolveContacts(target.Section, level, _contactScratch);
         }
         EnsurePresenter(slot).Present(_sea, camera, target.Section, target.Pose, contacts, air, waveStep, target.WetnessReceiver);

@@ -151,7 +151,7 @@ void fragment() {
 	float coast = surveyed_shore_distance(p);
 	vec4 bed = coastal_bed_sample(p);
 	vec2 barrier = tide_pool_barrier(p);
-	float mean_y = mix(u_WaveEnvelope, u_TideLevel + offshore_rise_m * bed.b, tide_wave_at_source(p));
+	float mean_y = mix(u_WaveEnvelope, u_TideLevel + offshore_height(p), tide_wave_at_source(p));
 	float depth_m = mix(BED_DEPTH_RANGE_M.x, BED_DEPTH_RANGE_M.y, bed.r) + mean_y;
 	vec3 history = vec3(0.0);
 	float sand = 0.0;

@@ -123,12 +123,13 @@ internal sealed class VoyageBuoyLightSystem
     {
         if (layout.Placements.Length == 0) return;
         Vector2 first = layout.Placements[0].Anchor;
+        float maxHeight = 16f + Ocean.MaxOffshoreRiseM;
         var min = new Vector3(first.X, -8f, first.Y);
-        var max = new Vector3(first.X, 16f, first.Y);
+        var max = new Vector3(first.X, maxHeight, first.Y);
         foreach (var placement in layout.Placements)
         {
             min = min.Min(new Vector3(placement.Anchor.X, -8f, placement.Anchor.Y));
-            max = max.Max(new Vector3(placement.Anchor.X, 16f, placement.Anchor.Y));
+            max = max.Max(new Vector3(placement.Anchor.X, maxHeight, placement.Anchor.Y));
         }
         var bounds = new Aabb(min, max - min).Grow(HaloBoundsMarginMeters);
         _haloBatch.CustomAabb = bounds;

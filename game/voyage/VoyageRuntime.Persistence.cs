@@ -594,6 +594,7 @@ internal sealed partial class VoyageRuntime
         IslandTime? story = environment.StoryTime is { } time
             ? new(time.MinuteOfDay / IslandClock.MinutesPerHour, time.LunarPhase) : null;
         _station.Clock.RestoreVoyageClock(environment.MinuteOfDay / IslandClock.MinutesPerHour, environment.PlaybackSeconds, story);
+        _station.Ocean.RefreshBaselineEscalation();
         Sea.RestoreVoyageWaveTime(environment.WaveSeconds);
         _obstacleEffects.SeekWaveTime();
         Sea.RestoreVoyageHills(environment.OceanHills);

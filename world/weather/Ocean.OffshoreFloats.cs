@@ -13,7 +13,7 @@ public partial class Ocean
         if (!engineXZ.IsFinite()) throw new ArgumentOutOfRangeException(nameof(engineXZ));
         var source = ToCoastXZ(engineXZ);
         var hill = SampleHillField(source);
-        float level = _pose.Origin.Y + TideLevel + hill.X;
+        float level = _pose.Origin.Y + TideLevel + OffshoreRiseHeightAt(source) + hill.X;
         if (HillMacroOnly) return level;
         var swell = _oceanFft.SampleDisplacement(source, 0f, 1f, Vector3.One);
         return level + (HillSurfaceActive ? CoupleWaveToHill(swell, hill, HillControlAt(source)).Y : swell.Y);

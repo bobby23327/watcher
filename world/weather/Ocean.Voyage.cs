@@ -125,9 +125,10 @@ public partial class Ocean
         RefreshHillFrame();
         _shoreQueryVersion++;
         _playerSurfaceCell = null;
-        _fronts.EnableVoyageSoundings(VoyageSoundingAt);
-        SetOffshoreRise(0f);
+        _fronts.EnableVoyageSoundings(VoyageSoundingAt, OffshoreRiseHeightAt);
         WaterParameters.Set(SurfaceUniform.VoyageOpenWater, true);
+        EnableOffshoreRiseForVoyage();
+        SetOffshoreRise(0f);
         if (RenderingServer.GetRenderingDevice() != null)
         {
             _offshoreFoam = new OffshoreFoam { Name = "OffshoreFoam" };
@@ -241,8 +242,9 @@ public partial class Ocean
     private float MeanCoastalDepth(Vector2 local)
     {
         var bed = _localWaves.Bed;
-        float depth = _voyageEnabled && !bed.Bounds.HasPoint(local)
-            ? OffshoreVoyageDepthAt(local) : bed.DepthAt(local, OffshoreRiseMeters);
+        float depth = _voyageEnabled
+            ? (bed.Bounds.HasPoint(local) ? bed.DepthAt(local, 0f) : OffshoreVoyageDepthAt(local)) + OffshoreRiseHeightAt(local)
+            : bed.DepthAt(local, OffshoreRiseMeters);
         return TideLevel + depth;
     }
 

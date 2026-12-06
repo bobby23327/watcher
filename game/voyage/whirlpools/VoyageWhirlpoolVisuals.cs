@@ -64,7 +64,8 @@ internal sealed class VoyageWhirlpoolVisuals
         Vector3 sunColor,
         Vector3 sunDir,
         float qualityScale,
-        bool showDebugRings)
+        bool showDebugRings,
+        Func<Vector2, float> seaLevelAtChart = null)
     {
         if (!_enabled) return;
         if (slots.Length == 0)
@@ -72,10 +73,10 @@ internal sealed class VoyageWhirlpoolVisuals
             HideAll();
             return;
         }
-        UpdateMist(slots, origin, seaLevelY, cameraPos, waveClock, skyFill, sunColor, sunDir, qualityScale);
-        UpdateSplashes(slots, origin, seaLevelY, cameraPos, waveClock, skyFill, sunColor, sunDir, qualityScale);
-        UpdateDebris(slots, director, origin, seaLevelY, cameraPos, qualityScale);
-        UpdateDebugRings(slots, origin, seaLevelY, showDebugRings);
+        UpdateMist(slots, origin, seaLevelY, cameraPos, waveClock, skyFill, sunColor, sunDir, qualityScale, seaLevelAtChart);
+        UpdateSplashes(slots, origin, seaLevelY, cameraPos, waveClock, skyFill, sunColor, sunDir, qualityScale, seaLevelAtChart);
+        UpdateDebris(slots, director, origin, seaLevelY, cameraPos, qualityScale, seaLevelAtChart);
+        UpdateDebugRings(slots, origin, seaLevelY, showDebugRings, seaLevelAtChart);
     }
 
     internal void Release()
@@ -104,7 +105,8 @@ internal sealed class VoyageWhirlpoolVisuals
         Vector3 skyFill,
         Vector3 sunColor,
         Vector3 sunDir,
-        float qualityScale)
+        float qualityScale,
+        Func<Vector2, float> seaLevelAtChart)
     {
         int written = 0;
         float rangeSq = MistVisibleRangeMeters * MistVisibleRangeMeters;
@@ -118,6 +120,7 @@ internal sealed class VoyageWhirlpoolVisuals
             Vector2 localCenter = new Vector2(slot.ChartX, slot.ChartZ) - origin;
             float distSq = localCenter.DistanceSquaredTo(new(cameraPos.X, cameraPos.Z));
             if (distSq > rangeSq) continue;
+            float slotSeaLevel = seaLevelAtChart != null ? seaLevelAtChart(new(slot.ChartX, slot.ChartZ)) : seaLevelY;
 
             int desired = slot.Tier switch
             {
@@ -142,7 +145,7 @@ internal sealed class VoyageWhirlpoolVisuals
                 Vector2 offset = (ell.X * axisA + (ell.Y / invAspect) * axisB) * slot.OuterRadius;
                 Vector2 chartPt = new Vector2(slot.ChartX, slot.ChartZ) + offset;
 
-                float surfY = seaLevelY + WhirlpoolField.SampleSlotSurface(in slot, chartPt.X, chartPt.Y, 1f).Height;
+                float surfY = slotSeaLevel + WhirlpoolField.SampleSlotSurface(in slot, chartPt.X, chartPt.Y, 1f).Height;
                 float width = slot.OuterRadius * Mathf.Lerp(0.22f, 0.38f, Hash01(slot.Id + 31, k));
                 float height = Mathf.Clamp(slot.OuterRadius * 0.085f + slot.Depth * 0.30f, 2.4f, 13.0f)
                     * Mathf.Lerp(0.75f, 1.20f, hash);
@@ -174,7 +177,8 @@ internal sealed class VoyageWhirlpoolVisuals
         Vector3 skyFill,
         Vector3 sunColor,
         Vector3 sunDir,
-        float qualityScale)
+        float qualityScale,
+        Func<Vector2, float> seaLevelAtChart)
     {
         int written = 0;
         float rangeSq = SplashVisibleRangeMeters * SplashVisibleRangeMeters;
@@ -188,6 +192,7 @@ internal sealed class VoyageWhirlpoolVisuals
             Vector2 localCenter = new Vector2(slot.ChartX, slot.ChartZ) - origin;
             float distSq = localCenter.DistanceSquaredTo(new(cameraPos.X, cameraPos.Z));
             if (distSq > rangeSq) continue;
+            float slotSeaLevel = seaLevelAtChart != null ? seaLevelAtChart(new(slot.ChartX, slot.ChartZ)) : seaLevelY;
 
             int desired = slot.Tier switch
             {
@@ -242,7 +247,7 @@ internal sealed class VoyageWhirlpoolVisuals
                 // Lift cleanly off the sloped funnel surface along surface normal so quads never clip into the water wall.
                 float arc = 4f * life * (1f - life);
                 float lift = arc * Mathf.Clamp(slot.Depth * 0.11f + 0.45f, 0.55f, 2.5f) * Mathf.Lerp(0.75f, 1.25f, h2);
-                Vector3 basePos = new(localCenter.X + offset.X, seaLevelY + surf.Height, localCenter.Y + offset.Y);
+                Vector3 basePos = new(localCenter.X + offset.X, slotSeaLevel + surf.Height, localCenter.Y + offset.Y);
                 Vector3 pos = basePos + surfNormal * (height * 0.48f + lift * 0.65f);
 
                 // Basis columns: X = swirl tangent * width, Y = vertical scale (height), Z = radial outward stabilizer.
@@ -274,7 +279,8 @@ internal sealed class VoyageWhirlpoolVisuals
         Vector2 origin,
         float seaLevelY,
         Vector3 cameraPos,
-        float qualityScale)
+        float qualityScale,
+        Func<Vector2, float> seaLevelAtChart)
     {
         int written = 0;
         float rangeSq = DebrisVisibleRangeMeters * DebrisVisibleRangeMeters;
@@ -288,6 +294,7 @@ internal sealed class VoyageWhirlpoolVisuals
             Vector2 localCenter = new Vector2(slot.ChartX, slot.ChartZ) - origin;
             float distSq = localCenter.DistanceSquaredTo(new(cameraPos.X, cameraPos.Z));
             if (distSq > rangeSq) continue;
+            float slotSeaLevel = seaLevelAtChart != null ? seaLevelAtChart(new(slot.ChartX, slot.ChartZ)) : seaLevelY;
 
             int baseCount = director.DebrisCountForSlot(i);
             int count = Math.Min(MaxDebrisInstances - written, Mathf.RoundToInt(baseCount * density));
@@ -318,7 +325,7 @@ internal sealed class VoyageWhirlpoolVisuals
                 tangent = right.Cross(normal).Normalized();
                 float size = Mathf.Lerp(0.55f, 1.45f, Hash01(slot.Id + 311, k));
                 var basis = new Basis(right * size, normal * (size * 0.5f), tangent * (size * 1.45f));
-                Vector3 pos = new(localCenter.X + offset.X, seaLevelY + surf.Height + 0.04f, localCenter.Y + offset.Y);
+                Vector3 pos = new(localCenter.X + offset.X, slotSeaLevel + surf.Height + 0.04f, localCenter.Y + offset.Y);
 
                 _debrisMesh.SetInstanceTransform(written, new Transform3D(basis, pos));
                 _debrisMesh.SetInstanceCustomData(written, new Color(h2 > 0.55f ? 1f : 0f, fade, 0f, 0f));
@@ -330,7 +337,8 @@ internal sealed class VoyageWhirlpoolVisuals
         _debrisNode.Visible = written > 0;
     }
 
-    private void UpdateDebugRings(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, bool visible)
+    private void UpdateDebugRings(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, float seaLevelY, bool visible,
+        Func<Vector2, float> seaLevelAtChart)
     {
         if (!visible)
         {
@@ -342,11 +350,12 @@ internal sealed class VoyageWhirlpoolVisuals
         {
             ref readonly var slot = ref slots[i];
             Vector2 local = new Vector2(slot.ChartX, slot.ChartZ) - origin;
+            float slotSeaLevel = seaLevelAtChart != null ? seaLevelAtChart(new(slot.ChartX, slot.ChartZ)) : seaLevelY;
             float angle = Mathf.Atan2(slot.EllipseSin, slot.EllipseCos);
             float minorRatio = 1f / slot.InvAspect;
 
-            WriteRing(written++, local, seaLevelY + 0.35f, slot.OuterRadius, minorRatio, angle, new Color(0.18f, 0.88f, 0.96f, 0.85f));
-            WriteRing(written++, local, seaLevelY - slot.Depth * slot.Strength * 0.45f + 0.35f, slot.CoreRadius, minorRatio, angle, new Color(0.98f, 0.42f, 0.16f, 0.92f));
+            WriteRing(written++, local, slotSeaLevel + 0.35f, slot.OuterRadius, minorRatio, angle, new Color(0.18f, 0.88f, 0.96f, 0.85f));
+            WriteRing(written++, local, slotSeaLevel - slot.Depth * slot.Strength * 0.45f + 0.35f, slot.CoreRadius, minorRatio, angle, new Color(0.98f, 0.42f, 0.16f, 0.92f));
         }
         _ringMesh.VisibleInstanceCount = written;
         _ringNode.Visible = written > 0;

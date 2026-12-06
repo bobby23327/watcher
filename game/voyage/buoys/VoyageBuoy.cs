@@ -93,7 +93,8 @@ internal sealed class VoyageBuoy
     private Vector2 SamplePose(Vector2 origin, Weather weather, float elapsed, float motion, bool showChain)
     {
         Vector2 local = _placement.Anchor - origin;
-        var wind = weather.SampleAt(new Vector3(local.X, _sea.TideLevel, local.Y)).Velocity;
+        float meanLevel = _sea.MeanVoyageSurfaceLevelAtChart(_placement.Anchor);
+        var wind = weather.SampleAt(new Vector3(local.X, meanLevel, local.Y)).Velocity;
         var flow = _sea.SampleVoyageWakeCurrent(local);
         var drift = (flow * CurrentDrag + wind * WindDrag).LimitLength(1f) * _placement.DriftRadius;
         float waterplaneRadius = HullRadius(_placement.Kind) * VoyageBuoyPlacement.ModelScale;
@@ -113,7 +114,7 @@ internal sealed class VoyageBuoy
     }
 
     private Transform3D RestPose(Vector2 anchor) => new(new Basis(Vector3.Up, _placement.Heading),
-        new Vector3(anchor.X, _sea.TideLevel, anchor.Y));
+        new Vector3(anchor.X, _sea.MeanVoyageSurfaceLevelAtChart(_placement.Anchor), anchor.Y));
 
     private static Transform3D Scaled(Transform3D pose) => new(pose.Basis.Scaled(ModelScale), pose.Origin);
 

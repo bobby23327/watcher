@@ -413,7 +413,7 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
                 new(LeviathanAudioCue.DistantVocalCall, pos, -4f, 0.85f, 820f),
             _ => null,
         };
-        if (primary is { } cue) _audio.TriggerCue(in cue, frame.Origin, frame.SeaLevelY);
+        if (primary is { } cue) _audio.TriggerCue(in cue, frame.Origin, _ocean.MeanVoyageSurfaceLevelAtChart(cue.ChartPosition));
         TriggerFollowupAudio(in ev, pos, in frame);
     }
 
@@ -430,7 +430,7 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
                 new(LeviathanAudioCue.BlowExhale, pos, 1f, 0.70f, 400f),
             _ => null,
         };
-        if (followup is { } cue) _audio.TriggerCue(in cue, frame.Origin, frame.SeaLevelY);
+        if (followup is { } cue) _audio.TriggerCue(in cue, frame.Origin, _ocean.MeanVoyageSurfaceLevelAtChart(cue.ChartPosition));
     }
 
     private void TriggerDistantVocalCall(in LeviathanEvent ev, Vector2 pos, in VoyageSeaModuleFrame frame)
@@ -570,7 +570,8 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
     private void ApplyBlowMistToWindscreen(Vector2 sourceChart, in VoyageSeaModuleFrame frame)
     {
         if (_windscreen == null || sourceChart.DistanceTo(frame.BoatChart) > 36f) return;
-        Vector3 localOrigin = new(sourceChart.X - frame.Origin.X, frame.SeaLevelY + 2.0f, sourceChart.Y - frame.Origin.Y);
+        float seaY = _ocean.MeanVoyageSurfaceLevelAtChart(sourceChart);
+        Vector3 localOrigin = new(sourceChart.X - frame.Origin.X, seaY + 2.0f, sourceChart.Y - frame.Origin.Y);
         Vector3 toBoat = (_boat.GlobalPosition + Vector3.Up * 1.4f - localOrigin).Normalized();
         _windscreen.Splash(localOrigin, toBoat * 8f + Vector3.Up * 2.5f, 0.82f);
     }
@@ -589,7 +590,7 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
 
     private void TriggerAudio(LeviathanAudioCue cue, Vector2 chartPos, float altitude, float intensity, float range,
         in VoyageSeaModuleFrame frame) =>
-        _audio.TriggerCue(new(cue, chartPos, altitude, intensity, range), frame.Origin, frame.SeaLevelY);
+        _audio.TriggerCue(new(cue, chartPos, altitude, intensity, range), frame.Origin, _ocean.MeanVoyageSurfaceLevelAtChart(chartPos));
 
     private void OnBeaconIgnitionStruck() => _beaconLitSticky = true;
 

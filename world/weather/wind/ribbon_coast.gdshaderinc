@@ -30,7 +30,7 @@ const float WAVE_LOOKAHEAD_S = 0.24;
 vec2 ribbon_water_column(vec2 point) {
 	vec2 local = (coast_from_world * vec4(point.x, 0.0, point.y, 1.0)).xz;
 	vec3 sounding = coastal_bed_sample(local).rgb;
-	float mean = u_TideLevel + offshore_rise_m * sounding.b;
+	float mean = u_TideLevel + offshore_height(local);
 	return vec2(mix(BED_DEPTH_RANGE_M.x, BED_DEPTH_RANGE_M.y, sounding.r) + mean, mean - coast_from_world[3].y);
 }
 

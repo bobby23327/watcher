@@ -16,6 +16,7 @@ internal sealed class VoyageRogueWaveModule : IVoyageSeaModule
     private VoyageRogueWaveDirector _director;
     private VoyageRogueWaveVisuals _visuals;
     private VoyageRogueWaveAudio _audio;
+    private Func<Vector2, float> _seaLevelAtChart;
     private bool _enabled;
     private float _splashCooldown;
     private float _kickCooldown;
@@ -54,6 +55,7 @@ internal sealed class VoyageRogueWaveModule : IVoyageSeaModule
         _director = new VoyageRogueWaveDirector(context.Sea, placement, _seed, _initialConfig);
         _visuals = new VoyageRogueWaveVisuals(context.Runtime);
         _audio = new VoyageRogueWaveAudio(context.Runtime, context.Station.Audio);
+        _seaLevelAtChart = context.Sea.MeanVoyageSurfaceLevelAtChart;
         context.Sea.RogueWaveController = _director;
     }
 
@@ -89,18 +91,18 @@ internal sealed class VoyageRogueWaveModule : IVoyageSeaModule
         }
 
         var slots = _director.Slots;
-        _audio.Update(slots, frame.Origin, frame.SeaLevelY, camera.GlobalPosition, delta);
+        _audio.Update(slots, frame.Origin, frame.SeaLevelY, camera.GlobalPosition, delta, _seaLevelAtChart);
         if (slots.Length == 0)
         {
             _visuals.Present(slots, frame.Origin, frame.SeaLevelY, camera.GlobalPosition, frame.WaveClock,
-                frame.WindVelocity, Vector3.One, Vector3.One, Vector3.Up, 1f);
+                frame.WindVelocity, Vector3.One, Vector3.One, Vector3.Up, 1f, _seaLevelAtChart);
             return;
         }
 
         var (skyFill, sunDir, sunIrradiance) = _ctx.Sea.ScatteringLight;
         float qualityScale = _ctx.QualityScale();
         _visuals.Present(slots, frame.Origin, frame.SeaLevelY, camera.GlobalPosition, frame.WaveClock,
-            frame.WindVelocity, skyFill, sunIrradiance, sunDir, qualityScale);
+            frame.WindVelocity, skyFill, sunIrradiance, sunDir, qualityScale, _seaLevelAtChart);
     }
 
     public void Rebase(Vector3 shift) => _audio?.Rebase(shift);

@@ -9,14 +9,15 @@ public readonly record struct StormEscalationReading(
     float WindDirectionWeight,
     float MinSquallWeight,
     float LightningFrequencyMultiplier = StormEscalationProfile.DefaultStartLightningFrequencyMultiplier,
-    float MinHillStrength = 0f)
+    float MinHillStrength = 0f,
+    float MinOffshoreRiseMeters = 0f)
 {
     public static StormEscalationReading None { get; } = new(0f, 0f, 0f, 0f, 0f,
-        StormEscalationProfile.DefaultStartLightningFrequencyMultiplier, 0f);
+        StormEscalationProfile.DefaultStartLightningFrequencyMultiplier, 0f, 0f);
 
     public bool IsActive => MinWindSpeed > 0f || MinRainRate > 0f || MinSquallWeight > 0f
         || LightningFrequencyMultiplier > StormEscalationProfile.DefaultStartLightningFrequencyMultiplier
-        || MinHillStrength > 0f;
+        || MinHillStrength > 0f || MinOffshoreRiseMeters > 0f;
 
     public WindReading ApplyWind(WindReading baseline, bool overridesWind)
     {
@@ -53,6 +54,10 @@ public sealed record StormEscalationProfile
     public const float DefaultStartHillStrength = 0.36f;
     public const float DefaultPeakHillStrength = 1.0f;
     public const float DefaultHillStrengthExponent = 0.72f;
+    public const float DefaultStartOffshoreRiseMeters = 0.0f;
+    public const float DefaultPeakOffshoreRiseMeters = 24.0f;
+    public const float DefaultOffshoreRiseExponent = 1.45f;
+    public const float MaximumOffshoreRiseMeters = 60.0f;
 
     public static StormEscalationProfile Evacuation { get; } = new(
         DefaultEvacuationBearingDegrees,
@@ -71,7 +76,10 @@ public sealed record StormEscalationProfile
         DefaultLightningFrequencyExponent,
         DefaultStartHillStrength,
         DefaultPeakHillStrength,
-        DefaultHillStrengthExponent);
+        DefaultHillStrengthExponent,
+        DefaultStartOffshoreRiseMeters,
+        DefaultPeakOffshoreRiseMeters,
+        DefaultOffshoreRiseExponent);
 
     public float WindFromDegrees { get; }
     public float StartWindSpeed { get; }
@@ -90,6 +98,9 @@ public sealed record StormEscalationProfile
     public float StartHillStrength { get; }
     public float PeakHillStrength { get; }
     public float HillStrengthExponent { get; }
+    public float StartOffshoreRiseMeters { get; }
+    public float PeakOffshoreRiseMeters { get; }
+    public float OffshoreRiseExponent { get; }
 
     public StormEscalationProfile(
         float windFromDegrees,
@@ -108,12 +119,16 @@ public sealed record StormEscalationProfile
         float lightningFrequencyExponent = DefaultLightningFrequencyExponent,
         float startHillStrength = DefaultStartHillStrength,
         float peakHillStrength = DefaultPeakHillStrength,
-        float hillStrengthExponent = DefaultHillStrengthExponent)
+        float hillStrengthExponent = DefaultHillStrengthExponent,
+        float startOffshoreRiseMeters = DefaultStartOffshoreRiseMeters,
+        float peakOffshoreRiseMeters = DefaultPeakOffshoreRiseMeters,
+        float offshoreRiseExponent = DefaultOffshoreRiseExponent)
     {
         ValidateAirBounds(windFromDegrees, startWindSpeed, peakWindSpeed, startRainRate, peakRainRate,
             rampDurationSeconds, windExponent, rainExponent, maxWindDirectionWeight, squallWeightStartSeconds, maxSquallWeight);
         ValidateLightningBounds(startLightningFrequencyMultiplier, peakLightningFrequencyMultiplier, lightningFrequencyExponent);
         ValidateHillBounds(startHillStrength, peakHillStrength, hillStrengthExponent);
+        ValidateOffshoreRiseBounds(startOffshoreRiseMeters, peakOffshoreRiseMeters, offshoreRiseExponent);
 
         WindFromDegrees = windFromDegrees % 360f;
         StartWindSpeed = startWindSpeed;
@@ -132,6 +147,9 @@ public sealed record StormEscalationProfile
         StartHillStrength = startHillStrength;
         PeakHillStrength = peakHillStrength;
         HillStrengthExponent = hillStrengthExponent;
+        StartOffshoreRiseMeters = startOffshoreRiseMeters;
+        PeakOffshoreRiseMeters = peakOffshoreRiseMeters;
+        OffshoreRiseExponent = offshoreRiseExponent;
     }
 
     private static void ValidateAirBounds(
@@ -183,6 +201,16 @@ public sealed record StormEscalationProfile
             throw new ArgumentOutOfRangeException(nameof(exponent));
     }
 
+    private static void ValidateOffshoreRiseBounds(float startMeters, float peakMeters, float exponent)
+    {
+        if (!float.IsFinite(startMeters) || startMeters is < 0f or > MaximumOffshoreRiseMeters)
+            throw new ArgumentOutOfRangeException(nameof(startMeters));
+        if (!float.IsFinite(peakMeters) || peakMeters < startMeters || peakMeters > MaximumOffshoreRiseMeters)
+            throw new ArgumentOutOfRangeException(nameof(peakMeters));
+        if (!float.IsFinite(exponent) || exponent <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(exponent));
+    }
+
     public StormEscalationReading Evaluate(double elapsedSeconds)
     {
         if (!double.IsFinite(elapsedSeconds) || elapsedSeconds < 0d)
@@ -197,7 +225,9 @@ public sealed record StormEscalationProfile
             + (PeakLightningFrequencyMultiplier - StartLightningFrequencyMultiplier) * MathF.Pow(progress, LightningFrequencyExponent);
         // Forerunning storm swell builds earlier than local gale winds so rolling ocean hills grow visibly from the start.
         float hillStrength = StartHillStrength + (PeakHillStrength - StartHillStrength) * MathF.Pow(progress, HillStrengthExponent);
-        return new(WindFromDegrees, wind, rain, directionWeight, squallWeight, lightningFrequency, hillStrength);
+        float offshoreRise = StartOffshoreRiseMeters
+            + (PeakOffshoreRiseMeters - StartOffshoreRiseMeters) * MathF.Pow(progress, OffshoreRiseExponent);
+        return new(WindFromDegrees, wind, rain, directionWeight, squallWeight, lightningFrequency, hillStrength, offshoreRise);
     }
 
     private static float SmoothStep(float edge0, float edge1, float value)

@@ -9,6 +9,7 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
 
     private Ocean Sea => weather.Sea;
     private SpinBox _offshoreRise;
+    private Button _autoOffshoreRise;
     private CheckButton _squareSea;
     private Label _seaStatus;
 
@@ -21,6 +22,7 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
         var entries = new List<DebugSearchEntry>
         {
             new("OffshoreRise", "外海抬升", "海平面 离岸深度 水位"),
+            new("AutoOffshoreRise", "恢复自动外海抬升", "外海抬升 自动 剧情 时间"),
             new("SquareSea", "方形海", "交叉浪 横浪 海况"),
             new("SeaStatus", "潮位", "潮汐 水位 tide")
         };
@@ -49,10 +51,13 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
         _offshoreRise = AddNumber(section, "OffshoreRise", "外海抬升", "m", Ocean.MaxOffshoreRiseM, OffshoreRiseStep);
         BindQuantity(_offshoreRise, AddSlider(section, "OffshoreRiseSlider"), actions,
             value => weather.SetOffshoreRise((float)value), value => $"外海抬升 {value:0.0} m");
+        _autoOffshoreRise = AddButton(section, "AutoOffshoreRise", "恢复随时间自动抬升", ResetOffshoreRise);
         _squareSea = new CheckButton { Name = "SquareSea", Text = "方形海" };
         section.AddChild(_squareSea);
         _squareSea.Toggled += ToggleSquareSea;
     }
+
+    private void ResetOffshoreRise() => actions.Apply("已恢复随时间自动外海抬升", weather.ClearOffshoreRiseOverride);
 
     private void ToggleSquareSea(bool enabled)
     {
@@ -63,8 +68,14 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
     private void Refresh()
     {
         SetNumber(_offshoreRise, weather.OffshoreRiseMeters);
+        _autoOffshoreRise.Visible = weather.BaselineEscalation != null;
+        _autoOffshoreRise.Disabled = !weather.OffshoreRiseOverridden;
         _squareSea.SetPressedNoSignal(Sea.SquareSeaPreview);
-        SetLabel(_seaStatus, $"潮位 {Sea.TideLevel:0.00} m");
+        string riseMode = weather.OffshoreRiseOverridden ? "手动" : weather.BaselineEscalation != null ? "自动递增" : "固定";
+        string riseStatus = Sea.VoyageOpenWaterEnabled
+            ? $" · 外海抬升 {weather.OffshoreRiseMeters:0.0} m（坡宽 {Sea.OffshoreRiseTransitionWidthMeters:0} m · {riseMode}）"
+            : "";
+        SetLabel(_seaStatus, $"潮位 {Sea.TideLevel:0.00} m{riseStatus}");
         RefreshHills();
         RefreshWhirlpools();
         RefreshDynamics();

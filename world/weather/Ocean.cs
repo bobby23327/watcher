@@ -222,6 +222,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         ClearRogueWaves();
         ClearRingWaves();
         ReleaseHills();
+        ReleaseOffshoreRise();
         _offshoreFoam?.ResetHistory();
         _shoreQueryVersion++;
         _reflectionOccluders?.Dispose();
@@ -253,6 +254,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         if (GodotObject.IsInstanceValid(_barrierStation) && _barrierStation.IsAncestorOf(this))
             BindWaveBarriers(_barrierStation);
         else _barrierStation = null;
+        if (_voyageEnabled && _voyageOffshoreRise == null) EnableOffshoreRiseForVoyage();
         InitializeHills();
     }
 
@@ -312,14 +314,16 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         OffshoreRiseMeters = meters;
         WaterParameters.Set(SurfaceUniform.OffshoreRiseM, meters);
         _shelf?.SetShaderParameter(SurfaceUniform.OffshoreRiseM, meters);
+        PublishOffshoreRiseToMaterials();
         _fronts.SetOffshoreRise(meters);
-        _localWaves.SetOffshoreRise(meters);
+        // In voyage mode the main island sits inside a flat 0 m protection basin.
+        _localWaves.SetOffshoreRise(_voyageEnabled ? 0f : meters);
     }
 
     internal void BindWaveBarriers(Node3D station)
     {
         _shoreQueryVersion++;
-        _shelterUpdates.Bind(new WaveBarrierGeometry(station, this, _localWaves.Bed), OffshoreRiseMeters);
+        _shelterUpdates.Bind(new WaveBarrierGeometry(station, this, _localWaves.Bed), _voyageEnabled ? 0f : OffshoreRiseMeters);
         _barrierStation = station;
         if (ImpactEvents != null) _foam.BindWetReceivers(station, this, _surf.WetHistory);
     }
@@ -341,7 +345,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
     internal void SetSquareSeaPreview(bool enabled) => _oceanFft.CrossSeaPreview.Requested = enabled;
 
     private float MeanLocalHeight(Vector2 coastXz) =>
-        TideLevel + (OffshoreRiseMeters == 0f ? 0f : _localWaves.Bed.OffshoreRiseAt(coastXz, OffshoreRiseMeters));
+        TideLevel + OffshoreRiseHeightAt(coastXz);
 
     internal void BindShelf(ShaderMaterial shelf)
     {
@@ -519,7 +523,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         if (_voyageCoastVisuals)
         {
             _surf.Advance(_waveClock, _oceanFft.IncidentHeading, _weatherBlend, _water, _oceanFft,
-                _localWaves, OffshoreRiseMeters, TideLevel, realSeconds, observer, _backwash.PublishedUpperHeight);
+                _localWaves, _voyageEnabled ? 0f : OffshoreRiseMeters, TideLevel, realSeconds, observer, _backwash.PublishedUpperHeight);
             _foam.UpdateTransport(delta, _waveClock, _weatherBlend, _water, EnvironmentRate);
         }
         phase = MeasureUpdate(UpdateStage.ShoreFoam, phase);
@@ -679,7 +683,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         var heading = _oceanFft.IncidentHeading;
         BindCrossingShelter();
         WaterParameters.Set(SurfaceUniform.ShoreHeading, heading);
-        _shelterUpdates.Advance(realDeltaSeconds, waveDeltaSeconds, OffshoreRiseMeters, heading,
+        _shelterUpdates.Advance(realDeltaSeconds, waveDeltaSeconds, _voyageEnabled ? 0f : OffshoreRiseMeters, heading,
             Mathf.Lerp(_oceanFft.SwellPeakM, CrossSea.PrimaryLength, preview.Blend));
         _oceanFft.BindTo(_water);
         if (_shelf != null) _oceanFft.BindTo(_shelf);

@@ -523,7 +523,7 @@ internal sealed partial class VoyageRuntime : Node3D
     private float SoundBoatDepth(Vector2 engineXZ)
     {
         float bed = _chart.DepthAt(_frame.ChartPoint(engineXZ));
-        return float.IsFinite(bed) ? bed + Sea.TideLevel : Sea.MeanVoyageDepthAt(engineXZ);
+        return float.IsFinite(bed) ? bed + Sea.TideLevel + Sea.OffshoreRiseAtWorld(engineXZ) : Sea.MeanVoyageDepthAt(engineXZ);
     }
 
     private float PlayerWaterHeight(Vector2 at)

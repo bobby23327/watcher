@@ -191,7 +191,8 @@ internal sealed class VoyageLeviathanAudio
     }
 
     internal void UpdateLoops(ReadOnlySpan<LeviathanPresenceAudio> beasts, ReadOnlySpan<LeviathanRingAudioSpan> rings,
-        Vector2 origin, float seaLevelY, Vector3 eyePos, bool hydrophoneDeployed, float delta)
+        Vector2 origin, float seaLevelY, Vector3 eyePos, bool hydrophoneDeployed, float delta,
+        Func<Vector2, float> seaLevelAtChart = null)
     {
         ObjectDisposedException.ThrowIf(_released, this);
         if (!float.IsFinite(delta) || delta < 0f) throw new ArgumentOutOfRangeException(nameof(delta));
@@ -204,9 +205,9 @@ internal sealed class VoyageLeviathanAudio
         UpdateSubmergedEffects();
         float attack = 1f - Mathf.Exp(-delta / FadeInSeconds);
         float release = 1f - Mathf.Exp(-delta / FadeOutSeconds);
-        UpdateLoop(_rumble, RumbleTarget(beasts, origin, seaLevelY, eyePos), attack, release, 1f);
+        UpdateLoop(_rumble, RumbleTarget(beasts, origin, seaLevelY, eyePos, seaLevelAtChart), attack, release, 1f);
         float ringPan = 1f - Mathf.Exp(-delta / RingPanFollowSeconds);
-        UpdateLoop(_ring, RingTarget(rings, origin, seaLevelY, eyePos), attack, release, ringPan);
+        UpdateLoop(_ring, RingTarget(rings, origin, seaLevelY, eyePos, seaLevelAtChart), attack, release, ringPan);
     }
 
     private void UpdateSubmergedEffects()
@@ -262,7 +263,8 @@ internal sealed class VoyageLeviathanAudio
         _released = true;
     }
 
-    private LoopTarget RumbleTarget(ReadOnlySpan<LeviathanPresenceAudio> beasts, Vector2 origin, float seaLevelY, Vector3 eye)
+    private LoopTarget RumbleTarget(ReadOnlySpan<LeviathanPresenceAudio> beasts, Vector2 origin, float seaLevelY, Vector3 eye,
+        Func<Vector2, float> seaLevelAtChart)
     {
         if (beasts.IsEmpty) return default;
         float range = Mathf.Lerp(RumbleRangeMeters, HydrophoneRumbleRangeMeters, _hydrophoneMix);
@@ -274,7 +276,8 @@ internal sealed class VoyageLeviathanAudio
         {
             if (!beast.Submerged || beast.Intensity == 0f) continue;
             ValidatePresence(beast);
-            Vector3 position = WorldPosition(beast.ChartPosition, origin, seaLevelY - beast.DepthMeters);
+            float localSeaY = seaLevelAtChart != null ? seaLevelAtChart(beast.ChartPosition) : seaLevelY;
+            Vector3 position = WorldPosition(beast.ChartPosition, origin, localSeaY - beast.DepthMeters);
             float strength = Mathf.Min(beast.Intensity, 1f);
             float score = LoopScore(_rumble.Id, beast.Id, strength, position.DistanceTo(eye), range);
             if (score <= bestScore) continue;
@@ -287,7 +290,8 @@ internal sealed class VoyageLeviathanAudio
         return target;
     }
 
-    private LoopTarget RingTarget(ReadOnlySpan<LeviathanRingAudioSpan> rings, Vector2 origin, float seaLevelY, Vector3 eye)
+    private LoopTarget RingTarget(ReadOnlySpan<LeviathanRingAudioSpan> rings, Vector2 origin, float seaLevelY, Vector3 eye,
+        Func<Vector2, float> seaLevelAtChart)
     {
         Vector2 eyeChart = new Vector2(eye.X, eye.Z) + origin;
         LoopTarget target = default;
@@ -299,7 +303,8 @@ internal sealed class VoyageLeviathanAudio
             Vector2 center = new(ring.ChartX, ring.ChartZ);
             Vector2 nearest = center + RingDirection(eyeChart - center, center - origin, ring.Id) * ring.RadiusMeters;
             float height = ring.Height * RingSoundHeightFraction;
-            Vector3 position = WorldPosition(nearest, origin, seaLevelY + height);
+            float localSeaY = seaLevelAtChart != null ? seaLevelAtChart(nearest) : seaLevelY;
+            Vector3 position = WorldPosition(nearest, origin, localSeaY + height);
             float strength = Mathf.Min(1f, ring.Strength * Mathf.Clamp(ring.Height / RingReferenceHeightMeters, 0f, 1.3f));
             float score = LoopScore(_ring.Id, ring.Id, strength, position.DistanceTo(eye), ring.AudioRangeMeters);
             if (score <= bestScore) continue;

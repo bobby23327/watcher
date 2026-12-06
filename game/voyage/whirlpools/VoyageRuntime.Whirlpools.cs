@@ -15,6 +15,7 @@ internal sealed partial class VoyageRuntime
     private VoyageWhirlpoolVisuals _whirlpoolVisuals;
     private VoyageWhirlpoolAudio _whirlpoolAudio;
     private VoyageSurfaceCurrentMap _whirlpoolCurrentMap;
+    private Func<Vector2, float> _meanSeaLevelAtChart;
 
     private float _boatCoreDwellSeconds;
     private float _boatCoreSlamCooldown;
@@ -37,6 +38,7 @@ internal sealed partial class VoyageRuntime
         _whirlpools = new VoyageWhirlpoolDirector(Sea, placement, seed);
         _whirlpoolVisuals = new VoyageWhirlpoolVisuals(this);
         _whirlpoolAudio = new VoyageWhirlpoolAudio(this, _station.Audio);
+        _meanSeaLevelAtChart = Sea.MeanVoyageSurfaceLevelAtChart;
         Sea.WhirlpoolController = _whirlpools;
         _player.ConfigureWaterCurrent(SamplePlayerWaterCurrent);
     }
@@ -81,11 +83,11 @@ internal sealed partial class VoyageRuntime
         Vector3 eyePos = camera.GlobalPosition;
         var slots = _whirlpools.Slots;
 
-        _whirlpoolAudio.Update(slots, _frame.Origin, seaLevelY, eyePos, _hydrophoneDeployed);
+        _whirlpoolAudio.Update(slots, _frame.Origin, seaLevelY, eyePos, _hydrophoneDeployed, seaLevelAtChart: _meanSeaLevelAtChart);
         if (slots.Length == 0)
         {
             _whirlpoolVisuals.Present(slots, _whirlpools, _frame.Origin, seaLevelY, eyePos, Sea.VoyageWaveSeconds,
-                Vector3.One, Vector3.One, Vector3.Up, 1f, _whirlpools.DebugRingsVisible);
+                Vector3.One, Vector3.One, Vector3.Up, 1f, _whirlpools.DebugRingsVisible, _meanSeaLevelAtChart);
             return;
         }
 
@@ -93,7 +95,7 @@ internal sealed partial class VoyageRuntime
         var (skyFill, sunDir, sunIrradiance) = Sea.ScatteringLight;
 
         _whirlpoolVisuals.Present(slots, _whirlpools, _frame.Origin, seaLevelY, eyePos, Sea.VoyageWaveSeconds,
-            skyFill, sunIrradiance, sunDir, qualityScale, _whirlpools.DebugRingsVisible);
+            skyFill, sunIrradiance, sunDir, qualityScale, _whirlpools.DebugRingsVisible, _meanSeaLevelAtChart);
     }
 
     private void RebaseWhirlpools(Vector3 shift)

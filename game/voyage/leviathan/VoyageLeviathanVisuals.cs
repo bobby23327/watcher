@@ -48,6 +48,7 @@ internal sealed class VoyageLeviathanVisuals
     private Aabb _splashBounds;
     private Vector3 _splashOffset;
     private float _splashWaterY;
+    private float _splashWaterYSum;
     private int _written;
 
     internal int ActiveVisibleBeasts { get; private set; }
@@ -55,7 +56,11 @@ internal sealed class VoyageLeviathanVisuals
 
     private enum SplashMode { Eruption, Curtain, Crown, Crest }
 
-    private readonly record struct SprayFrame(Vector2 Origin, float SeaY, Vector2 CameraXZ, float Clock, Vector2 Wind);
+    private readonly record struct SprayFrame(Vector2 Origin, float SeaY, Vector2 CameraXZ, float Clock, Vector2 Wind,
+        Func<Vector2, float> SeaLevelAtChart)
+    {
+        internal float LevelAtChart(Vector2 chart) => SeaLevelAtChart != null ? SeaLevelAtChart(chart) : SeaY;
+    }
     private readonly record struct BurstView(Vector2 Center, float Age, LeviathanBurstKind Kind);
     private readonly record struct Sprite(Vector3 Point, Vector2 Heading, Vector3 Up, Vector2 Lean, Vector2 Size);
 
@@ -99,14 +104,15 @@ internal sealed class VoyageLeviathanVisuals
         ReadOnlySpan<LeviathanVisualPose> beasts, ReadOnlySpan<LeviathanSplashBurst> bursts,
         ReadOnlySpan<LeviathanRingVisualSpec> rings, Vector2 origin, float seaLevelY, Vector3 cameraPos,
         float waveClock, Vector2 windVelocity, Vector3 skyFill, Vector3 sunColor, Vector3 sunDir,
-        float qualityScale, float delta = 1f / 60f)
+        float qualityScale, float delta = 1f / 60f, Func<Vector2, float> seaLevelAtChart = null)
     {
         if (_splashNode == null) return;
         if (!float.IsFinite(qualityScale)) throw new ArgumentOutOfRangeException(nameof(qualityScale));
 
         PresentBeasts(beasts, delta, waveClock);
-        var frame = new SprayFrame(origin, seaLevelY, new(cameraPos.X, cameraPos.Z), waveClock, windVelocity);
+        var frame = new SprayFrame(origin, seaLevelY, new(cameraPos.X, cameraPos.Z), waveClock, windVelocity, seaLevelAtChart);
         _written = 0;
+        _splashWaterYSum = 0f;
         if (qualityScale > 0f) PopulateSplash(bursts, rings, in frame, Mathf.Min(qualityScale, 1f));
         PublishSplash(in frame, skyFill, sunColor, sunDir);
     }
@@ -266,10 +272,11 @@ internal sealed class VoyageLeviathanVisuals
         Vector2 wind = frame.Wind * (blow ? 0.18f : 0.065f);
         Vector2 position = source.Center + outward * spread + wind * (life * life);
         Vector2 lean = (outward * (core ? 0.28f + seed * 0.26f : 0.61f) + wind * 0.19f).LimitLength();
-        float baseY = frame.SeaY + (core ? -0.24f : height * 0.045f);
+        float waterY = frame.LevelAtChart(burst.ChartPosition);
+        float baseY = waterY + (core ? -0.24f : height * 0.045f);
         float opacity = alpha * SprayDistanceFade(position, frame.CameraXZ) * (core ? 0.90f : 0.66f);
         WriteSplash(new(AtHeight(position, baseY), outward, Vector3.Up, lean, new(width, height)),
-            SplashMode.Eruption, opacity, life, seed);
+            SplashMode.Eruption, opacity, life, seed, waterY);
     }
 
     private void EmitBallistic(in LeviathanSplashBurst burst, Vector2 center, in SprayFrame frame,
@@ -289,8 +296,9 @@ internal sealed class VoyageLeviathanVisuals
         float width = droplets ? Mathf.Lerp(0.27f, 0.97f, seed) : Mathf.Clamp(burst.BaseRadiusMeters * 0.34f, 1.15f, 6.1f);
         float height = droplets ? (0.70f + spread) * (0.78f + 0.08f * Mathf.Abs(verticalSpeed)) : width * (1.3f + spread);
         float opacity = alpha * SprayDistanceFade(position, frame.CameraXZ) * (droplets ? 0.88f : 0.69f);
-        WriteSplash(new(AtHeight(position, frame.SeaY + lift), outward, up, outward * 0.18f, new(width, height)),
-            SplashMode.Crown, opacity, life, seed);
+        float waterY = frame.LevelAtChart(burst.ChartPosition);
+        WriteSplash(new(AtHeight(position, waterY + lift), outward, up, outward * 0.18f, new(width, height)),
+            SplashMode.Crown, opacity, life, seed, waterY);
     }
 
     private void EmitBoil(in LeviathanSplashBurst burst, Vector2 center, in SprayFrame frame,
@@ -302,8 +310,9 @@ internal sealed class VoyageLeviathanVisuals
         float width = Mathf.Clamp(burst.BaseRadiusMeters * 0.41f, 0.9f, 7f) * Mathf.Lerp(0.65f, 1.13f, seed);
         float height = Mathf.Clamp(0.36f + width * 0.16f + lift * 0.34f, 0.45f, 2.9f);
         float opacity = alpha * SprayDistanceFade(position, frame.CameraXZ) * 0.65f;
-        WriteSplash(new(AtHeight(position, frame.SeaY + lift * 0.22f), outward, Vector3.Up,
-            outward * 0.44f, new(width, height)), SplashMode.Crest, opacity, life, seed);
+        float waterY = frame.LevelAtChart(burst.ChartPosition);
+        WriteSplash(new(AtHeight(position, waterY + lift * 0.22f), outward, Vector3.Up,
+            outward * 0.44f, new(width, height)), SplashMode.Crest, opacity, life, seed, waterY);
     }
 
     private void EmitRing(in LeviathanRingVisualSpec ring, Vector2 center, in SprayFrame frame, int count)
@@ -339,12 +348,13 @@ internal sealed class VoyageLeviathanVisuals
         float height = scale * Mathf.Lerp(0.62f, 1.42f, variation) * sizeFade;
         float width = Mathf.Max(Mathf.Min(spacing * 1.12f, 17f) * strengthScale, scale * 1.14f);
         width *= Mathf.Lerp(0.74f, 1.18f, seed) * sizeFade;
-        var point = AtHeight(position, frame.SeaY + crest + height * (arc * 0.19f - 0.12f));
+        float waterY = frame.LevelAtChart(position + frame.Origin);
+        var point = AtHeight(position, waterY + crest + height * (arc * 0.19f - 0.12f));
         Vector2 lean = (outward * 0.57f + frame.Wind * 0.032f).LimitLength();
         float distFade = SprayDistanceFade(position, frame.CameraXZ);
         float alpha = ring.SprayIntensity * strengthFade * heightFade * distFade
             * Envelope(life, 0.16f, 0.68f) * Mathf.Lerp(0.61f, 0.97f, seed);
-        WriteSplash(new(point, outward, Vector3.Up, lean, new(width, height)), SplashMode.Crest, alpha, life, seed);
+        WriteSplash(new(point, outward, Vector3.Up, lean, new(width, height)), SplashMode.Crest, alpha, life, seed, waterY);
     }
 
     private static (float Radius, float Height) RingCrest(in LeviathanRingVisualSpec ring, float angle)
@@ -392,12 +402,13 @@ internal sealed class VoyageLeviathanVisuals
         float runoff = Mathf.Clamp(Mathf.Max(pose.Wetness * 0.80f, pose.BreachFoam), 0f, 1f);
         float alpha = runoff * pose.Opacity * (1f - 0.36f * Mathf.Clamp(pose.ActionProgress, 0f, 1f));
         var sprite = new Sprite(point, heading, Vector3.Up, lean, new(width, height));
-        WriteSplash(in sprite, SplashMode.Curtain, alpha * Envelope(life, 0.10f, 0.72f), life, seed);
+        WriteSplash(in sprite, SplashMode.Curtain, alpha * Envelope(life, 0.10f, 0.72f), life, seed, pose.WaterlineLocalY);
     }
 
-    private void WriteSplash(in Sprite sprite, SplashMode mode, float alpha, float life, float seed)
+    private void WriteSplash(in Sprite sprite, SplashMode mode, float alpha, float life, float seed, float waterY)
     {
         if (alpha <= MinSprayOpacity) return;
+        _splashWaterYSum += waterY;
         Vector3 across = new(-sprite.Heading.Y, 0f, sprite.Heading.X);
         Vector3 lean = AtHeight(sprite.Lean, 0f) + sprite.Up.Cross(across) * 0.035f;
         var basis = new Basis(across * sprite.Size.X, sprite.Up * sprite.Size.Y, lean);
@@ -421,7 +432,7 @@ internal sealed class VoyageLeviathanVisuals
             _splashMesh.Buffer = _splashBuffer;
             _splashMesh.CustomAabb = _splashBounds;
             _splashMaterial.SetShaderParameter(ClockParam, frame.Clock);
-            _splashMaterial.SetShaderParameter(WaterParam, _splashWaterY = frame.SeaY);
+            _splashMaterial.SetShaderParameter(WaterParam, _splashWaterY = _splashWaterYSum / _written);
             _splashMaterial.SetShaderParameter(SkyParam, sky);
             _splashMaterial.SetShaderParameter(SunColorParam, sunColor);
             _splashMaterial.SetShaderParameter(SunDirParam, sunDir);

@@ -59,7 +59,8 @@ internal sealed class VoyageRogueWaveVisuals
         Vector3 skyFill,
         Vector3 sunColor,
         Vector3 sunDir,
-        float qualityScale)
+        float qualityScale,
+        Func<Vector2, float> seaLevelAtChart = null)
     {
         if (!_enabled) return;
         if (slots.Length == 0)
@@ -135,7 +136,8 @@ internal sealed class VoyageRogueWaveVisuals
                     ? -height * 0.04f + arc * Mathf.Clamp(slot.Height * 0.24f, 0.45f, 1.25f)
                     : -height * 0.12f + arc * Mathf.Clamp(slot.Height * 0.18f, 0.35f, 0.95f);
                 Vector2 localPt = chartPt - origin;
-                Vector3 basePos = new(localPt.X, seaLevelY + surf.Height, localPt.Y);
+                float localSeaY = seaLevelAtChart != null ? seaLevelAtChart(chartPt) : seaLevelY;
+                Vector3 basePos = new(localPt.X, localSeaY + surf.Height, localPt.Y);
                 Vector3 pos = basePos + surfNormal * lift + new Vector3(leanDir2.X, 0f, leanDir2.Y) * (life * (isVeil ? 1.8f : 0.9f));
 
                 var basis = new Basis(
