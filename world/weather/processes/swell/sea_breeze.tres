@@ -5,10 +5,10 @@
 [resource]
 script = ExtResource("swell")
 PrimaryFromDegrees = 198.5
-PrimaryPeakPeriodSeconds = 7.25
-PrimarySignificantHeightMeters = 2.4
-PrimarySpreadPower = 40.0
+PrimaryPeakPeriodSeconds = 8.8
+PrimarySignificantHeightMeters = 3.16
+PrimarySpreadPower = 38.0
 SecondaryFromDegrees = 274.0
-SecondaryPeakPeriodSeconds = 6.2
-SecondarySignificantHeightMeters = 1.0
+SecondaryPeakPeriodSeconds = 7.2
+SecondarySignificantHeightMeters = 1.24
 SecondarySpreadPower = 24.0

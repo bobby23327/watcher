@@ -6,7 +6,7 @@ internal sealed partial class OceanHillSystem
     // Ten lengths of the 7.60 m watch boat across the narrowest load-bearing hill.
     private const float MinimumHillRadiusMeters = 38f;
     internal const int TrainMembers = 4;
-    private const float MainBreathFloor = 0.56f, ShoulderBreathFloor = 0.10f;
+    private const float MainBreathFloor = 0.56f, ShoulderBreathFloor = 0.20f;
     private readonly record struct Shape(float Major, float Minor, float Amplitude, float Sharpness, float Period);
     private readonly record struct Birth(OceanHillArchetype Type, Vector2 Center, Vector2 Velocity, Vector2 Axis,
         Shape Shape, float BreathPhase, float BreathFloor);
@@ -75,8 +75,8 @@ internal sealed partial class OceanHillSystem
         Random random, OceanHillConfig config)
     {
         bool plateau = type == OceanHillArchetype.Plateau;
-        var shape = new Shape(Between(random, 126, 158), plateau ? Between(random, 109, 125) : Between(random, 96, 117),
-            Between(random, 19, 24), plateau ? 1.45f : 1.85f, Between(random, 29, 43));
+        var shape = new Shape(Between(random, 126, 158), plateau ? Between(random, 108, 124) : Between(random, 94, 115),
+            Between(random, 14.5f, 18.5f), plateau ? 1.46f : 1.86f, Between(random, 28, 42));
         var axis = train.Direction.Orthogonal().Rotated(Between(random, -0.24f, 0.24f));
         float phase = passage ? Between(random, 1.20f, 1.68f) : Between(random, 0, Mathf.Tau);
         return new(type, train.Center, train.Direction * train.Speed, axis, ConfigureShape(config, shape), phase, MainBreathFloor);
@@ -87,11 +87,11 @@ internal sealed partial class OceanHillSystem
         bool left = member % 2 == 0;
         float side = left ? -1f : 1f;
         var across = train.Direction.Orthogonal();
-        var offset = across * (side * Between(random, 63, 91)) + train.Direction * Between(random, 31, 69);
+        var offset = across * (side * Between(random, 65, 93)) + train.Direction * Between(random, 33, 71);
         var axis = across.Rotated(side * Between(random, 0.52f, 0.95f));
         var type = left ? OceanHillArchetype.Ridge : OceanHillArchetype.Knoll;
-        var shape = new Shape(Between(random, 74, 103), Between(random, 42, 58),
-            Between(random, 2.8f, 4.6f), Between(random, 1.7f, 2.6f), Between(random, 14, 27));
+        var shape = new Shape(Between(random, 74, 103), Between(random, 43, 59),
+            Between(random, 2.8f, 4.6f), Between(random, 1.7f, 2.5f), Between(random, 14, 26));
         return new(type, train.Center + offset * config.RadiusScale, train.Direction * train.Speed,
             axis, ConfigureShape(config, shape), Between(random, 0, Mathf.Tau), ShoulderBreathFloor);
     }
@@ -102,8 +102,8 @@ internal sealed partial class OceanHillSystem
         float offset = passage ? 0f : Between(random, -64, 64);
         var center = train.Center + (offset * across - Between(random, 215, 257) * train.Direction) * config.RadiusScale;
         var axis = across.Rotated(Between(random, -0.35f, 0.35f));
-        var shape = new Shape(Between(random, 129, 160), Between(random, 108, 129),
-            -Between(random, 15, 20), Between(random, 1.3f, 1.7f), Between(random, 27, 41));
+        var shape = new Shape(Between(random, 129, 160), Between(random, 107, 128),
+            -Between(random, 12.5f, 16.0f), Between(random, 1.30f, 1.70f), Between(random, 26, 40));
         float phase = passage ? Between(random, 1.20f, 1.68f) : Between(random, 0, Mathf.Tau);
         return new(OceanHillArchetype.Valley, center, train.Direction * train.Speed,
             axis, ConfigureShape(config, shape), phase, MainBreathFloor);

@@ -70,7 +70,7 @@ public partial class FftSeaWeatherTest : SceneTree
     {
         const float clock = 30f, swellOnlySpan = 5f;
         sea.Setup(Vector2.Right);
-        sea.UpdateField(clock, Vector2.Zero, 1f);
+        sea.AdvanceField(clock, 0f, Vector2.Zero, FftSea.NominalStormScale, CalmAmplitude);
         var fair = sea.SampleDisplacement(Buoy, swellOnlySpan);
         sea.Setup(Vector2.Right);
         sea.SetOffshoreSwell(OffshoreSwellState.Storm);

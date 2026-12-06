@@ -7,6 +7,11 @@ using SampleLanes = System.Numerics.Vector4;
 
 public enum SwellDomainSize { Meters384 = 384, Meters512 = 512 }
 
+internal readonly record struct BandedWaveDisplacement(Vector3 Swell, Vector3 Wind, Vector3 Detail)
+{
+    internal Vector3 Total => Swell + Wind + Detail;
+}
+
 [Tool]
 public partial class FftSea : Node
 {
@@ -35,8 +40,8 @@ public partial class FftSea : Node
             ripple.PeakWavelengthMeters == 0f ? DetailPeakLengthM.Y : ripple.PeakWavelengthMeters, DetailGainRatio.Y, RippleSeed)
     ];
     public const float SnapshotHz = 12.0f;
-    public static readonly Vector2 FairRmsM = new Vector2(0.65f, 0.22f);
-    public static readonly Vector2 StormRmsM = new Vector2(1.88f, 0.34f);
+    public static readonly Vector2 FairRmsM = new(OffshoreSwellState.Fair.RmsMeters, 0.22f);
+    public static readonly Vector2 StormRmsM = new(OffshoreSwellState.Storm.RmsMeters, 0.36f);
     public const float StormSwellPeakM = 108.0f;
     private static readonly Vector2 SeaBuildSeconds = new(8.5f, 1.2f);
     private static readonly Vector2 SeaDecaySeconds = new(24.0f, 2.8f);
@@ -45,7 +50,6 @@ public partial class FftSea : Node
     public const float NominalStormScale = 2.75f;
     public static readonly Vector2 ResolvedStep = new Vector2(1.2f, 2.8f);
     private SwellDomainSize _swellDomain = DefaultSwellDomain;
-    private float _swellCellsPerMeter;
     private DetailSeaBandSettings _chopSettings = DetailSeaBandSettings.Chop;
     private DetailSeaBandSettings _rippleSettings = DetailSeaBandSettings.Ripple;
     private SnapshotClock _snapshotClock;
@@ -326,7 +330,6 @@ public partial class FftSea : Node
         initial.Validate();
         var plan = new FftSeaTransform(Side);
         var domains = ActiveDomainM;
-        _swellCellsPerMeter = Side / domains.X;
         _spectra = new FftSeaSpectrum[CascadeCount];
         _spectra[0] = FftSeaSpectrum.CreateOffshore(plan, domains.X, LongSeed, _snapshotClock.Period);
         _initialSwell = initial;
@@ -712,16 +715,21 @@ public partial class FftSea : Node
 
     public Vector3 SampleDisplacement(Vector2 source, float gridSpan) => SampleDisplacement(source, gridSpan, 1f);
 
-    internal Vector3 SampleDisplacement(Vector2 source, float gridSpan, float windFrequency, Vector3 shortDamping = default)
+    internal Vector3 SampleDisplacement(Vector2 source, float gridSpan, float windFrequency, Vector3 shortDamping = default) =>
+        SampleBandedDisplacement(source, gridSpan, windFrequency, shortDamping).Total;
+
+    internal BandedWaveDisplacement SampleBandedDisplacement(Vector2 source, float gridSpan, float windFrequency = 1f,
+        Vector3 shortDamping = default, float coastWeight = 1f)
     {
         ValidateSample(source, gridSpan);
-        return SampleBands(source, gridSpan, false, windFrequency, shortDamping);
+        return SampleBands(source, gridSpan, false, windFrequency, shortDamping, coastWeight);
     }
 
-    internal Vector3 SampleOrbitalVelocity(Vector2 source, float gridSpan, float windFrequency = 1f, Vector3 shortDamping = default)
+    internal Vector3 SampleOrbitalVelocity(Vector2 source, float gridSpan, float windFrequency = 1f,
+        Vector3 shortDamping = default, float coastWeight = 1f)
     {
         ValidateSample(source, gridSpan);
-        return SampleBands(source, gridSpan, true, windFrequency, shortDamping);
+        return SampleBands(source, gridSpan, true, windFrequency, shortDamping, coastWeight).Total;
     }
 
     private void ValidateSample(Vector2 source, float gridSpan)
@@ -731,50 +739,62 @@ public partial class FftSea : Node
             throw new InvalidOperationException("Invalid FFT surface sample.");
     }
 
-    private Vector3 SampleBands(Vector2 source, float gridSpan, bool derivative, float windFrequency, Vector3 shortDamping)
+    private BandedWaveDisplacement SampleBands(Vector2 source, float span, bool velocity, float frequency,
+        Vector3 shortDamping, float coastWeight)
     {
-        if (CrossSeaPreview.Blend > 0) return SampleCrossSea(source, gridSpan, derivative, windFrequency, shortDamping);
-        float transmission = _shelter?.TransmissionAt(source) ?? 1f;
-        var swell = SampleTile(0, source, _swellCellsPerMeter, _gains.X * Resolved(gridSpan, SwellPeakM) * transmission, derivative);
-        var xyz = AddWindBands(swell, source * windFrequency, gridSpan * windFrequency, derivative, shortDamping);
-        return new Vector3(xyz.X, xyz.Y, xyz.Z);
+        var swell = SampleSwellBand(source, span, velocity);
+        var gains = ShortSurfaceGains() * (Vector3.One - shortDamping);
+        var authored = SampleWindBands(source, span, coastWeight > 0f ? frequency : 1f, gains, velocity);
+        if (frequency == 1f || coastWeight <= 0f || coastWeight >= 1f) return new(swell, authored.Wind, authored.Detail);
+
+        // Blend independently phased trains without resampling the swell, which has one fixed chart scale.
+        var original = SampleWindBands(source, span, 1f, gains, velocity);
+        return new(swell, original.Wind.Lerp(authored.Wind, coastWeight), original.Detail.Lerp(authored.Detail, coastWeight));
     }
 
-    private Vector3 SampleCrossSea(Vector2 source, float span, bool velocity, float windFrequency, Vector3 shortDamping)
+    private Vector3 SampleSwellBand(Vector2 source, float span, bool velocity)
     {
-        var background = CrossSeaPreview.Background(_gains);
         float incident = _shelter?.TransmissionAt(source) ?? 1f;
+        float gain = _gains.X * (1f - CrossSeaPreview.Blend) * Resolved(span, SwellPeakM) * incident;
+        var swell = SampleTile(0, source, (float)_swellDomain, gain, velocity);
+        var displacement = new Vector3(swell.X, swell.Y, swell.Z);
+        if (CrossSeaPreview.Blend <= 0f) return displacement;
+
         // The open sea has no crossing shelter field, matching the shader's white default sampler.
         float transverse = CrossingShelter?.TransmissionAt(source) ?? 1f;
         var main = CrossSea.Sample(CrossSeaPreview.Primary, CrossSeaPreview.Heading, source,
             incident * Resolved(span, CrossSea.PrimaryLength), velocity);
         var crossing = CrossSea.Sample(CrossSeaPreview.Crossing, CrossSeaPreview.CrossingHeading, source,
             transverse * Resolved(span, CrossSea.CrossingLength), velocity);
-        var swell = SampleTile(0, source, _swellCellsPerMeter, background.X * incident * Resolved(span, SwellPeakM), velocity);
-        var backgroundWaves = AddWindBands(swell, source * windFrequency, span * windFrequency, velocity, shortDamping);
-        return main + crossing + new Vector3(backgroundWaves.X, backgroundWaves.Y, backgroundWaves.Z);
+        return displacement + main + crossing;
     }
 
-    private Vector4 AddWindBands(Vector4 sum, Vector2 source, float span, bool velocity, Vector3 shortDamping)
+    private (Vector3 Wind, Vector3 Detail) SampleWindBands(Vector2 source, float span, float frequency, Vector3 gains, bool velocity)
     {
-        var rms = ShortSurfaceGains();
-        for (int i = 0; i < _windBands.Length; i++)
-        {
-            var band = _windBands[i];
-            float gain = rms[i] * Resolved(span, band.Peak) * (1f - shortDamping[i]);
-            sum += SampleTile(FirstWindTile + i, source, Side / band.Domain, gain, velocity);
-        }
-        return sum;
+        source *= frequency;
+        span *= frequency;
+        var wind = SampleWindBand(0, source, span, gains.X, velocity);
+        var detail = SampleWindBand(1, source, span, gains.Y, velocity) + SampleWindBand(2, source, span, gains.Z, velocity);
+        return (new(wind.X, wind.Y, wind.Z), new(detail.X, detail.Y, detail.Z));
     }
 
-    private Vector4 SampleTile(int tile, Vector2 source, float cellsPerMeter, float gain, bool velocity) =>
-        gain == 0f || _bandContributions[tile] == 0f ? Vector4.Zero : SampleCascade(_lower.Samples, _upper.Samples,
-            tile * FftSeaSpectrum.TileSamples, source, cellsPerMeter, velocity) * gain;
+    private Vector4 SampleWindBand(int index, Vector2 source, float span, float rms, bool velocity)
+    {
+        var band = _windBands[index];
+        return SampleTile(FirstWindTile + index, source, band.Domain, rms * Resolved(span, band.Peak), velocity);
+    }
 
-    private Vector4 SampleCascade(Vector4[] lower, Vector4[] upper, int tileStart, Vector2 source, float cellsPerMeter, bool derivative)
+    private Vector4 SampleTile(int tile, Vector2 source, float domainMeters, float gain, bool velocity) =>
+        gain == 0f || _bandContributions[tile] == 0f ? Vector4.Zero : SampleCascade(_lower.Samples, _upper.Samples,
+            tile * FftSeaSpectrum.TileSamples, source, domainMeters, velocity) * gain;
+
+    private Vector4 SampleCascade(Vector4[] lower, Vector4[] upper, int tileStart, Vector2 source, float domainMeters, bool derivative)
     {
         const int wrap = Side - 1;
-        var grid = source * cellsPerMeter;
+        // Wrap in double precision before scaling so multi-kilometre coordinates stay exact across all band domains.
+        double phaseX = (double)source.X / domainMeters;
+        double phaseZ = (double)source.Y / domainMeters;
+        var grid = new Vector2((float)((phaseX - Math.Floor(phaseX)) * Side), (float)((phaseZ - Math.Floor(phaseZ)) * Side));
         var cell = (Vector2I)grid.Floor();
         var uv = grid - (Vector2)cell;
         int x = cell.X & wrap, nextX = (x + 1) & wrap;

@@ -28,6 +28,23 @@ uniform float fft_swell_peak_m = 76.8;
 const vec2 FFT_LOD_PHASE_STEP = vec2(1.2, 2.8);
 const mat3 FFT_NOMINAL_WIND_GAINS = mat3(vec3(1.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0));
 
+struct WaveOrbitBand {
+	vec3 displacement;
+	vec2 slope;
+	mat2 mapping;
+};
+
+struct BandedWaveOrbit {
+	WaveOrbitBand swell;
+	WaveOrbitBand wind;
+	WaveOrbitBand detail;
+};
+
+BandedWaveOrbit empty_banded_wave_orbit() {
+	WaveOrbitBand zero = WaveOrbitBand(vec3(0.0), vec2(0.0), mat2(1.0));
+	return BandedWaveOrbit(zero, zero, zero);
+}
+
 vec4 fft_peak_wavenumbers() {
 	return TAU / vec4(fft_swell_peak_m, FFT_SHORT_PEAK_M, fft_detail_scale_m.zw);
 }
@@ -95,14 +112,13 @@ float directional_transmission(sampler2D field, float blend, vec2 uv) {
 	return mix(history.x, history.y, blend);
 }
 
-void apply_local_fft_gain(vec3 gain, inout vec3 displacement, inout vec2 slope, inout mat2 mapping, inout float curvature) {
+void apply_local_fft_gain(vec3 gain, inout vec3 displacement, inout vec2 slope, inout mat2 mapping) {
 	// The gradients and orbital compression include the change in amplitude across a patch boundary.
 	slope = slope * gain.x + displacement.y * gain.yz;
 	mapping = mat2(1.0) + (mapping - mat2(1.0)) * gain.x;
 	mapping[0] += displacement.xz * gain.y;
 	mapping[1] += displacement.xz * gain.z;
 	displacement *= gain.x;
-	curvature *= gain.x;
 }
 
 float accumulate_wind_cascade(vec2 source, float domain, float tile, float blend, vec3 axes, vec2 gains,
@@ -132,7 +148,8 @@ float accumulate_wind_cascade(vec2 source, float domain, float tile, float blend
 		compression = derivatives ? fft_band_compression(jb - mat2(1.0), tide_gain) : 0.0;
 	}
 	if (local_gain.x < 1.0) {
-		apply_local_fft_gain(local_gain, b, gb, jb, curvature);
+		apply_local_fft_gain(local_gain, b, gb, jb);
+		curvature *= local_gain.x;
 		compression = derivatives ? fft_band_compression(jb - mat2(1.0), tide_gain) : 0.0;
 	}
 	orbit += b;
@@ -219,9 +236,9 @@ float sample_fft_swell(vec2 source, float span, float offset_s, float gain, floa
 	return curvature;
 }
 
-void sample_fft_orbits_with_short_form_at_offset(vec2 source, float span, float offset_s, float choppiness, float tide_gain,
+void sample_banded_fft_orbits_at_offset(vec2 source, float span, float offset_s, float choppiness, float tide_gain,
 		float wind_frequency, vec3 coast, mat3 local_wind_gains, bool derivatives,
-		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form, out vec4 curvature) {
+		out BandedWaveOrbit bands, out vec4 compression, out vec4 curvature) {
 	float blend = offset_s == 0.0 ? fft_snapshot_timing.x : clamp(fft_snapshot_timing.x + offset_s / fft_snapshot_timing.y, 0.0, 1.0);
 	vec4 phase_step = span * fft_peak_wavenumbers() * vec4(1.0, vec3(wind_frequency));
 	vec4 gains = fft_band_gains() * (1.0 - smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, phase_step));
@@ -229,16 +246,35 @@ void sample_fft_orbits_with_short_form_at_offset(vec2 source, float span, float 
 	if (wind_frequency != 1.0 && coast.x < 1.0)
 		coastal_gains = fft_band_gains().yzw * (1.0 - smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, span * fft_peak_wavenumbers().yzw));
 	vec3 axes = vec3(choppiness, 1.0, choppiness);
-	curvature = vec4(sample_fft_swell(source, span, offset_s, gains.x, blend, axes, derivatives, displacement, gradient, mapping), 0.0, 0.0, 0.0);
-	compression = vec4(fft_band_compression(mapping - mat2(1.0), tide_gain), 0.0, 0.0, 0.0);
+	bands = empty_banded_wave_orbit();
+	curvature = vec4(sample_fft_swell(source, span, offset_s, gains.x, blend, axes, derivatives,
+			bands.swell.displacement, bands.swell.slope, bands.swell.mapping), 0.0, 0.0, 0.0);
+	compression = vec4(fft_band_compression(bands.swell.mapping - mat2(1.0), tide_gain), 0.0, 0.0, 0.0);
 	if (max(gains.y, coastal_gains.x) * local_wind_gains[0].x > 0.0) compression.y = accumulate_wind_cascade(source, FFT_DOMAIN_M.y, FFT_TILE_ROWS, blend,
-			axes, vec2(coastal_gains.x, gains.y), tide_gain, wind_frequency, coast, local_wind_gains[0], derivatives, displacement, gradient, mapping, curvature.y);
-	vec3 coarse_form = vec3(gradient, displacement.y);
+			axes, vec2(coastal_gains.x, gains.y), tide_gain, wind_frequency, coast, local_wind_gains[0], derivatives,
+			bands.wind.displacement, bands.wind.slope, bands.wind.mapping, curvature.y);
 	if (max(gains.z, coastal_gains.y) * local_wind_gains[1].x > 0.0) compression.z = accumulate_wind_cascade(source, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, blend,
-			axes, vec2(coastal_gains.y, gains.z), tide_gain, wind_frequency, coast, local_wind_gains[1], derivatives, displacement, gradient, mapping, curvature.z);
+			axes, vec2(coastal_gains.y, gains.z), tide_gain, wind_frequency, coast, local_wind_gains[1], derivatives,
+			bands.detail.displacement, bands.detail.slope, bands.detail.mapping, curvature.z);
 	if (max(gains.w, coastal_gains.z) * local_wind_gains[2].x > 0.0) compression.w = accumulate_wind_cascade(source, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, blend,
-			axes, vec2(coastal_gains.z, gains.w), tide_gain, wind_frequency, coast, local_wind_gains[2], derivatives, displacement, gradient, mapping, curvature.w);
-	short_form = vec3(gradient, displacement.y) - coarse_form;
+			axes, vec2(coastal_gains.z, gains.w), tide_gain, wind_frequency, coast, local_wind_gains[2], derivatives,
+			bands.detail.displacement, bands.detail.slope, bands.detail.mapping, curvature.w);
+}
+
+void sum_wave_orbit_bands(BandedWaveOrbit bands, out vec3 displacement, out vec2 gradient, out mat2 mapping) {
+	displacement = bands.swell.displacement + bands.wind.displacement + bands.detail.displacement;
+	gradient = bands.swell.slope + bands.wind.slope + bands.detail.slope;
+	mapping = bands.swell.mapping + (bands.wind.mapping - mat2(1.0)) + (bands.detail.mapping - mat2(1.0));
+}
+
+void sample_fft_orbits_with_short_form_at_offset(vec2 source, float span, float offset_s, float choppiness, float tide_gain,
+		float wind_frequency, vec3 coast, mat3 local_wind_gains, bool derivatives,
+		out vec3 displacement, out vec2 gradient, out mat2 mapping, out vec4 compression, out vec3 short_form, out vec4 curvature) {
+	BandedWaveOrbit bands;
+	sample_banded_fft_orbits_at_offset(source, span, offset_s, choppiness, tide_gain, wind_frequency, coast,
+			local_wind_gains, derivatives, bands, compression, curvature);
+	sum_wave_orbit_bands(bands, displacement, gradient, mapping);
+	short_form = vec3(bands.detail.slope, bands.detail.displacement.y);
 }
 
 void sample_fft_orbits_with_short_form(vec2 source, float span, float choppiness, float tide_gain, float wind_frequency, vec3 coast,

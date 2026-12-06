@@ -21,9 +21,13 @@ float hill_foam_threshold(vec2 source) {
 	return mix(1.0, hill_optical_controls.y, hill_wave_control_mask(source).x);
 }
 
-vec4 hill_at_footprint(vec2 source, float span) {
+float hill_footprint_coverage(float span) {
 	// A single coarse horizon vertex cannot represent a narrow peak passing between its neighbours.
-	float coverage = 1.0 - smoothstep(32.0, 120.0, span);
+	return 1.0 - smoothstep(32.0, 120.0, span);
+}
+
+vec4 hill_at_footprint(vec2 source, float span) {
+	float coverage = hill_footprint_coverage(span);
 	if (!hill_surface_active || coverage == 0.0) return vec4(0.0);
 	return ocean_hill_sample(source) * coverage;
 }
@@ -80,27 +84,37 @@ vec3 hill_vertical_derivative(vec3 normal_derivative, HillWaveFrame frame, float
 	return frame.vertical * amplitude_gradient + normal_derivative * (frame.amplitude * hill_optical_controls.x);
 }
 
+void couple_hill_wave(HillWaveFrame frame, vec3 vertical, vec3 dx, vec3 dz,
+		inout vec3 wave, inout vec2 slope, inout mat2 mapping) {
+	mapping = mat2(1.0) + frame.horizontal * (mapping - mat2(1.0));
+	mapping[0] += wave.xz * frame.horizontal_gradient.x + vertical.xz * slope.x + wave.y * dx.xz;
+	mapping[1] += wave.xz * frame.horizontal_gradient.y + vertical.xz * slope.y + wave.y * dz.xz;
+	slope = vertical.y * slope + wave.y * vec2(dx.y, dz.y);
+	wave = frame.horizontal * vec3(wave.x, 0.0, wave.z) + vertical * wave.y;
+}
+
 void couple_hill_tangents(vec4 hill, HillWaveFrame frame, vec3 normal_dx, vec3 normal_dz,
 		inout vec3 wave, inout vec2 slope, inout mat2 mapping, inout vec3 short_form) {
 	vec3 dx = hill_vertical_derivative(normal_dx, frame, frame.amplitude_gradient.x);
 	vec3 dz = hill_vertical_derivative(normal_dz, frame, frame.amplitude_gradient.y);
 	vec3 vertical = frame.vertical * frame.amplitude;
-	mapping = mat2(1.0) + frame.horizontal * (mapping - mat2(1.0));
-	mapping[0] += wave.xz * frame.horizontal_gradient.x + vertical.xz * slope.x + wave.y * dx.xz;
-	mapping[1] += wave.xz * frame.horizontal_gradient.y + vertical.xz * slope.y + wave.y * dz.xz;
-	slope = hill.yz + vertical.y * slope + wave.y * vec2(dx.y, dz.y);
 	short_form = vec3(vertical.y * short_form.xy + short_form.z * vec2(dx.y, dz.y), vertical.y * short_form.z);
-	wave = hill_displacement(hill, frame, wave);
+	couple_hill_wave(frame, vertical, dx, dz, wave, slope, mapping);
+	slope += hill.yz;
+	wave.y += hill.x;
+}
+
+void hill_normal_derivatives(vec2 source, float span, vec4 hill, vec3 normal, out vec3 dx, out vec3 dz) {
+	vec2 step_m = vec2(HILL_CURVATURE_STEP_M, 0.0);
+	dx = hill_normal_derivative(normal, (hill_at_footprint(source + step_m, span).yz - hill.yz) / step_m.x);
+	dz = hill_normal_derivative(normal, (hill_at_footprint(source + step_m.yx, span).yz - hill.yz) / step_m.x);
 }
 
 void couple_hill_surface(vec2 source, float span, vec4 hill, HillWaveFrame frame, inout vec3 wave, inout vec2 slope,
 		inout mat2 mapping, inout vec3 short_form) {
 	vec3 dx = vec3(0.0), dz = vec3(0.0);
-	if (hill_optical_controls.x > 0.0 && wave.y != 0.0 && any(notEqual(hill.xyz, vec3(0.0)))) {
-		vec2 step_m = vec2(HILL_CURVATURE_STEP_M, 0.0);
-		dx = hill_normal_derivative(frame.normal, (hill_at_footprint(source + step_m, span).yz - hill.yz) / step_m.x);
-		dz = hill_normal_derivative(frame.normal, (hill_at_footprint(source + step_m.yx, span).yz - hill.yz) / step_m.x);
-	}
+	if (hill_optical_controls.x > 0.0 && wave.y != 0.0 && any(notEqual(hill.xyz, vec3(0.0))))
+		hill_normal_derivatives(source, span, hill, frame.normal, dx, dz);
 	couple_hill_tangents(hill, frame, dx, dz, wave, slope, mapping, short_form);
 }
 

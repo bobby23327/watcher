@@ -7,10 +7,10 @@ const vec2 OFFSHORE_OPTICS_DEPTH_M = vec2(10.0, 24.0);
 const vec4 FFT_SLOPE_FREQUENCY_SCALE = vec4(1.5, 2.0, 1.0, 1.0);
 const float FFT_OPTICAL_HALF_GAIN_RADIANS = 2.0;
 const float FFT_OPTICAL_MIN_GAIN = 1.0 / 256.0;
-const vec2 CROSS_RIPPLE_TILE_M = vec2(3.4, 2.25);
+const vec2 CROSS_RIPPLE_TILE_M = vec2(2.8, 1.9);
 const vec2 CROSS_RIPPLE_TRAVEL_MPS = vec2(0.53, 0.39);
-const float CROSS_RIPPLE_SLOPE_GAIN = 1.40;
-const float MAX_CROSS_RIPPLE_GAIN = 0.22;
+const float CROSS_RIPPLE_SLOPE_GAIN = 2.15;
+const float MAX_CROSS_RIPPLE_GAIN = 0.34;
 
 float optical_wind_frequency() {
 #ifdef OCEAN_HILL_COUPLING

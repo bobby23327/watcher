@@ -199,7 +199,8 @@ public partial class StationSmoke : AsyncSceneTest
 
     private async Task VerifyBuoy(WatchStation station)
     {
-        Node3D hull = station.GetNode<Node3D>("Harbour/WarningBuoy/FloatingHull");
+        var buoy = station.GetNode<Buoy>("Harbour/WarningBuoy");
+        Node3D hull = buoy.GetNode<Node3D>("FloatingHull");
         var coast = new Vector2(hull.GlobalPosition.X, hull.GlobalPosition.Z);
         var first = station.SeaHeightAt(coast);
         var travel = 0.0f;
@@ -207,8 +208,9 @@ public partial class StationSmoke : AsyncSceneTest
         {
             await ToSignal(this, SceneTree.SignalName.ProcessFrame);
             var height = station.SeaHeightAt(coast);
+            var waterplane = Buoy.WaterplanePose(coast, buoy.HullSampleRadius, buoy.GlobalBasis.Z, station.SeaHeightAt).Origin.Y;
             travel = Mathf.Max(travel, Mathf.Abs(height - first));
-            Check(Mathf.Abs(hull.GlobalPosition.Y - height) < SurfaceTolerance, "Buoy detached from the wave surface.");
+            Check(Mathf.Abs(hull.GlobalPosition.Y - waterplane) < SurfaceTolerance, "Buoy detached from the wave surface.");
         }
         Check(travel > SurfaceTolerance, "The blue-hour water surface must move over time.");
     }

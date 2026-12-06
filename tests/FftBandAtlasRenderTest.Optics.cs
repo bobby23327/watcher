@@ -26,7 +26,8 @@ public partial class FftBandAtlasRenderTest
             float depth_m = int(FRAGCOORD.y) == 0 ? 48.0 : 17.0;
             vec2 across = vec2(cos(probe_rotation), sin(probe_rotation));
             mat2 gradient = pixel_m * mat2(probe_minor_fraction * across, vec2(-across.y, across.x));
-            vec3 optical = offshore_fft_face(probe_source, offshore_fft_footprint(gradient, pixel_m), depth_m, range_m, vec3(1.0));
+            FftOpticalSlopes cache = unused_fft_slopes();
+            vec3 optical = offshore_fft_face(probe_source, offshore_fft_footprint(gradient, pixel_m), depth_m, range_m, vec3(1.0), cache);
             COLOR = vec4(optical, residual_wind_train_gain(depth_m));
         }
         """;

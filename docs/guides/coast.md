@@ -95,11 +95,11 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 航行海面在四层 FFT 下叠加顺着海图移动的 12 组丘谷。种子 62417 在 2,048 m 周期域里为每组布置主脊、两条偏置支脊和邻谷。丘组随共同航向移动，支脊以自己的周期起落。每 12 Hz 浪时快照在 4 m 网格上发布两轴坡度和分成主值、残差的有符号高程，峰权从插值后高程计算。船舷、八个浮力点和材质取同一对时空样本。[水丘资源](../../world/weather/hills/offshore_hills.tres) · [丘组布局](../../world/weather/hills/OceanHillSystem.Layout.cs) · [高程纹理](../../world/weather/hills/ocean_hill_bake.glsl)
 
-区域风速同时驱动短风浪、外海丘峦和极端海况下的长涌振幅。丘峦和长涌增幅共用风雨强度包络。**40 m/s 无雨**即可达到满幅，**26 m/s 配 60 mm/h**也能达到同一强度。满幅时已启用的长涌至少达到暴雨谱的均方根浪高，并沿用当前阶段的来向、周期和两源比例。默认暴雨的丘高权重约 0.61。强度变化后，升高约 12 环境秒、回落约 30 环境秒走完 90%，暂停时冻结。异常静海压低波幅并将丘峦权重降到零，航程保存风雨响应进度。[风雨响应](../../world/weather/RegionalSeaWeather.cs) · [海谱振幅](../../world/weather/FftSea.cs) · [风速回归](../../tests/WeatherProcessIntegration.cs)
+区域风速同时驱动短风浪、外海丘峦和极端海况下的长涌振幅。丘峦和长涌增幅共用风雨强度包络（干静下限 0.36，风速按 1.35 次幂响应）。**40 m/s 无雨**即可达到满幅，**26 m/s 配 60 mm/h**也能达到同一强度。满幅时已启用的长涌至少达到暴雨谱的均方根浪高，并沿用当前阶段的来向、周期和两源比例。默认暴雨的丘高权重约 0.73。强度变化后，升高约 12 环境秒、回落约 30 环境秒走完 90%，暂停时冻结。异常静海压低波幅并将丘峦权重降到零，航程保存风雨响应进度。[风雨响应](../../world/weather/RegionalSeaWeather.cs) · [海谱振幅](../../world/weather/FftSea.cs) · [风速回归](../../tests/WeatherProcessIntegration.cs)
 
 短浪依据坡面高程改变振幅与水平挤压，部分垂直位移沿丘面法线投影，谷底由丘形导致的波高增益至少为 0.95。最终波面驱动船体、临水镜头、碎沫和飞沫。丘峦坡度上限默认 24°。岸区保护使用全航图各岛的浅水、岸缘和泊位，过渡带同时衰减高度与坡度。临时水丘随浪时隆起和消退，沿实际海图位置移动。航行横袭大涌与疯狗浪经同一共享海面链路叠加至多 2 槽解析非对称陡浪与精确坡度，复用海面噪声纹理生成撕裂浪脊白沫与冷翠透光，并在视锥纵向上界中一并计入。[岸线保护](../../world/weather/hills/OceanHillCoast.cs) · [共享浪面](../../world/weather/ocean_surface.gdshaderinc) · [疯狗浪表面](../../world/weather/rogue_wave/rogue_wave_surface.gdshaderinc) · [疯狗浪光学](../../world/weather/rogue_wave/rogue_wave_optics.gdshaderinc) · [海面发布](../../world/weather/rogue_wave/Ocean.RogueWaves.cs)
 
-主海面的水平位移用平滑绝对值计算两轴总量。归一化超过 0.30 时，位移平滑约束在 0.45 以内。粗格端点沿用细一级的边长作为位移预算，分级混合期间的顶点也满足细网格的约束，三角形水平投影保持正朝向。最细一级用本级的 0.22 米格距。渲染和 CPU 水线共用这套约束，破浪强度由原始波形的挤压决定。[CPU 位移](../../world/weather/Ocean.VoyageSurface.cs) · [GPU 位移](../../world/weather/ocean_tiles.gdshaderinc) · [逐档网格回归](../../tests/OceanGridWindingTest.cs)
+主海面的水平位移按长涌、中风浪和细浪三组分带限幅，每组用平滑绝对值计算两轴负载，三组预算分别为 0.27（拐点 0.18）、0.10（拐点 0.07）与 0.08（拐点 0.05），合计仍为 0.45。外海按现有岸界距离的五次平滑权重为长涌和中风浪提供 5.8 米、1.8 米等效格距下限（细浪为 0），使船边 0.22 米网格既能呈现真实 Gerstner 锐脊，又在近岸平滑回退至实测格距。粗格端点沿用细一级的边长作为位移预算，分级混合期间的顶点也满足细网格约束，三角形水平投影保持正朝向。渲染和 CPU 水线共用这套分带限幅，破浪强度仍由原始波形的挤压决定。[CPU 位移](../../world/weather/Ocean.VoyageSurface.cs) · [GPU 限幅](../../world/weather/swell_orbit_limit.gdshaderinc) · [逐档网格回归](../../tests/OceanGridWindingTest.cs)
 
 按反引号打开调试控制台，在「环境／海况 → 外海水丘 → 丘群形状」调整「丘高倍率」。正式航行默认为 1.6×，可在 0～2× 间调整。它同时抬高丘顶、加深谷底，实际幅度受丘峦最大坡度、近岸衰减和区域风雨影响。在固定浪钟下切换完整海面、仅宏观、仅波浪、高程、坡度与等高线，可分别校准船边细浪和远处水墙。坡度热图显示宏观坡角，等高线间距以米计。[海况面板](../../game/debug/DebugSeaPanel.cs) · [水丘回放](../../tests/OceanHillReplay.cs)
 

@@ -5,7 +5,8 @@ using Watcher.Domain.Weather;
 internal sealed class RegionalSeaWeather
 {
     private const float DrivenRainWindMetersPerSecond = 26f, FullRainMillimetersPerHour = 60f;
-    private const float CalmStrength = 0.28f, WindStrength = 0.49f, RainStrength = 0.03f, DrivenRainStrength = 0.20f;
+    private const float CalmStrength = 0.36f, WindStrength = 0.44f, RainStrength = 0.04f, DrivenRainStrength = 0.16f;
+    private const float WindResponseExponent = 1.35f;
     private const float StrongDrySea = CalmStrength + WindStrength;
     private const float RiseSecondsToNinetyPercent = 12f, FallSecondsToNinetyPercent = 30f;
     private float _target = CalmStrength;
@@ -19,8 +20,7 @@ internal sealed class RegionalSeaWeather
             throw new ArgumentOutOfRangeException(nameof(windMetersPerSecond));
         if (!float.IsFinite(rainMillimetersPerHour) || rainMillimetersPerHour < 0f)
             throw new ArgumentOutOfRangeException(nameof(rainMillimetersPerHour));
-        float wind = Mathf.Min(windMetersPerSecond / DrivenRainWindMetersPerSecond, 1f);
-        wind *= wind;
+        float wind = MathF.Pow(Mathf.Min(windMetersPerSecond / DrivenRainWindMetersPerSecond, 1f), WindResponseExponent);
         float rain = Mathf.SmoothStep(0f, 1f, rainMillimetersPerHour / FullRainMillimetersPerHour);
         float sea = CalmStrength + WindStrength * wind + RainStrength * rain + DrivenRainStrength * wind * rain;
         float extremeWind = Mathf.SmoothStep(DrivenRainWindMetersPerSecond, WindReading.MaximumSpeed, windMetersPerSecond);

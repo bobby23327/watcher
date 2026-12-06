@@ -7,7 +7,7 @@ public partial class Ocean
 {
     private const float SurfaceEdgeTolerance = -0.00001f;
     private const int AdjacentSurfaceWalkSteps = 2;
-    private const int SurfaceTriangleWalkSteps = 15;
+    private const int SurfaceTriangleWalkSteps = 28;
     private static readonly StringName TileBlendParameter = "ocean_tile_blend";
     private readonly OceanTileLayout _tileLayout = new();
     private OceanTileBatch _tileBatch;
@@ -176,7 +176,7 @@ public partial class Ocean
         float attenuation = _pools.Attenuation(source);
         var wave = UnrestrictedSurfaceDisplacement(source, pitch, attenuation, out _);
         // Parent samples stay inside the child's horizontal orbit budget during the blend.
-        var orbit = OceanSurfaceGrid.LimitUniformOrbit(Xz(wave), Mathf.Max(OceanTileLayout.BasePitch, pitch * 0.5f));
+        var orbit = OceanSurfaceGrid.LimitUniformOrbit(wave.Bands, Mathf.Max(OceanTileLayout.BasePitch, pitch * 0.5f), wave.OpenWater);
         var displaced = source + orbit;
         return new(displaced.X, AttenuatedParcelHeight(displaced, wave.Y, attenuation), displaced.Y);
     }

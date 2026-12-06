@@ -14,6 +14,7 @@ public partial class OceanGridWindingTest : AsyncSceneTest
     private const int TileRows = (OceanTileLayout.TileCount + TileColumns - 1) / TileColumns;
     private const int TileSide = OceanTileLayout.TileCells + 1;
     private const int TileVertices = TileSide * TileSide;
+    private enum OrbitProbe { Limited, Unrestricted, Swell, Wind, Detail }
     private Ocean _sea;
     private ShaderMaterial _water, _probe;
     private SubViewport _field;
@@ -106,7 +107,8 @@ public partial class OceanGridWindingTest : AsyncSceneTest
 
     private async Task CheckNegativeControl()
     {
-        using var raw = await Sample(2f, true, NegativeControlOrbitGain);
+        SetProbeSteepness(2f);
+        using var raw = await Sample(OrbitProbe.Unrestricted, NegativeControlOrbitGain);
         ReadGpuVertices(raw);
         var (minimum, invalid) = MeasureTriangles(0f);
         if (invalid == 0) throw new InvalidOperationException($"The unrestricted stress grid did not fold, minimum area ratio {minimum:F5}.");
@@ -115,26 +117,33 @@ public partial class OceanGridWindingTest : AsyncSceneTest
 
     private async Task CheckWinding(float steepness, bool compareCpu)
     {
-        using var image = await Sample(steepness, false);
+        SetProbeSteepness(steepness);
+        using var image = await Sample(OrbitProbe.Limited);
         ReadGpuVertices(image);
         _lowestGpuArea = Mathf.Min(_lowestGpuArea, RequireWinding(steepness, "GPU"));
         _gpuTriangles += OceanTileLayout.TriangleCount;
         if (!compareCpu) return;
-        using var raw = await Sample(steepness, true);
-        CompareLimiter(raw);
+        using var swell = await Sample(OrbitProbe.Swell);
+        using var wind = await Sample(OrbitProbe.Wind);
+        using var detail = await Sample(OrbitProbe.Detail);
+        CompareLimiter(swell, wind, detail);
         ReadCpuVertices();
         _lowestCpuArea = Mathf.Min(_lowestCpuArea, RequireWinding(steepness, "CPU"));
         _cpuTriangles += OceanTileLayout.TriangleCount;
     }
 
-    private async Task<Image> Sample(float steepness, bool unrestricted, float orbitGain = 1f)
+    private void SetProbeSteepness(float steepness)
     {
         var config = (OceanHillConfig)_sea.HillConfig.Duplicate();
         config.WaveSteepness = steepness;
         _sea.ApplyHillConfig(config);
         foreach (string name in OceanWaterline.MaterialInputs)
             _probe.SetShaderParameter(name, _water.GetShaderParameter(name));
-        _probe.SetShaderParameter("unrestricted", unrestricted);
+    }
+
+    private async Task<Image> Sample(OrbitProbe mode, float orbitGain = 1f)
+    {
+        _probe.SetShaderParameter("orbit_probe", (int)mode);
         _probe.SetShaderParameter("orbit_gain", orbitGain);
         _field.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -156,16 +165,19 @@ public partial class OceanGridWindingTest : AsyncSceneTest
         return image.GetPixel(tile % TileColumns * TileSide + vertex % TileSide, tile / TileColumns * TileSide + vertex / TileSide);
     }
 
-    private void CompareLimiter(Image raw)
+    private static Vector3 ReadBand(Color sample) => new(sample.R, 0f, sample.G);
+
+    private void CompareLimiter(Image swell, Image wind, Image detail)
     {
         for (int index = 0; index < _sources.Length; index++)
         {
             var vertex = _sources[index];
             var source = OceanTileLayout.Position(vertex.Index);
             if (_sea.SurfaceTiles.MorphWeight(source, vertex.Level) > 0f) continue;
-            var sample = ReadOrbit(raw, index);
+            var sample = ReadOrbit(swell, index);
+            var wave = new BandedWaveDisplacement(ReadBand(sample), ReadBand(ReadOrbit(wind, index)), ReadBand(ReadOrbit(detail, index)));
             float pitch = Mathf.Max(OceanTileLayout.BasePitch, 0.5f * OceanTileLayout.Pitch(vertex.Level));
-            var expected = source + OceanSurfaceGrid.LimitUniformOrbit(new(sample.R, sample.G), pitch);
+            var expected = source + OceanSurfaceGrid.LimitUniformOrbit(wave, pitch, sample.B);
             float delta = expected.DistanceTo(_vertices[index]);
             if (!float.IsFinite(delta) || delta > LimiterReadbackToleranceMeters)
                 throw new InvalidOperationException($"The CPU and GPU orbit limits differ by {delta:F6} m at {vertex}.");

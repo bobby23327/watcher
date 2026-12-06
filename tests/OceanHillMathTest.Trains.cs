@@ -30,7 +30,8 @@ public partial class OceanHillMathTest
         float dry = relief * RegionalSeaWeather.Target(0f, 0f), squall = relief * RegionalSeaWeather.Target(18f, 40f);
         GD.Print($"Train P50 area {area:F0} m² ({area / BaselineContourArea:F3}×), relief {dry:F3}/{squall:F3}/{relief:F3} m (dry/default squall/full).");
         Assert(area / BaselineContourArea is >= 1.8f and <= 2.2f, "The 25% contour missed the area target.");
-        Assert(relief is >= 20f and <= 30f && dry is >= 6f and <= 9f && squall < 20f, "The adjacent crest-to-basin relief missed a weather target.");
+        Assert(relief is >= 20f and <= 30f && dry is >= 9f and <= 11f && squall is >= 18f and < 20f,
+            "The adjacent crest-to-basin relief missed a weather target.");
     }
 
     private static float ContourArea(OceanHillSnapshot snapshot, OceanHillEntity[] train)
@@ -77,11 +78,15 @@ public partial class OceanHillMathTest
 
     private static void CheckWeatherResponse()
     {
-        const float dry = 0.28f, full = 1f;
-        float calm = RegionalSeaWeather.Target(0f, 0f), wet = RegionalSeaWeather.Target(0f, 60f);
-        float squall = RegionalSeaWeather.Target(18f, 40f), gale = RegionalSeaWeather.Target(26f, 0f);
-        Assert(Mathf.IsEqualApprox(dry, calm) && wet > calm && wet < squall && squall < gale &&
-            Mathf.IsEqualApprox(full, RegionalSeaWeather.Target(26f, 60f)), "Regional wind and rain are not ordered as authored.");
+        const float full = 1f;
+        float calm = CheckWeatherTarget(0f, 0f, 0.36f), wet = CheckWeatherTarget(0f, 60f, 0.40f);
+        float openingBreeze = CheckWeatherTarget(5.5f, 0f, 0.41404f);
+        float freshBreeze = CheckWeatherTarget(10f, 0f, 0.48113f);
+        float squall = CheckWeatherTarget(18f, 40f, 0.72960f), gale = CheckWeatherTarget(26f, 0f, 0.80f);
+        float drivenRain = CheckWeatherTarget(26f, 60f, full);
+        CheckWeatherTarget(40f, 0f, full);
+        Assert(calm < wet && wet < openingBreeze && openingBreeze < freshBreeze && freshBreeze < squall &&
+            squall < gale && gale < drivenRain, "Regional wind and rain are not ordered as authored.");
         var response = new RegionalSeaWeather();
         response.SetRegionalReading(new(0f, 0f, 0f));
         response.SetRegionalReading(new(0f, 26f, 60f));
@@ -93,5 +98,14 @@ public partial class OceanHillMathTest
         response.SetRegionalReading(new(0f, 0f, 0f));
         response.Advance(30f);
         Assert(Mathf.IsEqualApprox(response.Strength, Mathf.Lerp(full, calm, 0.9f)), "Hill decay missed the 30-second response.");
+    }
+
+    private static float CheckWeatherTarget(float wind, float rain, float expected)
+    {
+        const float Tolerance = 0.0001f;
+        float actual = RegionalSeaWeather.Target(wind, rain);
+        Assert(Mathf.Abs(actual - expected) <= Tolerance,
+            $"Regional strength was {actual:F5} at {wind} m/s and {rain} mm/h, expected {expected:F5}.");
+        return actual;
     }
 }

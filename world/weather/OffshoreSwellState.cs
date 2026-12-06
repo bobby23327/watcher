@@ -68,11 +68,11 @@ internal readonly record struct OffshoreSwellState(SwellSource Primary, SwellSou
     internal const float FairPrimaryFromDegrees = 198.5f;
     internal const float FairSecondaryFromDegrees = 274f;
     internal static OffshoreSwellState Fair { get; } = new(
-        SwellSource.FromBearing(FairPrimaryFromDegrees, 7.25f, 2.4f, 40f),
-        SwellSource.FromBearing(FairSecondaryFromDegrees, 6.2f, 1f, 24f));
+        SwellSource.FromBearing(FairPrimaryFromDegrees, 8.8f, 3.16f, 38f),
+        SwellSource.FromBearing(FairSecondaryFromDegrees, 7.2f, 1.24f, 24f));
     internal static OffshoreSwellState Storm { get; } = new(
-        SwellSource.FromBearing(212.8f, 8.35f, 6.8f, 42f),
-        SwellSource.FromBearing(265f, 7.25f, 3.2f, 28f));
+        SwellSource.FromBearing(212.8f, 10.2f, 7.40f, 38f),
+        SwellSource.FromBearing(265f, 8.2f, 3.48f, 24f));
     internal static OffshoreSwellState Calm { get; } = new(WithoutEnergy(Fair.Primary), WithoutEnergy(Fair.Secondary));
 
     public SwellSource Primary { get; } = RequireSource(Primary);

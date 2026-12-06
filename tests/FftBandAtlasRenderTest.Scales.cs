@@ -70,17 +70,16 @@ public partial class FftBandAtlasRenderTest
 
     private static void CheckScaledWaterline(FftSea sea, Image image, int band)
     {
-        var grid = new OceanSurfaceGrid(127.5f, 0.22f);
+        const float pitch = OceanSurfaceGrid.MinimumCellMeters;
         float maximumError = 0f, signal = 0f;
         for (int z = 0; z < WaterlineSamples; z++)
         for (int x = 0; x < WaterlineSamples; x++)
         {
             var source = ((new Vector2(x + 0.5f, z + 0.5f) / WaterlineSamples) - Vector2.One * 0.5f) * ProbeWidthMeters;
-            float span = grid.SpanAtRadius(Mathf.Max(Mathf.Abs(source.X), Mathf.Abs(source.Y)));
-            Vector3 cpu = sea.SampleDisplacement(source, span);
-            var orbit = grid.LimitOrbit(source, new Vector2(cpu.X, cpu.Z));
+            var cpu = sea.SampleBandedDisplacement(source, pitch);
+            var orbit = OceanSurfaceGrid.LimitUniformOrbit(cpu, pitch, 0f);
             Color sample = image.GetPixel(x, z);
-            maximumError = Mathf.Max(maximumError, new Vector3(orbit.X, cpu.Y, orbit.Y).DistanceTo(new Vector3(sample.R, sample.G, sample.B)));
+            maximumError = Mathf.Max(maximumError, new Vector3(orbit.X, cpu.Total.Y, orbit.Y).DistanceTo(new Vector3(sample.R, sample.G, sample.B)));
             signal = Mathf.Max(signal, Mathf.Abs(sample.G));
         }
         if (!float.IsFinite(maximumError) || signal < 0.01f || maximumError > 0.0015f)

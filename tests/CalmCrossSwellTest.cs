@@ -56,7 +56,7 @@ public partial class CalmCrossSwellTest : AsyncSceneTest
         float domain = FftSea.DomainM.Y;
         var samples = SpectrumInput(sea, domain, out float height, out float slope, out _);
         var orbit = sea.SampleDisplacement(Site, 0f);
-        if (height is < 0.14f or > 0.22f || slope < 0.06f ||
+        if (height is < 0.19f or > 0.25f || slope < 0.06f ||
             orbit.DistanceTo(other.SampleDisplacement(Site, 0f)) > 0.00003f)
             throw new InvalidOperationException($"Expected an independent medium swell in still air: {height} m RMS, slope {slope}.");
         var sectors = DirectionalPower(samples, domain, float.PositiveInfinity);
