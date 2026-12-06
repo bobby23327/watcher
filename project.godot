@@ -10,9 +10,15 @@ config_version=5
 
 [application]
 
-config/name="watcher"
+config/name="碧海之巅"
+config/name_localized={
+"en": "Summit of the Azure Sea",
+"zh_CN": "碧海之巅"
+}
 config/version="1.0.0"
 run/main_scene="res://game/startup.tscn"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="Godot/app_userdata/watcher"
 config/features=PackedStringArray("4.7", "C#", "Forward Plus")
 config/icon="res://icon.svg"
 boot_splash/show_image.release=false

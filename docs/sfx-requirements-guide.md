@@ -1,4 +1,4 @@
-# 《灯塔守望》非人声音频素材需求指南
+# 《碧海之巅》非人声音频素材需求指南
 
 本文配套可直接用 Excel 打开的 [非人声音效采买与制作总表](sfx-production-sheet.csv)（UTF-8 with BOM，共 **139 条**），面向音效搜集、现场拟音（Foley）与外包采买。全表已与现有运行时台账 [audio-requirements.csv](audio-requirements.csv) 完成对账，**72/72 条非人声绑定全部覆盖**（其余 2 条人声试音归 [英文干声配音导演手册](voice-direction.md) 与 [逐句录音表](voice-recording-sheet.csv) 管理）。
 

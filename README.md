@@ -1,6 +1,6 @@
 <a href="https://2026gamejam.osgame.org/"><img src="https://atompie.osgame.org/api/v1/promotions/9/revisions/14/image?file_id=2963" alt="2026 开源游戏开发大赛" width="100%" /></a>
 
-# 灯塔守望 · Watcher
+# 碧海之巅 · Summit of the Azure Sea
 
 ![Godot 4.7.2 .NET](https://img.shields.io/badge/Godot-4.7.2%20.NET-478CBF?style=for-the-badge)
 [![代码许可 MIT](https://img.shields.io/badge/License-MIT-527A35?style=for-the-badge)](LICENSE)
@@ -48,7 +48,7 @@
 | 范围 | 适用许可 | 署名 |
 | --- | --- | --- |
 | 项目原创代码、着色器与工程文件（`architecture/`、`game/`、`world/`、`tools/`、`tests/`、`project.godot`、`watcher.csproj`、`export_presets.cfg` 等） | [MIT](LICENSE) | bobby23327 |
-| 原创关卡与海图设计、程序化烘焙模型与贴图、离线合成音效、界面设计、文档及实机截图（`docs/media/readme/*.webp`、`docs/media/twin-graybox/watch-window.webp` 等） | [CC BY 4.0](LICENSES/CC-BY-4.0.txt) | 《灯塔守望 · Watcher》，bobby23327；再利用时注明[项目来源](https://github.com/bobby23327/watcher)（后续补充 AtomGit 仓库）、许可及所作修改 |
+| 原创关卡与海图设计、程序化烘焙模型与贴图、离线合成音效、界面设计、文档及实机截图（`docs/media/readme/*.webp`、`docs/media/twin-graybox/watch-window.webp` 等） | [CC BY 4.0](LICENSES/CC-BY-4.0.txt) | 《碧海之巅 · Summit of the Azure Sea》，bobby23327；再利用时注明[项目来源](https://github.com/bobby23327/watcher)（后续补充 AtomGit 仓库）、许可及所作修改 |
 
 ## 第三方素材与组件
 
