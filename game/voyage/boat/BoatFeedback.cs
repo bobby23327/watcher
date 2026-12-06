@@ -21,10 +21,10 @@ public partial class BoatFeedback : Node3D
     private const float SurfReleaseSeconds = 0.35f;
     private const float SailingEngineGain = 0.68f;
     private const float VentilationPitchGain = 0.46f;
-    private const float StarterVolumeDb = -4.0f;
-    // Mechanical helm (live gameplay) sits clearly above surf/wind; legacy PresentEngine keeps SurveyBoatTest recovery threshold.
-    private const float MechanicalIdleVolumeDb = -16.0f;
-    private const float MechanicalPowerVolumeDb = -1.2f;
+    private const float StarterVolumeDb = -10.0f;
+    // Mechanical helm (live gameplay) sits clearly above surf/wind without overpowering; legacy PresentEngine keeps SurveyBoatTest threshold.
+    private const float MechanicalIdleVolumeDb = -22.0f;
+    private const float MechanicalPowerVolumeDb = -7.2f;
     private const float IdleVolumeDb = -26.0f;
     private const float PowerVolumeDb = -12.0f;
     private const float OverrevVolumeBoostDb = 1.8f;
