@@ -21,12 +21,15 @@ public partial class BoatFeedback : Node3D
     private const float SurfReleaseSeconds = 0.35f;
     private const float SailingEngineGain = 0.68f;
     private const float VentilationPitchGain = 0.46f;
-    private const float StarterVolumeDb = -16.0f;
-    private const float IdleVolumeDb = -27.5f;
+    private const float StarterVolumeDb = -4.0f;
+    // Mechanical helm (live gameplay) sits clearly above surf/wind; legacy PresentEngine keeps SurveyBoatTest recovery threshold.
+    private const float MechanicalIdleVolumeDb = -16.0f;
+    private const float MechanicalPowerVolumeDb = -1.2f;
+    private const float IdleVolumeDb = -26.0f;
     private const float PowerVolumeDb = -12.0f;
     private const float OverrevVolumeBoostDb = 1.8f;
-    private const float HighRpmIdleDuckDb = -2.2f;
-    private const float LoadLayerOffsetDb = -0.5f;
+    private const float HighRpmIdleDuckDb = -1.4f;
+    private const float LoadLayerOffsetDb = 1.0f;
     private const float IdlePitch = 0.72f;
     private const float PowerPitch = 1.52f;
     private const float IdleLoadPitch = 0.76f;
@@ -144,6 +147,7 @@ public partial class BoatFeedback : Node3D
                 Position = _engine.Position,
                 MaxDistance = _engine.MaxDistance,
                 UnitSize = _engine.UnitSize,
+                AttenuationFilterDb = _engine.AttenuationFilterDb,
             };
             AddChild(_engineLoad);
         }
@@ -292,13 +296,14 @@ public partial class BoatFeedback : Node3D
         float overrev = Mathf.Max(0f, rpmSpan - 1f);
         float idleRatio = Mathf.Clamp(rpm / BoatEngine.IdleRpm, 0.005f, 1f);
         float drive = Mathf.Clamp(0.74f * rpmNorm + 0.26f * load, 0f, 1f);
-        float baseDb = Mathf.Lerp(IdleVolumeDb, PowerVolumeDb, drive)
+        float response = Mathf.Pow(drive, 0.86f);
+        float baseDb = Mathf.Lerp(MechanicalIdleVolumeDb, MechanicalPowerVolumeDb, response)
             + Mathf.Min(OverrevVolumeBoostDb, overrev * 9f) + Mathf.LinearToDb(idleRatio * authority);
         float idleTrimDb = Mathf.Lerp(0f, HighRpmIdleDuckDb, Mathf.SmoothStep(0.35f, 1f, rpmNorm));
         float pitchScale = Mathf.Max(0.45f, idleRatio);
         float targetPitch = Mathf.Min(MaxEnginePitch, Mathf.Lerp(IdlePitch, PowerPitch, rpmNorm) + overrev * OverrevPitchSlope) * pitchScale;
         float targetLoadPitch = Mathf.Min(MaxLoadPitch, Mathf.Lerp(IdleLoadPitch, PowerLoadPitch, rpmNorm) + overrev * OverrevPitchSlope) * pitchScale;
-        float loadTarget = Mathf.SmoothStep(0.06f, 0.92f, Mathf.Max(rpmNorm, load * 0.85f));
+        float loadTarget = Mathf.SmoothStep(0.04f, 0.85f, Mathf.Max(rpmNorm, load * 0.85f));
         DriveEngineLayers(baseDb, idleTrimDb, targetPitch, targetLoadPitch, loadTarget, delta);
     }
 
@@ -348,12 +353,12 @@ public partial class BoatFeedback : Node3D
             : Mathf.Lerp(ShutdownMinPitch, _enginePitch, _engineEnvelope);
         _enginePitch = Mathf.Lerp(_enginePitch, windDownPitch, 1f - Mathf.Exp(-Mathf.Max(0f, delta) / PitchResponseSeconds));
         _engine.PitchScale = _enginePitch;
-        _engine.VolumeDb = IdleVolumeDb + Mathf.LinearToDb(_engineEnvelope * _engineEnvelope);
+        _engine.VolumeDb = MechanicalIdleVolumeDb + Mathf.LinearToDb(_engineEnvelope * _engineEnvelope);
         if (_engineLoadEnvelope <= SilentEnvelope) StopVoice(_engineLoad);
         else
         {
             _engineLoad.PitchScale = _enginePitch;
-            _engineLoad.VolumeDb = IdleVolumeDb + LoadLayerOffsetDb + Mathf.LinearToDb(_engineLoadEnvelope * _engineLoadEnvelope);
+            _engineLoad.VolumeDb = MechanicalIdleVolumeDb + LoadLayerOffsetDb + Mathf.LinearToDb(_engineLoadEnvelope * _engineLoadEnvelope);
         }
     }
 
@@ -541,6 +546,7 @@ public partial class BoatFeedback : Node3D
                 Name = "Starter",
                 MaxDistance = _engine.MaxDistance,
                 UnitSize = _engine.UnitSize,
+                AttenuationFilterDb = _engine.AttenuationFilterDb,
                 VolumeDb = StarterVolumeDb,
                 Position = _engine.Position,
             };

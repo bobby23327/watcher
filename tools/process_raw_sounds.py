@@ -467,25 +467,25 @@ def build_all(audit_dir: Path | None = None) -> None:
     # 843123 is pre-cut to an exact engine cycle; circular wrap over 25 ms keeps rhythm rock-steady.
     idle_two = np.concatenate([idle_raw, idle_raw])
     idle_loop, meta = make_seamless_loop(idle_two, xfade_s=0.045, phase_lock=True, search_s=0.06)
-    idle_loop = calibrate_level(idle_loop, target_rms_db=-15.0, peak_ceiling_db=-6.5)
+    idle_loop = calibrate_level(idle_loop, target_rms_db=-9.5, peak_ceiling_db=-2.5)
     emit_loop("game/voyage/boat/audio/engine_idle.wav", idle_loop, meta)
 
     # -------------------------------------------------------------------------
     # 3. Workboat Engine Load / Upper Mechanical Layer (LOOP) — 679693 + 768640
     # -------------------------------------------------------------------------
     mech = load_raw_mono("768640__qopsinonstudios__toyota-altezza-lexus-is200-1g-fe-cold-start-idle-loop.wav")
-    mech_clean = bandpass(mech, 160.0, 4200.0, order=2)
+    mech_clean = bandpass(mech, 160.0, 5200.0, order=2)
     mech_loop, _ = make_seamless_loop(mech_clean, xfade_s=0.45, phase_lock=True, search_s=0.30)
-    mech_loop = calibrate_level(mech_loop, target_rms_db=-21.5, peak_ceiling_db=-9.0)
-    # Blend diesel combustion grit (higher HPF so idle stem owns the sub-bass) with mechanical top-end.
-    chug = lowpass(highpass(diesel_loop, 85.0), 3800.0)
-    chug = calibrate_level(chug, target_rms_db=-16.0, peak_ceiling_db=-7.0)
+    mech_loop = calibrate_level(mech_loop, target_rms_db=-16.5, peak_ceiling_db=-6.0)
+    # Blend diesel combustion grit (higher HPF so idle stem owns the sub-bass) with crisp mechanical top-end.
+    chug = lowpass(highpass(diesel_loop, 80.0), 4800.0)
+    chug = calibrate_level(chug, target_rms_db=-11.5, peak_ceiling_db=-3.5)
     # Tile chug twice (~4s) and match mech_loop length smoothly, then re-loop seamlessly.
     target_len = min(len(mech_loop), len(chug) * 2)
     chug_tiled = np.tile(chug, 3)[:target_len]
-    load_mix = chug_tiled + 0.55 * mech_loop[:target_len]
+    load_mix = chug_tiled + 0.62 * mech_loop[:target_len]
     load_loop, meta = make_seamless_loop(load_mix, xfade_s=0.40, phase_lock=True, search_s=0.28)
-    load_loop = calibrate_level(load_loop, target_rms_db=-15.5, peak_ceiling_db=-6.5)
+    load_loop = calibrate_level(load_loop, target_rms_db=-9.0, peak_ceiling_db=-2.5)
     emit_loop("game/voyage/boat/audio/engine_load.wav", load_loop, meta)
 
     # -------------------------------------------------------------------------
@@ -549,7 +549,7 @@ def build_all(audit_dir: Path | None = None) -> None:
     catch_layer = (0.68 * catch_idle + 0.62 * load_bark * catch_load) * catch_in * catch_out
 
     starter_shot = cosine_fade(solenoid + crank_layer + catch_layer, in_s=0.003, out_s=0.18)
-    starter_shot = calibrate_level(starter_shot, target_rms_db=-14.5, peak_ceiling_db=-4.5)
+    starter_shot = calibrate_level(starter_shot, target_rms_db=-9.0, peak_ceiling_db=-2.0)
     emit_oneshot("game/voyage/boat/audio/engine_starter.wav", starter_shot)
 
     # -------------------------------------------------------------------------
