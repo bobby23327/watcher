@@ -25,7 +25,7 @@ internal readonly record struct LeviathanRingAudioSpan(
 internal sealed class VoyageLeviathanAudio
 {
     private const string AudioDirectory = "res://game/voyage/leviathan/audio/";
-    private const int OneShotVoiceCount = 4;
+    private const int OneShotVoiceCount = 6;
     private const ulong VoiceStartGraceUsec = 100_000;
     private const float FadeInSeconds = 0.20f;
     private const float FadeOutSeconds = 0.32f;
@@ -34,20 +34,25 @@ internal sealed class VoyageLeviathanAudio
     private const float SilentGain = 0.002f;
     private const float ActiveSourceBias = 1.12f;
 
-    private const float RumbleRangeMeters = 430f;
+    private const float RumbleRangeMeters = 640f;
     private const float HydrophoneRumbleRangeMeters = 1100f;
     private const float RumbleUnitSizeMeters = 52f;
     private const float HydrophoneRumbleUnitSizeMeters = 150f;
-    private const float RumbleVolumeDb = -19f;
-    private const float HydrophoneRumbleVolumeDb = -8f;
+    private const float RumbleVolumeDb = -12f;
+    private const float HydrophoneRumbleVolumeDb = -5f;
     private const float RumbleSwimReferenceSpeedMps = 12f;
-    private const float RingVolumeDb = -9f;
+    private const float RingVolumeDb = -7f;
     private const float RingReferenceHeightMeters = 4.8f;
     private const float RingUnitSizeMeters = 64f;
     private const float RingSoundHeightFraction = 0.55f;
-    private const float AirFilterHz = 5000f;
-    private const float WaterFilterHz = 2500f;
-    private const float HydrophoneFilterHz = 720f;
+    private const float DistanceFilterHz = 5000f;
+    private const float VoiceMaxDb = -3f;
+    private const float CuePitchVariation = 0.06f;
+    private const float SubmergedAirCutoffHz = 520f;
+    private const float SubmergedWaterCutoffHz = 680f;
+    private const float HydrophoneCutoffHz = 440f;
+    private const float SubmergedReverbWet = 0.28f;
+    private const float FocusedReverbWet = 0.38f;
     private const float HydrophonePitchRatio = 0.84f;
     private const float HydrophoneCallRangeMultiplier = 1.8f;
     private const float HydrophoneCallGainDb = 8f;
@@ -63,7 +68,7 @@ internal sealed class VoyageLeviathanAudio
     private readonly record struct SoundSlot(string FileStem, Synthesis Fallback);
     private readonly record struct CueSpec(SoundSlot Slot, float VolumeDb, float UnitSizeMeters, float PriorityBoostDb = 0f);
     private readonly record struct LoopTarget(ulong Id, Vector3 Position, float Gain, float RangeMeters,
-        float UnitSizeMeters, float Pitch, float FilterHz);
+        float UnitSizeMeters, float Pitch);
 
     private static readonly SoundSlot RumbleSlot = new("leviathan_submerge_rumble_loop",
         new(Seconds: 3f, AttackSeconds: 0f, StartHz: 41f, EndHz: 41f, Tone: 0.56f, Wash: 0.46f, Spray: 0.02f));
@@ -73,22 +78,22 @@ internal sealed class VoyageLeviathanAudio
     [
         new(new("leviathan_pre_breach_boil",
             new(Seconds: 1.6f, AttackSeconds: 0.65f, StartHz: 48f, EndHz: 78f, Tone: 0.34f, Wash: 1.05f, Spray: 0.12f)),
-            VolumeDb: -12f, UnitSizeMeters: 52f),
+            VolumeDb: -8f, UnitSizeMeters: 72f),
         new(new("leviathan_breach_erupt",
             new(Seconds: 1.8f, AttackSeconds: 0.045f, StartHz: 89f, EndHz: 47f, Tone: 0.33f, Wash: 0.95f, Spray: 0.8f)),
-            VolumeDb: -8f, UnitSizeMeters: 80f),
+            VolumeDb: -4f, UnitSizeMeters: 105f),
         new(new("leviathan_splashdown_impact",
             new(Seconds: 2.6f, AttackSeconds: 0.018f, StartHz: 62f, EndHz: 31f, Tone: 0.62f, Wash: 1.0f, Spray: 0.58f)),
-            VolumeDb: -5f, UnitSizeMeters: 120f, PriorityBoostDb: 12f),
+            VolumeDb: -2f, UnitSizeMeters: 150f, PriorityBoostDb: 12f),
         new(new("leviathan_tail_slap",
             new(Seconds: 1.15f, AttackSeconds: 0.026f, StartHz: 109f, EndHz: 49f, Tone: 0.46f, Wash: 0.90f, Spray: 0.53f)),
-            VolumeDb: -9f, UnitSizeMeters: 78f),
+            VolumeDb: -5f, UnitSizeMeters: 96f),
         new(new("leviathan_blow_exhale",
             new(Seconds: 1.2f, AttackSeconds: 0.16f, StartHz: 158f, EndHz: 97f, Tone: 0.05f, Wash: 0.48f, Spray: 1.28f)),
-            VolumeDb: -13f, UnitSizeMeters: 45f),
+            VolumeDb: -7f, UnitSizeMeters: 64f),
         new(new("leviathan_call_distant",
             new(Seconds: 3f, AttackSeconds: 0.45f, StartHz: 91f, EndHz: 52f, Tone: 0.64f, Wash: 0.13f, Spray: 0.03f)),
-            VolumeDb: -15f, UnitSizeMeters: 130f),
+            VolumeDb: -7f, UnitSizeMeters: 180f),
     ];
 
     private sealed class LoopVoice(AudioStreamPlayer3D player)
@@ -107,18 +112,30 @@ internal sealed class VoyageLeviathanAudio
 
     private readonly ImmersionAudio _audio;
     private readonly bool _playbackEnabled;
+    private readonly StringName _submergedBus;
+    private readonly AudioEffectLowPassFilter _submergedLowPass = new()
+    {
+        CutoffHz = 560f, Resonance = 0.56f, Db = AudioEffectFilter.FilterDB.Filter24Db,
+    };
+    private readonly AudioEffectReverb _submergedReverb = new()
+    {
+        RoomSize = 0.78f, Damping = 0.74f, Spread = 0.90f, Dry = 0.85f, Wet = SubmergedReverbWet,
+    };
     private readonly LoopVoice _rumble;
     private readonly LoopVoice _ring;
     private readonly CueVoice[] _oneShots = new CueVoice[OneShotVoiceCount];
     private readonly AudioStream[] _cueStreams = new AudioStream[Cues.Length];
     private Vector3? _eye;
     private float _hydrophoneMix;
+    private (float Water, float Hydrophone)? _appliedSubmergedMix;
     private bool _released;
 
     internal VoyageLeviathanAudio(Node3D parent, ImmersionAudio audio)
     {
         ArgumentNullException.ThrowIfNull(parent);
         _audio = audio ?? throw new ArgumentNullException(nameof(audio));
+        if (AudioServer.GetBusIndex(audio.WaterEffectsBus) <= 0 || AudioServer.GetBusIndex(audio.WorldEffectsBus) <= 0)
+            throw new InvalidOperationException("Leviathan audio requires initialized water and world effects buses.");
         _playbackEnabled = AcousticPlayback.Enabled;
 
         var sources = new string[Cues.Length + 2];
@@ -127,11 +144,24 @@ internal sealed class VoyageLeviathanAudio
         for (int i = 0; i < Cues.Length; i++)
             _cueStreams[i] = LoadSlot(Cues[i].Slot, loop: false, out sources[i + 2]);
 
-        _rumble = new(CreatePlayer(parent, "LeviathanSubmergeRumble", audio.WaterEffectsBus, rumble));
+        _submergedBus = CreateSubmergedBus();
+        _rumble = new(CreatePlayer(parent, "LeviathanSubmergeRumble", _submergedBus, rumble));
         _ring = new(CreatePlayer(parent, "LeviathanRingWaveRoar", audio.WorldEffectsBus, ring));
         for (int i = 0; i < _oneShots.Length; i++)
             _oneShots[i] = new(CreatePlayer(parent, $"LeviathanCue{i}", audio.WorldEffectsBus));
         GD.Print($"VoyageLeviathanAudio sounds: {string.Join(", ", sources)}");
+    }
+
+    private StringName CreateSubmergedBus()
+    {
+        StringName name = $"LeviathanSubmerged-{_submergedLowPass.GetInstanceId()}";
+        AudioServer.AddBus();
+        int index = AudioServer.BusCount - 1;
+        AudioServer.SetBusName(index, name);
+        AudioServer.SetBusSend(index, _audio.WaterEffectsBus);
+        AudioServer.AddBusEffect(index, _submergedLowPass);
+        AudioServer.AddBusEffect(index, _submergedReverb);
+        return name;
     }
 
     internal void TriggerCue(in LeviathanAudioEvent cue, Vector2 origin, float seaLevelY)
@@ -141,8 +171,8 @@ internal sealed class VoyageLeviathanAudio
         if (!_playbackEnabled || cue.Intensity <= SilentGain) return;
 
         ref readonly var spec = ref Cues[(int)cue.Cue];
-        bool vocal = cue.Cue == LeviathanAudioCue.DistantVocalCall;
-        float hydrophone = vocal ? _hydrophoneMix : 0f;
+        bool submergedVocal = cue.AltitudeMeters < 0f && cue.Cue == LeviathanAudioCue.DistantVocalCall;
+        float hydrophone = submergedVocal ? _hydrophoneMix : 0f;
         float range = cue.RangeMeters * Mathf.Lerp(1f, HydrophoneCallRangeMultiplier, hydrophone);
         Vector3 position = WorldPosition(cue.ChartPosition, origin, seaLevelY + cue.AltitudeMeters);
         float distance = _eye is { } eye ? eye.DistanceTo(position) : 0f;
@@ -154,7 +184,7 @@ internal sealed class VoyageLeviathanAudio
         var voice = SelectCueVoice(priority, now);
         if (voice == null) return;
 
-        SetCueVoice(voice.Player, cue.Cue, position, range, volumeDb, spec.UnitSizeMeters, hydrophone);
+        SetCueVoice(voice.Player, in cue, position, range, volumeDb, spec.UnitSizeMeters, hydrophone);
         bool admitted = _audio.Voices.Play(voice.Player, AcousticVoiceClass.World);
         voice.ReservedUntilUsec = admitted ? now + VoiceStartGraceUsec : 0;
         voice.PriorityDb = priority;
@@ -171,11 +201,24 @@ internal sealed class VoyageLeviathanAudio
 
         _eye = eyePos;
         _hydrophoneMix = Mathf.MoveToward(_hydrophoneMix, hydrophoneDeployed ? 1f : 0f, delta / HydrophoneTransitionSeconds);
+        UpdateSubmergedEffects();
         float attack = 1f - Mathf.Exp(-delta / FadeInSeconds);
         float release = 1f - Mathf.Exp(-delta / FadeOutSeconds);
         UpdateLoop(_rumble, RumbleTarget(beasts, origin, seaLevelY, eyePos), attack, release, 1f);
         float ringPan = 1f - Mathf.Exp(-delta / RingPanFollowSeconds);
         UpdateLoop(_ring, RingTarget(rings, origin, seaLevelY, eyePos), attack, release, ringPan);
+    }
+
+    private void UpdateSubmergedEffects()
+    {
+        float water = _audio.WaterMix;
+        var mix = (water, _hydrophoneMix);
+        if (_appliedSubmergedMix == mix) return;
+        _appliedSubmergedMix = mix;
+
+        float cutoffInAir = Mathf.Lerp(SubmergedAirCutoffHz, HydrophoneCutoffHz, _hydrophoneMix);
+        _submergedLowPass.CutoffHz = Mathf.Lerp(cutoffInAir, SubmergedWaterCutoffHz, water);
+        _submergedReverb.Wet = Mathf.Lerp(SubmergedReverbWet, FocusedReverbWet, Mathf.Max(water, _hydrophoneMix));
     }
 
     internal void Rebase(Vector3 shift)
@@ -211,6 +254,11 @@ internal sealed class VoyageLeviathanAudio
         FreePlayer(_ring.Player);
         foreach (var voice in _oneShots) FreePlayer(voice.Player);
         Array.Clear(_cueStreams);
+        int bus = AudioServer.GetBusIndex(_submergedBus);
+        if (bus > 0) AudioServer.RemoveBus(bus);
+        _submergedBus.Dispose();
+        _submergedLowPass.Dispose();
+        _submergedReverb.Dispose();
         _released = true;
     }
 
@@ -219,7 +267,6 @@ internal sealed class VoyageLeviathanAudio
         if (beasts.IsEmpty) return default;
         float range = Mathf.Lerp(RumbleRangeMeters, HydrophoneRumbleRangeMeters, _hydrophoneMix);
         float unitSize = Mathf.Lerp(RumbleUnitSizeMeters, HydrophoneRumbleUnitSizeMeters, _hydrophoneMix);
-        float filterHz = Mathf.Lerp(WaterFilterHz, HydrophoneFilterHz, _hydrophoneMix);
         float level = Mathf.DbToLinear(Mathf.Lerp(RumbleVolumeDb, HydrophoneRumbleVolumeDb, _hydrophoneMix));
         LoopTarget target = default;
         float bestScore = 0f;
@@ -234,7 +281,7 @@ internal sealed class VoyageLeviathanAudio
 
             float speed = Mathf.Min(1f, beast.SpeedMps / RumbleSwimReferenceSpeedMps);
             float pitch = Mathf.Lerp(0.86f, 1.05f, speed) * Mathf.Lerp(1f, HydrophonePitchRatio, _hydrophoneMix);
-            target = new(beast.Id, position, level * strength, range, unitSize, pitch, filterHz);
+            target = new(beast.Id, position, level * strength, range, unitSize, pitch);
             bestScore = score;
         }
         return target;
@@ -253,13 +300,13 @@ internal sealed class VoyageLeviathanAudio
             Vector2 nearest = center + RingDirection(eyeChart - center, center - origin, ring.Id) * ring.RadiusMeters;
             float height = ring.Height * RingSoundHeightFraction;
             Vector3 position = WorldPosition(nearest, origin, seaLevelY + height);
-            float strength = Mathf.Min(1f, ring.Strength * Mathf.Clamp(ring.Height / RingReferenceHeightMeters, 0.25f, 1.3f));
+            float strength = Mathf.Min(1f, ring.Strength * Mathf.Clamp(ring.Height / RingReferenceHeightMeters, 0f, 1.3f));
             float score = LoopScore(_ring.Id, ring.Id, strength, position.DistanceTo(eye), ring.AudioRangeMeters);
             if (score <= bestScore) continue;
 
             float pitch = Mathf.Lerp(0.84f, 1.06f, strength);
             target = new(ring.Id, position, Mathf.DbToLinear(RingVolumeDb) * strength,
-                ring.AudioRangeMeters, RingUnitSizeMeters, pitch, AirFilterHz);
+                ring.AudioRangeMeters, RingUnitSizeMeters, pitch);
             bestScore = score;
         }
         return target;
@@ -297,7 +344,6 @@ internal sealed class VoyageLeviathanAudio
         player.MaxDistance = target.RangeMeters;
         player.UnitSize = target.UnitSizeMeters;
         player.PitchScale = target.Pitch;
-        player.AttenuationFilterCutoffHz = target.FilterHz;
         FadeLoop(voice, target.Gain, target.Gain >= voice.Gain ? attack : release);
     }
 
@@ -334,19 +380,19 @@ internal sealed class VoyageLeviathanAudio
         return weakest;
     }
 
-    private void SetCueVoice(AudioStreamPlayer3D player, LeviathanAudioCue cue, Vector3 position,
+    private void SetCueVoice(AudioStreamPlayer3D player, in LeviathanAudioEvent cue, Vector3 position,
         float range, float volumeDb, float unitSize, float hydrophone)
     {
         _audio.Voices.Stop(player);
-        bool vocal = cue == LeviathanAudioCue.DistantVocalCall;
-        player.Stream = _cueStreams[(int)cue];
-        player.Bus = vocal ? _audio.WaterEffectsBus : _audio.WorldEffectsBus;
+        player.Stream = _cueStreams[(int)cue.Cue];
+        player.Bus = cue.AltitudeMeters < 0f ? _submergedBus : _audio.WorldEffectsBus;
         player.GlobalPosition = position;
         player.MaxDistance = range;
         player.VolumeDb = volumeDb;
         player.UnitSize = unitSize;
-        player.PitchScale = Mathf.Lerp(1f, HydrophonePitchRatio, hydrophone);
-        player.AttenuationFilterCutoffHz = vocal ? Mathf.Lerp(WaterFilterHz, HydrophoneFilterHz, hydrophone) : AirFilterHz;
+        uint pitchHash = unchecked((uint)HashCode.Combine(cue.ChartPosition, cue.AltitudeMeters, cue.Cue));
+        float pitch = Mathf.Lerp(1f - CuePitchVariation, 1f + CuePitchVariation, pitchHash / (float)uint.MaxValue);
+        player.PitchScale = pitch * Mathf.Lerp(1f, HydrophonePitchRatio, hydrophone);
     }
 
     private static AudioStreamPlayer3D CreatePlayer(Node3D parent, string name, StringName bus, AudioStream stream = null)
@@ -357,7 +403,9 @@ internal sealed class VoyageLeviathanAudio
             Bus = bus,
             Stream = stream,
             MaxPolyphony = 1,
+            MaxDb = VoiceMaxDb,
             AttenuationModel = AudioStreamPlayer3D.AttenuationModelEnum.InverseDistance,
+            AttenuationFilterCutoffHz = DistanceFilterHz,
             AttenuationFilterDb = -18f,
         };
         parent.AddChild(player);

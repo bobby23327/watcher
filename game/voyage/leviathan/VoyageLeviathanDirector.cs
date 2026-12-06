@@ -12,7 +12,12 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
     private const float RingWaveBoost = 0.56f;
     private const float RingWaveHazardSeverity = 1.25f;
     private const float RingWaveAudioRangeMeters = 620f;
+    private const float RingWavePhaseRate = 0.28f;
+    private const float RingWavePhaseSpeedFactor = 0.015f;
+    private const float RingWaveOuterFadeStart = 0.45f;
     private const float DeadCalmDecayRate = 2.6f;
+    private const float SurfaceVocalHeightMeters = -2.5f;
+    private const float SurfaceBreathDepthMeters = 12f;
     private const float ImpactShockRangeMeters = 72f;
     private const float SurgeImpulseSpeedMps = 6.2f;
     private const float SearchHalfArcRad = 1.25f;
@@ -69,6 +74,7 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
     private float _activeMinutesSinceLit;
     private float _lastWaveClock;
     private bool _beaconLitSticky;
+    private bool _breatheOnNextNearSurfaceCall;
     private bool _released;
 
     internal VoyageLeviathanDirector(
@@ -192,6 +198,7 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
         _viewCount = 0;
         _ringCount = 0;
         _burstCount = 0;
+        _breatheOnNextNearSurfaceCall = false;
         _ocean.ClearRingWaves();
     }
 
@@ -199,6 +206,7 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
     {
         _activeMinutesSinceLit = 0f;
         _beaconLitSticky = false;
+        _breatheOnNextNearSurfaceCall = false;
         _ringCount = 0;
         _burstCount = 0;
         _viewCount = 0;
@@ -307,50 +315,123 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
     private void HandleEvent(in LeviathanEvent ev, in VoyageSeaModuleFrame frame)
     {
         Vector2 pos = new(ev.ChartX, ev.ChartZ);
+        AddEventBurst(in ev, pos, frame.WaveClock);
+        TriggerEventAudio(in ev, pos, in frame);
         switch (ev.Kind)
         {
-            case LeviathanEventKind.PreBreachBoil:
-                AddBurst(pos, frame.WaveClock, 2.4f, 3.2f, MathF.Max(12f, ev.RadiusMeters), 0.85f, LeviathanBurstKind.PreBreachBoil);
-                TriggerAudio(LeviathanAudioCue.PreBreachBoil, pos, 0f, ev.Intensity, 360f, in frame);
-                break;
-            case LeviathanEventKind.BreachErupt:
-                AddBurst(pos, frame.WaveClock, 3.2f, MathF.Max(14f, ev.SplashHeightMeters) * _config.BreachHeightMultiplier,
-                    14f, 1.05f, LeviathanBurstKind.BreachErupt);
-                TriggerAudio(LeviathanAudioCue.BreachErupt, pos, 4f, ev.Intensity, 560f, in frame);
-                break;
             case LeviathanEventKind.SplashdownImpact:
                 SpawnRingWave(in ev);
-                AddBurst(pos, frame.WaveClock, 4.6f, MathF.Max(18f, ev.SplashHeightMeters), 20f,
-                    Mathf.Clamp(ev.SplashIntensity * _config.SprayMultiplier, 0.5f, 1.8f), LeviathanBurstKind.SplashdownCrown);
-                TriggerAudio(LeviathanAudioCue.SplashdownImpact, pos, 2f, ev.Intensity, 780f, in frame);
                 ApplySplashdownShockFeedback(pos, ev.Intensity, in frame);
                 break;
-            case LeviathanEventKind.TailSlapTelegraph:
-                AddBurst(pos, frame.WaveClock, 1.7f, 2.6f, 10f, 0.65f, LeviathanBurstKind.PreBreachBoil);
-                break;
             case LeviathanEventKind.TailSlapImpact:
-                AddBurst(pos, frame.WaveClock, 2.8f, MathF.Max(12f, ev.SplashHeightMeters), 12f, 1.0f, LeviathanBurstKind.TailSlap);
-                TriggerAudio(LeviathanAudioCue.TailSlap, pos, 1f, ev.Intensity, 560f, in frame);
                 SpawnTailSlapRogueWave(in ev, in frame);
-                break;
-            case LeviathanEventKind.BubbleNetStart:
-                AddBurst(pos, frame.WaveClock, 3.6f, 2.8f, MathF.Max(18f, ev.RadiusMeters * 0.55f), 0.85f, LeviathanBurstKind.BubbleNet);
                 break;
             case LeviathanEventKind.VortexFormed:
                 SpawnBubbleNetWhirlpool(pos, in frame);
                 break;
             case LeviathanEventKind.SurgeBlowMist:
-                AddBurst(pos, frame.WaveClock, 2.1f, 7.5f, 5.5f, 0.90f, LeviathanBurstKind.BlowMist);
-                TriggerAudio(LeviathanAudioCue.BlowExhale, pos, 1.8f, ev.Intensity, 280f, in frame);
                 ApplyBlowMistToWindscreen(pos, in frame);
                 break;
             case LeviathanEventKind.SurgeBoatImpact:
                 ApplySurgeBoatImpact(in ev, in frame);
                 break;
-            case LeviathanEventKind.DistantVocalCall:
-                TriggerAudio(LeviathanAudioCue.DistantVocalCall, pos, -6f, ev.Intensity, 760f, in frame);
+        }
+    }
+
+    private void AddEventBurst(in LeviathanEvent ev, Vector2 pos, float waveClock)
+    {
+        switch (ev.Kind)
+        {
+            case LeviathanEventKind.PreBreachBoil:
+                AddBurst(pos, waveClock, 2.4f, 3.2f, MathF.Max(12f, ev.RadiusMeters), 0.85f, LeviathanBurstKind.PreBreachBoil);
+                break;
+            case LeviathanEventKind.BreachErupt:
+                AddBurst(pos, waveClock, 3.2f, MathF.Max(14f, ev.SplashHeightMeters) * _config.BreachHeightMultiplier,
+                    14f, 1.05f, LeviathanBurstKind.BreachErupt);
+                break;
+            case LeviathanEventKind.SplashdownImpact:
+                AddBurst(pos, waveClock, 4.6f, MathF.Max(18f, ev.SplashHeightMeters), 20f,
+                    Mathf.Clamp(ev.SplashIntensity * _config.SprayMultiplier, 0.5f, 1.8f), LeviathanBurstKind.SplashdownCrown);
+                break;
+            case LeviathanEventKind.TailSlapTelegraph:
+                AddBurst(pos, waveClock, 1.7f, 2.6f, 10f, 0.65f, LeviathanBurstKind.PreBreachBoil);
+                break;
+            case LeviathanEventKind.TailSlapImpact:
+                AddBurst(pos, waveClock, 2.8f, MathF.Max(12f, ev.SplashHeightMeters), 12f, 1.0f, LeviathanBurstKind.TailSlap);
+                break;
+            case LeviathanEventKind.BubbleNetStart:
+                AddBurst(pos, waveClock, 3.6f, 2.8f, MathF.Max(18f, ev.RadiusMeters * 0.55f), 0.85f, LeviathanBurstKind.BubbleNet);
+                break;
+            case LeviathanEventKind.SurgeBlowMist:
+                AddBurst(pos, waveClock, 2.1f, 7.5f, 5.5f, 0.90f, LeviathanBurstKind.BlowMist);
                 break;
         }
+    }
+
+    private void TriggerEventAudio(in LeviathanEvent ev, Vector2 pos, in VoyageSeaModuleFrame frame)
+    {
+        if (ev.Kind == LeviathanEventKind.DistantVocalCall)
+        {
+            TriggerDistantVocalCall(in ev, pos, in frame);
+            return;
+        }
+
+        LeviathanAudioEvent? primary = ev.Kind switch
+        {
+            LeviathanEventKind.Awakened => new(LeviathanAudioCue.DistantVocalCall, pos, -6f, ev.Intensity, 980f),
+            LeviathanEventKind.PreBreachBoil => new(LeviathanAudioCue.PreBreachBoil, pos, -2.5f, ev.Intensity, 520f),
+            LeviathanEventKind.BreachErupt => new(LeviathanAudioCue.BreachErupt, pos, 4f, ev.Intensity, 680f),
+            LeviathanEventKind.SplashdownImpact => new(LeviathanAudioCue.SplashdownImpact, pos, 2f, ev.Intensity, 860f),
+            LeviathanEventKind.TailSlapTelegraph => new(LeviathanAudioCue.PreBreachBoil, pos, -3f, ev.Intensity, 460f),
+            LeviathanEventKind.TailSlapImpact => new(LeviathanAudioCue.TailSlap, pos, 1.5f, ev.Intensity, 680f),
+            LeviathanEventKind.BubbleNetStart => new(LeviathanAudioCue.PreBreachBoil, pos, -4f, ev.Intensity, 500f),
+            LeviathanEventKind.SurgeBlowMist => new(LeviathanAudioCue.BlowExhale, pos, 2f, ev.Intensity, 440f),
+            LeviathanEventKind.DeterredByLight or LeviathanEventKind.DeterredByHorn =>
+                new(LeviathanAudioCue.DistantVocalCall, pos, -4f, 0.85f, 820f),
+            _ => null,
+        };
+        if (primary is { } cue) _audio.TriggerCue(in cue, frame.Origin, frame.SeaLevelY);
+        TriggerFollowupAudio(in ev, pos, in frame);
+    }
+
+    private void TriggerFollowupAudio(in LeviathanEvent ev, Vector2 pos, in VoyageSeaModuleFrame frame)
+    {
+        LeviathanAudioEvent? followup = ev.Kind switch
+        {
+            LeviathanEventKind.BreachErupt =>
+                new(LeviathanAudioCue.DistantVocalCall, pos, 10f, Mathf.Clamp(ev.Intensity * 0.92f, 0.65f, 1f), 920f),
+            LeviathanEventKind.TailSlapTelegraph => new(LeviathanAudioCue.DistantVocalCall, pos, -5f, 0.55f, 760f),
+            LeviathanEventKind.BubbleNetStart => new(LeviathanAudioCue.DistantVocalCall, pos, -6.5f, 0.70f, 860f),
+            LeviathanEventKind.SurgeBlowMist => new(LeviathanAudioCue.DistantVocalCall, pos, 3.5f, 0.78f, 760f),
+            LeviathanEventKind.DeterredByLight or LeviathanEventKind.DeterredByHorn =>
+                new(LeviathanAudioCue.BlowExhale, pos, 1f, 0.70f, 400f),
+            _ => null,
+        };
+        if (followup is { } cue) _audio.TriggerCue(in cue, frame.Origin, frame.SeaLevelY);
+    }
+
+    private void TriggerDistantVocalCall(in LeviathanEvent ev, Vector2 pos, in VoyageSeaModuleFrame frame)
+    {
+        foreach (ref readonly var view in Views)
+        {
+            if (view.BeastId != ev.BeastId) continue;
+            float height = view.HeightMeters;
+            if (height >= SurfaceVocalHeightMeters)
+            {
+                TriggerAudio(LeviathanAudioCue.DistantVocalCall, pos, MathF.Max(2.5f, height + 2.5f), ev.Intensity, 760f, in frame);
+                return;
+            }
+
+            TriggerAudio(LeviathanAudioCue.DistantVocalCall, pos, MathF.Min(-4.5f, height), ev.Intensity, 760f, in frame);
+            if (height >= -SurfaceBreathDepthMeters)
+            {
+                if (_breatheOnNextNearSurfaceCall)
+                    TriggerAudio(LeviathanAudioCue.BlowExhale, pos, 2f, 0.65f, 440f, in frame);
+                _breatheOnNextNearSurfaceCall = !_breatheOnNextNearSurfaceCall;
+            }
+            return;
+        }
+        throw new InvalidOperationException($"Leviathan vocal call refers to missing beast {ev.BeastId}.");
     }
 
     private void SpawnRingWave(in LeviathanEvent ev)
@@ -382,7 +463,7 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
             var r = _rings[i];
             r.Age += envDelta;
             r.Radius += r.SpeedMps * envDelta;
-            r.Phase += envDelta * (1.25f + 0.08f * r.SpeedMps);
+            r.Phase += envDelta * (RingWavePhaseRate + RingWavePhaseSpeedFactor * r.SpeedMps);
             if (r.Phase > Mathf.Tau * 64f) r.Phase -= Mathf.Tau * 64f;
             if (deadCalm) r.CalmFade = Mathf.Max(0f, r.CalmFade - envDelta * DeadCalmDecayRate);
             if (r.Radius >= RingWaveMaxRadiusMeters || r.CalmFade <= 0.002f) continue;
@@ -402,9 +483,11 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
         {
             ref readonly var r = ref _rings[i];
             float progress = Mathf.Clamp((r.Radius - r.InitialRadius) / (RingWaveMaxRadiusMeters - r.InitialRadius), 0f, 1f);
-            float decay = RingWaveField.RadialAmplitudeDecay(r.Radius, r.InitialRadius, RingWaveMaxRadiusMeters);
-            float strength = Mathf.SmoothStep(0f, 0.35f, r.Age) * r.CalmFade;
-            float height = r.BaseHeight * decay;
+            float spread = MathF.Sqrt(r.InitialRadius / MathF.Max(r.Radius, r.InitialRadius));
+            float outerFade = 1f - Mathf.SmoothStep(RingWaveOuterFadeStart, 1f, progress);
+            outerFade *= outerFade;
+            float strength = Mathf.SmoothStep(0f, 0.35f, r.Age) * r.CalmFade * outerFade;
+            float height = r.BaseHeight * spread;
             float thickness = r.BaseHalfThickness * (1f + 0.45f * progress);
             float crater = 3.2f * (1f - Mathf.SmoothStep(0.18f, 1.45f, r.Age));
             float boil = Mathf.SmoothStep(0.06f, 0.42f, r.Age) * (1f - Mathf.SmoothStep(1.4f, 4.6f, r.Age));

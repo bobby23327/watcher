@@ -9,6 +9,8 @@ internal sealed class VoyageLeviathanModule : IVoyageSeaModule
     private const float SplashCooldownSeconds = 0.45f;
     private const float KickCooldownSeconds = 0.85f;
     private const float SlamCooldownSeconds = 2.0f;
+    private const float PatrolRumbleIntensity = 0.78f;
+    private const float ActionRumbleIntensity = 1.0f;
 
     private readonly LeviathanConfig _initialConfig;
     private readonly ulong _seed;
@@ -152,7 +154,7 @@ internal sealed class VoyageLeviathanModule : IVoyageSeaModule
                 1f, foam, opacity, v.IsAirborne, frame.SeaLevelY, (int)v.Action, v.ActionProgress,
                 new(v.VelocityX, v.VelocityY, v.VelocityZ));
             float speed = MathF.Sqrt(v.VelocityX * v.VelocityX + v.VelocityZ * v.VelocityZ);
-            float audioIntensity = v.Action == LeviathanActionKind.PatrolSubmerged ? 0.55f : 0.95f;
+            float audioIntensity = v.Action == LeviathanActionKind.PatrolSubmerged ? PatrolRumbleIntensity : ActionRumbleIntensity;
             _presenceAudio[i] = new LeviathanPresenceAudio(v.BeastId, new(v.ChartX, v.ChartZ),
                 MathF.Max(0f, -v.HeightMeters), speed, audioIntensity, v.IsSubmerged);
         }
