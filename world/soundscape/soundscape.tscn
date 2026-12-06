@@ -21,6 +21,7 @@
 [ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_broad.ogg" id="roll2"]
 [ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_long.ogg" id="roll3"]
 [ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_close_boem.ogg" id="roll4"]
+[ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_distant_boom.ogg" id="roll5"]
 [ext_resource type="Resource" path="res://world/soundscape/acoustic_bank.tres" id="acoustic_bank"]
 
 [node name="Soundscape" type="Node3D"]
@@ -72,4 +73,4 @@ stream = ExtResource("surface")
 [node name="Thunder" type="Node3D" parent="."]
 script = ExtResource("thunder")
 Cracks = Array[AudioStream]([ExtResource("crack1"), ExtResource("crack2"), ExtResource("crack3")])
-Rolls = Array[AudioStream]([ExtResource("roll1"), ExtResource("roll2"), ExtResource("roll3"), ExtResource("roll4")])
+Rolls = Array[AudioStream]([ExtResource("roll1"), ExtResource("roll2"), ExtResource("roll3"), ExtResource("roll4"), ExtResource("roll5")])
