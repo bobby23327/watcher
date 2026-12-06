@@ -5,6 +5,15 @@
 [ext_resource type="AudioStream" uid="uid://b1maudjjomqi6" path="res://world/soundscape/shore/recordings/rock_heavy.wav" id="clip1"]
 [ext_resource type="AudioStream" uid="uid://crh5tcw3w34c3" path="res://world/soundscape/shore/recordings/rock_backwash.wav" id="clip2"]
 [ext_resource type="AudioStream" uid="uid://bhhllk6wdta4a" path="res://world/soundscape/shore/recordings/beach_wash.wav" id="clip3"]
+[ext_resource type="AudioStream" uid="uid://bqv7b7h6aaloc" path="res://world/soundscape/shore/recordings/rock_light_02.wav" id="shore_light_02"]
+[ext_resource type="AudioStream" uid="uid://cr63sh4vm0ewn" path="res://world/soundscape/shore/recordings/rock_light_03.wav" id="shore_light_03"]
+[ext_resource type="AudioStream" uid="uid://c5wo1kdcf086t" path="res://world/soundscape/shore/recordings/rock_heavy_02.wav" id="shore_heavy_02"]
+[ext_resource type="AudioStream" uid="uid://gm658cmuw7no" path="res://world/soundscape/shore/recordings/rock_heavy_03.wav" id="shore_heavy_03"]
+[ext_resource type="AudioStream" uid="uid://bnnoh00xr6dh8" path="res://world/soundscape/shore/recordings/rock_backwash_02.wav" id="shore_backwash_02"]
+[ext_resource type="AudioStream" uid="uid://7krwmn3yqy4w" path="res://world/soundscape/shore/recordings/beach_wash_02.wav" id="shore_beach_02"]
+[ext_resource type="AudioStream" uid="uid://chgvuuy4u14un" path="res://world/soundscape/shore/recordings/beach_wash_03.wav" id="shore_beach_03"]
+[ext_resource type="AudioStream" uid="uid://cxjne36sbgx5u" path="res://world/soundscape/shore/recordings/pile_splash_01.wav" id="shore_pile_01"]
+[ext_resource type="AudioStream" uid="uid://1i2amgg7bkcp" path="res://world/soundscape/shore/recordings/pile_splash_02.wav" id="shore_pile_02"]
 [ext_resource type="AudioStream" uid="uid://cfc101dnel7bg" path="res://game/footsteps/recordings/stone_01.wav" id="clip4"]
 [ext_resource type="AudioStream" uid="uid://b5kcat4xq0gb" path="res://game/footsteps/recordings/stone_02.wav" id="clip5"]
 [ext_resource type="AudioStream" uid="uid://ds3x1auhf0qtr" path="res://game/footsteps/recordings/wood_01.wav" id="clip6"]
@@ -26,7 +35,7 @@
 [sub_resource type="Resource" id="shore_rock_light"]
 script = ExtResource("cue")
 Id = "shore.rock.light"
-Clips = [ExtResource("clip0")]
+Clips = [ExtResource("clip0"), ExtResource("shore_light_02"), ExtResource("shore_light_03")]
 MinimumGainDb = -25.0
 MaximumGainDb = -9.0
 RangeMeters = 70.0
@@ -35,7 +44,7 @@ CaptionKey = "UI_CAPTION_SURF_ROCK"
 [sub_resource type="Resource" id="shore_rock_heavy"]
 script = ExtResource("cue")
 Id = "shore.rock.heavy"
-Clips = [ExtResource("clip1")]
+Clips = [ExtResource("clip1"), ExtResource("shore_heavy_02"), ExtResource("shore_heavy_03")]
 MinimumGainDb = -23.0
 MaximumGainDb = -6.0
 RangeMeters = 100.0
@@ -44,7 +53,7 @@ CaptionKey = "UI_CAPTION_SURF_HEAVY"
 [sub_resource type="Resource" id="shore_rock_backwash"]
 script = ExtResource("cue")
 Id = "shore.rock.backwash"
-Clips = [ExtResource("clip2")]
+Clips = [ExtResource("clip2"), ExtResource("shore_backwash_02")]
 MinimumGainDb = -28.0
 MaximumGainDb = -15.0
 RangeMeters = 55.0
@@ -52,7 +61,7 @@ RangeMeters = 55.0
 [sub_resource type="Resource" id="shore_beach"]
 script = ExtResource("cue")
 Id = "shore.beach"
-Clips = [ExtResource("clip3")]
+Clips = [ExtResource("clip3"), ExtResource("shore_beach_02"), ExtResource("shore_beach_03")]
 MinimumGainDb = -27.0
 MaximumGainDb = -12.0
 RangeMeters = 55.0
@@ -61,7 +70,7 @@ CaptionKey = "UI_CAPTION_SURF_BEACH"
 [sub_resource type="Resource" id="shore_pile"]
 script = ExtResource("cue")
 Id = "shore.pile"
-Clips = [ExtResource("clip0")]
+Clips = [ExtResource("shore_pile_01"), ExtResource("shore_pile_02")]
 MinimumGainDb = -26.0
 MaximumGainDb = -11.0
 RangeMeters = 52.0

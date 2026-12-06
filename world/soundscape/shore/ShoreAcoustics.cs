@@ -1,5 +1,4 @@
 using Godot;
-using System;
 using System.Collections.Generic;
 using Watcher.Domain.Acoustics;
 
@@ -9,9 +8,20 @@ internal sealed partial class ShoreAcoustics : Node3D, IEnvironmentPlayback
     private const float ClusterCooldown = 0.12f;
     private const float RemoteEnvironmentSeconds = 0.10f;
     private const float RemoteRealtimeSeconds = 0.075f;
+    private const float HeavyImpactStrength = 0.46f;
+    private const float PitchVariation = 0.06f;
+    private const uint PitchStepPairs = 128;
     private const int ClusterCount = 4;
     private const int PendingCount = 16;
     private readonly record struct Hit(Vector2I Cell, Vector3 Point, float Strength, CoastalImpactKind Material);
+    private struct CuePlayback(AcousticCue cue)
+    {
+        internal readonly AcousticCue Cue = cue;
+        private int _clipSequence;
+
+        internal AudioStream NextClip() => Cue.Select(unchecked(_clipSequence++));
+    }
+
     private sealed class Cluster(AudioStreamPlayer3D impact, AudioStreamPlayer3D backwash)
     {
         internal readonly AudioStreamPlayer3D Impact = impact, Backwash = backwash;
@@ -25,11 +35,12 @@ internal sealed partial class ShoreAcoustics : Node3D, IEnvironmentPlayback
     private readonly Cluster[] _voices = new Cluster[ClusterCount];
     private Surf _surf;
     private ImmersionAudio _audio;
-    private AcousticCue _light, _heavy, _wash, _beach, _pile;
+    private CuePlayback _light, _heavy, _wash, _beach, _pile;
     private ScopedSceneNodes _remoteScope;
     private readonly Dictionary<Marker3D, AcousticCoastContact> _remote = new();
     private Ocean _ocean;
-    private int _count, _sequence;
+    private int _count;
+    private uint _sequence;
     private double _time;
     private bool _paused;
     private float _rate = 1, _remoteElapsed, _remoteWall;
@@ -40,11 +51,11 @@ internal sealed partial class ShoreAcoustics : Node3D, IEnvironmentPlayback
         _surf = surf;
         _ocean = surf.GetParent<Ocean>();
         _audio = audio;
-        _light = bank.Require("shore.rock.light");
-        _heavy = bank.Require("shore.rock.heavy");
-        _wash = bank.Require("shore.rock.backwash");
-        _beach = bank.Require("shore.beach");
-        _pile = bank.Require("shore.pile");
+        _light = new(bank.Require("shore.rock.light"));
+        _heavy = new(bank.Require("shore.rock.heavy"));
+        _wash = new(bank.Require("shore.rock.backwash"));
+        _beach = new(bank.Require("shore.beach"));
+        _pile = new(bank.Require("shore.pile"));
         for (int i = 0; i < _voices.Length; i++) _voices[i] = new Cluster(CreateVoice(), CreateVoice());
         _surf.ShoreSoundContact += Record;
     }
@@ -167,35 +178,53 @@ internal sealed partial class ShoreAcoustics : Node3D, IEnvironmentPlayback
 
     private void PlayImpact(Cluster slot, Hit hit, Vector3 eye)
     {
-        AcousticCue cue = hit.Material switch
-        {
-            CoastalImpactKind.Beach => _beach,
-            CoastalImpactKind.Pile => _pile,
-            _ => hit.Strength >= 0.46f ? _heavy : _light
-        };
+        ref var playback = ref ImpactCue(hit);
+        var cue = playback.Cue;
         var point = ToGlobal(hit.Point);
         if (eye.DistanceTo(point) > cue.RangeMeters) return;
         (slot.Assigned, slot.Cell, slot.Next, slot.Strength) = (true, hit.Cell, _time + ClusterCooldown, hit.Strength);
         slot.BackwashAt = hit.Material == CoastalImpactKind.Rock ? _time + 0.43 : 0;
-        Play(slot.Impact, cue, hit.Strength, point, hit.Material == CoastalImpactKind.Pile ? 1.42f : 1);
+        Play(slot.Impact, ref playback, hit.Strength, point, hit.Cell);
         if (hit.Strength >= 0.60f && cue.CaptionKey.Length > 0) _audio.CaptionKey(cue.CaptionKey, point);
+    }
+
+    private ref CuePlayback ImpactCue(Hit hit)
+    {
+        if (hit.Material == CoastalImpactKind.Beach) return ref _beach;
+        if (hit.Material == CoastalImpactKind.Pile) return ref _pile;
+        if (hit.Strength >= HeavyImpactStrength) return ref _heavy;
+        return ref _light;
     }
 
     private void UpdateBackwash(Cluster slot)
     {
         if (slot.BackwashAt == 0 || _time < slot.BackwashAt) return;
         slot.BackwashAt = 0;
-        Play(slot.Backwash, _wash, slot.Strength, slot.Impact.GlobalPosition);
+        Play(slot.Backwash, ref _wash, slot.Strength, slot.Impact.GlobalPosition, slot.Cell);
     }
 
-    private void Play(AudioStreamPlayer3D voice, AcousticCue cue, float strength, Vector3 point, float pitch = 1)
+    private void Play(AudioStreamPlayer3D voice, ref CuePlayback playback, float strength, Vector3 point, Vector2I cell, float pitch = 1f)
     {
-        voice.Stream = cue.Select(_sequence++);
+        var cue = playback.Cue;
+        voice.Stream = playback.NextClip();
         voice.GlobalPosition = point;
         voice.VolumeDb = cue.Level(strength);
         voice.MaxDistance = cue.RangeMeters;
-        voice.PitchScale = pitch;
+        voice.PitchScale = VaryPitch(pitch, cell);
         _audio.Voices.Play(voice, AcousticVoiceClass.World);
+    }
+
+    private float VaryPitch(float pitch, Vector2I cell)
+    {
+        uint sequence = unchecked(_sequence++);
+        uint hash = unchecked(sequence ^ (uint)cell.X * 0x9e3779b1u ^ (uint)cell.Y * 0x85ebca77u);
+        hash = unchecked((hash ^ (hash >> 16)) * 0x7feb352du);
+        hash = unchecked((hash ^ (hash >> 15)) * 0x846ca68bu);
+        hash ^= hash >> 16;
+        // Interleave the pitch steps so adjacent events with the same base pitch cannot select the same step.
+        uint step = (hash % PitchStepPairs) * 2 + (sequence & 1u);
+        float offset = (2f * step + 1f) / (PitchStepPairs * 2) - 1f;
+        return pitch * (1f + PitchVariation * offset);
     }
 
     public override void _ExitTree()
