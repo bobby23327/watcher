@@ -86,7 +86,7 @@ internal sealed partial class EvacuationDirector
     private void StepDynamicBeats(float dt)
     {
         if (_gameplayStarted && Phase != EvacuationPhase.Epilogue)
-            _selfTalk?.Step(dt, _player.HasControlInput, _radio.IsPlaying);
+            _selfTalk?.Step(dt, _player.HasControlInput, IsDialogueBusy);
         if (_postSilencePending) StepPostBlackoutSilence(dt);
         if (!_gameplayStarted || Phase is EvacuationPhase.Epilogue or EvacuationPhase.FreeRoam) return;
         StepLogbookTip(dt);
@@ -112,8 +112,9 @@ internal sealed partial class EvacuationDirector
             _selfTalk.PlayEndExhaustedSigh();
         }
         if (_postSilenceElapsed < PostSilenceVoiceDelay) return;
-        _postSilencePending = false;
         _radio.Play("evac.act4.post_silence", interrupt: true);
+        _postSilencePending = false;
+        SyncDialogueBusy();
     }
 
     private void StepLogbookTip(float dt)
@@ -188,7 +189,7 @@ internal sealed partial class EvacuationDirector
         if (_act2IdleElapsed >= RadioRepeatTimeoutSeconds)
         {
             _act2IdleElapsed = 0f;
-            if (!_radio.IsPlaying) _radio.Play("evac.sys.radio_check_repeat", interrupt: false);
+            if (!IsDialogueBusy) _radio.Play("evac.sys.radio_check_repeat", interrupt: false);
         }
     }
 

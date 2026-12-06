@@ -32,6 +32,7 @@ public partial class Main
         _evacuation.Bind(Station, Player, _voyage, _investigation, freshRun: departure.OpeningSnapshot != null);
         _evacuation.Radio.CaptionChanged += OnEvacuationRadioCaption;
         _evacuation.Radio.SignalIntegrityChanged += OnEvacuationSignalIntegrity;
+        _evacuation.DialogueBusyChanged += OnEvacuationDialogueBusyChanged;
         _evacuation.SideNoticeRequested += _presentation.Story.QueueSideNotice;
         _evacuation.SetHintDevice(_presentation.HintDevice);
         _evacuation.ObjectiveUpdated += OnEvacuationObjectiveUpdated;
@@ -41,6 +42,7 @@ public partial class Main
         _evacuation.EpilogueTriggered += OnEvacuationEpilogue;
         if (departure.OpeningSnapshot == null)
             _presentation.Objectives.SetObjectiveImmediate(_evacuation.BuildCurrentObjectiveView());
+        SyncDialogueBusy();
         _epilogue = new ShiftEpilogueOverlay { Name = "ShiftEpilogue" };
         _presentation.AddChild(_epilogue);
         _epilogue.OpenLogbookRequested += OnEpilogueOpenLogbook;
@@ -67,6 +69,7 @@ public partial class Main
                 _evacuation.Radio.CaptionChanged -= OnEvacuationRadioCaption;
                 _evacuation.Radio.SignalIntegrityChanged -= OnEvacuationSignalIntegrity;
             }
+            _evacuation.DialogueBusyChanged -= OnEvacuationDialogueBusyChanged;
             _evacuation.SideNoticeRequested -= _presentation.Story.QueueSideNotice;
             _evacuation.ObjectiveUpdated -= OnEvacuationObjectiveUpdated;
             _evacuation.ObjectiveRestored -= OnEvacuationObjectiveRestored;
@@ -75,6 +78,7 @@ public partial class Main
             _evacuation.EpilogueTriggered -= OnEvacuationEpilogue;
             if (IsInstanceValid(_presentation)) _presentation.Objectives?.ResetImmediate();
             _evacuation = null;
+            SyncDialogueBusy();
         }
         if (_epilogue != null)
         {
@@ -85,13 +89,33 @@ public partial class Main
         }
     }
 
-    private bool IsAnyRadioActive() => (_receiver?.IsListening ?? false) || (_evacuation?.Radio.IsPlaying ?? false);
+    private bool IsAnyRadioActive() => (_receiver?.IsListening ?? false) || (_evacuation?.IsDialogueBusy ?? false);
 
-    private void OnReceiverCaption(StationRadioCaption? caption) => RefreshActiveRadioCaption();
+    private bool IsAnyDialogueActive() => IsAnyRadioActive() || (_environmentCaptions?.HasActiveDialogue ?? false);
+
+    private void SyncDialogueBusy()
+    {
+        if (!IsInstanceValid(_presentation) || !IsInstanceValid(_presentation.Story)) return;
+        _presentation.Story.SetDialogueBusy(IsAnyDialogueActive());
+    }
+
+    private void OnReceiverCaption(StationRadioCaption? caption)
+    {
+        RefreshActiveRadioCaption();
+        SyncDialogueBusy();
+    }
+
     private void OnEvacuationRadioCaption(StationRadioCaption? caption)
     {
         RefreshActiveRadioCaption();
         SyncEnvironmentCaptions();
+        SyncDialogueBusy();
+    }
+
+    private void OnEvacuationDialogueBusyChanged(bool busy)
+    {
+        SyncEnvironmentCaptions();
+        SyncDialogueBusy();
     }
 
     private void OnEvacuationObjectiveUpdated(ObjectiveView view, bool completePrevious) =>
@@ -123,6 +147,8 @@ public partial class Main
             _presentation.Objectives.RefreshText(shownView);
     }
 
+    private void OnEnvironmentDialogueActiveChanged(bool active) => SyncDialogueBusy();
+
     private void OnReceiverSignalIntegrity(float integrity)
     {
         if (_evacuation?.Radio.IsPlaying != true) _presentation.Story.SetSignalIntegrity(integrity);
@@ -143,7 +169,11 @@ public partial class Main
             _presentation.Story.ClearCaption();
     }
 
-    private void OnListeningChanged(bool listening) => SyncEnvironmentCaptions();
+    private void OnListeningChanged(bool listening)
+    {
+        SyncEnvironmentCaptions();
+        SyncDialogueBusy();
+    }
 
     private void SyncEnvironmentCaptions() => _environmentCaptions.SetPresenting(!IsAnyRadioActive() &&
         _session == Session.Patrol && !HasDebugControl && !_mouseCaptureSuspended);

@@ -71,9 +71,13 @@ public partial class NarrativeCatalogTest : AsyncSceneTest
         var first = catalog.RequireTransmission(PlannedCall).ResolveVoice("zh-CN", catalog.DefaultVoiceLocale);
         var second = catalog.RequireTransmission(QueuedCall).ResolveVoice("zh-CN", catalog.DefaultVoiceLocale);
         var completed = new List<string>();
+        var busyEvents = new List<bool>();
         radio.Finished += completed.Add;
+        radio.BusyChanged += busyEvents.Add;
         radio.Play(PlannedCall);
         radio.Play(QueuedCall, interrupt: false);
+        Require(radio.IsBusy && radio.HasPending && busyEvents.SequenceEqual(new[] { true }),
+            "Enqueuing a second call must keep story radio busy without duplicate events.");
         radio._Process(first.Cues[0].StartSeconds + 0.01);
         Require(carrier.Playing && radio.Caption?.TranslationKey == first.Cues[0].TextKey,
             "A planned call did not start static and present its cue.");
@@ -88,15 +92,20 @@ public partial class NarrativeCatalogTest : AsyncSceneTest
             "Pausing a planned call must suspend static and the cue clock.");
         radio.SetPaused(false);
         radio._Process(first.Cues[^1].EndSeconds);
+        Require(radio.IsBusy && !radio.HasPending && busyEvents.SequenceEqual(new[] { true }),
+            "Transitioning to a queued call must never emit a transient idle BusyChanged(false).");
         radio._Process(second.Cues[0].StartSeconds + 0.01);
         Require(completed.SequenceEqual(new[] { PlannedCall }) && radio.Caption?.TranslationKey == second.Cues[0].TextKey,
             "Completing a planned call must advance to the queued call.");
         radio.Play(PlannedCall);
         radio._Process(first.Cues[0].StartSeconds + 0.01);
-        Require(radio.Caption?.TranslationKey == first.Cues[0].TextKey && completed.Count == 1,
+        Require(radio.Caption?.TranslationKey == first.Cues[0].TextKey && completed.Count == 1 && radio.IsBusy,
             "Interrupting a call must replace its cue without reporting a completion.");
         radio.Stop();
+        Require(!radio.IsBusy && !radio.HasPending && busyEvents.SequenceEqual(new[] { true, false }),
+            "Stopping story radio must clear pending calls and report idle once.");
         radio.Finished -= completed.Add;
+        radio.BusyChanged -= busyEvents.Add;
     }
 
     private async Task CheckRecordedCall(StoryRadioChannel radio, ImmersionAudio mix)

@@ -39,12 +39,15 @@ internal sealed partial class StoryRadioChannel : Node
     private double _seconds, _outputLatency;
     private float _powerSag, _interference;
     private float? _pauseSpeechPosition;
-    private bool _paused, _streamsPaused, _started;
+    private bool _paused, _streamsPaused, _started, _publishedBusy;
 
     internal bool IsPlaying => _active != null;
+    internal bool HasPending => _pending.Count > 0;
+    internal bool IsBusy => _active != null || _pending.Count > 0;
     internal float SignalIntegrity { get; private set; }
     internal StationRadioCaption? Caption { get; private set; }
     internal event Action<StationRadioCaption?>? CaptionChanged;
+    internal event Action<bool>? BusyChanged;
     internal event Action<float>? SignalIntegrityChanged;
     internal event Action<string>? Finished;
 
@@ -95,6 +98,7 @@ internal sealed partial class StoryRadioChannel : Node
         {
             if (_pending.Count == MaxQueuedCalls) throw new InvalidOperationException("The story radio queue is full.");
             _pending.Enqueue(request);
+            SyncBusy();
             StartNext();
             return;
         }
@@ -107,6 +111,7 @@ internal sealed partial class StoryRadioChannel : Node
         ReleasePlayback();
         Present(null);
         UpdateMix();
+        SyncBusy();
     }
 
     internal void SetPaused(bool paused, bool deferStreamPause = false)
@@ -190,6 +195,7 @@ internal sealed partial class StoryRadioChannel : Node
         ReleasePlayback();
         _active = playback;
         _seconds = playback.StartSeconds;
+        SyncBusy();
         UpdateMix();
         if (!ReferenceEquals(_active, playback)) return;
         ApplyPause();
@@ -278,11 +284,20 @@ internal sealed partial class StoryRadioChannel : Node
         UpdateMix();
         Finished?.Invoke(playback.Request.Definition.Id);
         StartNext();
+        SyncBusy();
     }
 
     private void StartNext()
     {
         if (!_paused && !IsPlaying && _pending.TryDequeue(out var request)) StartPlayback(request);
+    }
+
+    private void SyncBusy()
+    {
+        bool busy = IsBusy;
+        if (_publishedBusy == busy) return;
+        _publishedBusy = busy;
+        BusyChanged?.Invoke(busy);
     }
 
     private void ReleasePlayback()
@@ -347,6 +362,7 @@ internal sealed partial class StoryRadioChannel : Node
     public override void _ExitTree()
     {
         CaptionChanged = null;
+        BusyChanged = null;
         SignalIntegrityChanged = null;
         Finished = null;
         Stop();
@@ -366,6 +382,7 @@ internal sealed partial class StoryRadioChannel : Node
         _paused = false;
         _streamsPaused = false;
         _pauseSpeechPosition = null;
+        _publishedBusy = false;
         _powerSag = _interference = 0f;
     }
 }

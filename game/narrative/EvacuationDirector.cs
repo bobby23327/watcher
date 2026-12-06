@@ -76,11 +76,13 @@ internal sealed partial class EvacuationDirector : Node
     private bool _broadcastAudioStarted;
     private bool _anomalyAlerted;
     private bool _bearingLostAlerted;
+    private bool _publishedDialogueBusy;
     private bool _defeatSuspended;
 
     internal EvacuationPhase Phase { get; private set; }
     internal StoryRadioChannel Radio => _radio;
     internal EvacuationMusicDirector Music => _music;
+    internal bool IsDialogueBusy => _radio != null && (_radio.IsBusy || _postSilencePending || _wakeDialoguePending);
     internal EvacuationInteractables Interactables => _interactables;
     internal float TelegraphProgress => Mathf.Clamp(_telegraphHoldSeconds / BroadcastHoldSeconds, 0f, 1f);
     internal bool TelegraphComplete => Phase is EvacuationPhase.Epilogue or EvacuationPhase.FreeRoam;
@@ -89,6 +91,7 @@ internal sealed partial class EvacuationDirector : Node
     internal int CollectedCoreCount => CountCollectedCores();
     internal TimeSpan ShiftElapsed => TimeSpan.FromSeconds(_elapsedSeconds);
 
+    internal event Action<bool> DialogueBusyChanged;
     internal event Action<TimeSpan, int, int> EpilogueTriggered;
 
     internal void Bind(WatchStation station, PatrolPlayer player, VoyageRuntime voyage,
@@ -104,6 +107,7 @@ internal sealed partial class EvacuationDirector : Node
         _radio = new StoryRadioChannel { Name = "EvacuationRadio" };
         AddChild(_radio);
         _radio.Bind(station.Audio, NarrativeCatalogLoader.Load(), () => TranslationServer.GetLocale());
+        _radio.BusyChanged += OnRadioBusyChanged;
 
         _music = new EvacuationMusicDirector { Name = "EvacuationMusic" };
         AddChild(_music);
@@ -169,6 +173,7 @@ internal sealed partial class EvacuationDirector : Node
         _radio?.Stop();
         _vocalSfx?.ResetState();
         _music?.SetTensionBoostDb(0f);
+        SyncDialogueBusy();
     }
     internal void SetPowerSag(float sag) => _radio?.SetPowerSag(sag);
 
@@ -289,6 +294,7 @@ internal sealed partial class EvacuationDirector : Node
         _bearingLostAlerted = false;
         _music?.SetTensionBoostDb(0f);
         _interactables.SetTelegraphProgress(active: false, 0f);
+        SyncDialogueBusy();
 
         if (_journal.Contains(FactWarningSent))
         {
@@ -423,6 +429,7 @@ internal sealed partial class EvacuationDirector : Node
         _voyage.RequestPhaseCheckpoint();
         _wakeDialoguePending = true;
         _wakeDialogueRemaining = TowerWakeSequence.BeaconLitDialogueDelaySeconds;
+        SyncDialogueBusy();
     }
 
     private void OnBeaconIgnitionStruck()
@@ -440,14 +447,16 @@ internal sealed partial class EvacuationDirector : Node
         {
             _wakeDialoguePending = false;
             _wakeDialogueRemaining = 0f;
+            SyncDialogueBusy();
             return;
         }
         _wakeDialogueRemaining -= dt;
         if (_wakeDialogueRemaining > 0f) return;
-        _wakeDialoguePending = false;
-        _wakeDialogueRemaining = 0f;
         _radio.Play("evac.act1.beacon_lit", interrupt: true);
         _radio.Play("evac.act1.wake_brief", interrupt: false);
+        _wakeDialoguePending = false;
+        _wakeDialogueRemaining = 0f;
+        SyncDialogueBusy();
     }
 
     private void ExtractClimateData(string factId)
@@ -557,11 +566,12 @@ internal sealed partial class EvacuationDirector : Node
         _interactables.SetTelegraphProgress(active: false, 1f);
         _station.SetTowerGridPower(0f, 0f);
         _station.SetBeaconPowered(false);
-        _radio.Stop();
-        _music?.HardCutToSilence();
         _postSilencePending = true;
         _postSighPlayed = false;
         _postSilenceElapsed = 0f;
+        SyncDialogueBusy();
+        _radio.Stop();
+        _music?.HardCutToSilence();
         Phase = EvacuationPhase.Epilogue;
         RequestObjectiveClear();
         EpilogueTriggered?.Invoke(ShiftElapsed, CountCampaignFacts(), CampaignFactTotal);
@@ -655,9 +665,22 @@ internal sealed partial class EvacuationDirector : Node
         if (stageChanged) _voyage.RequestPhaseCheckpoint();
     }
 
+    private void OnRadioBusyChanged(bool _) => SyncDialogueBusy();
+
+    private void SyncDialogueBusy()
+    {
+        bool busy = IsDialogueBusy;
+        if (_publishedDialogueBusy == busy) return;
+        _publishedDialogueBusy = busy;
+        DialogueBusyChanged?.Invoke(busy);
+    }
+
     public override void _ExitTree()
     {
+        DialogueBusyChanged = null;
         EpilogueTriggered = null;
+        _publishedDialogueBusy = false;
+        if (IsInstanceValid(_radio)) _radio.BusyChanged -= OnRadioBusyChanged;
         DisposeObjectives();
         DisposeAudioAndHints();
         if (IsInstanceValid(_player)) _player.DetachEvacuation(this);

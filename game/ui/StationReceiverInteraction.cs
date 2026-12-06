@@ -111,7 +111,11 @@ internal partial class StationReceiverInteraction : Node
         ListeningChanged?.Invoke(listening);
     }
 
-    private void RelayCaption(StationRadioCaption? caption) => CaptionChanged?.Invoke(caption);
+    private void RelayCaption(StationRadioCaption? caption)
+    {
+        SyncPlayback();
+        CaptionChanged?.Invoke(caption);
+    }
 
     public override void _ExitTree()
     {

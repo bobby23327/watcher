@@ -27,6 +27,10 @@ public partial class AcousticCaptions : CanvasLayer
     private AcousticCaptionPriority _priority;
     private CaptionPreferences _appearance = CaptionPreferences.Defaults;
     private bool _presenting = true;
+    private bool _publishedDialogueActive;
+
+    internal bool HasActiveDialogue => _remaining > 0 && _priority == AcousticCaptionPriority.Dialogue;
+    internal event Action<bool> DialogueActiveChanged;
 
     public override void _Ready()
     {
@@ -71,6 +75,8 @@ public partial class AcousticCaptions : CanvasLayer
 
     public override void _ExitTree()
     {
+        DialogueActiveChanged = null;
+        _publishedDialogueActive = false;
         AudioPreferences.Changed -= UpdatePreferences;
         UiText.LanguageChanged -= HideCue;
         var viewport = GetViewport();
@@ -103,6 +109,7 @@ public partial class AcousticCaptions : CanvasLayer
         RefreshCue();
         _placement.Show();
         SetProcess(true);
+        SyncDialogueActive();
     }
 
     private void SyncBacking() =>
@@ -176,6 +183,14 @@ public partial class AcousticCaptions : CanvasLayer
         SyncBacking();
         _placement.Hide();
         SetProcess(false);
+        SyncDialogueActive();
     }
 
+    private void SyncDialogueActive()
+    {
+        bool active = HasActiveDialogue;
+        if (_publishedDialogueActive == active) return;
+        _publishedDialogueActive = active;
+        DialogueActiveChanged?.Invoke(active);
+    }
 }

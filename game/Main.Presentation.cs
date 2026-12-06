@@ -55,6 +55,7 @@ public partial class Main
         _environmentCaptions = new() { Name = "AudioCaptions" };
         AddChild(_environmentCaptions);
         _environmentCaptions.UseSeaInk(_presentation.InkTheme);
+        _environmentCaptions.DialogueActiveChanged += OnEnvironmentDialogueActiveChanged;
         Station.Audio.AttachCaptions(_environmentCaptions);
         Station.Audio.BindSessionScope(this);
         Station.Audio.SessionFade.TreePauseFadeCompleted += OnTreePauseFadeCompleted;
@@ -282,6 +283,7 @@ public partial class Main
         _keeperHealthOverlay?.SetPresenting(patrol || defeat || unfocusedEyes, paused: unfocusedEyes);
         _presentation.SetReading(_session == Session.Logbook);
         _environmentCaptions.SetPresenting(patrol && !IsAnyRadioActive());
+        SyncDialogueBusy();
         bool receiverPaused = !patrol && _session != Session.ReturningToBerth;
         _receiver?.SetPaused(receiverPaused, deferStreamPause: receiverPaused && (worldFrozen || defeat));
         bool evacPaused = !patrol && _session != Session.ReturningToBerth && _session != Session.Epilogue;
@@ -309,6 +311,8 @@ public partial class Main
         _settings.InkQualityChanged -= OnInkQualityChanged;
         _stormPresentation.InterfaceWindSampled -= OnInterfaceWindSampled;
         Station.FixtureVoltageSagChanged -= OnInterfaceVoltageSag;
+        if (IsInstanceValid(_environmentCaptions))
+            _environmentCaptions.DialogueActiveChanged -= OnEnvironmentDialogueActiveChanged;
         if (IsInstanceValid(Station?.Audio))
         {
             Station.Audio.SessionFade.TreePauseFadeCompleted -= OnTreePauseFadeCompleted;

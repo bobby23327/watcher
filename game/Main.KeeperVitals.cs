@@ -155,7 +155,7 @@ public partial class Main
         if (string.IsNullOrEmpty(remark.TranslationKey) || _receiver?.IsListening == true || _session != Session.Patrol) return;
         if (_evacuation != null && !string.IsNullOrEmpty(remark.TransmissionId))
         {
-            if (!_evacuation.Radio.IsPlaying)
+            if (!_evacuation.IsDialogueBusy)
                 _evacuation.Radio.PlayCue(remark.TransmissionId, remark.TranslationKey, interrupt: false);
             return;
         }

@@ -182,24 +182,59 @@ public partial class LiquidModalTest : AsyncSceneTest
         Root.AddChild(hub);
         try
         {
+            const string latestTask = "登上灯室合上离合器，再启动港湾柴油发电机。";
+            const string tipText = "靠近拉杆按 E 操作。";
+            const string noteText = "值班簿 · 已记录主灯离合状态。";
+
             hub.SetPresenting(true);
             hub.ChangeInteractionStack(new(1, 0, false, SelectedLabel: "推动风门"));
+            hub.Story.SetDialogueBusy(true);
             hub.Story.SetCaption("Station No. 7", "雾钟已切入主航道，请保持频段畅通。", 0.85f);
-            hub.Story.QueueTaskHint("登上灯室合上离合器，再启动港湾柴油发电机。");
-            for (int i = 0; i < 32; i++) await ToSignal(this, SignalName.ProcessFrame);
+            hub.Story.QueueTaskHint("旧的已过时任务提示。");
+            hub.Story.QueueTaskHint(latestTask);
+            hub.Story.QueueTip(tipText);
+            hub.Story.QueueTip(tipText);
+            for (int i = 0; i < 16; i++) await ToSignal(this, SignalName.ProcessFrame);
 
             var caption = hub.Story.GetNode<Control>("Message");
             var side = hub.Story.GetNode<Control>("SideNotice");
+            var sideBody = hub.Story.GetNode<Label>("SideNotice/Body");
             Vector2 view = Root.GetVisibleRect().Size;
             Rect2 captionRect = caption.GetGlobalRect();
-            Rect2 sideRect = side.GetGlobalRect();
             Require(hub.Story.GetNodeOrNull("CaptionInk") == null &&
                 hub.Story.GetNodeOrNull("BackingFrame") == null &&
                 hub.Story.GetNodeOrNull("Message/RadioSignal") == null,
                 "Character speech captions must render as pure text without dynamic ink backing or signal bars.");
-            Require(caption.IsVisibleInTree() && caption.Modulate == Colors.White && side.IsVisibleInTree(),
-                "Bottom radio caption and upper-right side task notice must display simultaneously.");
+            Require(caption.IsVisibleInTree() && caption.Modulate == Colors.White,
+                "Bottom radio caption must display during dialogue.");
+            Require(!side.IsVisibleInTree() && !hub.Story.HasActiveSideNotice && hub.Story.QueuedSideNoticeCount == 2,
+                $"Side notices must queue (deduped & replacing stale task) instead of popping during dialogue, got queued={hub.Story.QueuedSideNoticeCount}.");
             Require(captionRect.Position.Y > view.Y * 0.65f, $"Radio caption must dock at bottom, got {captionRect}.");
+
+            hub.SetPresenting(false);
+            Require(!hub.Story.Visible && !hub.Story.IsProcessing(),
+                "Hiding presentation must immediately stop and hide pure-text captions.");
+            hub.SetPresenting(true);
+            Require(caption.IsVisibleInTree() && caption.Modulate == Colors.White && !side.IsVisibleInTree(),
+                "Resuming presentation must restore pure-text captions without popping queued side notices.");
+
+            // Caption cleared between queued calls while dialogue remains busy -> side notices must stay held.
+            hub.Story.ClearCaption();
+            Require(!caption.IsVisibleInTree(), "Clearing caption must hide the speech text immediately.");
+            StepStory(hub.Story, 1.0f);
+            Require(!side.IsVisibleInTree() && hub.Story.QueuedSideNoticeCount == 2,
+                "Queued dialogue busy state must keep side notices suppressed during inter-line gaps.");
+
+            // All dialogue ends -> brief post-dialogue buffer then first notice appears in upper-right dock.
+            hub.Story.SetDialogueBusy(false);
+            StepStory(hub.Story, NarrativeOverlay.PostDialogueDelaySeconds * 0.5f);
+            Require(!side.IsVisibleInTree(), "Side notice must wait for the post-dialogue buffer.");
+            StepStory(hub.Story, NarrativeOverlay.PostDialogueDelaySeconds);
+            for (int i = 0; i < 20; i++) await ToSignal(this, SignalName.ProcessFrame);
+
+            Rect2 sideRect = side.GetGlobalRect();
+            Require(side.IsVisibleInTree() && sideBody.Text == latestTask && hub.Story.QueuedSideNoticeCount == 1,
+                $"Expected latest task notice after dialogue ended, got visible={side.IsVisibleInTree()} text='{sideBody.Text}' queued={hub.Story.QueuedSideNoticeCount}.");
             Require(sideRect.Position.X > view.X * 0.55f && sideRect.Position.Y < view.Y * 0.35f,
                 $"Task notice must dock at upper-right, got {sideRect}.");
             Require(!captionRect.Intersects(sideRect), "Bottom caption and side notice must never overlap.");
@@ -208,16 +243,59 @@ public partial class LiquidModalTest : AsyncSceneTest
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                 SaveFrame("12-dual-notifications-hud");
             }
-            hub.SetPresenting(false);
-            Require(!hub.Story.Visible && !hub.Story.IsProcessing(),
-                "Hiding presentation must immediately stop and hide pure-text captions.");
-            hub.SetPresenting(true);
-            Require(caption.IsVisibleInTree() && caption.Modulate == Colors.White,
-                "Resuming presentation must restore pure-text captions at full opacity.");
+
+            // Doubled duration check (still visible past 5s) + new dialogue must NOT interrupt an already-read notice.
+            StepStory(hub.Story, 5.0f);
+            Require(side.IsVisibleInTree() && sideBody.Text == latestTask,
+                "Task notice must remain visible past 5s with doubled duration (9.6s).");
+            hub.Story.SetDialogueBusy(true);
+            hub.Story.SetCaption("Station No. 7", "突发强风，注意甲板。", 0.75f);
+            Require(side.IsVisibleInTree() && caption.IsVisibleInTree(),
+                "New dialogue must not interrupt a side notice the player is already reading.");
+            StepStory(hub.Story, 5.2f);
+            Require(!side.IsVisibleInTree() && hub.Story.QueuedSideNoticeCount == 1,
+                "After the active notice finishes during dialogue, queued notices must wait until dialogue ends.");
+
+            // Dialogue finishes -> queued tip shows after buffer, followed by between-notice gap before log entry.
+            hub.Story.QueueNote(noteText);
             hub.Story.ClearCaption();
-            Require(!caption.IsVisibleInTree(), "Clearing caption must hide the speech text immediately.");
+            hub.Story.SetDialogueBusy(false);
+            StepStory(hub.Story, NarrativeOverlay.PostDialogueDelaySeconds + 0.05f);
+            Require(side.IsVisibleInTree() && sideBody.Text == tipText && hub.Story.QueuedSideNoticeCount == 1,
+                $"Queued tip should appear next, got '{sideBody.Text}'.");
+            StepStory(hub.Story, NarrativeOverlay.TipHintSeconds + 0.05f);
+            Require(!side.IsVisibleInTree() && hub.Story.QueuedSideNoticeCount == 1,
+                "Finished tip must leave a clean gap before the next queued notice.");
+            StepStory(hub.Story, NarrativeOverlay.BetweenNoticesDelaySeconds + 0.05f);
+            Require(side.IsVisibleInTree() && sideBody.Text == noteText && hub.Story.QueuedSideNoticeCount == 0,
+                $"Queued log entry should appear after the inter-notice gap, got '{sideBody.Text}'.");
+            StepStory(hub.Story, NarrativeOverlay.LogEntrySeconds + 0.05f);
+            Require(!side.IsVisibleInTree() && !hub.Story.IsProcessing(),
+                "NarrativeOverlay must stop _Process once all queued notices finish.");
+
+            // Same-frame notice emitted right before dialogue starts must defer cleanly without flashing.
+            hub.Story.QueueNote("同帧延迟记录");
+            hub.Story.SetDialogueBusy(true);
+            Require(!side.IsVisibleInTree() && !hub.Story.HasActiveSideNotice && hub.Story.QueuedSideNoticeCount == 1,
+                "A notice queued in the same frame before dialogue starts must defer back to the queue.");
+            hub.Story.SetDialogueBusy(false);
+            StepStory(hub.Story, NarrativeOverlay.PostDialogueDelaySeconds + 0.05f);
+            Require(side.IsVisibleInTree() && sideBody.Text == "同帧延迟记录",
+                "Deferred same-frame notice must display after dialogue completes.");
         }
         finally { hub.Free(); }
+    }
+
+    private static void StepStory(NarrativeOverlay story, float totalSeconds)
+    {
+        const float step = 0.05f;
+        float remaining = totalSeconds;
+        while (remaining > 0f)
+        {
+            float dt = Mathf.Min(step, remaining);
+            story._Process(dt);
+            remaining -= dt;
+        }
     }
 
     private async Task WarmProductionDraw(LiquidPrompt prompt)
