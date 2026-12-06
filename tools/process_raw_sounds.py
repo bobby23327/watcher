@@ -21,6 +21,7 @@ import os
 import struct
 import subprocess
 import tempfile
+import time
 import wave
 from pathlib import Path
 
@@ -166,6 +167,58 @@ def calibrate_level(x: np.ndarray, target_rms_db: float | None = None, peak_ceil
     return y
 
 
+def apply_varispeed(x: np.ndarray, speed_curve: np.ndarray) -> np.ndarray:
+    """Resample a loopable mono source along a sample-rate speed_curve (1.0 = original pitch)."""
+    phase = np.cumsum(np.maximum(0.05, speed_curve))
+    phase -= phase[0]
+    idx = np.mod(phase, len(x) - 1)
+    lo = np.floor(idx).astype(np.int64)
+    frac = idx - lo
+    hi = (lo + 1) % len(x)
+    return x[lo] * (1.0 - frac) + x[hi] * frac
+
+
+def apply_coastal_reverb(x: np.ndarray, pad_s: float = 2.8) -> np.ndarray:
+    """Apply diffuse maritime canyon/cliff reverb via SoX (wet-only tail for separate spatial routing)."""
+    sox = _require_sox()
+    padded = np.concatenate([x, np.zeros(int(round(pad_s * SAMPLE_RATE)), dtype=np.float64)])
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f_in, tempfile.NamedTemporaryFile(
+        suffix=".wav", delete=False
+    ) as f_out:
+        p_in, p_out = Path(f_in.name), Path(f_out.name)
+    try:
+        write_pcm16_wav(p_in, np.clip(padded, -0.99, 0.99), loop=False)
+        subprocess.run(
+            [
+                str(sox),
+                str(p_in),
+                "-c",
+                "1",
+                "-b",
+                "32",
+                "-e",
+                "floating-point",
+                str(p_out),
+                "reverb",
+                "-w",
+                "82",
+                "62",
+                "100",
+                "100",
+                "28",
+                "3",
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        return read_wav_float(p_out)
+    finally:
+        for p in (p_in, p_out):
+            if p.exists():
+                p.unlink()
+
+
 def make_seamless_loop(
     x: np.ndarray,
     xfade_s: float = 0.45,
@@ -290,7 +343,18 @@ def write_pcm16_wav(path: Path, samples: np.ndarray, loop: bool) -> dict[str, fl
 
     payload = b"WAVE" + fmt_chunk + data_chunk + extra
     riff = struct.pack("<4sI", b"RIFF", len(payload)) + payload
-    path.write_bytes(riff)
+    if not (path.is_file() and path.read_bytes() == riff):
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_bytes(riff)
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                break
+            except OSError:
+                if attempt == 4:
+                    tmp.unlink(missing_ok=True)
+                    raise
+                time.sleep(0.15)
 
     pk = float(np.max(np.abs(clipped)))
     rms = float(np.sqrt(np.mean(clipped**2) + 1e-18))
@@ -305,20 +369,37 @@ def write_ogg_vorbis(path: Path, samples: np.ndarray, quality: float = 6.0) -> d
     """Encode 48 kHz mono float samples to Ogg Vorbis via SoX."""
     path.parent.mkdir(parents=True, exist_ok=True)
     sox = _require_sox()
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf, tempfile.NamedTemporaryFile(
+        suffix=".ogg", delete=False
+    ) as tf_ogg:
         tmp = Path(tf.name)
+        tmp_ogg = Path(tf_ogg.name)
     try:
         stats = write_pcm16_wav(tmp, samples, loop=False)
         subprocess.run(
-            [str(sox), str(tmp), "-C", f"{quality:.1f}", str(path)],
+            [str(sox), str(tmp), "-C", f"{quality:.1f}", str(tmp_ogg)],
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )
+        encoded = tmp_ogg.read_bytes()
+        if not (path.is_file() and path.read_bytes() == encoded):
+            staged = path.with_suffix(path.suffix + ".tmp")
+            staged.write_bytes(encoded)
+            for attempt in range(5):
+                try:
+                    os.replace(staged, path)
+                    break
+                except OSError:
+                    if attempt == 4:
+                        staged.unlink(missing_ok=True)
+                        raise
+                    time.sleep(0.15)
         return stats
     finally:
-        if tmp.exists():
-            tmp.unlink()
+        for p in (tmp, tmp_ogg):
+            if p.exists():
+                p.unlink()
 
 
 def ensure_wav_import_loop_mode(wav_path: Path, loop: bool) -> None:
@@ -406,6 +487,70 @@ def build_all(audit_dir: Path | None = None) -> None:
     load_loop, meta = make_seamless_loop(load_mix, xfade_s=0.40, phase_lock=True, search_s=0.28)
     load_loop = calibrate_level(load_loop, target_rms_db=-15.5, peak_ceiling_db=-6.5)
     emit_loop("game/voyage/boat/audio/engine_load.wav", load_loop, meta)
+
+    # -------------------------------------------------------------------------
+    # 3b. Workboat Diesel Starter Crank + Ignition Catch (ONE-SHOT) — 768640 + 679693 + 861969 + 843123 + 134964
+    # -------------------------------------------------------------------------
+    # Timeline matches BoatEngine.StarterSeconds (0.45 s):
+    #   0.00-0.045 s: heavy marine starter solenoid clack
+    #   0.03-0.46 s: 3 unmistakable heavy compression cranking beats (lugging electric starter gear + low diesel compression)
+    #   0.44-0.96 s: live cylinder ignition catch flaring up to ~1150 RPM and gliding down into ~800 RPM idle
+    #   0.88-1.40 s: smooth cosine handoff melting directly into engine_idle.wav
+    starter_dur = 1.40
+    n_st = int(round(starter_dur * SAMPLE_RATE))
+    t_st = np.arange(n_st) / SAMPLE_RATE
+
+    # Solenoid engagement clack (0.00-0.05 s)
+    wipers_st = load_raw_mono("134964__jjastr1__wipers.wav", pitch_semitones=-4.0)
+    solenoid_raw = lowpass(highpass(slice_sec(wipers_st, 1.36, 1.45), 140.0), 3600.0)
+    solenoid_raw = cosine_fade(solenoid_raw, in_s=0.002, out_s=0.030)
+    solenoid_raw = calibrate_level(solenoid_raw, peak_ceiling_db=-9.0)
+    solenoid = np.zeros(n_st)
+    sol_len = min(len(solenoid_raw), n_st)
+    solenoid[:sol_len] = solenoid_raw[:sol_len] * 0.65
+
+    # 3 distinct heavy compression cycles across 0.03-0.46 s (~6.7 Hz -> 3 full beats)
+    crank_t = np.maximum(0.0, t_st - 0.03)
+    crank_env = np.clip((t_st - 0.025) / 0.035, 0.0, 1.0) * np.clip((0.49 - t_st) / 0.055, 0.0, 1.0)
+    # Deep rhythmic modulation: starter strains on compression peak, accelerates between TDCs
+    lug_wave = np.sin(2.0 * math.pi * 6.7 * crank_t - 0.55)
+    compression_pulse = 0.24 + 0.76 * (0.5 + 0.5 * lug_wave) ** 1.65
+    starter_speed = 1.0 - 0.16 * lug_wave + 0.10 * np.clip(crank_t / 0.42, 0.0, 1.0)
+
+    # Electric starter pinion gear whine (861969 pitched +11 st, varispeed-lugged against compression)
+    starter_gear_base = load_raw_mono("861969__qubodup__retro-1930-space-ship-engine-loop-1.wav", pitch_semitones=11.0)
+    starter_gear_loop, _ = make_seamless_loop(bandpass(starter_gear_base, 260.0, 2600.0, order=2), xfade_s=0.25, phase_lock=True)
+    starter_gear = apply_varispeed(starter_gear_loop, starter_speed)
+    starter_gear = calibrate_level(starter_gear, target_rms_db=-16.5, peak_ceiling_db=-6.5)
+
+    # Deep diesel compression chug (diesel_loop pitched ~0.62x with compression lugging)
+    crank_diesel = apply_varispeed(diesel_loop, 0.64 * starter_speed)
+    crank_diesel = lowpass(highpass(crank_diesel, 35.0), 1400.0)
+    crank_diesel = calibrate_level(crank_diesel, target_rms_db=-14.5, peak_ceiling_db=-5.5)
+
+    # Starter pinion / valvetrain clatter (mech_loop)
+    crank_mech = apply_varispeed(mech_loop, 0.92 * starter_speed)
+    crank_mech = calibrate_level(crank_mech, target_rms_db=-19.0, peak_ceiling_db=-9.0)
+
+    crank_layer = (0.72 * crank_diesel + 0.56 * starter_gear + 0.32 * crank_mech) * crank_env * compression_pulse
+
+    # Ignition catch & warm RPM flare (0.43-1.40 s): flares up to 1.24x pitch (~1150 RPM) then glides to 0.96x idle
+    catch_t = np.maximum(0.0, t_st - 0.43)
+    flare_speed = 0.94 + 0.34 * np.exp(-((catch_t - 0.09) / 0.16) ** 2) + 0.14 * np.exp(-catch_t / 0.36)
+    catch_idle = apply_varispeed(idle_loop, flare_speed)
+    catch_load = apply_varispeed(load_loop, flare_speed * 1.02)
+    catch_idle = calibrate_level(catch_idle, target_rms_db=-13.5, peak_ceiling_db=-5.0)
+    catch_load = calibrate_level(catch_load, target_rms_db=-14.0, peak_ceiling_db=-5.0)
+
+    catch_in = 0.5 * (1.0 - np.cos(math.pi * np.clip((t_st - 0.42) / 0.065, 0.0, 1.0)))
+    catch_out = 0.5 * (1.0 + np.cos(math.pi * np.clip((t_st - 0.86) / (starter_dur - 0.86), 0.0, 1.0)))
+    # Load layer pops strongly on ignition bark then tucks away so idle warmth takes over cleanly
+    load_bark = 0.85 * np.exp(-((catch_t - 0.11) / 0.22) ** 2) + 0.22
+    catch_layer = (0.68 * catch_idle + 0.62 * load_bark * catch_load) * catch_in * catch_out
+
+    starter_shot = cosine_fade(solenoid + crank_layer + catch_layer, in_s=0.003, out_s=0.18)
+    starter_shot = calibrate_level(starter_shot, target_rms_db=-14.5, peak_ceiling_db=-4.5)
+    emit_oneshot("game/voyage/boat/audio/engine_starter.wav", starter_shot)
 
     # -------------------------------------------------------------------------
     # 4. Workboat Anchor Windlass Chain + Motor (LOOP) — 61685 + subtle 861969
@@ -600,13 +745,48 @@ def build_all(audit_dir: Path | None = None) -> None:
     emit_oneshot("game/voyage/buoys/audio/chain_load.wav", chain_shot)
 
     # -------------------------------------------------------------------------
-    # 18. Station Headland Distant Foghorn — 882934 single blast (CC0-1.0)
+    # 18. Active Lighthouse 4-Hour Diaphone Foghorn (Direct + Coastal Spatial Echo) — 882934 + 340140 (CC0-1.0)
     # -------------------------------------------------------------------------
+    # Full twin-blast lighthouse watch signal (0.00-10.80 s) with full-range 28-6000 Hz brass bite and 49 Hz G1 sub body.
     foghorn_src = load_raw_mono("882934__qvantor__foghorn.wav")
-    foghorn = lowpass(highpass(slice_sec(foghorn_src, 3.92, 9.60), 36.0), 2600.0)
-    foghorn = cosine_fade(foghorn, in_s=0.14, out_s=1.45)
-    foghorn = calibrate_level(foghorn, target_rms_db=-18.5, peak_ceiling_db=-7.5)
-    emit_oneshot("world/soundscape/foghorn.wav", foghorn)
+    foghorn_core = lowpass(highpass(slice_sec(foghorn_src, 0.00, 10.80), 28.0), 6000.0)
+    # Reinforce sustained blast warmth with 340140 pitched +1.0 st (F#2 -> G2 = 98 Hz, exact 2nd harmonic of 882934's 49 Hz).
+    warm_g2 = load_raw_mono("340140__terry93d__warm-horn-fs2.wav", pitch_semitones=1.0)
+    warm_body = lowpass(highpass(slice_sec(warm_g2, 0.25, 2.75), 42.0), 420.0)
+    warm_body = cosine_fade(warm_body, in_s=0.22, out_s=0.55)
+    warm_body = calibrate_level(warm_body, target_rms_db=-16.0, peak_ceiling_db=-7.0)
+    fg_reinf = np.zeros_like(foghorn_core)
+    for start_s in (0.18, 4.18):
+        pos = int(round(start_s * SAMPLE_RATE))
+        span = min(len(warm_body), len(fg_reinf) - pos)
+        if span > 0:
+            fg_reinf[pos : pos + span] += warm_body[:span]
+    foghorn_direct = cosine_fade(foghorn_core + 0.24 * fg_reinf, in_s=0.025, out_s=1.80)
+    foghorn_direct = calibrate_level(foghorn_direct, target_rms_db=-13.5, peak_ceiling_db=-2.5)
+    emit_oneshot("world/soundscape/foghorn.wav", foghorn_direct)
+
+    # Spatial coastal cliff & open-sea reverberant tail stem (played on offset 3D azimuths after wavefront arrival).
+    # Air-absorption low-pass (780 Hz) + multi-tap headland reflections + wet SoX maritime cavern reverb.
+    echo_dry = lowpass(highpass(foghorn_direct, 38.0), 780.0, order=2)
+    echo_wet = apply_coastal_reverb(echo_dry, pad_s=2.40)
+    # Layer distinct distant cliff slapback taps with alternating polarity for natural oceanic dispersion
+    echo_buf = np.zeros(int(round(12.40 * SAMPLE_RATE)), dtype=np.float64)
+    wet_len = min(len(echo_wet), len(echo_buf))
+    echo_buf[:wet_len] += 0.72 * echo_wet[:wet_len]
+    for delay_s, gain, cutoff in (
+        (0.18, 0.42, 680.0),
+        (0.56, -0.32, 540.0),
+        (1.08, 0.24, 420.0),
+        (1.72, -0.17, 340.0),
+    ):
+        tap = lowpass(echo_dry, cutoff, order=2) * gain
+        off = int(round(delay_s * SAMPLE_RATE))
+        span = min(len(tap), len(echo_buf) - off)
+        if span > 0:
+            echo_buf[off : off + span] += tap[:span]
+    foghorn_echo = cosine_fade(highpass(echo_buf, 36.0), in_s=0.14, out_s=2.40)
+    foghorn_echo = calibrate_level(foghorn_echo, target_rms_db=-16.5, peak_ceiling_db=-4.5)
+    emit_oneshot("world/soundscape/foghorn_echo.wav", foghorn_echo)
 
     # -------------------------------------------------------------------------
     # 19. Storm Thunder Close Crack + Roll Variants (OGG) — 121946 (CC-BY-3.0)

@@ -20,6 +20,7 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
     internal StringName AmbienceBus { get; private set; }
     internal StringName ShelterAmbienceBus { get; private set; }
     internal StringName ThunderBus { get; private set; }
+    internal StringName FoghornBus { get; private set; }
     internal StringName WindBus { get; private set; }
     internal AudioEffectPanner WindPanner { get; } = new();
     internal AcousticVoices Voices { get; } = new();
@@ -30,6 +31,12 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
     private readonly AudioEffectLowPassFilter _waterFilter = new();
     private readonly AudioEffectLowPassFilter _exteriorFilter = new();
     private readonly AudioEffectLowPassFilter _offshoreFogFilter = new();
+    private readonly AudioEffectLowPassFilter _foghornAirFilter = new() { CutoffHz = AirCutoffHz };
+    private readonly AudioEffectReverb _foghornReverb = new()
+    {
+        RoomSize = 0.86f, Damping = 0.62f, Spread = 1.0f, PredelayMsec = 42f, Dry = 1.0f, Wet = 0.24f
+    };
+    private bool _foghornActive;
     private const int OffshoreFogEffectIndex = 1;
     private int _offshoreFogBand;
     private readonly List<StringName> _buses = new(16);
@@ -71,6 +78,12 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
         WindBus = AddBus("Wind", AmbienceBus, WindPanner, bypass: false);
         AddRoomBuses();
         CreateDialogueMix();
+        // Send through WorldEffectsBus so effects volume, indoor shelter and underwater filters apply automatically.
+        FoghornBus = AddBus("Foghorn", WorldEffectsBus, _foghornAirFilter, bypass: true);
+        int foghorn = AudioServer.GetBusIndex(FoghornBus);
+        AudioServer.AddBusEffect(foghorn, _foghornReverb);
+        AudioServer.AddBusEffect(foghorn, new AudioEffectHardLimiter { CeilingDb = -2.5f });
+        _foghornActive = false;
         ApplyPreferences(AudioPreferences.Current);
         AudioPreferences.Changed += ApplyPreferences;
         WaterMix = _shelterMix = 0;
@@ -99,6 +112,21 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
         if ((_offshoreFogBand > 0) != (band > 0))
             AudioServer.SetBusEffectEnabled(AudioServer.GetBusIndex(AmbienceBus), OffshoreFogEffectIndex, band > 0);
         _offshoreFogBand = band;
+    }
+
+    internal void SetFoghornSpace(bool active, float airCutoffHz = AirCutoffHz, float wet = 0.24f)
+    {
+        if (FoghornBus == null) return;
+        int bus = AudioServer.GetBusIndex(FoghornBus);
+        if (bus < 0) return;
+        if (active)
+        {
+            _foghornAirFilter.CutoffHz = Mathf.Clamp(airCutoffHz, 260f, AirCutoffHz);
+            _foghornReverb.Wet = Mathf.Clamp(wet, 0f, 0.5f);
+        }
+        if (_foghornActive == active) return;
+        _foghornActive = active;
+        AudioServer.SetBusBypassEffects(bus, !active);
     }
 
     public override void _Ready()
