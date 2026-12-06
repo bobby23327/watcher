@@ -30,7 +30,7 @@
 
 ## 操作说明
 
-1. **启动方式（Windows 10 / 11 x64）**　准备 **Godot 4.7.2 .NET** 和 **.NET 8 SDK**（Forward+ / D3D12）。在 Godot .NET 中打开根目录的 `project.godot`，等待导入完成并构建 C# 工程后，按 **F5** 启动主场景 [startup.tscn](game/startup.tscn) 开始北海撤离巡视或继续已保存的航程。Windows 下的脚本化启动与构建命令见[构建与验证](docs/validation.md)。（独立 Windows 发行包与 AtomGit 仓库将在后续补充发布。）
+1. **启动方式（Windows 10 / 11 x64）**　可直接从 [GitCode 发行版](https://gitcode.com/WaitWaht114514/Watcher/releases) 下载 `SummitOfTheAzureSea-Windows-x64.zip`，完整解压后双击 `watcher.exe`。也可准备 **Godot 4.7.2 .NET** 和 **.NET 8 SDK**（Forward+ / D3D12），在 Godot .NET 中打开根目录的 `project.godot`，等待导入完成并构建 C# 工程后，按 **F5** 启动主场景 [startup.tscn](game/startup.tscn) 开始北海撤离巡视或继续已保存的航程。Windows 下的脚本化启动与构建命令见[构建与验证](docs/validation.md)。
 2. **退出方式**　按 `Esc`（或手柄 `Start`）打开暂停菜单选择「保存并退出」，或直接点击游戏窗口右上角的关闭按钮（共享免费退出保存流程；切出游戏窗口会自动暂停，回窗恢复）。
 
 | 动作 | 操作 |
@@ -47,8 +47,8 @@
 
 | 范围 | 适用许可 | 署名 |
 | --- | --- | --- |
-| 项目原创代码、着色器与工程文件（`architecture/`、`game/`、`world/`、`tools/`、`tests/`、`project.godot`、`watcher.csproj`、`export_presets.cfg` 等） | [MIT](LICENSE) | bobby23327 |
-| 原创关卡与海图设计、程序化烘焙模型与贴图、离线合成音效、界面设计、文档及实机截图（`docs/media/readme/*.webp`、`docs/media/twin-graybox/watch-window.webp` 等） | [CC BY 4.0](LICENSES/CC-BY-4.0.txt) | 《碧海之巅 · Summit of the Azure Sea》，bobby23327；再利用时注明[项目来源](https://github.com/bobby23327/watcher)（后续补充 AtomGit 仓库）、许可及所作修改 |
+| 项目原创代码、着色器与工程文件（`architecture/`、`game/`、`world/`、`tools/`、`tests/`、`project.godot`、`watcher.csproj`、`export_presets.cfg` 等） | [MIT](LICENSE) | WaitWaht114514 |
+| 原创关卡与海图设计、程序化烘焙模型与贴图、离线合成音效、界面设计、文档及实机截图（`docs/media/readme/*.webp`、`docs/media/twin-graybox/watch-window.webp` 等） | [CC BY 4.0](LICENSES/CC-BY-4.0.txt) | 《碧海之巅 · Summit of the Azure Sea》，WaitWaht114514；再利用时注明[项目来源](https://gitcode.com/WaitWaht114514/Watcher)、许可及所作修改 |
 
 ## 第三方素材与组件
 
@@ -63,9 +63,9 @@
 | DINish v4.007 | [The DINish Project Authors](https://github.com/playbeing/dinish/releases/tag/v4.007) | [SIL OFL 1.1](game/ui/skin/fonts/OFL-DINish.txt) | `game/ui/skin/fonts/DINish*.ttf`，3D 机房铭牌、打卡钟表盘、罗经方位与浮标编号 |
 | 海面泡沫纹理 `sea_foam.png` | [Emil Jerkovic (`emilje/godot-water-shader`)](https://github.com/emilje/godot-water-shader/blob/41816f5bd76030cafff51826fb8b44bb042d01e1/textures/sea_foam.png) | [MIT](world/weather/sea_foam.LICENSE.txt) | `world/weather/sea_foam.png`，参与海面泡沫与浪峰细节着色 |
 | 第三方 CC BY 实录音效（12 项源录音） | Freesound 作者：`hgl`、`craigmaloney`、`hantorio`、`Adrian_Gomar`、`CosmicEmbers`（CC BY 3.0）；`InspectorJ`、`Benboncan`、`hykenfreak`、`Filo_Rossi`、`qopsinonstudios`、`beerbelly38`、`TheDweebMan`（CC BY 4.0）；完整逐条链接见[音频素材需求表](docs/audio-requirements.csv)、[语音来源](game/narrative/voice/SOURCES.txt)与[巨兽音效来源](game/voyage/leviathan/audio/SOURCES.md) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) / [CC BY 4.0](LICENSES/CC-BY-4.0.txt) | 剪辑、带限滤波、等功率无缝循环及混音烘焙至七号台试音、远海浪涌、锚链、近雷、船艏拍浪、高负载引擎、漩涡脉动、鲸鸣与巨兽音效 |
-| 第三方 CC0 / 公有领域实录音效（30 项 CC0 源录音 + NOAA 公有领域） | Freesound、BigSoundBank（`Joseph SARDIN`、`DavidGreck`、`Fission9`、`Sadiquecat`、`Qvantor`、`felix.blume`、`qubodup` 等）及 NOAA Wikimedia Commons，逐条清单见[音频素材需求表](docs/audio-requirements.csv)与各目录 `SOURCES.md` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) / Public Domain | 剪辑、重采样至 48 kHz 单声道并母带处理为脚步、礁石拍浪、退水、雷鸣、雾号、浮标、雨刮、舱底泵、海鸥及巨兽音效层 |
+| 第三方 CC0 / 公有领域实录音效（39 项 CC0 源录音 + NOAA 公有领域） | Freesound、BigSoundBank（`Joseph SARDIN`、`DavidGreck`、`Fission9`、`Sadiquecat`、`Qvantor`、`felix.blume`、`qubodup` 等）及 NOAA Wikimedia Commons，逐条清单见[音频素材需求表](docs/audio-requirements.csv)与各目录 `SOURCES.md` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) / Public Domain | 剪辑、重采样至 48 kHz 单声道并母带处理为脚步、礁石拍浪、退水、雷鸣、雾号、浮标、雨刮、舱底泵、海鸥、风声、水声及巨兽音效层 |
 
-本项目全部海图关卡、建筑、工作艇、岛屿地形、油画与海洋着色器及玩法系统均为本次制作。按游戏内纳入发行的图像（157 个）、音频（129 个，已排除导出滤除的两条历史占位文件）与字体（9 个 `.ttf`）共 **295** 个独立素材文件统计，第三方素材共 **68** 个（1 张 MIT 海面泡沫贴图、58 条由第三方实录二次剪辑混音而成的音效文件、9 个 SIL OFL 1.1 开源字体文件），占比 **23.1%**（若不计开源字体文件，则图像与音频中第三方素材占比 **20.6%**）；其余 227 个素材文件为本项目程序化烘焙、离线合成及下方 AIGC 声明所列工具生成并经人工筛选处理的资源。未沿用既有商业游戏或过往项目的关卡与素材。
+本项目全部海图关卡、建筑、工作艇、岛屿地形、油画与海洋着色器及玩法系统均为本次制作。按游戏内纳入发行的图像（157 个）、音频（141 个，已排除导出滤除的两条历史占位文件）与字体（9 个 `.ttf`）共 **307** 个独立素材文件统计，第三方素材共 **82** 个（1 张 MIT 海面泡沫贴图、72 条由第三方实录二次剪辑混音而成的音效文件、9 个 SIL OFL 1.1 开源字体文件），占比 **26.7%**（若不计开源字体文件，则图像与音频中第三方素材占比 **24.5%**）；其余 225 个素材文件为本项目程序化烘焙、离线合成及下方 AIGC 声明所列工具生成并经人工筛选处理的资源。未沿用既有商业游戏或过往项目的关卡与素材。
 
 ## AIGC 声明
 
