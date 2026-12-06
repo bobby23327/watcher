@@ -211,6 +211,8 @@ internal sealed partial class VoyageRuntime
         {
             case HelmButton.Sounding:
                 float depth = SoundBoatDepth(Xz(_boat.GlobalPosition));
+                if (Leviathans is { } leviathans && leviathans.TrySampleFalseBottomDepth(_frame.ChartPoint(Xz(_boat.GlobalPosition)), out float beastBackDepth))
+                    depth = Mathf.Min(depth, beastBackDepth);
                 SoundingMeasured?.Invoke(depth);
                 NotifyPlayer(UiText.Format("UI_VOYAGE_SOUNDING", Mathf.Max(0, depth)));
                 break;

@@ -3,11 +3,13 @@
 [ext_resource type="Script" path="res://game/voyage/dynamics/VoyageDynamicsConfig.cs" id="config"]
 [ext_resource type="Resource" path="res://game/voyage/dynamics/wave_rhythm.tres" id="wave_rhythm"]
 [ext_resource type="Resource" path="res://world/weather/rogue_wave/voyage_rogue_waves.tres" id="rogue_waves"]
+[ext_resource type="Resource" path="res://game/voyage/leviathan/voyage_leviathan.tres" id="leviathan"]
 
 [resource]
 script = ExtResource("config")
 WaveRhythmEnabled = true
 RogueWavesEnabled = true
+LeviathanEnabled = true
 EnableBowWaveResistance = true
 EnablePropellerVentilation = true
 EnableEngineFaults = false
@@ -16,3 +18,4 @@ EnableHullDamage = false
 EnablePropellerFouling = false
 WaveRhythm = ExtResource("wave_rhythm")
 RogueWaves = ExtResource("rogue_waves")
+Leviathan = ExtResource("leviathan")

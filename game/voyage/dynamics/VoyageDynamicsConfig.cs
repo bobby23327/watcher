@@ -8,6 +8,7 @@ public partial class VoyageDynamicsConfig : Resource
     [ExportGroup("Pluggable voyage gameplay modules")]
     [Export] public bool WaveRhythmEnabled { get; set; } = true;
     [Export] public bool RogueWavesEnabled { get; set; } = true;
+    [Export] public bool LeviathanEnabled { get; set; } = true;
 
     [ExportGroup("Boat physics modifiers")]
     [Export] public bool EnableBowWaveResistance { get; set; } = true;
@@ -20,6 +21,7 @@ public partial class VoyageDynamicsConfig : Resource
     [ExportGroup("Module configurations")]
     [Export] public WaveRhythmConfig WaveRhythm { get; set; }
     [Export] public RogueWaveConfig RogueWaves { get; set; }
+    [Export] public LeviathanConfig Leviathan { get; set; }
 
     internal BoatSpeedModifiers SpeedModifiers()
     {
@@ -38,6 +40,9 @@ public partial class VoyageDynamicsConfig : Resource
 
     public RogueWaveConfig ResolveRogueWaves() =>
         RogueWaves != null ? (RogueWaveConfig)RogueWaves.Duplicate(true) : RogueWaveConfig.LoadDefault();
+
+    public LeviathanConfig ResolveLeviathan() =>
+        Leviathan != null ? (LeviathanConfig)Leviathan.Duplicate(true) : LeviathanConfig.LoadDefault();
 
     public static VoyageDynamicsConfig LoadDefault()
     {

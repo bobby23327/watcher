@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using Watcher.Domain.Voyage;
 
 [Tool, GlobalClass]
 public partial class LeviathanConfig : Resource
@@ -60,6 +61,44 @@ public partial class LeviathanConfig : Resource
     }
 
     public Vector4 OpticalParameters() => new(FoamMultiplier, CrestGlowIntensity, SprayMultiplier, 1f);
+
+    public LeviathanSettings ToSettings()
+    {
+        Validate();
+        var d = LeviathanSettings.Default;
+        float speedScale = Mathf.Sqrt(Mathf.Clamp(BreachHeightMultiplier, 0.55f, 1.85f));
+        float minVy = Mathf.Clamp(d.BreachVerticalSpeedMps.Min * speedScale, 15.5f, 28f);
+        float maxVy = Mathf.Clamp(d.BreachVerticalSpeedMps.Max * speedScale, minVy, 29.8f);
+        float waveScale = Mathf.Clamp(WaveHeightMultiplier, 0.2f, 2.2f);
+        float minWaveH = Mathf.Clamp(d.SplashdownWaveHeightMeters.Min * waveScale, 0.8f, 9.2f);
+        float maxWaveH = Mathf.Clamp(d.SplashdownWaveHeightMeters.Max * waveScale, minWaveH, 9.9f);
+        float inauguralMin = Mathf.Max(MaxEncounterDistanceMeters, InauguralSightingDistanceMeters * 0.90f);
+        float inauguralMax = Mathf.Min(DespawnDistanceMeters - 10f, Mathf.Max(inauguralMin + 10f, InauguralSightingDistanceMeters * 1.12f));
+        float midMinutes = Mathf.Clamp(EscalationMidMinutes, 1f, 60f);
+        float peakMinutes = Mathf.Clamp(Mathf.Max(midMinutes + 0.5f, EscalationPeakMinutes), midMinutes + 0.5f, 120f);
+        float earlyGlobalGap = Mathf.Max(MinGlobalBreachGapSeconds, d.EarlyGlobalBreachGapSeconds);
+
+        var settings = d with
+        {
+            Enabled = Enabled,
+            TriggerInauguralBreachOnLight = TriggerInauguralBreachOnLight,
+            EarlyBreachIntervalSeconds = new(EarlyBreachIntervalMinSeconds, EarlyBreachIntervalMaxSeconds),
+            LateBreachIntervalSeconds = new(LateBreachIntervalMinSeconds, LateBreachIntervalMaxSeconds),
+            EarlyGlobalBreachGapSeconds = earlyGlobalGap,
+            LateGlobalBreachGapSeconds = MinGlobalBreachGapSeconds,
+            EscalationMidMinutes = midMinutes,
+            EscalationPeakMinutes = peakMinutes,
+            MinWaterDepthMeters = Mathf.Max(14f, MinWaterDepthMeters),
+            EncounterDistanceMeters = new(Mathf.Clamp(MinEncounterDistanceMeters, 30f, 450f),
+                Mathf.Clamp(MaxEncounterDistanceMeters, Mathf.Clamp(MinEncounterDistanceMeters, 30f, 450f), 500f)),
+            InauguralDistanceMeters = new(inauguralMin, inauguralMax),
+            DespawnDistanceMeters = Mathf.Clamp(DespawnDistanceMeters, inauguralMax + 10f, 3000f),
+            BreachVerticalSpeedMps = new(minVy, maxVy),
+            SplashdownWaveHeightMeters = new(minWaveH, maxWaveH),
+        };
+        settings.Validate();
+        return settings;
+    }
 
     public static LeviathanConfig CreateDefault() => new();
 

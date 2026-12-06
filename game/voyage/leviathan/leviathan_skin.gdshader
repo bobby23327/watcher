@@ -1,11 +1,13 @@
 shader_type spatial;
 render_mode depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
-// Arch and side bend in radians, followed by the travelling fluke phase and amplitude.
-uniform vec4 spine_pose = vec4(0.0, 0.0, 0.0, 0.0);
+// 16-joint procedural articulated soft-body spine: xyz = local vertebra center, w = soft-body radial flesh scale.
+uniform int spine_active = 0;
+uniform vec4 spine_pos[16];
+// Parallel-transported Bishop up-vectors: xyz = unit dorsal up, w = hydro-elastic pectoral/fluke flex.
+uniform vec4 spine_up[16];
 // Wetness, breach foam, runoff clock and the rebased world waterline.
 uniform vec4 wet_state = vec4(1.0, 0.0, 0.0, 0.0);
-uniform float body_half_length = 19.0;
 uniform float fade_alpha = 1.0;
 
 varying vec3 rest_point;
@@ -26,22 +28,82 @@ float skin_noise(vec2 p) {
 			mix(skin_hash(cell + vec2(0.0, 1.0)), skin_hash(cell + vec2(1.0)), f.x), f.y);
 }
 
+float skin_fbm(vec2 p) {
+	const mat2 rot = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	vec2 p1 = rot * p;
+	vec2 p2 = rot * (p1 * 2.17 + vec2(4.7, -3.1));
+	vec2 p3 = rot * (p2 * 2.09 + vec2(-2.3, 5.4));
+	return 0.54 * skin_noise(p1) + 0.30 * skin_noise(p2) + 0.16 * skin_noise(p3);
+}
+
+vec4 catmull_rom(vec4 p0, vec4 p1, vec4 p2, vec4 p3, float t) {
+	float t2 = t * t;
+	float t3 = t2 * t;
+	return 0.5 * (2.0 * p1
+			+ (-p0 + p2) * t
+			+ (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+			+ (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3);
+}
+
+vec3 catmull_rom_tangent(vec3 p0, vec3 p1, vec3 p2, vec3 p3, float t) {
+	float t2 = t * t;
+	return 0.5 * ((-p0 + p2)
+			+ 2.0 * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t
+			+ 3.0 * (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t2);
+}
+
 void vertex() {
 	rest_point = VERTEX;
 	back_normal = NORMAL.y;
-	// Keep these coefficients in sync with the skin sockets in LeviathanMeshBuilder.
-	float z_norm = 2.0 * UV.x - 1.0;
-	float t = clamp((z_norm - 0.10) / 0.90, 0.0, 1.0);
-	float tail = t * t * (3.0 - 2.0 * t);
-	float wave = spine_pose.z - 3.2 * t;
-	vec2 phase = vec2(wave + 0.75, wave);
-	vec2 bend = vec2(0.42 * spine_pose.y, -0.40 * spine_pose.x);
-	vec2 fluke = vec2(0.12, 0.32) * spine_pose.w;
-	VERTEX.xy += body_half_length * (bend * z_norm * z_norm + fluke * tail * sin(phase));
-	// Inverse transpose of the centerline shear transforms the normals into the animated surface.
-	vec2 slope = 2.0 * bend * z_norm + (fluke / 0.90) *
-			(6.0 * t * (1.0 - t) * sin(phase) - 3.2 * tail * cos(phase));
-	NORMAL = normalize(vec3(NORMAL.xy, NORMAL.z - dot(NORMAL.xy, slope)));
+	if (spine_active > 0) {
+		float scaled = clamp(UV.x, 0.0, 1.0) * 15.0;
+		int seg = clamp(int(floor(scaled)), 0, 14);
+		float frac = scaled - float(seg);
+		int i0 = max(seg - 1, 0);
+		int i1 = seg;
+		int i2 = seg + 1;
+		int i3 = min(seg + 2, 15);
+
+		vec4 p0 = spine_pos[i0];
+		vec4 p1 = spine_pos[i1];
+		vec4 p2 = spine_pos[i2];
+		vec4 p3 = spine_pos[i3];
+
+		vec4 center_flesh = catmull_rom(p0, p1, p2, p3, frac);
+		vec3 tangent = catmull_rom_tangent(p0.xyz, p1.xyz, p2.xyz, p3.xyz, frac);
+		float t_len = length(tangent);
+		vec3 back_axis = t_len > 1e-4 ? tangent / t_len : vec3(0.0, 0.0, 1.0);
+		vec3 fwd_axis = -back_axis;
+
+		vec4 up_flex = catmull_rom(spine_up[i0], spine_up[i1], spine_up[i2], spine_up[i3], frac);
+		vec3 up_raw = up_flex.xyz - fwd_axis * dot(up_flex.xyz, fwd_axis);
+		float u_len = length(up_raw);
+		vec3 up_axis = u_len > 1e-4 ? up_raw / u_len : vec3(0.0, 1.0, 0.0);
+		vec3 right_axis = normalize(cross(fwd_axis, up_axis));
+		up_axis = normalize(cross(right_axis, fwd_axis));
+
+		// Soft-body volume-preserving radial flesh jiggle (stronger on soft belly/flank).
+		float flesh = center_flesh.w;
+		float belly_bias = mix(0.65, 1.25, smoothstep(0.3, -0.8, NORMAL.y));
+		float width_scale = 1.0 + (flesh - 1.0) * belly_bias;
+		float height_scale = 1.0 - (flesh - 1.0) * 0.55 * belly_bias;
+
+		// Hydro-elastic pectoral flipper (+UV2.x) and crescent fluke (-UV2.x) tip bend & trailing lag.
+		float fin_mask = UV2.x;
+		float fin_abs = abs(fin_mask);
+		float tip_curve = fin_abs * fin_abs;
+		float fin_flex = up_flex.w;
+		float fin_bend_y = fin_flex * tip_curve * (fin_mask > 0.0 ? 2.15 : 2.85);
+		float fin_sweep_z = abs(fin_flex) * tip_curve * (fin_mask > 0.0 ? 1.05 : 0.65);
+
+		float local_x = rest_point.x * width_scale;
+		float local_y = rest_point.y * height_scale + fin_bend_y;
+		float local_z = UV2.y + fin_sweep_z;
+
+		VERTEX = center_flesh.xyz + right_axis * local_x + up_axis * local_y + back_axis * local_z;
+		vec3 bent_n = normalize(vec3(NORMAL.x, NORMAL.y, NORMAL.z - fin_flex * fin_abs * 0.32));
+		NORMAL = normalize(right_axis * bent_n.x + up_axis * bent_n.y + back_axis * bent_n.z);
+	}
 	world_point = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
@@ -88,8 +150,8 @@ vec3 runoff(vec2 grain, float mottles, float pores) {
 	float flow = fract(rest_point.y * 0.86 + wet_state.z * 1.64 + mottles * 0.82);
 	float rivulet = smoothstep(0.54, 0.83, skin_noise(vec2(grain.x * 7.4 + grain.y * 0.41, grain.y * 0.78)));
 	float drip = smoothstep(0.43, 0.82, flow) * rivulet * wet;
-	float foam_base = max(smoothstep(0.28, 0.89, back_normal) * 0.82, waterline * 0.57);
-	float foam = foam_base * smoothstep(0.39, 0.82, mottles * 0.69 + pores * 0.42) * wet_state.y;
+	float foam_base = max(smoothstep(0.35, 0.92, back_normal) * 0.42, waterline * 0.62);
+	float foam = foam_base * smoothstep(0.48, 0.84, mottles * 0.52 + pores * 0.48) * wet_state.y;
 	return vec3(wet, drip, foam);
 }
 
@@ -97,9 +159,9 @@ void fragment() {
 	// Screen-door coverage keeps the body in the opaque depth path during fades.
 	if (fade_alpha < 1.0 && skin_hash(floor(FRAGCOORD.xy)) >= fade_alpha) discard;
 	vec2 grain = vec2(rest_point.z, rest_point.y + abs(rest_point.x) * 0.47);
-	float mottles = skin_noise(grain * vec2(0.66, 0.94));
-	vec2 pore_uv = grain * vec2(13.5, 24.0);
-	float pores = mix(skin_noise(pore_uv), 0.5, smoothstep(0.42, 1.25, length(fwidth(pore_uv))));
+	float mottles = skin_fbm(grain * vec2(0.42, 0.68));
+	vec2 pore_uv = grain * vec2(11.5, 20.0);
+	float pores = mix(skin_fbm(pore_uv * 0.55), 0.5, smoothstep(0.42, 1.25, length(fwidth(pore_uv))));
 	float fold = grain.y * 47.0 + grain.x * 5.0 + mottles * 8.0;
 	float wrinkle = sin(fold) * (1.0 - smoothstep(1.20, 3.10, fwidth(fold)));
 	float scar_y = fract(grain.y * 0.91 + grain.x * 0.27 + mottles * 0.31) - 0.5;

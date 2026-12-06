@@ -15,7 +15,9 @@ internal sealed class VoyageLeviathanVisuals
     private const string SkinShader = "res://game/voyage/leviathan/leviathan_skin.gdshader";
     private const string SplashShader = "res://game/voyage/leviathan/leviathan_splash.gdshader";
 
-    private static readonly StringName SpineParam = "spine_pose";
+    private static readonly StringName SpineActiveParam = "spine_active";
+    private static readonly StringName SpinePosParam = "spine_pos";
+    private static readonly StringName SpineUpParam = "spine_up";
     private static readonly StringName WetParam = "wet_state";
     private static readonly StringName OpacityParam = "fade_alpha";
     private static readonly StringName ClockParam = "splash_clock";
@@ -26,11 +28,11 @@ internal sealed class VoyageLeviathanVisuals
 
     private static readonly Vector3[] DrainSockets =
     [
-        new(-1.80f, -1.91f, -4.60f), new(1.80f, -1.91f, -4.60f),
-        new(-3.35f, -2.02f, -6.00f), new(3.35f, -2.02f, -6.00f),
-        new(-3.88f, -0.10f, 16.75f), new(3.88f, -0.10f, 16.75f),
+        new(-2.40f, -1.78f, -5.60f), new(2.40f, -1.78f, -5.60f),
+        new(-4.85f, -2.20f, -4.40f), new(4.85f, -2.20f, -4.40f),
+        new(-5.10f,  0.08f, 17.10f), new(5.10f,  0.08f, 17.10f),
         new(-1.84f, -1.18f, -15.20f), new(1.84f, -1.18f, -15.20f),
-        new(-0.46f, -0.71f, 12.60f), new(0.46f, -0.71f, 12.60f),
+        new(-0.52f, -0.71f, 12.60f), new(0.52f, -0.71f, 12.60f),
     ];
 
     private readonly float[] _splashBuffer;
@@ -91,19 +93,20 @@ internal sealed class VoyageLeviathanVisuals
     internal void Present(
         ReadOnlySpan<LeviathanVisualPose> beasts, ReadOnlySpan<LeviathanSplashBurst> bursts,
         ReadOnlySpan<LeviathanRingVisualSpec> rings, Vector2 origin, float seaLevelY, Vector3 cameraPos,
-        float waveClock, Vector2 windVelocity, Vector3 skyFill, Vector3 sunColor, Vector3 sunDir, float qualityScale)
+        float waveClock, Vector2 windVelocity, Vector3 skyFill, Vector3 sunColor, Vector3 sunDir,
+        float qualityScale, float delta = 1f / 60f)
     {
         if (_splashNode == null) return;
         if (!float.IsFinite(qualityScale)) throw new ArgumentOutOfRangeException(nameof(qualityScale));
 
-        PresentBeasts(beasts, waveClock);
+        PresentBeasts(beasts, delta, waveClock);
         var frame = new SprayFrame(origin, seaLevelY, cameraPos, waveClock, windVelocity);
         _written = 0;
         if (qualityScale > 0f) PopulateSplash(bursts, rings, in frame, Mathf.Min(qualityScale, 1f));
         PublishSplash(in frame, skyFill, sunColor, sunDir);
     }
 
-    private void PresentBeasts(ReadOnlySpan<LeviathanVisualPose> beasts, float clock)
+    private void PresentBeasts(ReadOnlySpan<LeviathanVisualPose> beasts, float delta, float clock)
     {
         int count = 0;
         foreach (ref readonly LeviathanVisualPose pose in beasts)
@@ -111,10 +114,10 @@ internal sealed class VoyageLeviathanVisuals
             if (!pose.Visible || pose.Opacity <= 0f) continue;
             if (!(pose.BodyLengthMeters > 0f) || !float.IsFinite(pose.BodyLengthMeters))
                 throw new ArgumentOutOfRangeException(nameof(beasts), "A visible leviathan needs a positive finite length.");
-            _beasts[count++].Present(in pose, clock);
+            _beasts[count++].Present(in pose, delta, clock);
             if (count == MaxBeasts) break;
         }
-        for (int index = count; index < ActiveVisibleBeasts; index++) _beasts[index].Node.Hide();
+        for (int index = count; index < ActiveVisibleBeasts; index++) _beasts[index].HideAndReset();
         ActiveVisibleBeasts = count;
     }
 
@@ -243,8 +246,8 @@ internal sealed class VoyageLeviathanVisuals
         bool blow = source.Kind == LeviathanBurstKind.BlowMist;
         float radius = burst.BaseRadiusMeters * (core ? 0.19f + seed * 0.28f : 0.54f + seed * 0.41f);
         float spread = radius * Mathf.Lerp(0.64f, 1.39f, life);
-        float arc = Parabola(life);
-        float reach = burst.PeakHeightMeters * (core ? 1.08f + 0.24f * seed : 0.45f + 0.34f * seed);
+        float arc = source.Kind == LeviathanBurstKind.SplashdownCrown ? FastRiseFall(life) : Parabola(life);
+        float reach = burst.PeakHeightMeters * (core ? 1.18f + 0.28f * seed : 0.56f + 0.38f * seed);
         float height = Mathf.Max(0.50f, reach * arc);
         float width = Mathf.Max(0.51f, burst.BaseRadiusMeters * (core ? 0.35f : 0.65f) * (0.66f + seed * 0.59f));
         Vector2 wind = frame.Wind * (blow ? 0.18f : 0.065f);
@@ -345,7 +348,7 @@ internal sealed class VoyageLeviathanVisuals
             Vector3 socket = DrainSockets[index % DrainSockets.Length];
             float seed = Hash01(pose.Id, 1709 + index);
             socket.Z += (seed - 0.5f) * 0.74f;
-            Vector3 anchor = beast.Transform * LeviathanMeshBuilder.DeformPoint(socket, beast.Spine);
+            Vector3 anchor = beast.Spine.SampleWorldPoint(socket);
             float clearance = anchor.Y - pose.WaterlineLocalY;
             if (clearance <= 0.30f) continue;
             float life = Mathf.PosMod(frame.Clock * Mathf.Lerp(0.76f, 1.25f, seed) + seed * 5f, 1f);
@@ -427,7 +430,7 @@ internal sealed class VoyageLeviathanVisuals
     internal void Reset()
     {
         if (_splashNode == null) return;
-        for (int index = 0; index < ActiveVisibleBeasts; index++) _beasts[index].Node.Hide();
+        for (int index = 0; index < ActiveVisibleBeasts; index++) _beasts[index].HideAndReset();
         ActiveVisibleBeasts = 0;
         SetSplashCount(0);
     }
@@ -453,6 +456,12 @@ internal sealed class VoyageLeviathanVisuals
 
     private static Vector3 AtHeight(Vector2 xz, float y) => new(xz.X, y, xz.Y);
     private static float Parabola(float t) => 4f * t * (1f - t);
+    private static float FastRiseFall(float t)
+    {
+        float rise = Mathf.Pow(Mathf.Clamp(t, 0f, 1f), 0.38f);
+        float fall = Mathf.Pow(1f - Mathf.Clamp(t, 0f, 1f), 1.15f);
+        return Mathf.Min(1.12f, 2.65f * rise * fall);
+    }
     private static float Envelope(float life, float birth, float decay) =>
         Mathf.SmoothStep(0f, birth, life) * (1f - Mathf.SmoothStep(decay, 1f, life));
 
@@ -468,19 +477,18 @@ internal sealed class VoyageLeviathanVisuals
     private sealed class BeastView
     {
         private readonly ShaderMaterial _material;
-        private readonly Aabb _restBounds;
+        private readonly LeviathanSoftBodySpine _spine = new();
         private Vector4 _wet = new(1f, 0f, 0f, 0f);
         private float _opacity = 1f;
 
         internal MeshInstance3D Node { get; }
         internal LeviathanVisualPose Pose { get; private set; }
-        internal Transform3D Transform { get; private set; }
-        internal Vector4 Spine { get; private set; }
+        internal LeviathanSoftBodySpine Spine => _spine;
 
         internal BeastView(Node3D parent, ArrayMesh mesh, Shader skin, int index)
         {
-            _restBounds = mesh.GetAabb();
             _material = new ShaderMaterial { Shader = skin };
+            _material.SetShaderParameter(SpineActiveParam, 1);
             Node = new MeshInstance3D
             {
                 Name = $"Leviathan{index + 1}", Mesh = mesh, MaterialOverride = _material,
@@ -490,28 +498,31 @@ internal sealed class VoyageLeviathanVisuals
             parent.AddChild(Node);
         }
 
-        internal void Present(in LeviathanVisualPose pose, float clock)
+        internal void Present(in LeviathanVisualPose pose, float delta, float clock)
         {
             Pose = pose;
-            var basis = Basis.FromEuler(new Vector3(pose.PitchRadians, pose.YawRadians, pose.RollRadians));
+            _spine.Step(in pose, delta, clock);
             float scale = pose.BodyLengthMeters / LeviathanMeshBuilder.LengthMeters;
-            Node.Transform = Transform = new(basis.ScaledLocal(Vector3.One * scale), pose.LocalPosition);
-            var spine = new Vector4(pose.SpineArch, pose.LateralBend, pose.FlukePhase, pose.FlukeAmplitude);
-            if (spine != Spine)
-            {
-                if (spine.X != Spine.X || spine.Y != Spine.Y || spine.W != Spine.W)
-                    Node.CustomAabb = LeviathanMeshBuilder.DeformedBounds(_restBounds, spine);
-                _material.SetShaderParameter(SpineParam, Spine = spine);
-            }
+            Node.Transform = new Transform3D(Basis.Identity.Scaled(Vector3.One * scale), _spine.RootOrigin);
+            Node.CustomAabb = _spine.LocalBounds;
+            _material.SetShaderParameter(SpinePosParam, _spine.PackedPositions);
+            _material.SetShaderParameter(SpineUpParam, _spine.PackedUps);
             float opacity = Mathf.Clamp(pose.Opacity, 0f, 1f);
             if (_opacity != opacity) _material.SetShaderParameter(OpacityParam, _opacity = opacity);
             SetWet(new(Mathf.Clamp(pose.Wetness, 0f, 1f), Mathf.Clamp(pose.BreachFoam, 0f, 1f), clock, pose.WaterlineLocalY));
             if (!Node.Visible) Node.Show();
         }
 
+        internal void HideAndReset()
+        {
+            _spine.Reset();
+            if (Node.Visible) Node.Hide();
+        }
+
         internal void Rebase(Vector3 shift)
         {
-            Node.Transform = Transform = new(Transform.Basis, Transform.Origin + shift);
+            _spine.Rebase(shift);
+            Node.Transform = new Transform3D(Node.Transform.Basis, _spine.RootOrigin);
             SetWet(_wet + new Vector4(0f, 0f, 0f, shift.Y));
         }
 

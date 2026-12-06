@@ -47,6 +47,13 @@ public partial class SurveyBoat
         _rogueBroadsideAlignment = Mathf.Clamp(broadsideAlignment, 0f, 1f);
     }
 
+    internal void MergeRogueWaveContext(float backSlopeFactor, float crestFactor, float broadsideAlignment)
+    {
+        _rogueBackSlopeFactor = Mathf.Max(_rogueBackSlopeFactor, Mathf.Clamp(backSlopeFactor, 0f, 1f));
+        _rogueCrestFactor = Mathf.Max(_rogueCrestFactor, Mathf.Clamp(crestFactor, 0f, 1f));
+        _rogueBroadsideAlignment = Mathf.Max(_rogueBroadsideAlignment, Mathf.Clamp(broadsideAlignment, 0f, 1f));
+    }
+
     internal void ResetHandlingModifiers()
     {
         for (int i = 0; i < _handlingModifiers.Count; i++) _handlingModifiers[i].Reset();

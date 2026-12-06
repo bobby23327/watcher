@@ -27,6 +27,7 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
         AddHillSearchEntries(entries);
         AddWhirlpoolSearchEntries(entries);
         AddDynamicsSearchEntries(entries);
+        AddLeviathanSearchEntries(entries);
         return entries.ToArray();
     }
 
@@ -36,7 +37,8 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
         BuildHillSection(AddSection(body, "外海水丘"));
         BuildWhirlpoolSection(AddSection(body, "海面漩涡"));
         BuildDynamicsSection(AddSection(body, "航行浪态与疯狗浪"));
-        return new(body, Refresh, () => Dismiss(_hillView.GetPopup()));
+        BuildLeviathanSection(AddSection(body, "深海巨兽"));
+        return new(body, Refresh, () => Dismiss(_hillView.GetPopup()) || Dismiss(_leviathanCount.GetPopup()));
     }
 
     private void BuildSeaLevel(VBoxContainer section)
@@ -64,5 +66,6 @@ internal sealed partial class DebugSeaPanel(Weather weather, DebugPanelActions a
         RefreshHills();
         RefreshWhirlpools();
         RefreshDynamics();
+        RefreshLeviathan();
     }
 }

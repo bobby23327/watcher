@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using Watcher.Domain.Investigation;
 using Watcher.Domain.Voyage;
 
 internal sealed partial class VoyageRuntime
@@ -14,12 +15,17 @@ internal sealed partial class VoyageRuntime
     private VoyageSeaModuleFrame _lastDynamicsFrame;
     private WaveRhythmModifier _waveRhythm;
     private VoyageRogueWaveModule _rogueWaveModule;
+    private VoyageLeviathanModule _leviathanModule;
     private float _rhythmKickCooldown;
     private float _rhythmSplashCooldown;
 
     internal VoyageDynamicsConfig DynamicsConfig => _dynamicsConfig;
     internal WaveRhythmModifier WaveRhythm => _waveRhythm;
     internal VoyageRogueWaveDirector RogueWaves => _rogueWaveModule?.Director;
+    internal VoyageLeviathanDirector Leviathans => _leviathanModule?.Director;
+    internal VoyageLeviathanVisuals LeviathanVisuals => _leviathanModule?.Visuals;
+    internal InvestigationJournal Investigation => _investigation;
+    internal bool HydrophoneDeployed => _hydrophoneDeployed;
 
     internal void RegisterSeaModule(IVoyageSeaModule module)
     {
@@ -50,6 +56,7 @@ internal sealed partial class VoyageRuntime
         {
             _dynamicsConfig.WaveRhythmEnabled = false;
             _dynamicsConfig.RogueWavesEnabled = false;
+            _dynamicsConfig.LeviathanEnabled = false;
             return BoatSpeedModifiers.None;
         }
         return _dynamicsConfig.SpeedModifiers();
@@ -87,6 +94,12 @@ internal sealed partial class VoyageRuntime
         rogueConfig.Enabled = _dynamicsConfig.RogueWavesEnabled;
         _rogueWaveModule = new VoyageRogueWaveModule(rogueConfig, seed, enabled: _dynamicsConfig.RogueWavesEnabled);
         RegisterSeaModule(_rogueWaveModule);
+
+        ulong leviathanSeed = seed ^ 0x9e3779b97f4a7c15UL;
+        var leviathanConfig = _dynamicsConfig.ResolveLeviathan();
+        leviathanConfig.Enabled = _dynamicsConfig.LeviathanEnabled;
+        _leviathanModule = new VoyageLeviathanModule(leviathanConfig, leviathanSeed, enabled: _dynamicsConfig.LeviathanEnabled);
+        RegisterSeaModule(_leviathanModule);
     }
 
     private void StepDynamics(float delta)
@@ -180,6 +193,7 @@ internal sealed partial class VoyageRuntime
         for (int i = _seaModules.Count - 1; i >= 0; i--)
             _seaModules[i].Release();
         _seaModules.Clear();
+        _leviathanModule = null;
         _rogueWaveModule = null;
         _waveRhythm = null;
         _seaModuleContext = null;

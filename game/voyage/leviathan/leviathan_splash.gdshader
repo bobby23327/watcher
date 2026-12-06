@@ -1,7 +1,6 @@
 shader_type spatial;
 render_mode skip_vertex_transform, blend_mix, depth_draw_never, cull_disabled, unshaded;
 
-uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;
 uniform vec3 splash_sky_fill = vec3(0.45, 0.56, 0.62);
 uniform vec3 splash_sun_color = vec3(0.95, 0.92, 0.86);
 uniform vec3 splash_sun_dir = vec3(0.30, 0.70, 0.50);
@@ -12,7 +11,6 @@ uniform float sea_level_y = 0.0;
 varying flat vec4 particle;
 varying flat vec2 sheet_size;
 varying vec3 spray_world;
-varying float spray_view_depth;
 
 const int ERUPTION = 0;
 const int CURTAIN = 1;
@@ -74,7 +72,6 @@ void vertex() {
 	spray_world = origin + right * (VERTEX.x * sheet_size.x) + up * ((VERTEX.y + pivot) * height)
 			+ lean * (stream * stream * height * 0.32);
 	VERTEX = (VIEW_MATRIX * vec4(spray_world, 1.0)).xyz;
-	spray_view_depth = -VERTEX.z;
 }
 
 float sheet_mask(vec2 uv, int mode, float life, float billow, float lace) {
@@ -137,13 +134,6 @@ vec3 particle_shape(vec2 uv, int mode) {
 	return vec3(shape, drops, lace);
 }
 
-float scene_softness(float raw_depth, vec2 screen_uv, mat4 inverse_projection, float meters) {
-	if (raw_depth <= 0.0) return 1.0;
-	vec4 view_point = inverse_projection * vec4(screen_uv * 2.0 - 1.0, raw_depth, 1.0);
-	float other_depth = -view_point.z / max(abs(view_point.w), 1e-5);
-	return smoothstep(0.0, meters, other_depth - spray_view_depth);
-}
-
 vec3 maritime_scatter(vec3 ray, float height, vec3 spray, int mode) {
 	float forward_scatter = pow(max(0.0, dot(ray, -splash_sun_dir)), 3.0);
 	vec3 pigment = mix(vec3(0.52, 0.65, 0.70), vec3(0.93, 0.97, 0.99),
@@ -163,14 +153,11 @@ void fragment() {
 	vec3 away = spray_world - CAMERA_POSITION_WORLD;
 	float distance_m = length(away);
 	float range_fade = smoothstep(2.0, 7.0, distance_m) * (1.0 - smoothstep(470.0, 700.0, distance_m));
-	float surface_fade = smoothstep(-0.75, 0.30, spray_world.y - sea_level_y);
+	float surface_fade = smoothstep(-0.55, 0.85, spray_world.y - sea_level_y);
 	float alpha = particle.x * range_fade * surface_fade;
 	if (alpha * border <= 0.012) discard;
 	vec3 spray = particle_shape(vec2(u, v), mode);
 	alpha *= max(spray.x, spray.y) * border;
-	if (alpha <= 0.012) discard;
-	float scene_depth = textureLod(depth_texture, SCREEN_UV, 0.0).r;
-	alpha *= scene_softness(scene_depth, SCREEN_UV, INV_PROJECTION_MATRIX, mode == ERUPTION ? 2.6 : 1.55);
 	if (alpha <= 0.012) discard;
 	ALBEDO = maritime_scatter(away / max(distance_m, 0.001), v, spray, mode);
 	ALPHA = min(alpha, mode == ERUPTION ? 0.78 : 0.71);

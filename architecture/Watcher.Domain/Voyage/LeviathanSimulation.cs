@@ -58,6 +58,7 @@ public sealed class LeviathanSimulation
 
     public int ActiveCount { get; private set; }
     public LeviathanEscalationState Escalation { get; private set; }
+    public bool AutoScheduleEnabled { get; set; } = true;
 
     /// <summary>Supply MaxEventsPerStep event slots while unlocked. Times are simulation seconds since Reset.</summary>
     public void Step(in LeviathanStepInput input, ILeviathanWorldQuery world, Span<LeviathanEvent> outEvents,
@@ -79,9 +80,12 @@ public sealed class LeviathanSimulation
 
         var events = new EventWriter(outEvents);
         AdvancePopulation(ref events);
-        Populate(ref events);
-        ScheduleAttack(ref events);
-        ScheduleVocalCall(ref events);
+        if (AutoScheduleEnabled)
+        {
+            Populate(ref events);
+            ScheduleAttack(ref events);
+            ScheduleVocalCall(ref events);
+        }
         eventCount = events.Count;
     }
 
@@ -94,7 +98,12 @@ public sealed class LeviathanSimulation
 
     /// <summary>Places an available beast at a safe chart point using the latest step's world query.</summary>
     public bool TryForceAction(LeviathanActionKind kind, float chartX, float chartZ, float dirX, float dirZ,
-        float seaTargetX, float seaTargetZ, out ulong beastId)
+        float seaTargetX, float seaTargetZ, out ulong beastId) =>
+        TryForceAction(kind, chartX, chartZ, dirX, dirZ, seaTargetX, seaTargetZ, bypassGuards: false, out beastId);
+
+    /// <summary>Forces an action; when bypassGuards is true, skips global spacing, standoff, and safety gates for debug/probes.</summary>
+    public bool TryForceAction(LeviathanActionKind kind, float chartX, float chartZ, float dirX, float dirZ,
+        float seaTargetX, float seaTargetZ, bool bypassGuards, out ulong beastId)
     {
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         Vector2 point = new(chartX, chartZ), direction = new(dirX, dirZ), target = new(seaTargetX, seaTargetZ);
@@ -103,22 +112,32 @@ public sealed class LeviathanSimulation
         LeviathanKinematics.RequireFinite(target, nameof(seaTargetX));
         LeviathanSettings.Require(direction != Vector2.Zero, nameof(dirX));
         beastId = 0;
-        if (_world is null || !Escalation.Unlocked || _input.DeadCalm || !IsSafe(point)) return false;
+        if (_world is null || !Escalation.Unlocked || _input.DeadCalm) return false;
+        if (!bypassGuards && !IsSafe(point)) return false;
         bool offensive = IsOffensive(kind);
-        if (offensive && !GlobalGapElapsed()) return false;
+        if (!bypassGuards && offensive && !GlobalGapElapsed()) return false;
 
-        int index = FindAvailableBeast(offensive);
-        bool add = index < 0 && ActiveCount < Escalation.TargetBeastCount;
+        int index = bypassGuards ? FindForcedBeastSlot() : FindAvailableBeast(offensive);
+        int maxCount = bypassGuards ? LeviathanSettings.HardBeastLimit : Escalation.TargetBeastCount;
+        bool add = index < 0 && ActiveCount < maxCount;
         if (index < 0 && !add) return false;
         Vector2 heading = LeviathanKinematics.UnitOr(direction, Vector2.UnitX);
         Agent candidate = add ? NewAgent(point, heading) : _agents[index];
         if (!add) Place(ref candidate, point, heading);
-        if (offensive && !TryStart(ref candidate, kind, candidate.Direction, target)) return false;
+        if (offensive && !TryStart(ref candidate, kind, candidate.Direction, target, bypassGuards)) return false;
+        candidate.IgnoreClearance = bypassGuards;
         if (kind == LeviathanActionKind.RetreatDive) BeginRetreat(ref candidate, candidate.Direction);
         if (add) AddAgent(in candidate);
         else _agents[index] = candidate;
         beastId = candidate.Id;
         return true;
+    }
+
+    private int FindForcedBeastSlot()
+    {
+        for (int i = 0; i < ActiveCount; i++)
+            if (_agents[i].Action == LeviathanActionKind.PatrolSubmerged) return i;
+        return ActiveCount < LeviathanSettings.HardBeastLimit ? -1 : 0;
     }
 
     public void NotifyHornPulse(float chartX, float chartZ) => NotifyHornPulse(chartX, chartZ, 1f);
@@ -225,7 +244,7 @@ public sealed class LeviathanSimulation
 
     private void AdvancePopulation(ref EventWriter events)
     {
-        ActiveCount = Math.Min(ActiveCount, Escalation.TargetBeastCount);
+        if (AutoScheduleEnabled) ActiveCount = Math.Min(ActiveCount, Escalation.TargetBeastCount);
         for (int i = ActiveCount - 1; i >= 0; i--)
         {
             ref var beast = ref _agents[i];
@@ -386,10 +405,11 @@ public sealed class LeviathanSimulation
         return LeviathanKinematics.Perpendicular(toTarget) * Side(in beast);
     }
 
-    private bool TryStart(ref Agent beast, LeviathanActionKind kind, Vector2 direction, Vector2 target)
+    private bool TryStart(ref Agent beast, LeviathanActionKind kind, Vector2 direction, Vector2 target, bool bypassGuards = false)
     {
         AttackPlan plan = PlanAttack(in beast, kind, direction, target);
-        if (!CanRunPlan(in beast, in plan)) return false;
+        if (!bypassGuards && !CanRunPlan(in beast, in plan)) return false;
+        if (plan.Duration <= 0f) return false;
         beast.Plan = plan;
         beast.Direction = direction;
         beast.ActionOrigin = beast.Position;
@@ -503,7 +523,7 @@ public sealed class LeviathanSimulation
 
     private bool AdvanceAgent(ref Agent beast, ref EventWriter events)
     {
-        bool safe = IsSafe(beast.Position);
+        bool safe = beast.IgnoreClearance || IsSafe(beast.Position);
         if (beast.Action == LeviathanActionKind.RetreatDive) return AdvanceRetreat(ref beast, safe);
         if (!safe || (_input.DeadCalm && IsOffensive(beast.Action)))
         {
@@ -637,7 +657,7 @@ public sealed class LeviathanSimulation
         var plan = beast.Plan;
         float next = Age(in beast);
         float side = Side(in beast);
-        if (!CheckBubblePath(beast.ActionOrigin, in plan, side, beast.Age, next))
+        if (!beast.IgnoreClearance && !CheckBubblePath(beast.ActionOrigin, in plan, side, beast.Age, next))
         {
             BeginRetreat(ref beast, LeaveBoat(in beast));
             return;
@@ -650,7 +670,7 @@ public sealed class LeviathanSimulation
                 beast.ActionStartedAt + plan.WindupSeconds) with { RadiusMeters = plan.Radius });
         beast.Age = next;
         if (next < plan.Duration) return;
-        if (IsSafe(plan.Target)) events.Add(Event(in beast, LeviathanEventKind.VortexFormed, plan.Target,
+        if (beast.IgnoreClearance || IsSafe(plan.Target)) events.Add(Event(in beast, LeviathanEventKind.VortexFormed, plan.Target,
             beast.ActionStartedAt + plan.Duration) with { RadiusMeters = plan.Radius, SplashIntensity = 0.65f });
         beast.ComboBreach = Escalation.Escalation01 >= ComboEscalationThreshold
             && NextUnit() < _settings.BubbleNetBreachComboChance;
@@ -734,7 +754,7 @@ public sealed class LeviathanSimulation
     private void AdvanceStalk(ref Agent beast, ref EventWriter events)
     {
         bool approaching = double.IsPositiveInfinity(beast.HullReachedAt);
-        if (!IsSafe(_boat) || (approaching && _clock > beast.ActionStartedAt + StalkApproachLimitSeconds))
+        if ((!beast.IgnoreClearance && !IsSafe(_boat)) || (approaching && _clock > beast.ActionStartedAt + StalkApproachLimitSeconds))
         {
             BeginRetreat(ref beast, LeaveBoat(in beast));
             return;
@@ -836,7 +856,7 @@ public sealed class LeviathanSimulation
         beast.ActionStartedAt = _clock;
         beast.Age = 0f;
         beast.LightExposure = beast.HornIntensity = 0f;
-        beast.Inaugural = beast.ComboBreach = false;
+        beast.Inaugural = beast.IgnoreClearance = beast.ComboBreach = false;
     }
 
     private bool AdvanceRetreat(ref Agent beast, bool safe)
@@ -877,7 +897,7 @@ public sealed class LeviathanSimulation
     {
         beast.Plan = default;
         beast.Age = 0f;
-        beast.Inaugural = false;
+        beast.Inaugural = beast.IgnoreClearance = false;
         beast.LightExposure = beast.HornIntensity = 0f;
     }
 
@@ -917,7 +937,7 @@ public sealed class LeviathanSimulation
 
     private bool Move(ref Agent beast, Vector2 point, float depth = 0f)
     {
-        if (CheckPath(beast.Position, point, depth))
+        if (beast.IgnoreClearance || CheckPath(beast.Position, point, depth))
         {
             beast.Position = point;
             return true;
@@ -1016,6 +1036,7 @@ public sealed class LeviathanSimulation
         public double LastSplashdownAt;
         public float CooldownFraction;
         public bool Inaugural;
+        public bool IgnoreClearance;
         public bool Announced;
         public bool ComboBreach;
         public bool SurgeMisted;

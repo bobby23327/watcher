@@ -28,6 +28,7 @@ public partial class Ocean
 
     internal int ActiveRingWaveCount => _ringWaveCount;
     internal ReadOnlySpan<RingWaveSlot> ActiveRingWaves => _ringWaveSlots.AsSpan(0, _ringWaveCount);
+    internal ILeviathanController LeviathanController { get; set; }
 
     internal void SetRingWaveOpticalParameters(Vector4 optical)
     {
@@ -137,6 +138,7 @@ public partial class Ocean
 
     private bool TryGetRingWaveChart(Vector2 coastXz, out Vector2 chart)
     {
+        if (_ringWaveCount == 0) { chart = default; return false; }
         chart = HillChartPosition(coastXz);
         return chart.X >= _ringWaveBounds.X && chart.X <= _ringWaveBounds.Z
             && chart.Y >= _ringWaveBounds.Y && chart.Y <= _ringWaveBounds.W;
