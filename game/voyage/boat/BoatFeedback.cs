@@ -5,11 +5,12 @@ using Watcher.Domain.Acoustics;
 public partial class BoatFeedback : Node3D
 {
     private const int SampleRate = 22050;
-    private const int LoopSamples = SampleRate / 2;
     private const string EngineIdlePath = "res://game/voyage/boat/audio/engine_idle.wav";
     private const string EngineLoadPath = "res://game/voyage/boat/audio/engine_load.wav";
     private const string EngineStarterPath = "res://game/voyage/boat/audio/engine_starter.wav";
     private const string BowImpactPath = "res://game/voyage/boat/audio/bow_impact.wav";
+    private const string HullSurfPath = "res://game/voyage/boat/audio/hull_surf_loop.wav";
+    private const string PropellerScrubPath = "res://game/voyage/boat/audio/propeller_scrub_loop.wav";
     private const float EngineResponse = 4.0f;
     private const float EngineFadeInSeconds = 0.42f;
     private const float EngineFadeOutSeconds = 0.42f;
@@ -43,13 +44,16 @@ public partial class BoatFeedback : Node3D
     private const float ImpactRangeMeters = 27f;
     private const float ImpactMinimumDb = -24f;
     private const float ImpactMaximumDb = -10.5f;
+    private const float WaterAttenuationFilterDb = -6f;
     private const float ScrubRangeMeters = 16f;
     private const float MinimumAudibleScrub = 0.04f;
-    private const float ScrubMinimumDb = -35f;
-    private const float ScrubMaximumDb = -23f;
+    private const float ScrubMinimumDb = -40f;
+    private const float ScrubMaximumDb = -19.5f;
+    private const float ScrubMinimumPitch = 0.88f;
+    private const float ScrubMaximumPitch = 1.18f;
     private const float MinimumAudibleSurf = 0.03f;
-    private const float SurfMinimumDb = -33f;
-    private const float SurfMaximumDb = -18.5f;
+    private const float SurfMinimumDb = -39f;
+    private const float SurfMaximumDb = -16.5f;
     private const float SurfRangeMeters = 22f;
     private const float SilentEnvelope = 0.002f;
     private static readonly float WheelLock = Mathf.DegToRad(108f);
@@ -189,11 +193,15 @@ public partial class BoatFeedback : Node3D
         {
             _scrub = new AudioStreamPlayer3D
             {
-                Name = "PropellerScrub", Position = BoatPropeller.DiscCenter, MaxDistance = ScrubRangeMeters,
+                Name = "PropellerScrub",
+                Position = BoatPropeller.DiscCenter,
+                MaxDistance = ScrubRangeMeters,
+                UnitSize = 3.8f,
+                AttenuationFilterDb = WaterAttenuationFilterDb,
             };
             AddChild(_scrub);
         }
-        _scrub.Stream = ScrubLoop();
+        AssignClip(_scrub, PropellerScrubPath);
     }
 
     private void PrepareSurfVoice()
@@ -202,11 +210,15 @@ public partial class BoatFeedback : Node3D
         {
             _surf = new AudioStreamPlayer3D
             {
-                Name = "HullSurfRush", Position = new Vector3(0f, 0.2f, -1.8f), MaxDistance = SurfRangeMeters,
+                Name = "HullSurfRush",
+                Position = new Vector3(0f, 0.2f, -1.8f),
+                MaxDistance = SurfRangeMeters,
+                UnitSize = 4.5f,
+                AttenuationFilterDb = WaterAttenuationFilterDb,
             };
             AddChild(_surf);
         }
-        _surf.Stream = SurfLoop();
+        AssignClip(_surf, HullSurfPath);
     }
 
     internal void Present(float speed, float throttle, float steering, BoatWakeInput wake, float scrub, float delta, float authority)
@@ -463,6 +475,7 @@ public partial class BoatFeedback : Node3D
             return;
         }
         _scrub.VolumeDb = Mathf.Lerp(ScrubMinimumDb, ScrubMaximumDb, _scrubEnvelope);
+        _scrub.PitchScale = Mathf.Lerp(ScrubMinimumPitch, ScrubMaximumPitch, _scrubEnvelope);
         PlayLoop(_scrub);
     }
 
@@ -610,52 +623,4 @@ public partial class BoatFeedback : Node3D
         sound[2 * index] = (byte)pulse;
         sound[2 * index + 1] = (byte)(pulse >> 8);
     }
-
-    private static AudioStreamWav ScrubLoop()
-    {
-        const int SoundSeed = 7169;
-        const float FilterGain = 0.32f;
-        const float ScrubHz = 134f;
-        const float BurstHz = 3f;
-        var random = new Random(SoundSeed);
-        var sound = new byte[LoopSamples * sizeof(short)];
-        float noise = 0f;
-        for (int i = 0; i < LoopSamples; i++)
-        {
-            float seconds = (float)i / SampleRate;
-            noise = Mathf.Lerp(noise, (float)random.NextDouble() * 2f - 1f, FilterGain);
-            float burst = Mathf.Sin(Mathf.Tau * BurstHz * seconds);
-            float rasp = 0.55f * noise + 0.14f * Mathf.Sin(Mathf.Tau * ScrubHz * seconds);
-            WriteSample(sound, i, burst * burst * rasp);
-        }
-        return Loop(sound);
-    }
-
-    private static AudioStreamWav SurfLoop()
-    {
-        const int SoundSeed = 31417;
-        var random = new Random(SoundSeed);
-        var sound = new byte[LoopSamples * sizeof(short)];
-        float low = 0f, mid = 0f;
-        for (int i = 0; i < LoopSamples; i++)
-        {
-            float white = (float)random.NextDouble() * 2f - 1f;
-            low = Mathf.Lerp(low, white, 0.055f);
-            mid = Mathf.Lerp(mid, white, 0.24f);
-            float airy = mid - low;
-            float t = (float)i / SampleRate;
-            float swell = 0.82f + 0.18f * Mathf.Sin(Mathf.Tau * 2f * t);
-            WriteSample(sound, i, Mathf.Clamp((airy * 0.58f + low * 0.30f) * swell, -1f, 1f));
-        }
-        return Loop(sound);
-    }
-
-    private static AudioStreamWav Loop(byte[] sound) => new()
-    {
-        Data = sound,
-        Format = AudioStreamWav.FormatEnum.Format16Bits,
-        MixRate = SampleRate,
-        LoopMode = AudioStreamWav.LoopModeEnum.Forward,
-        LoopEnd = LoopSamples,
-    };
 }
