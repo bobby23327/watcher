@@ -45,6 +45,12 @@ internal sealed partial class EvacuationDirector : Node
     private const float AnomalyAlertThreshold = 0.62f;
     private const float BearingLostThreshold = 0.78f;
     private const float MaxRadioInterference = 0.85f;
+    private const float BroadcastTensionBoostDb = 1.8f;
+    private const float Stage1FadeInSeconds = 2.5f;
+    private const float Stage3FadeSeconds = 5.5f;
+    private const float Stage4FadeSeconds = 3.5f;
+    private const float ResumeMusicFadeSeconds = 2.0f;
+    private const float FreeRoamMusicFadeSeconds = 5.0f;
     private const string AnomalyBeltId = "evac.anomaly_belt";
     private const string WallStaticId = "evac.wall_static";
     private const double AnomalyBeltX = -560d;
@@ -58,6 +64,7 @@ internal sealed partial class EvacuationDirector : Node
     private VoyageRuntime _voyage;
     private InvestigationJournal _journal;
     private StoryRadioChannel _radio;
+    private EvacuationMusicDirector _music;
     private EvacuationInteractables _interactables;
     private double _elapsedSeconds;
     private float _sampleElapsed;
@@ -72,6 +79,7 @@ internal sealed partial class EvacuationDirector : Node
 
     internal EvacuationPhase Phase { get; private set; }
     internal StoryRadioChannel Radio => _radio;
+    internal EvacuationMusicDirector Music => _music;
     internal EvacuationInteractables Interactables => _interactables;
     internal float TelegraphProgress => Mathf.Clamp(_telegraphHoldSeconds / BroadcastHoldSeconds, 0f, 1f);
     internal bool TelegraphComplete => Phase is EvacuationPhase.Epilogue or EvacuationPhase.FreeRoam;
@@ -97,6 +105,10 @@ internal sealed partial class EvacuationDirector : Node
         AddChild(_radio);
         _radio.Bind(station.Audio, NarrativeCatalogLoader.Load(), () => TranslationServer.GetLocale());
 
+        _music = new EvacuationMusicDirector { Name = "EvacuationMusic" };
+        AddChild(_music);
+        _music.Bind(station.Audio, NarrativeCatalogLoader.LoadMusic());
+
         var sectors = voyage.GetNode<VoyageStreaming>("Sectors");
         _interactables = new EvacuationInteractables(station, sectors, journal, () => Phase);
         _interactables.DieselOperated += OnDieselOperated;
@@ -113,15 +125,21 @@ internal sealed partial class EvacuationDirector : Node
     {
         if (_gameplayStarted) return;
         _gameplayStarted = true;
-        if (!_freshRun || Phase != EvacuationPhase.OffshoreEscape) return;
-        _radio.Play("evac.act0.wall_inbound", interrupt: true);
-        QueueHint("EVAC_HINT_RETURN_HARBOUR");
+        if (_freshRun && Phase == EvacuationPhase.OffshoreEscape)
+        {
+            _music?.TransitionTo(EvacuationMusicStage.Stage1DarkHarbour, Stage1FadeInSeconds);
+            _radio.Play("evac.act0.wall_inbound", interrupt: true);
+            QueueHint("EVAC_HINT_RETURN_HARBOUR");
+            return;
+        }
+        SyncMusicForCurrentPhase(ResumeMusicFadeSeconds);
     }
 
     internal void SetPaused(bool paused)
     {
         _radio?.SetPaused(paused);
         _vocalSfx?.SetPaused(paused);
+        _music?.SetPaused(paused);
     }
     internal void SetPowerSag(float sag) => _radio?.SetPowerSag(sag);
 
@@ -164,6 +182,7 @@ internal sealed partial class EvacuationDirector : Node
         float progress = TelegraphProgress;
         _station.SetTowerGridPower(Mathf.Lerp(0.35f, 0.22f, progress), Mathf.Lerp(0.72f, 1.0f, progress));
         _interactables.SetTelegraphProgress(active: true, progress);
+        _music?.SetTensionBoostDb(progress * BroadcastTensionBoostDb);
         if (_telegraphHoldSeconds >= BroadcastHoldSeconds) CompleteBroadcast();
     }
 
@@ -178,6 +197,7 @@ internal sealed partial class EvacuationDirector : Node
         _station.SetTowerGridPower(1f, 0f);
         _station.SetBeaconPowered(true);
         _radio.SetInterference(0f);
+        _music?.EnterFreeRoam(FreeRoamMusicFadeSeconds);
     }
 
     public override void _Process(double delta)
@@ -194,7 +214,7 @@ internal sealed partial class EvacuationDirector : Node
         if (_sampleElapsed < SampleIntervalSeconds) return;
         float stepDt = _sampleElapsed;
         _sampleElapsed %= SampleIntervalSeconds;
-        StepPhaseChecks();
+        StepPhaseChecks(stepDt);
         StepDynamicBeats(stepDt);
     }
 
@@ -217,6 +237,12 @@ internal sealed partial class EvacuationDirector : Node
     }
 
     private void SyncFromSavedJournal()
+    {
+        RestorePhaseFromJournal();
+        if (_gameplayStarted) SyncMusicForCurrentPhase(ResumeMusicFadeSeconds);
+    }
+
+    private void RestorePhaseFromJournal()
     {
         if (_journal.Contains(FactWarningSent))
         {
@@ -256,7 +282,7 @@ internal sealed partial class EvacuationDirector : Node
         _interactables.SyncExtractedStates(Phase);
     }
 
-    private void StepPhaseChecks()
+    private void StepPhaseChecks(float stepDt)
     {
         if (Phase == EvacuationPhase.OffshoreEscape && DistanceToWatchMeters() <= HarbourArrivalMeters)
             ArriveAtWatchHarbour();
@@ -264,6 +290,8 @@ internal sealed partial class EvacuationDirector : Node
             SampleElectromagneticAlerts();
         else if (Phase == EvacuationPhase.RaceToWatch && ShouldTriggerBlackout())
             TriggerBlackout();
+        else if (Phase == EvacuationPhase.FreeRoam)
+            StepFreeRoamMusic(stepDt);
     }
 
     private void ArriveAtWatchHarbour()
@@ -300,6 +328,7 @@ internal sealed partial class EvacuationDirector : Node
         _station.SetTowerGridPower(1f, 0f);
         _station.SetBeaconPowered(true);
         _station.TriggerTowerWakeSequence();
+        _music?.PrepareBeaconIgnition();
         _player.FeelMechanicalPulse(0.38f);
         _journal.RecordFact(FactTowerAwake, "watch-04.evac-wake", _station.Clock.StoryMinuteOfDay);
         Phase = EvacuationPhase.RetrieveCores;
@@ -314,6 +343,7 @@ internal sealed partial class EvacuationDirector : Node
         if (!IsInstanceValid(_player)) return;
         _player.TriggerBeaconIgnitionGlare();
         _player.FeelMechanicalPulse(0.22f);
+        _music?.TriggerBeaconIgnition();
     }
 
     private void StepTowerWakeDialogue(float dt)
@@ -357,6 +387,7 @@ internal sealed partial class EvacuationDirector : Node
             _radio.Play(coreCall, interrupt: true);
             _radio.Play(collected == 1 ? "evac.act2.progress_1of3" : "evac.act2.progress_2of3", interrupt: false);
             if (collected == 1) _skuaMidScheduled = true;
+            if (collected == 2) _music?.TransitionTo(EvacuationMusicStage.Stage3ClosingStorm, Stage3FadeSeconds);
             _hints.EmitTaskRaw(FormatExtractionProgressHint(factId, reading, collected));
         }
     }
@@ -400,6 +431,7 @@ internal sealed partial class EvacuationDirector : Node
             _station.Ocean.AdjustCloudWallApproach(targetDistance, WallSpeedMetersPerSecond);
         }
         _selfTalk.PlaySteelBreath();
+        _music?.TransitionTo(EvacuationMusicStage.Stage4RaceToWatch, Stage4FadeSeconds);
         _radio.Play(finalCoreCall, interrupt: true);
         _radio.Play("evac.act3.all_cores_cutoff", interrupt: false);
         _radio.Play("evac.act3.race_home", interrupt: false);
@@ -421,6 +453,7 @@ internal sealed partial class EvacuationDirector : Node
         _station.SetTowerGridPower(0f, 0f);
         _station.SetBeaconPowered(false);
         Phase = EvacuationPhase.BlackoutBypass;
+        _music?.TriggerBlackoutDrop();
         _selfTalk.PlayBlackoutFlinch();
         _radio.Play("evac.act4.blackout_trip", interrupt: true);
         QueueHint("EVAC_HINT_EMERGENCY_BYPASS");
@@ -450,6 +483,7 @@ internal sealed partial class EvacuationDirector : Node
         _radio.Stop();
         _station.SetTowerGridPower(0.35f, 0.72f);
         _interactables.SetTelegraphProgress(active: true, 0f);
+        _music?.SetTensionBoostDb(0f);
         if (abortedMidHold)
         {
             _selfTalk.PlayTsk();
@@ -465,6 +499,7 @@ internal sealed partial class EvacuationDirector : Node
         _station.SetTowerGridPower(0f, 0f);
         _station.SetBeaconPowered(false);
         _radio.Stop();
+        _music?.HardCutToSilence();
         _postSilencePending = true;
         _postSighPlayed = false;
         _postSilenceElapsed = 0f;
@@ -579,5 +614,6 @@ internal sealed partial class EvacuationDirector : Node
         _player = null;
         _voyage = null;
         _journal = null;
+        _music = null;
     }
 }

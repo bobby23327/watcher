@@ -319,7 +319,7 @@ flowchart LR
 2. **音频与配音当前状态**：
    - 早期占位 TTS 音轨（`evac.alert.*` / `tx.evac.*`）当前仍在仓库用于运行占位；
    - 定稿新版 20 分钟演出台词（`evac.act0.*` 至 `evac.act4.*` 及 17 组双态自语，共 118 条 Cue）与 27 项男主生理人声效已 **100% 完成代码与配置接线**，当前 `status` 为 `planned`，待 Voicebench / 录音棚交付正式 WAV 母带后直接按路径入库并切 `in_use`。
-   - 音乐目录（4 张留声机唱片 + 10 条动态氛围铺底/短乐句）当前亦为 `planned`。
+   - 撤离篇五段无缝循环配乐与两条过渡短乐句（`stem.evac_stage1_dark_harbour` 至 `stem.evac_stage5_blackout_eight_seconds`、`stem.evac_stinger_beacon_ignition`、`stem.evac_stinger_blackout_drop`）已完成尾音回折循环母带与 `in_use` 运行时接线（含 `MusicBus` 对白避让、3.18 s 主灯爆发卡点、8 s 发报张力推升、第 8.00 s 50 ms 硬切静音与自由巡航天气双向循环）；长线留声机唱片与早期氛围条目仍保留为 `planned`。
 3. **待收口文案提醒**：结语界面（`ShiftEpilogueOverlay.cs`）与部分旧值班簿正文仍保留早期“撤离警报已发出”的表述，而定稿台本已统一收口为**“三岛气候数据汇总上传，供第七岸台计算避险航道”**；后续统一文案验收时可一并对齐。
 
 ### 8.2 仓库直达表

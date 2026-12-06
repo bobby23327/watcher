@@ -9,13 +9,14 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
     private const string AmbienceKey = "ambience";
     private const string EffectsKey = "effects";
     private const string DialogueKey = "dialogue";
+    private const string MusicKey = "music";
     private const string RangeKey = "dynamic_range";
     private const string CaptionsKey = "captions";
     private const double LevelStep = 0.01;
     private static readonly AudioDynamicRange[] RangeOptions = [AudioDynamicRange.Natural, AudioDynamicRange.Night];
     public event Action Edited;
 
-    private VolumeControl _master, _ambience, _effects, _dialogue;
+    private VolumeControl _master, _ambience, _effects, _dialogue, _music;
     private SettingsChoice _range;
     private CheckButton _captions;
 
@@ -26,6 +27,7 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
         _ambience = BindLevel(levels, "Ambience", "UI_SETTINGS_AMBIENCE_GAIN");
         _effects = BindLevel(levels, "Effects", "UI_SETTINGS_EFFECTS_GAIN");
         _dialogue = BindLevel(levels, "Dialogue", "UI_SETTINGS_DIALOGUE_GAIN");
+        _music = BindLevel(levels, "Music", "UI_SETTINGS_MUSIC_GAIN");
         _range = GetNode<SettingsChoice>("Dynamics/Range");
         _range.ValueChanged += () => Edited?.Invoke();
         _captions = GetNode<CheckButton>("Captions");
@@ -41,13 +43,14 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
         _ambience.Edit(audio.Ambience);
         _effects.Edit(audio.Effects);
         _dialogue.Edit(audio.Dialogue);
+        _music.Edit(audio.Music);
         _range.SetLocalizedOptions(Array.IndexOf(RangeOptions, audio.DynamicRange),
             "UI_SETTINGS_RANGE_NATURAL", "UI_SETTINGS_RANGE_NIGHT");
         _captions.SetPressedNoSignal(audio.Captions);
     }
 
     public void Write(ConfigFile state) => Store(state, new(_master.Level, _ambience.Level, _effects.Level,
-        _dialogue.Level, RangeOptions[_range.SelectedIndex], _captions.ButtonPressed));
+        _dialogue.Level, _music.Level, RangeOptions[_range.SelectedIndex], _captions.ButtonPressed));
 
     public void Validate(ConfigFile state) => _ = Read(state);
 
@@ -79,7 +82,7 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
             throw new InvalidDataException($"Invalid audio/{CaptionsKey}: {captions}.");
         return new(ReadLevel(state, MasterKey, defaults.Master), ReadLevel(state, AmbienceKey, defaults.Ambience),
             ReadLevel(state, EffectsKey, defaults.Effects), ReadLevel(state, DialogueKey, defaults.Dialogue),
-            (AudioDynamicRange)preset, captions.AsBool());
+            ReadLevel(state, MusicKey, defaults.Music), (AudioDynamicRange)preset, captions.AsBool());
     }
 
     private static float ReadLevel(ConfigFile state, string key, float fallback)
@@ -99,6 +102,7 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
         state.SetValue(Section, AmbienceKey, audio.Ambience);
         state.SetValue(Section, EffectsKey, audio.Effects);
         state.SetValue(Section, DialogueKey, audio.Dialogue);
+        state.SetValue(Section, MusicKey, audio.Music);
         state.SetValue(Section, RangeKey, (int)audio.DynamicRange);
         state.SetValue(Section, CaptionsKey, audio.Captions);
     }

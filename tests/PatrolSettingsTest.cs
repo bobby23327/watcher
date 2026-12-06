@@ -9,7 +9,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
 {
     private const string DisplayPageScene = "res://game/settings/display_settings_page.tscn";
     private static readonly TimeSpan DisplayRollbackTimeout = TimeSpan.FromSeconds(20);
-    private static readonly AudioPreferences NightAudio = new(0f, 0.65f, 0.4f, 0.8f, AudioDynamicRange.Night, true);
+    private static readonly AudioPreferences NightAudio = new(0f, 0.65f, 0.4f, 0.8f, 0.7f, AudioDynamicRange.Night, true);
     private static readonly UiPreferences AccessibleUi = new(false, false, 1.35f, false);
     private Main _game;
     private SettingsPanel _panel;
@@ -493,7 +493,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
     {
         var original = AudioPreferences.Current;
         OpenAudioPage();
-        Require(AudioPreferences.Current == NightAudio, "Audio edits did not preview all four gain groups, range and captions.");
+        Require(AudioPreferences.Current == NightAudio, "Audio edits did not preview all five gain groups, range and captions.");
         _panel.Cancel();
         CheckBackAtMenu();
         Require(AudioPreferences.Current == original && !File.Exists(path), "Cancel did not restore the original audio preferences.");
@@ -521,6 +521,7 @@ public partial class PatrolSettingsTest : AsyncSceneTest
         page.GetNode<HSlider>("Levels/Ambience").Value = NightAudio.Ambience;
         page.GetNode<HSlider>("Levels/Effects").Value = NightAudio.Effects;
         page.GetNode<HSlider>("Levels/Dialogue").Value = NightAudio.Dialogue;
+        page.GetNode<HSlider>("Levels/Music").Value = NightAudio.Music;
         page.GetNode<Button>("Dynamics/Range/Choice1").EmitSignal(BaseButton.SignalName.Pressed);
         page.GetNode<CheckButton>("Captions").ButtonPressed = true;
         return page;

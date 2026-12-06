@@ -153,6 +153,7 @@ internal sealed partial class EvacuationDirector
             _station.Ocean.CloudWallDistanceAt(_station.GlobalPosition) <= WallPressureMeters)
         {
             _wallPressurePlayed = true;
+            _music?.TransitionTo(EvacuationMusicStage.Stage3ClosingStorm, Stage3FadeSeconds);
             _radio.Play("evac.act2.wall_pressure", interrupt: false);
         }
         if (_player.Piloting && !_voyage.WiperActive && !_voyage.Boat.Panel.Powered &&
@@ -264,6 +265,43 @@ internal sealed partial class EvacuationDirector
             _telegraphReadyPlayed = true;
             _radio.Play("evac.act4.telegraph_ready", interrupt: false);
         }
+    }
+
+    private void SyncMusicForCurrentPhase(float fadeSeconds)
+    {
+        if (_music == null) return;
+        if (Phase == EvacuationPhase.FreeRoam)
+        {
+            _music.EnterFreeRoam(fadeSeconds);
+            return;
+        }
+        bool wallPressured = _station.Ocean.CloudWallActive &&
+            _station.Ocean.CloudWallDistanceAt(_station.GlobalPosition) <= WallPressureMeters;
+        var stage = Phase switch
+        {
+            EvacuationPhase.OffshoreEscape or EvacuationPhase.WakeLanternLever or EvacuationPhase.WakeHarbourDiesel =>
+                EvacuationMusicStage.Stage1DarkHarbour,
+            EvacuationPhase.RetrieveCores =>
+                CountCollectedCores() >= 2 || wallPressured
+                    ? EvacuationMusicStage.Stage3ClosingStorm
+                    : EvacuationMusicStage.Stage2MidnightVoyage,
+            EvacuationPhase.RaceToWatch => EvacuationMusicStage.Stage4RaceToWatch,
+            EvacuationPhase.BlackoutBypass or EvacuationPhase.OverloadBroadcast => EvacuationMusicStage.Stage5BlackoutEightSeconds,
+            EvacuationPhase.Epilogue => EvacuationMusicStage.Silence,
+            _ => EvacuationMusicStage.Silence,
+        };
+        _music.TransitionTo(stage, fadeSeconds);
+    }
+
+    private void StepFreeRoamMusic(float dt)
+    {
+        if (_music == null || !_gameplayStarted) return;
+        var ocean = _station.Ocean;
+        var air = ocean.SampleAt(_player.GlobalPosition);
+        bool wallActive = ocean.CloudWallActive;
+        float wallCover = wallActive ? ocean.CloudWallCoverAt(_player.GlobalPosition) : 0f;
+        float wallDist = wallActive ? ocean.CloudWallDistanceAt(_station.GlobalPosition) : float.PositiveInfinity;
+        _music.StepFreeRoamWeather(dt, ocean.Sea.WaveRmsMeters, air.WindSpeed, wallActive, wallCover, wallDist);
     }
 
     private Vector2 PlayerChartXz()

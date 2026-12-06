@@ -14,6 +14,7 @@ flowchart LR
     Radio --> Air
     Air --> Mix[游戏音效母线]
     Water --> Mix
+    Music[非剧情空间配乐] --> Mix
     Mix --> Master[Master]
 ```
 
@@ -30,7 +31,7 @@ flowchart LR
 
 外海巨构的低频共振随浪高、风和距实体轮廓的距离变化。喷孔低鸣和礁区雾钟使用现有世界声部与方向字幕。平台甲板下的雨声按顶盖遮蔽渐弱。黑礁内手持电台试音使用无线电总线叠加沙声，离开后恢复。[外海声源](../../world/voyage/obstacles/VoyageObstacleAudio.cs) · [礁区航行](voyage.md#北海区巨构与礁险)
 
-暂停菜单的声音页设置主音量、环境、音效、对白、自然或夜间动态范围与声音字幕。游戏混音在峰值限制器前提升 4 dB，限幅器设为 −2 dBFS。主音量 100% 使用该输出电平。夜间在游戏混音总线启用压缩。无线电试音使用设备频段与轻度饱和，同时降低环境总线的人声频段。界面与辅助页可限制为必要声音，并调整背景和大小、来源和方向提示。字幕独立于总线音量，可在静音时提示必要事件。[音频设置](../../game/audio/AudioPreferences.cs) · [输出混音](../../world/soundscape/ImmersionAudio.Output.cs) · [字幕](../../game/audio/AcousticCaptions.cs)
+暂停菜单的声音页设置主音量、环境、音效、对白、配乐、自然或夜间动态范围与声音字幕。游戏混音在峰值限制器前提升 4 dB，限幅器设为 −2 dBFS。主音量 100% 使用该输出电平。夜间在游戏混音总线启用压缩。无线电试音使用设备频段与轻度饱和，同时降低环境与配乐总线的人声频段；非剧情空间配乐经独立 `MusicBus` 直连输出母线以避开室内与水下滤波，在无线电或近身对白期间平滑避让 −4.5 dB 并在近雷时瞬时让位。界面与辅助页可限制为必要声音，并调整背景和大小、来源和方向提示。字幕独立于总线音量，可在静音时提示必要事件。[音频设置](../../game/audio/AudioPreferences.cs) · [输出混音](../../world/soundscape/ImmersionAudio.Output.cs) · [撤离配乐调度](../../game/narrative/EvacuationMusicDirector.cs) · [字幕](../../game/audio/AcousticCaptions.cs)
 
 04 台值班室的接收机使用同一无线电总线播放七号台通联。接收机播放英文试音，简中字幕显示实际口播，七号台身份由游戏内的台站标识显示。字幕随音频播放进度推进，暂停会同时停住语音和静电。供电波动改变静电和信号指针，完整收听后可在接收机确认并记录。录音为 hgl 的《Testing 1 2 3 4》，按 CC BY 3.0 剪辑并转换成单声道。[固定接收机](../../game/narrative/StationRadio.cs) · [原始录音](https://freesound.org/people/hgl/sounds/157781/) · [许可](https://creativecommons.org/licenses/by/3.0/)
 
@@ -38,7 +39,7 @@ flowchart LR
 
 ## 回归
 
-用 [Godot 入口](../validation.md#基础命令) 执行固定 60 Hz 和 Dummy 音频。路由测试比较同一信号在三条路径的 PCM，还检查门的开启和转身对高频与声像的影响。声部测试单独验证 120 个请求的预算、回收、热路径分配和循环相位。结合暴雨、雷声、涉水和设置场景检查正式调用入口。[路由](../../tests/AudioRoutingTest.cs) · [声部](../../tests/AcousticVoiceBrokerTest.cs) · [暴雨](../../tests/StormAcousticsTest.cs) · [雷声](../../tests/ThunderPropagationTest.cs) · [涉水](../../tests/CoastalTraversal.cs) · [设置](../../tests/PatrolSettingsTest.cs)
+用 [Godot 入口](../validation.md#基础命令) 执行固定 60 Hz 和 Dummy 音频。路由测试比较同一信号在三条路径的 PCM，还检查门的开启和转身对高频与声像的影响。声部测试单独验证 120 个请求的预算、回收、热路径分配和循环相位。结合暴雨、雷声、涉水、撤离五段配乐和设置场景检查正式调用入口。[路由](../../tests/AudioRoutingTest.cs) · [声部](../../tests/AcousticVoiceBrokerTest.cs) · [配乐](../../tests/EvacuationMusicTest.cs) · [暴雨](../../tests/StormAcousticsTest.cs) · [雷声](../../tests/ThunderPropagationTest.cs) · [涉水](../../tests/CoastalTraversal.cs) · [设置](../../tests/PatrolSettingsTest.cs)
 
 Windows 安装相应导出模板后，可从发行包复现同一泊位的 1×、20×、0× 和恢复到 1× 的采样。`audit` 记录被测音频回调的主线程用时、分配及声部计数。`audio-probe` 在 `user://` 写入 Master 总线的 32 位浮点 WAV。`squall` 工况在首段 1× 采样中触发近雷与试音。可追加 `night-mix` 选择夜间动态，或用 `audio-only` 暂停主视口 3D 绘制以排查混音。PCM 报告依赖 Python 和 NumPy，按 ITU-R BS.1770-5 计算 48 kHz 双声道响度及过采样峰值。[PCM 工具](../../tools/measure_audio_pcm.py) · [ITU-R BS.1770-5](https://www.itu.int/rec/R-REC-BS.1770-5-202311-I/en)
 

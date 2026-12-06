@@ -124,6 +124,69 @@
       "fadeInSeconds": 0.15,
       "fadeOutSeconds": 2,
       "status": "planned"
+    },
+    {
+      "id": "stem.evac_stage1_dark_harbour",
+      "trigger": "evac.stage1_dark_harbour",
+      "audioPath": "res://world/soundscape/music/evac/stage1_dark_harbour.ogg",
+      "loop": true,
+      "fadeInSeconds": 2.5,
+      "fadeOutSeconds": 2.4,
+      "status": "in_use"
+    },
+    {
+      "id": "stem.evac_stage2_midnight_voyage",
+      "trigger": "evac.stage2_midnight_voyage",
+      "audioPath": "res://world/soundscape/music/evac/stage2_midnight_voyage.ogg",
+      "loop": true,
+      "fadeInSeconds": 3.5,
+      "fadeOutSeconds": 4.0,
+      "status": "in_use"
+    },
+    {
+      "id": "stem.evac_stage3_closing_storm",
+      "trigger": "evac.stage3_closing_storm",
+      "audioPath": "res://world/soundscape/music/evac/stage3_closing_storm.ogg",
+      "loop": true,
+      "fadeInSeconds": 5.5,
+      "fadeOutSeconds": 3.5,
+      "status": "in_use"
+    },
+    {
+      "id": "stem.evac_stage4_race_to_watch",
+      "trigger": "evac.stage4_race_to_watch",
+      "audioPath": "res://world/soundscape/music/evac/stage4_race_to_watch.ogg",
+      "loop": true,
+      "fadeInSeconds": 3.5,
+      "fadeOutSeconds": 0.45,
+      "status": "in_use"
+    },
+    {
+      "id": "stem.evac_stage5_blackout_eight_seconds",
+      "trigger": "evac.stage5_blackout_eight_seconds",
+      "audioPath": "res://world/soundscape/music/evac/stage5_blackout_eight_seconds.ogg",
+      "loop": true,
+      "fadeInSeconds": 3.0,
+      "fadeOutSeconds": 0.05,
+      "status": "in_use"
+    },
+    {
+      "id": "stem.evac_stinger_beacon_ignition",
+      "trigger": "evac.stinger_beacon_ignition",
+      "audioPath": "res://world/soundscape/music/evac/stinger_beacon_ignition.ogg",
+      "loop": false,
+      "fadeInSeconds": 0.05,
+      "fadeOutSeconds": 0.8,
+      "status": "in_use"
+    },
+    {
+      "id": "stem.evac_stinger_blackout_drop",
+      "trigger": "evac.stinger_blackout_drop",
+      "audioPath": "res://world/soundscape/music/evac/stinger_blackout_drop.ogg",
+      "loop": false,
+      "fadeInSeconds": 0.02,
+      "fadeOutSeconds": 0.8,
+      "status": "in_use"
     }
   ]
 }

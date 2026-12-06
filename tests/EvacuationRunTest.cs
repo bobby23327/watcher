@@ -82,6 +82,8 @@ public partial class EvacuationRunTest : WatchStartupTest
         Require(Game.Voyage.OpeningDebrisActive, "Opening debris corridor must be active at launch.");
         Require(Evac.Phase == EvacuationPhase.OffshoreEscape, $"Unexpected opening phase {Evac.Phase}.");
         Require(Evac.Radio.IsPlaying, "Opening alert evac.alert.wall_inbound did not start on gameplay release.");
+        Require(Evac.Music.TargetStage == EvacuationMusicStage.Stage1DarkHarbour,
+            $"Expected Stage1DarkHarbour at cold open, got {Evac.Music.TargetStage}.");
         if (_capture && RenderingServer.GetRenderingDevice() != null) await CaptureColdOpenViews();
         GD.Print($"Cold open verified at {startXz}, hour={Station.Clock.Hour:F2}, wall={wallDist:F0}m.");
     }
@@ -133,12 +135,16 @@ public partial class EvacuationRunTest : WatchStartupTest
             Station.BeaconSignal.RotorSpeedFraction > 0.10f,
             $"Beacon thermal ignition and rotor spin-up did not engage ({Station.CurrentTowerWake}).");
         Require(Evac.Radio.IsPlaying, "Beacon-lit dialogue did not trigger with tower ignition strike.");
+        Require(Evac.Music.LastStinger == EvacuationMusicStinger.BeaconIgnition,
+            $"Expected BeaconIgnition stinger on arc strike, got {Evac.Music.LastStinger}.");
         if (_capture && RenderingServer.GetRenderingDevice() != null) await CaptureTowerWakeFrame("evac-wake-2-strike.png", diesel.GlobalPosition);
 
         await WaitFor(() => !Station.TowerWakeActive, "Tower wake sequence did not settle to steady state.");
         Require(Station.BeaconSignal.BeamGain >= 0.99f && Station.BeaconSignal.ColorWarmth >= 0.99f &&
             Station.BeaconSignal.RotorSpeedFraction >= 0.99f,
             $"Beacon did not settle to full steady optics after wake ({Station.CurrentTowerWake}).");
+        Require(Evac.Music.TargetStage == EvacuationMusicStage.Stage2MidnightVoyage,
+            $"Expected Stage2MidnightVoyage after tower wake, got {Evac.Music.TargetStage}.");
         if (_capture && RenderingServer.GetRenderingDevice() != null) await CaptureTowerWakeFrame("evac-wake-3-full.png", diesel.GlobalPosition);
         GD.Print("Act 1 verified: debris disposed, lever-before-diesel order enforced, staggered WATCH lighthouse wake completed.");
     }
@@ -161,6 +167,8 @@ public partial class EvacuationRunTest : WatchStartupTest
 
         await ExtractIslandInstrument("legacy_watch", EvacuationDirector.FactCoreLegacy,
             ClimateInstrumentKind.WindShearAnemometer, new(-1120f, 860f), verifyDrySpit: false);
+        Require(Evac.Music.TargetStage == EvacuationMusicStage.Stage3ClosingStorm,
+            $"Expected Stage3ClosingStorm after 2/3 cores, got {Evac.Music.TargetStage}.");
         Require(Game.Voyage.SaveForExit() == VoyageRuntime.SaveOutcome.Saved, "Mid-campaign voyage save failed.");
         if (_saveAtAct2Only) return;
 
@@ -168,6 +176,8 @@ public partial class EvacuationRunTest : WatchStartupTest
             ClimateInstrumentKind.BarographConsole, new(0f, 1660f), verifyDrySpit: false);
         Require(Evac.CollectedCoreCount == 3 && Evac.Phase == EvacuationPhase.RaceToWatch,
             $"Expected RaceToWatch with 3 datasets, got {Evac.Phase} ({Evac.CollectedCoreCount}/3).");
+        Require(Evac.Music.TargetStage == EvacuationMusicStage.Stage4RaceToWatch,
+            $"Expected Stage4RaceToWatch with all 3 cores, got {Evac.Music.TargetStage}.");
         Require(Station.MagneticField.StoryOverrideCount == 0,
             "All evacuation magnetic story overrides must clear once all 3 climate datasets are aboard.");
         float adjustedWall = Station.Ocean.CloudWallDistanceAt(Station.GlobalPosition);
@@ -232,6 +242,8 @@ public partial class EvacuationRunTest : WatchStartupTest
             "Returning to WATCH in Act 3 did not trigger Act 4 blackout.");
         Require(!Station.BeaconPowered && Station.TowerGridPower.BasePower == 0f,
             "Act 4 blackout must extinguish both beacon and tower lighting.");
+        Require(Evac.Music.LastStinger == EvacuationMusicStinger.BlackoutDrop,
+            $"Expected BlackoutDrop stinger on tower blackout, got {Evac.Music.LastStinger}.");
         await WaitForHomeReady();
 
         // Floor 1 EmergencyCutoff breaker.
@@ -261,6 +273,8 @@ public partial class EvacuationRunTest : WatchStartupTest
             await Ticks(PhysicsFps * 3);
             Require(Evac.TelegraphProgress > 0.30f && Evac.TelegraphProgress < 0.60f,
                 $"Expected ~37% telegraph progress after 3s hold, got {Evac.TelegraphProgress:P0}.");
+            Require(Evac.Music.TargetStage == EvacuationMusicStage.Stage5BlackoutEightSeconds && Evac.Music.TensionBoostDb > 0.4f,
+                $"Expected Stage5BlackoutEightSeconds with rising tension boost during 8s hold (stage={Evac.Music.TargetStage}, boost={Evac.Music.TensionBoostDb:F2}dB).");
             await WaitFor(() => Evac.Phase == EvacuationPhase.Epilogue,
                 $"Holding E for 8s did not complete telegraph broadcast (progress={Evac.TelegraphProgress:P0}).");
         }
@@ -270,6 +284,8 @@ public partial class EvacuationRunTest : WatchStartupTest
             "Tower must drop to complete dark silence after broadcast finishes.");
         Require(Game.EpilogueOverlay.CurrentPhase == ShiftEpilogueOverlay.Phase.HoldingSilence,
             $"Expected HoldingSilence immediately after broadcast, got {Game.EpilogueOverlay.CurrentPhase}.");
+        Require(Evac.Music.TargetStage == EvacuationMusicStage.Silence && Evac.Music.TensionBoostDb == 0f,
+            $"Expected immediate Silence hard cut on epilogue (stage={Evac.Music.TargetStage}, boost={Evac.Music.TensionBoostDb:F2}dB).");
         GD.Print("Act 4 verified: blackout -> Floor 1 breaker -> Floor 2 8s telegraph hold -> silent darkness.");
     }
 
@@ -303,6 +319,8 @@ public partial class EvacuationRunTest : WatchStartupTest
             Station.Ocean.BaselineEscalation == null && Station.Ocean.ControlMode == WeatherControlMode.Automatic,
             "Free Roam did not restore tower power, clear the Cloud Wall/escalation, and resume automatic weather.");
         Require(Player.HasControlInput, "Free Roam did not return player control.");
+        Require(Evac.Music.TargetStage == EvacuationMusicStage.Stage2MidnightVoyage,
+            $"Expected FreeRoam to resume Stage2MidnightVoyage, got {Evac.Music.TargetStage}.");
         await CheckFreeRoamBeaconsUnlocked();
     }
 
