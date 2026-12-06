@@ -26,6 +26,7 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
     private AudioStreamPlayer _wind;
     private const float MaxWindPan = 0.62f;
     private const float WindPanResponseSeconds = 0.85f;
+    private const float WindwardStartPhase = 0.36f;
     private AudioStreamPlayer _windward;
     private float _windwardGain;
     private AudioStreamPlayer3D _surfPortal, _windPortal;
@@ -162,7 +163,8 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         if (!_surf.Playing) _immersion.Voices.Play(_surf, AcousticVoiceClass.Bed, loop: true);
         if (!_wind.Playing) _immersion.Voices.Play(_wind, AcousticVoiceClass.Bed, loop: true);
         if (!_windward.Playing)
-            _immersion.Voices.Play(_windward, AcousticVoiceClass.Bed, loop: true, offset: (float)_wind.Stream.GetLength() * 0.36f);
+            _immersion.Voices.Play(_windward, AcousticVoiceClass.Bed, loop: true,
+                offset: (float)_windward.Stream.GetLength() * WindwardStartPhase);
         if (_dieselTargetGain > 0.001f || _dieselCurrentGain > 0.001f)
         {
             _diesel.VolumeLinear = _dieselBaseLinear * _dieselCurrentGain;

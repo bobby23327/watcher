@@ -3,6 +3,7 @@
 [ext_resource type="Script" path="res://world/soundscape/Soundscape.cs" id="1"]
 [ext_resource type="AudioStream" path="res://world/soundscape/surf.wav" id="2"]
 [ext_resource type="AudioStream" path="res://world/soundscape/wind.wav" id="3"]
+[ext_resource type="AudioStream" path="res://world/soundscape/wind_gust.wav" id="wind_gust"]
 [ext_resource type="AudioStream" path="res://world/soundscape/bell.wav" id="4"]
 [ext_resource type="AudioStream" path="res://world/soundscape/diesel.wav" id="5"]
 [ext_resource type="Script" path="res://world/soundscape/LighthouseFoghorn.cs" id="foghorn_script"]
@@ -37,7 +38,7 @@ stream = ExtResource("3")
 volume_db = -22.0
 
 [node name="Windward" type="AudioStreamPlayer" parent="."]
-stream = ExtResource("3")
+stream = ExtResource("wind_gust")
 volume_db = -60.0
 
 [node name="BuoyBell" type="AudioStreamPlayer3D" parent="."]
