@@ -277,7 +277,9 @@ public partial class Main
             _presentation.Story.SetPresenting(true);
             if (_presentation.Objectives.IsFinishingClear) _presentation.Objectives.SetPresenting(true);
         }
-        _keeperHealthOverlay?.SetPresenting(patrol || defeat);
+        bool unfocusedEyes = _session == Session.WindowUnfocused && !VoyageExitOpen && !HasDebugControl &&
+            _keeperHealthOverlay?.Eyes.Closure > 0f;
+        _keeperHealthOverlay?.SetPresenting(patrol || defeat || unfocusedEyes, paused: unfocusedEyes);
         _presentation.SetReading(_session == Session.Logbook);
         _environmentCaptions.SetPresenting(patrol && !IsAnyRadioActive());
         bool receiverPaused = !patrol && _session != Session.ReturningToBerth;

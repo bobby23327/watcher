@@ -6,8 +6,10 @@ public partial class Main
     private enum DefeatPhase { Idle, Falling, ClosingEyes, Restoring, OpeningEyes }
 
     private const float DefeatFallSeconds = .65f;
-    private const float EyeCloseSeconds = .52f;
-    private const float EyeOpenSeconds = .72f;
+    private const float EyeCloseSeconds = .58f;
+    private const float EyeOpenSeconds = .85f;
+    private const float OpeningEyeHoldSeconds = .16f;
+    private const float OpeningEyeOpenSeconds = 1.05f;
     private KeeperHealthOverlay _keeperHealthOverlay;
     private Label _keeperHealthLabel;
     private DefeatPhase _defeatPhase;
@@ -23,6 +25,9 @@ public partial class Main
         Player.VitalityEnabled = true;
         Player.Vitals.HealthChanged += OnKeeperHealthChanged;
     }
+
+    private void BeginOpeningEyeWake() =>
+        _keeperHealthOverlay?.Eyes.OpenFromBlack(OpeningEyeHoldSeconds, OpeningEyeOpenSeconds);
 
     private void ReleaseKeeperVitals()
     {

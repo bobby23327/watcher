@@ -14,6 +14,7 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
     private const float ReadoutSeconds = 2.4f, ReadoutFadeSeconds = 0.3f;
     private const float HitSeconds = 0.44f;
     private const float MaxEchoDamage = 20f;
+    private const double MaxEyeStepSeconds = 0.05d;
     private const string ShaderPath = "res://game/ui/injury/keeper_health.gdshader";
     private static readonly StringName TreatmentUniform = "treatment";
     private static readonly StringName ReadoutTheme = "SeaInkTelemetry";
@@ -33,6 +34,8 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
     private int _readoutFontSize = ReadoutFontSize;
     private int _displayedPercent = -1;
     private bool _presenting = true;
+    private bool _paused;
+    private bool _desiredVisible = true;
     private bool _reducedMotion;
     private bool _warmingCanvas;
     private bool _badgeOpen;
@@ -48,6 +51,7 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
     {
         Layer = PresentationLayer;
         ProcessMode = ProcessModeEnum.Always;
+        _desiredVisible = Visible;
         _material = new ShaderMaterial { Shader = SeaInkAssets.Load<Shader>(ShaderPath) };
         _surface = SeaInkAssets.Surface(_material);
         _surface.Name = "VisionTreatment";
@@ -124,7 +128,7 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
         else if (showReadout && health < _health) BeginHit(_health - health);
         _health = health;
         _reducedMotion = reducedMotion;
-        if (showReadout && Eyes.IsOpen) _readoutRemaining = ReadoutSeconds;
+        if (showReadout && !Eyes.IsClosing) _readoutRemaining = ReadoutSeconds;
         UpdateReadoutText();
         Refresh();
     }
@@ -139,16 +143,17 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
         _readout?.AddThemeFontSizeOverride("font_size", size);
     }
 
-    internal void SetPresenting(bool presenting)
+    internal void SetPresenting(bool presenting, bool paused = false)
     {
-        if (_presenting == presenting) return;
+        if (_presenting == presenting && _paused == paused) return;
         _presenting = presenting;
+        _paused = paused;
         Refresh();
     }
 
     private void OnEyeTargetChanged()
     {
-        if (!Eyes.IsOpen) _readoutRemaining = 0f;
+        if (Eyes.IsClosing) _readoutRemaining = 0f;
         Refresh();
     }
 
@@ -161,7 +166,8 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
     public override void _Process(double delta)
     {
         float seconds = (float)delta;
-        Eyes.Advance(delta);
+        // Cap a single handoff frame delta so opening from black cannot skip the hold and initial slit.
+        Eyes.Advance(Math.Min(delta, MaxEyeStepSeconds));
         _hitRemaining = Mathf.Max(0f, _hitRemaining - seconds);
         _readoutRemaining = Mathf.Max(0f, _readoutRemaining - seconds);
         Refresh();
@@ -171,15 +177,20 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
     {
         if (_surface == null) return;
         bool surfaceVisible = _presenting && (_health < FullHealth || Eyes.Closure > 0f);
-        bool readoutVisible = _presenting && Eyes.IsOpen && _readoutRemaining > 0f;
+        bool readoutVisible = _presenting && !Eyes.IsClosing && _readoutRemaining > 0f;
         if (surfaceVisible) ApplyTreatment();
         if (readoutVisible) ApplyReadoutOpacity();
         SyncBadgeInk(readoutVisible);
         _surface.Visible = surfaceVisible || _warmingCanvas;
         _readoutBox.Visible = readoutVisible;
-        Visible = surfaceVisible || readoutVisible || _warmingCanvas ||
+        bool visible = surfaceVisible || readoutVisible || _warmingCanvas ||
             (_badgeInk != null && _badgeInk.Phase != InkModalPhase.Dormant);
-        SetProcess(_presenting && (Eyes.IsMoving || _hitRemaining > 0f || _readoutRemaining > 0f));
+        if (visible != _desiredVisible)
+        {
+            _desiredVisible = visible;
+            Visible = visible;
+        }
+        SetProcess(_presenting && !_paused && (Eyes.IsMoving || _hitRemaining > 0f || _readoutRemaining > 0f));
     }
 
     private void SyncBadgeInk(bool readoutVisible)
@@ -217,7 +228,7 @@ internal sealed partial class KeeperHealthOverlay : CanvasLayer
 
     private void ApplyTreatment()
     {
-        Vector4 next = Eyes.IsClosed ? new(0f, 0f, 1f, 0f)
+        Vector4 next = Eyes.Closure >= 1f ? new(0f, 0f, 1f, 0f)
             : new(1f - _health / FullHealth, HitEcho(), Eyes.Closure, _reducedMotion ? 1f : 0f);
         if (_treatment == next) return;
         _treatment = next;
