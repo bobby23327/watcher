@@ -47,6 +47,8 @@ internal sealed class VoyageLeviathanAudio
     private const float RingSoundHeightFraction = 0.55f;
     private const float DistanceFilterHz = 5000f;
     private const float VoiceMaxDb = -3f;
+    // Vocal calls carry extra peak headroom (-5.8 dBFS master peak), so raising the cap preserves the full 2x boost near the hull and on hydrophone.
+    private const float VocalCallMaxDb = 3f;
     private const float CuePitchVariation = 0.06f;
     private const float SubmergedAirCutoffHz = 520f;
     private const float SubmergedWaterCutoffHz = 680f;
@@ -66,7 +68,8 @@ internal sealed class VoyageLeviathanAudio
         float Tone, float Wash, float Spray);
 
     private readonly record struct SoundSlot(string FileStem, Synthesis Fallback);
-    private readonly record struct CueSpec(SoundSlot Slot, float VolumeDb, float UnitSizeMeters, float PriorityBoostDb = 0f);
+    private readonly record struct CueSpec(SoundSlot Slot, float VolumeDb, float UnitSizeMeters,
+        float PriorityBoostDb = 0f, float MaxDb = VoiceMaxDb);
     private readonly record struct LoopTarget(ulong Id, Vector3 Position, float Gain, float RangeMeters,
         float UnitSizeMeters, float Pitch);
 
@@ -93,7 +96,7 @@ internal sealed class VoyageLeviathanAudio
             VolumeDb: -7f, UnitSizeMeters: 64f),
         new(new("leviathan_call_distant",
             new(Seconds: 3f, AttackSeconds: 0.45f, StartHz: 91f, EndHz: 52f, Tone: 0.64f, Wash: 0.13f, Spray: 0.03f)),
-            VolumeDb: -7f, UnitSizeMeters: 180f),
+            VolumeDb: -1f, UnitSizeMeters: 180f, MaxDb: VocalCallMaxDb),
     ];
 
     private sealed class LoopVoice(AudioStreamPlayer3D player)
@@ -184,7 +187,7 @@ internal sealed class VoyageLeviathanAudio
         var voice = SelectCueVoice(priority, now);
         if (voice == null) return;
 
-        SetCueVoice(voice.Player, in cue, position, range, volumeDb, spec.UnitSizeMeters, hydrophone);
+        SetCueVoice(voice.Player, in cue, position, range, volumeDb, spec.UnitSizeMeters, spec.MaxDb, hydrophone);
         bool admitted = _audio.Voices.Play(voice.Player, AcousticVoiceClass.World);
         voice.ReservedUntilUsec = admitted ? now + VoiceStartGraceUsec : 0;
         voice.PriorityDb = priority;
@@ -386,7 +389,7 @@ internal sealed class VoyageLeviathanAudio
     }
 
     private void SetCueVoice(AudioStreamPlayer3D player, in LeviathanAudioEvent cue, Vector3 position,
-        float range, float volumeDb, float unitSize, float hydrophone)
+        float range, float volumeDb, float unitSize, float maxDb, float hydrophone)
     {
         _audio.Voices.Stop(player);
         player.Stream = _cueStreams[(int)cue.Cue];
@@ -394,6 +397,7 @@ internal sealed class VoyageLeviathanAudio
         player.GlobalPosition = position;
         player.MaxDistance = range;
         player.VolumeDb = volumeDb;
+        player.MaxDb = maxDb;
         player.UnitSize = unitSize;
         uint pitchHash = unchecked((uint)HashCode.Combine(cue.ChartPosition, cue.AltitudeMeters, cue.Cue));
         float pitch = Mathf.Lerp(1f - CuePitchVariation, 1f + CuePitchVariation, pitchHash / (float)uint.MaxValue);

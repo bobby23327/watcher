@@ -16,7 +16,7 @@ internal sealed class OffshoreSound
         _emitters =
         [
             Create(parent, "whale_blow.wav", 840f, -9f, audio.WorldEffectsBus),
-            Create(parent, "whale_call.wav", 1450f, -9f, audio.WaterEffectsBus),
+            Create(parent, "whale_call.wav", 1450f, -3f, audio.WaterEffectsBus),
             Create(parent, "container_hit.wav", 75f, -6f, audio.WorldEffectsBus),
             Create(parent, "canister_ring.wav", 35f, -12f, audio.WorldEffectsBus),
             Create(parent, "timber_tap.wav", 18f, -10f, audio.NearBus),
