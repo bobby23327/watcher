@@ -76,6 +76,7 @@ public partial class KeeperHands : Node
 
     public HandheldItem GetEquipped(KeeperHand hand) => _slots[Slot(hand)].Assigned?.Item;
     public HandheldItem GetHeld(KeeperHand hand) => _slots[Slot(hand)].Held?.Item;
+    internal HandheldItem GetUsableHeld(KeeperHand hand) => _slots[Slot(hand)].CanUseHeldItem ? _slots[Slot(hand)].Held.Item : null;
 
     internal HurricaneLanternItem FindActiveLantern(out KeeperHand? heldHand)
     {
@@ -98,6 +99,19 @@ public partial class KeeperHands : Node
         if (socket.Position != offset) socket.Position = offset;
     }
     public bool IsStowed(KeeperHand hand) => _slots[Slot(hand)].Stowed;
+
+    internal bool CanToggleStow(KeeperHand hand)
+    {
+        var slot = _slots[Slot(hand)];
+        if (slot.LoanMount != null) return false;
+        return slot.Assigned != null ? slot.Assigned.Holster != null : slot.Parked.Count > 0;
+    }
+
+    internal bool IsHandStowedOrParked(KeeperHand hand)
+    {
+        var slot = _slots[Slot(hand)];
+        return slot.LoanMount == null && (slot.Assigned == null ? slot.Parked.Count > 0 : slot.Stowed && slot.Assigned.Holster != null);
+    }
 
     // An inventory owns every instance returned by Equip or Unequip, including a mid-transfer removal.
     public HandheldItem Equip(KeeperHand hand, HandheldItem item)

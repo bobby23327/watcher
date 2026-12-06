@@ -11,7 +11,23 @@ public partial class HandheldItem : Node3D
     [Export] public HeldItemRigProfile Profile { get; set; }
     [Export] public string ItemLabel { get; set; }
     internal virtual string DisplayLabel => string.IsNullOrWhiteSpace(ItemLabel) ? Name.ToString() : ItemLabel;
-    internal KeeperItemId? VoyageItemId => SceneFilePath switch
+    private bool _voyageItemIdCached;
+    private KeeperItemId? _voyageItemId;
+
+    internal KeeperItemId? VoyageItemId
+    {
+        get
+        {
+            if (!_voyageItemIdCached)
+            {
+                _voyageItemId = ResolveVoyageItemId(SceneFilePath);
+                _voyageItemIdCached = true;
+            }
+            return _voyageItemId;
+        }
+    }
+
+    private static KeeperItemId? ResolveVoyageItemId(string path) => path switch
     {
         ItemScenes + "marine_radio.tscn" => KeeperItemId.MarineRadio,
         ItemScenes + "hurricane_lantern.tscn" => KeeperItemId.Lantern,

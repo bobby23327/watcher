@@ -12,6 +12,7 @@ internal partial class UiPresentationHub : CanvasLayer
     private PauseBackdrop _backdrop;
     private NarrativeOverlay _story;
     private ObjectiveTrackerHud _objectives;
+    private ActionHintsHud _actionHints;
     private UiPreferences _preferences = UiPreferences.Defaults;
     private InkQualityTier _inkQuality = InkQualityTier.Balanced;
     private PatrolFocus _focus;
@@ -24,6 +25,7 @@ internal partial class UiPresentationHub : CanvasLayer
     internal Theme InkTheme { get; private set; }
     internal NarrativeOverlay Story => _story;
     internal ObjectiveTrackerHud Objectives => _objectives;
+    internal ActionHintsHud ActionHints => _actionHints;
     internal LiquidPrompt Prompts { get; private set; }
     internal BindingDevice HintDevice => _hintDevice;
     internal bool HasBackdrop => _hasBackdrop;
@@ -49,6 +51,9 @@ internal partial class UiPresentationHub : CanvasLayer
         _objectives = new() { Name = "ObjectiveTracker", Theme = InkTheme };
         AddChild(_objectives);
         _objectives.SetPresenting(false);
+        _actionHints = new() { Name = "ActionHints", Theme = InkTheme };
+        AddChild(_actionHints);
+        _actionHints.SetPresenting(false);
         Prompts = new() { Name = "LiquidPrompt" };
         AddChild(Prompts);
         SetProcess(false);
@@ -70,6 +75,7 @@ internal partial class UiPresentationHub : CanvasLayer
         _backdrop.ApplyAppearance(preferences.AnimateInterface, preferences.InkOpacity);
         _story.ApplyAppearance(preferences);
         _objectives.ApplyAppearance(preferences);
+        _actionHints.ApplyAppearance(preferences);
         Prompts.Apply(preferences);
         RefreshInteraction();
         SetProcess(_backdrop.NeedsTick && preferences.AnimateInterface);
@@ -99,6 +105,7 @@ internal partial class UiPresentationHub : CanvasLayer
         }
         _story.SetPresenting(presenting);
         _objectives.SetPresenting(presenting);
+        _actionHints.SetPresenting(presenting);
         RefreshInteraction();
     }
 
@@ -114,6 +121,14 @@ internal partial class UiPresentationHub : CanvasLayer
         if (_interactionStack == view) return;
         _interactionStack = view;
         RefreshInteraction();
+    }
+
+    internal void ChangeActionContext(PatrolActionContext context) => _actionHints.SetContext(context);
+
+    internal void RefreshControls()
+    {
+        RefreshInteraction();
+        _actionHints.Refresh();
     }
 
     private void RefreshInteraction()
@@ -136,6 +151,7 @@ internal partial class UiPresentationHub : CanvasLayer
         if (_hintDevice == device) return;
         _hintDevice = device;
         RefreshInteraction();
+        _actionHints.SetDevice(device);
         HintDeviceChanged?.Invoke(device);
     }
 

@@ -57,6 +57,8 @@ internal sealed partial class VoyageRuntime : Node3D
     internal bool IsPlacing => _pending != null || _keeperRestoreAfterSave;
     internal bool OpenedAtSea => _offshoreOpening != null;
     internal bool OpeningDebrisActive => _openingDebris?.IsActive == true;
+    internal bool CanTuneBearing => _chart != null && _chart.Berths.Count > 2;
+    internal bool HasBottomRightPrompt => _hintVisible && _player.Piloting;
     private bool HasPatrolInput => _playerActive && !_player.DebugInputBlocked;
     private PatrolPlayer OnFootPlayer => _player.Piloting || _player.IsDebugFlying ? null : _player;
 

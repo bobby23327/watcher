@@ -313,6 +313,7 @@ public partial class PatrolPlayer : SurveyWalker
         UpdateMovementProcessing();
         SetProcessUnhandledInput(active);
         if (HasControlInput) Lens.MakeCurrent();
+        RefreshActionContext();
     }
 
     internal void SetDebugInputCaptured(bool captured)
@@ -372,6 +373,7 @@ public partial class PatrolPlayer : SurveyWalker
     {
         if (IsDebugFlying)
         {
+            RefreshActionContext();
             StepDebugFlight((float)deltaSeconds);
             return;
         }
@@ -383,6 +385,7 @@ public partial class PatrolPlayer : SurveyWalker
         else StepOnFoot(delta);
         StepBoatTransfer(delta);
         if (Piloting) AdvanceLensPresentation(delta);
+        RefreshActionContext();
         // Just-pressed actions from the console may still be visible during this physics tick.
         ResumeInputAfterPhysics();
     }

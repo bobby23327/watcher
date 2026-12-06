@@ -73,12 +73,15 @@ public partial class Main
         _settings.InkQualityChanged += OnInkQualityChanged;
         Player.InteractionFocusChanged += _presentation.ChangeFocus;
         Player.InteractionStackChanged += _presentation.ChangeInteractionStack;
+        Player.ActionContextChanged += _presentation.ChangeActionContext;
         _presentation.HintDeviceChanged += OnHintDeviceChanged;
         _settings.PresentationPreferencesChanged += ApplyInterfacePreferences;
         ApplyInterfacePreferences(_settings.PresentationPreferences);
         OnInkQualityChanged(_settings.CurrentInkQuality);
         _settings.ControlPreferencesChanged += ApplyControlPreferences;
         ApplyControlPreferences(_settings.ControlPreferences);
+        Player.RefreshActionContext();
+        _presentation.ChangeActionContext(Player.ActionContext);
         _stormPresentation = GetNode<PatrolStorm>("Storm");
         _stormPresentation.InterfaceWindSampled += OnInterfaceWindSampled;
         Station.FixtureVoltageSagChanged += OnInterfaceVoltageSag;
@@ -105,6 +108,7 @@ public partial class Main
         _settings.GetNode<Label>("%PreviewTitle").Text = observation.Title;
         if (_receiver != null || _evacuation != null) RefreshActiveRadioCaption();
         RefreshActiveObjectiveText();
+        _presentation.RefreshControls();
     }
 
     private void ApplyInterfacePreferences(UiPreferences preferences)
@@ -138,7 +142,11 @@ public partial class Main
         _logbook?.SetWind(wind, gale);
     }
 
-    private void ApplyControlPreferences(ControlPreferences preferences) => Player.ApplyControlPreferences(preferences);
+    private void ApplyControlPreferences(ControlPreferences preferences)
+    {
+        Player.ApplyControlPreferences(preferences);
+        _presentation.RefreshControls();
+    }
 
     private void OnInterfaceVoltageSag(float sag)
     {
@@ -291,6 +299,7 @@ public partial class Main
         if (!IsInstanceValid(_presentation)) return;
         Player.InteractionFocusChanged -= _presentation.ChangeFocus;
         Player.InteractionStackChanged -= _presentation.ChangeInteractionStack;
+        Player.ActionContextChanged -= _presentation.ChangeActionContext;
         _presentation.HintDeviceChanged -= OnHintDeviceChanged;
         UiText.LanguageChanged -= RefreshPresentationLanguage;
         _settings.PresentationPreferencesChanged -= ApplyInterfacePreferences;

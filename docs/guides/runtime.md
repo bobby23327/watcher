@@ -29,7 +29,7 @@
 
 抓帧失败时以海墨背景打开同一暂停菜单，恢复界面提示并将焦点交给「继续」。渲染线程回收本次失败分配，下一次暂停可以重新抓帧。[暂停会话](../../game/Main.Presentation.cs) · [故障回归](../../tests/PatrolPauseCaptureFailureTest.cs)
 
-常规巡视、无目标甲板和自由驾驶默认无常驻 HUD。真实目标出现微点或手势，主动使用胸钩与驾驶台时显示对应反馈。首次启动提供语言、文字大小、镜头减晕和关键字幕，可直接跳过。暂停的界面与辅助页还提供垂直 FOV、镜头稳定、中心点、字幕大小与背景、必要声音字幕和闪光减弱。[首次设置](../../game/StartupSetup.cs) · [界面装配](../../game/ui/UiPresentationHub.cs)
+常规巡视、无目标甲板和自由驾驶默认保持低打扰界面：真实目标出现微点或手势，主动使用胸钩与驾驶台时显示对应反馈；开启「按键提示」时，右下角以低不透明度细体仅列出当前上下文可用的精简操作（如手持物品、收放/放下、胸钩、攀梯、游泳或操舵），并在暂停、胸钩检视、驾驶台面板或右下角存在临时航行提示时自动让位隐藏。首次启动提供语言、文字大小、镜头减晕和关键字幕，可直接跳过。暂停的界面与辅助页还提供垂直 FOV、镜头稳定、中心点、字幕大小与背景、必要声音字幕和闪光减弱。[首次设置](../../game/StartupSetup.cs) · [界面装配](../../game/ui/UiPresentationHub.cs) · [右下角操作提示](../../game/ui/ActionHintsHud.cs)
 
 WATCH 值班台的机械打卡机提供继续游玩时的手动保存，成功后扣一张卡。暂停菜单的「保存并退出」和关窗共享免费退出保存流程。当交互或落位还在过渡，或者文件写入失败时，玩家可重试、回到游戏，或明确选择不保存退出。主动回泊仍单独确认，加载超时或落脚处受阻时可以继续原航程或重试。[打卡机](../../world/quarters/SavePunchClock.cs) · [退出菜单](../../game/Main.VoyageExit.cs) · [航行与回泊](../../game/voyage/VoyageRuntime.Persistence.cs)
 
@@ -190,7 +190,7 @@ float height = station.SeaHeightAt(new Vector2(12, 30));
 | 正式加载界面与巡视首帧交接 | Forward+ 运行 [StartupTiming.gd](../../tests/StartupTiming.gd)，检查辅助视口先于主视口绘制、首帧仍被加载层覆盖及随后的撤场。 |
 | 巡视、设置、控制台与镜头交接 | [RuntimeDebugConsoleTest](../../tests/RuntimeDebugConsoleTest.cs) · [PlayerPatrol](../../tests/PlayerPatrol.cs) · [StationSmoke](../../tests/StationSmoke.cs) · [PatrolSettingsTest](../../tests/PatrolSettingsTest.cs) · [PatrolGymRoute](../../tests/PatrolGymRoute.cs) |
 | 镜头惯性、视野与光学交接 | [PatrolCameraMotionTest](../../tests/PatrolCameraMotionTest.cs) · [KeeperChestHooksTest](../../tests/KeeperChestHooksTest.cs) · [KeeperTelescopeTest](../../tests/KeeperTelescopeTest.cs) · 发行用例 `release-camera-presentation` 记录首次举镜、入座、湿窗和驾驶台。[用例清单](../../tests/playthrough_audit.json) |
-| 码头梯、艇梯、锚机、门及工位的输入选择 | [WatchPlayerInteractionTest](../../tests/WatchPlayerInteractionTest.cs) · [WatchHarbourPassage](../../tests/WatchHarbourPassage.cs) · [WatchWindowPatrol](../../tests/WatchWindowPatrol.cs) |
+| 码头梯、艇梯、锚机、门及工位的输入选择 | [WatchPlayerInteractionTest](../../tests/WatchPlayerInteractionTest.cs) · [WatchHarbourPassage](../../tests/WatchHarbourPassage.cs) · [WatchWindowPatrol](../../tests/WatchWindowPatrol.cs) · [ActionHintsHudTest](../../tests/ActionHintsHudTest.cs) |
 | 正式暂停、失焦、手柄确认、保存和回泊重试 | [PatrolPauseTest](../../tests/PatrolPauseTest.cs) · [回泊失败及重试](../../tests/PatrolPauseTest.Recovery.cs) · [VoyagePatrol](../../tests/VoyagePatrol.cs) |
 | 暂停抓帧失败与重试 | Forward+ 运行 [PatrolPauseCaptureFailureTest](../../tests/PatrolPauseCaptureFailureTest.cs)，验证缺少 HDR 与 GPU 绑定失败后的菜单、继续巡视和下一次抓帧。[PauseFrameCaptureTest](../../tests/PauseFrameCaptureTest.cs) 检查失败与取消后的纹理占用。 |
 | 海墨界面、值班室接收机和首次发现存档 | [SeaInkPatrolTest](../../tests/SeaInkPatrolTest.cs) · [StationRadioTest](../../tests/StationRadioTest.cs) · [图形与性能复测](../rendering.md#海墨界面与画质预览) |

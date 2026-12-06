@@ -170,6 +170,8 @@ internal sealed partial class PatrolInteraction : IDisposable
 
     internal bool HasVoyage => _voyage != null;
     internal bool CarryingBoatHook => _voyage?.CarryingBoatHook == true;
+    internal bool CanTuneBearing => _voyage?.CanTuneBearing == true;
+    internal bool HasBottomRightPrompt => _voyage?.HasBottomRightPrompt == true;
     internal bool AllowsHandInput => _voyage == null || _voyage.AllowsHandInput;
     internal bool QueueSalvageDrop(KeeperHand hand, HandheldItem item) => _boxes.QueueDrop(hand, item);
     internal void RebaseSalvage(Vector3 shift) => _boxes.Rebase(shift);

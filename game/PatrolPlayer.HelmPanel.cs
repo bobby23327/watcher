@@ -102,6 +102,7 @@ public partial class PatrolPlayer
         ReleaseHelmGrips();
         _panelUsesPad = usesPad;
         UsingHelmPanel = true;
+        RefreshActionContext();
         HelmPanelModeChanged?.Invoke();
         var viewport = GetViewport();
         var rect = viewport.GetVisibleRect();
@@ -144,6 +145,7 @@ public partial class PatrolPlayer
         _hover = null;
         _panelPressDown = false;
         if (!InspectingHooks) _inspectionCursor?.Conceal();
+        RefreshActionContext();
         HelmPanelModeChanged?.Invoke();
     }
 
