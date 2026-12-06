@@ -141,6 +141,7 @@ public partial class WatchStation
         Coast.ValidateSummit(this);
         Shelter = Coast.PrimaryShelter;
         if (_regions == null) BindDial();
+        if (IsInstanceValid(Beacon)) Beacon.PowerChanged -= OnBeaconPowerChanged;
         Beacon = RequireFixture<LighthouseBeacon>(Coast.BeaconFixture);
         if (_regions != null && ResidentBeacon is { } resident)
         {
@@ -148,6 +149,7 @@ public partial class WatchStation
             Ocean.BindOffshoreBeacon(Beacon, CaptureWatchOffshore);
         }
         else Ocean.BindOffshoreBeacon(Beacon);
+        Beacon.PowerChanged += OnBeaconPowerChanged;
         Ocean.Rain.BindMovingRoofs(Coast.MovingRainOccluders);
         Ocean.Rain.BindBeam(Beacon.BeamScattering);
         Ocean.Sea.GetNode<Spindrift>("Spindrift").BindGlass(Coast.LanternGlass);

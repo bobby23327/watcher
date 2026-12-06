@@ -18,16 +18,12 @@ public partial class LighthouseFoghornTest : AsyncSceneTest
 
     private static void CheckWatchBoundaryMath()
     {
-        Require(LighthouseFoghorn.CrossedWatchBoundary(239, 240), "03:59 -> 04:00 must trigger.");
-        Require(LighthouseFoghorn.CrossedWatchBoundary(479, 480), "07:59 -> 08:00 must trigger.");
-        Require(LighthouseFoghorn.CrossedWatchBoundary(719, 720), "11:59 -> 12:00 must trigger.");
-        Require(LighthouseFoghorn.CrossedWatchBoundary(959, 960), "15:59 -> 16:00 must trigger.");
-        Require(LighthouseFoghorn.CrossedWatchBoundary(1199, 1200), "19:59 -> 20:00 must trigger.");
-        Require(LighthouseFoghorn.CrossedWatchBoundary(1439, 0), "23:59 -> 00:00 midnight wrap must trigger.");
-        Require(LighthouseFoghorn.CrossedWatchBoundary(958, 962), "Fast-forward step crossing 16:00 must trigger.");
-        Require(!LighthouseFoghorn.CrossedWatchBoundary(720, 721), "Ordinary minute must not trigger.");
-        Require(!LighthouseFoghorn.CrossedWatchBoundary(720, 960), "Large teleport jump must not trigger.");
-        Require(!LighthouseFoghorn.CrossedWatchBoundary(960, 959), "Backward jump must not trigger.");
+        Require(LighthouseFoghorn.ContinuousAdvanceMinutes(239, 240) == 1, "Ordinary 1-minute step must count as 1.");
+        Require(LighthouseFoghorn.ContinuousAdvanceMinutes(1439, 0) == 1, "23:59 -> 00:00 midnight wrap must count as 1.");
+        Require(LighthouseFoghorn.ContinuousAdvanceMinutes(1435, 3) == 8, "Fast-forward midnight wrap must preserve exact minutes.");
+        Require(LighthouseFoghorn.ContinuousAdvanceMinutes(720, 720) == 0, "Unchanged minute must count as 0.");
+        Require(LighthouseFoghorn.ContinuousAdvanceMinutes(720, 960) == 0, "Large teleport jump must count as 0.");
+        Require(LighthouseFoghorn.ContinuousAdvanceMinutes(960, 959) == 0, "Backward jump must count as 0.");
     }
 
     private async Task CheckStationScheduleAndSpace()
@@ -46,6 +42,7 @@ public partial class LighthouseFoghornTest : AsyncSceneTest
         Require(busIdx >= 0 && AudioServer.GetBusSend(busIdx) == mix.WorldEffectsBus,
             "FoghornBus must route through WorldEffectsBus for effects volume, shelter and submersion filters.");
         Require(AudioServer.IsBusBypassingEffects(busIdx), "FoghornBus effects must stay bypassed while idle.");
+        Require(!foghorn.HasPendingBlast, "Initial already-powered scene spawn must not false-blast on frame 0.");
 
         int arrived = 0;
         float lastDistance = -1f;
@@ -57,22 +54,18 @@ public partial class LighthouseFoghornTest : AsyncSceneTest
         eye.GlobalPosition = tower + Vector3.Right * 686f;
         eye.ForceUpdateTransform();
 
-        // 1. Powered OFF across 16:00 -> must NOT emit.
+        // 1. Powered OFF for 5 game hours -> must stay completely silent.
         station.SetBeaconPowered(false);
-        station.Clock.SetHour(15.96);
-        AdvanceClock(station.Clock, 0.08);
+        station.Clock.SetHour(10.25);
+        AdvanceClock(station.Clock, 5.0);
         Require(!foghorn.HasPendingBlast && !foghorn.IsProcessing(), "Unpowered lighthouse must never sound the foghorn.");
 
-        // 2. Powered ON + SetHour cut onto 16:00 -> cut must NOT false-trigger.
+        // 2. Turning lighthouse ON (false -> true) at 15:15 -> MUST emit immediately and start 4-hour timer!
+        station.Clock.SetHour(15.25);
         station.SetBeaconPowered(true);
-        station.Clock.SetHour(16.0);
-        Require(!foghorn.HasPendingBlast, "Clock teleport / restore must not false-trigger foghorn.");
+        Require(foghorn.HasPendingBlast && foghorn.IsProcessing(), "Turning the lighthouse ON must emit foghorn immediately.");
 
-        // 3. Powered ON + normal progression across 20:00 -> emits and arrives after ~2.0 s!
-        station.Clock.SetHour(19.95);
-        AdvanceClock(station.Clock, 0.08);
-        Require(foghorn.HasPendingBlast && foghorn.IsProcessing(), "Powered lighthouse must emit on crossing 20:00.");
-
+        // Verify speed-of-sound propagation delay (~2.0 s at 686 m) and pause freeze.
         foghorn._Process(1.5);
         Require(arrived == 0, "Foghorn arrived before speed-of-sound delay at 686 m.");
         foghorn.EnvironmentRate = 0f;
@@ -104,19 +97,47 @@ public partial class LighthouseFoghornTest : AsyncSceneTest
         Require(farCutoff < midCutoff * 0.5f && direct.VolumeLinear < nearVol * 0.5f,
             $"Far offshore must attenuate and darken air filter (cutoff {midCutoff:F0}->{farCutoff:F0} Hz, vol {nearVol:F3}->{direct.VolumeLinear:F3}).");
 
-        // Verify 24-hour full cycle fires exactly 6 times (every 4 game hours).
+        // 3. Re-calling SetBeaconPowered(true) while already ON must NOT double-blast or reset timer.
+        station.SetBeaconPowered(true);
+        Require(!foghorn.HasPendingBlast, "Setting BeaconPowered=true when already ON must be idempotent.");
+
+        // 4. Clock teleport / SetHour jump must NOT count toward elapsed 4-hour timer or false-trigger.
+        station.Clock.SetHour(19.99);
+        Require(!foghorn.HasPendingBlast, "Clock teleport / restore must not false-trigger foghorn.");
+
+        // 5. Timer started at ignition: advancing 3h50m (crossing 20:00 and 00:00!) must NOT trigger yet;
+        //    reaching exact 4h00m (240 game minutes) MUST trigger!
+        eye.GlobalPosition = tower + Vector3.Right * 50f;
+        eye.ForceUpdateTransform();
+        station.Clock.SetHour(19.50);
+        station.SetBeaconPowered(false);
+        station.SetBeaconPowered(true); // immediate blast #0 at 19:30, starts 4-hour timer
+        Require(foghorn.HasPendingBlast, "Re-enabling lighthouse must emit immediately.");
+        foghorn._Process(0.5); // deliver immediate blast
+        int baseline = arrived;
+
+        AdvanceClock(station.Clock, 3.8); // 19:30 -> 23:18 (crosses 20:00, only 3h48m elapsed)
+        Require(!foghorn.HasPendingBlast, "Timer must count 4 hours from ignition, not wall-clock 20:00.");
+        AdvanceClock(station.Clock, 0.25); // 23:18 -> 23:33 (crosses 4h00m since 19:30!)
+        Require(foghorn.HasPendingBlast, "Timer must emit exactly 4 game hours after ignition.");
+        foghorn._Process(0.5);
+        Require(arrived == baseline + 1, "Expected 4-hour post-ignition blast to arrive.");
+
+        // 6. Turning OFF resets timer; direct Beacon.Powered = true also fires immediately and runs 4-hour cadence (6x in 24h).
         foghorn.BlastArrived -= OnArrived;
         int watchBlasts = 0;
         foghorn.BlastArrived += _ => watchBlasts++;
-        eye.GlobalPosition = tower + Vector3.Right * 50f;
-        eye.ForceUpdateTransform();
-        station.Clock.SetHour(0.01);
-        for (int step = 0; step < 24 * 60; step++)
+        station.Beacon.Powered = false;
+        station.Clock.SetHour(21.50);
+        station.Beacon.Powered = true; // immediate blast #1 at 21:30 via direct LighthouseBeacon.Powered
+        foghorn._Process(0.5);
+        Require(watchBlasts == 1, $"Expected immediate ignition blast (count=1), got {watchBlasts}.");
+        for (int step = 0; step <= 24 * 60; step++)
         {
             station.Clock._Process(GameHourSeconds / 60.0);
             if (foghorn.HasPendingBlast) foghorn._Process(0.5);
         }
-        Require(watchBlasts == 6, $"Expected exactly 6 blasts in 24 game hours, got {watchBlasts}.");
+        Require(watchBlasts == 7, $"Expected 1 ignition blast + 6 four-hour blasts over 24h (total 7), got {watchBlasts}.");
 
         station.Free();
         eye.Free();

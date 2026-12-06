@@ -51,6 +51,8 @@ public partial class WatchStation : Node3D
     private bool _initialized;
     private bool _listenerSheltered;
     private int _lastFoghornMinute = -1;
+    private int _foghornElapsedMinutes;
+    private bool _foghornBeaconPowered;
     private ulong _lastFoghornDaylightRevision;
     private readonly StationFixtures _fixtures = new();
     private VoyageStreaming _voyageCoasts;
@@ -71,6 +73,7 @@ public partial class WatchStation : Node3D
         {
             if (Beacon != null) Beacon.Powered = value;
             else BeaconSignal.Powered = value;
+            if (_initialized && IsNodeReady()) SyncFoghornBeaconPower(value);
         }
     }
     internal event Action SummitLoaded;
@@ -124,6 +127,8 @@ public partial class WatchStation : Node3D
         Clock.BindEnvironment(this);
         Ocean.ApplyPorchWetness();
         AttachVoyageReceivers(_voyageCoasts);
+        _foghornBeaconPowered = BeaconPowered;
+        _foghornElapsedMinutes = 0;
         _lastFoghornMinute = Clock.StoryMinuteOfDay;
         _lastFoghornDaylightRevision = Clock.DaylightRevision;
         Clock.StoryMinuteChanged += OnStoryMinuteChanged;
@@ -191,10 +196,12 @@ public partial class WatchStation : Node3D
         if (_initialized)
         {
             DetachVoyageReceivers();
+            if (IsInstanceValid(Beacon)) Beacon.PowerChanged -= OnBeaconPowerChanged;
             Clock.StoryMinuteChanged -= OnStoryMinuteChanged;
             Clock.DaylightSunChanged -= SyncSolarDirection;
             Ocean.CloudWallChanged -= SyncBeaconCloudWall;
             Ocean.SeaChanged -= PublishWeather;
+            _foghornElapsedMinutes = 0;
         }
         RequestReady();
     }
@@ -242,6 +249,21 @@ public partial class WatchStation : Node3D
 
     private void SyncDial(int minute) => _dial?.ShowTime(minute);
 
+    private void OnBeaconPowerChanged(bool enabled)
+    {
+        if (_initialized && IsNodeReady()) SyncFoghornBeaconPower(enabled);
+    }
+
+    private void SyncFoghornBeaconPower(bool powered)
+    {
+        if (_foghornBeaconPowered == powered) return;
+        _foghornBeaconPowered = powered;
+        _foghornElapsedMinutes = 0;
+        _lastFoghornMinute = Clock.StoryMinuteOfDay;
+        _lastFoghornDaylightRevision = Clock.DaylightRevision;
+        if (powered) Coast?.Soundscape?.EmitLighthouseFoghorn(BeaconWorldPosition);
+    }
+
     private void AdvanceLighthouseFoghorn(int minute)
     {
         int previous = _lastFoghornMinute;
@@ -253,8 +275,12 @@ public partial class WatchStation : Node3D
         }
         if (previous < 0 || Clock.DaylightMode == DaylightMode.StoryHold || Clock.RateMultiplier <= 0d || !BeaconPowered)
             return;
-        if (LighthouseFoghorn.CrossedWatchBoundary(previous, minute))
-            Coast?.Soundscape?.EmitLighthouseFoghorn(BeaconWorldPosition);
+        int advance = LighthouseFoghorn.ContinuousAdvanceMinutes(previous, minute);
+        if (advance <= 0) return;
+        _foghornElapsedMinutes += advance;
+        if (_foghornElapsedMinutes < LighthouseFoghorn.WatchIntervalMinutes) return;
+        _foghornElapsedMinutes %= LighthouseFoghorn.WatchIntervalMinutes;
+        Coast?.Soundscape?.EmitLighthouseFoghorn(BeaconWorldPosition);
     }
 
     private void SyncSolarDirection(Vector3 direction)

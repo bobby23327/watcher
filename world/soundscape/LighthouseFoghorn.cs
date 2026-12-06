@@ -79,15 +79,14 @@ public partial class LighthouseFoghorn : Node3D, IEnvironmentPlayback
         _seaTail = EnsureVoice(_seaTail, "SeaTail", panning: 0.45f);
     }
 
-    internal static bool CrossedWatchBoundary(int previousMinuteOfDay, int currentMinuteOfDay)
+    internal static int ContinuousAdvanceMinutes(int previousMinuteOfDay, int currentMinuteOfDay)
     {
         if (previousMinuteOfDay < 0 || previousMinuteOfDay >= MinutesPerDay)
             throw new ArgumentOutOfRangeException(nameof(previousMinuteOfDay));
         if (currentMinuteOfDay < 0 || currentMinuteOfDay >= MinutesPerDay)
             throw new ArgumentOutOfRangeException(nameof(currentMinuteOfDay));
         int advance = (currentMinuteOfDay - previousMinuteOfDay + MinutesPerDay) % MinutesPerDay;
-        if (advance <= 0 || advance > MaxContinuousAdvanceMinutes) return false;
-        return previousMinuteOfDay / WatchIntervalMinutes != currentMinuteOfDay / WatchIntervalMinutes;
+        return advance is > 0 and <= MaxContinuousAdvanceMinutes ? advance : 0;
     }
 
     internal void Emit(Func<Vector3> sourceProvider)
