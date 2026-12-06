@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Godot;
 using Watcher.Domain.Investigation;
@@ -11,9 +12,13 @@ internal static class NarrativeCatalogLoader
     internal const string FactsPath = "res://game/narrative/data/narrative_catalog.json";
     internal const string TransmissionsPath = "res://game/narrative/data/transmissions.json";
     internal const string MusicPath = "res://game/narrative/data/music_catalog.json";
+    internal const string ObjectivesPath = "res://game/narrative/data/objectives.csv";
     private const double CueEndToleranceSeconds = 0.05d;
     private static readonly object CatalogLock = new();
+    private static readonly HashSet<string> KnownObjectivePhases =
+        new(Enum.GetNames<EvacuationPhase>(), StringComparer.Ordinal);
     private static NarrativeCatalog? _catalog;
+    private static ObjectiveCatalog? _objectives;
 
     internal static NarrativeCatalog Load()
     {
@@ -22,7 +27,21 @@ internal static class NarrativeCatalogLoader
 
     internal static NarrativeCatalog ReloadForTests()
     {
-        lock (CatalogLock) return _catalog = ReadCatalog();
+        lock (CatalogLock)
+        {
+            _objectives = null;
+            return _catalog = ReadCatalog();
+        }
+    }
+
+    internal static ObjectiveCatalog LoadObjectives()
+    {
+        lock (CatalogLock) return _objectives ??= ReadObjectives();
+    }
+
+    internal static ObjectiveCatalog ReloadObjectivesForTests()
+    {
+        lock (CatalogLock) return _objectives = ReadObjectives();
     }
 
     internal static MusicCatalog LoadMusic() => NarrativeCatalog.ParseMusicCatalog(ReadRequired(MusicPath));
@@ -32,6 +51,13 @@ internal static class NarrativeCatalogLoader
         var catalog = NarrativeCatalog.FromJson(ReadRequired(FactsPath), ReadRequired(TransmissionsPath));
         InvestigationJournal.RegisterActiveCatalog(catalog);
         return catalog;
+    }
+
+    private static ObjectiveCatalog ReadObjectives()
+    {
+        var catalog = _catalog ??= ReadCatalog();
+        var knownFacts = new HashSet<string>(catalog.Facts.Keys, StringComparer.Ordinal);
+        return ObjectiveCatalog.ParseCsv(ReadRequired(ObjectivesPath), KnownObjectivePhases, knownFacts);
     }
 
     private static string ReadRequired(string path)
@@ -62,6 +88,18 @@ internal static class NarrativeCatalogLoader
         }
         foreach (var stem in music.Stems)
             if (stem.Status == VoiceAssetStatus.InUse) RequireResource(stem.AudioPath);
+        ValidateObjectives(LoadObjectives());
+    }
+
+    private static void ValidateObjectives(ObjectiveCatalog objectives)
+    {
+        string locale = TranslationServer.GetLocale();
+        foreach (var entry in objectives.Entries.Values)
+        {
+            string formatted = EvacuationSideHints.FormatControls(entry.ResolveText(locale));
+            if (string.IsNullOrWhiteSpace(formatted) || formatted.IndexOf('{') >= 0)
+                throw new InvalidOperationException($"Objective '{entry.Id}' has blank text or unresolved placeholder in '{locale}': '{formatted}'.");
+        }
     }
 
     private static void ValidateTransmission(TransmissionDefinition transmission, Translations translations)

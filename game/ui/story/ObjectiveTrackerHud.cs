@@ -38,6 +38,7 @@ internal sealed partial class ObjectiveTrackerHud : Control
     internal DisplayPhase CurrentPhase { get; private set; } = DisplayPhase.Hidden;
     internal string? CurrentObjectiveId => _current.Id;
     internal bool HasObjective => CurrentObjectiveId != null;
+    internal bool IsFinishingClear => InCompletion && _pendingNext.Id == null;
     internal float VisualOpacity => CurrentPhase switch
     {
         DisplayPhase.Hidden => 0f,
@@ -68,9 +69,15 @@ internal sealed partial class ObjectiveTrackerHud : Control
         BuildVisuals();
         Resized += LayoutContent;
         ThemeChanged += LayoutContent;
-        VisibilityChanged += SyncProcessing;
+        VisibilityChanged += OnVisibilityChanged;
         RefreshContent();
         SyncPresentation();
+    }
+
+    private void OnVisibilityChanged()
+    {
+        if (IsVisibleInTree()) _marks?.FlushRedraw();
+        SyncProcessing();
     }
 
     internal float GetSubItemStrikeProgress(string id)
@@ -313,6 +320,7 @@ internal sealed partial class ObjectiveTrackerHud : Control
         if (!visible && Visible) Hide();
         SyncVisuals();
         if (visible && !Visible) Show();
+        if (visible) _marks.FlushRedraw();
         SyncProcessing();
     }
 

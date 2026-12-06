@@ -13,24 +13,18 @@ internal sealed class EvacuationSideHints
 
     internal void Reset() => _shownOnce.Clear();
 
-    internal void EmitTask(string key, bool showOnce = true)
-    {
-        if (showOnce && !_shownOnce.Add(key)) return;
-        _emit(SideNoticeKind.Task, FormatControls(UiText.Label(key)));
-    }
-
     internal void EmitTip(string key, bool showOnce = true)
     {
         if (showOnce && !_shownOnce.Add(key)) return;
         _emit(SideNoticeKind.Tip, FormatControls(UiText.Label(key)));
     }
 
-    internal void EmitTaskRaw(string text) => _emit(SideNoticeKind.Task, text);
+    internal static string FormatControls(string template) =>
+        FormatControls(template, BindingDevice.KeyboardMouse);
 
-    internal static string FormatControls(string template)
+    internal static string FormatControls(string template, BindingDevice device)
     {
         if (template.IndexOf('{') < 0) return template;
-        var device = BindingDevice.KeyboardMouse;
         return template
             .Replace("{forward}", KeyLabel("survey_forward", device, "W"), StringComparison.Ordinal)
             .Replace("{back}", KeyLabel("survey_back", device, "S"), StringComparison.Ordinal)

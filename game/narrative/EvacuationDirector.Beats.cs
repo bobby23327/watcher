@@ -65,11 +65,8 @@ internal sealed partial class EvacuationDirector
         _selfTalk = null!;
     }
 
-    private void PublishSideNotice(SideNoticeKind kind, string text)
-    {
+    private void PublishSideNotice(SideNoticeKind kind, string text) =>
         SideNoticeRequested?.Invoke(kind, text);
-        if (kind == SideNoticeKind.Task) HintRequested?.Invoke(text);
-    }
 
     private void OnBeaconCycled() => _beaconCycled = true;
     private void OnHelmPanelUsed() => _helmPanelUsed = true;

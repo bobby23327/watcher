@@ -14,6 +14,7 @@ public partial class EvacuationRunTest : WatchStartupTest
     private bool _resumeAtAct2;
     protected override bool UseEvacuationCampaign => true;
     private EvacuationDirector Evac => Game.Evacuation;
+    private ObjectiveTrackerHud Objectives => Game.GetNode<UiPresentationHub>("PatrolPresentation").Objectives;
 
     protected override async Task RunTest()
     {
@@ -84,6 +85,8 @@ public partial class EvacuationRunTest : WatchStartupTest
         Require(Evac.Radio.IsPlaying, "Opening alert evac.alert.wall_inbound did not start on gameplay release.");
         Require(Evac.Music.TargetStage == EvacuationMusicStage.Stage1DarkHarbour,
             $"Expected Stage1DarkHarbour at cold open, got {Evac.Music.TargetStage}.");
+        Require(Objectives.CurrentObjectiveId == "return_harbour" && Objectives.Visible,
+            $"Expected cold-open objective 'return_harbour' visible, got id='{Objectives.CurrentObjectiveId}', visible={Objectives.Visible}.");
         if (_capture && RenderingServer.GetRenderingDevice() != null) await CaptureColdOpenViews();
         GD.Print($"Cold open verified at {startXz}, hour={Station.Clock.Hour:F2}, wall={wallDist:F0}m.");
     }
@@ -118,6 +121,9 @@ public partial class EvacuationRunTest : WatchStartupTest
         await WaitTicksForDieselCooldown();
         diesel.Operate();
         await WaitFor(() => Evac.Phase == EvacuationPhase.RetrieveCores, "Starting harbour diesel after clutch did not wake tower.");
+        Require(Objectives.CurrentObjectiveId != "retrieve_cores" &&
+            (Objectives.IsFinishingClear || Objectives.CurrentPhase == ObjectiveTrackerHud.DisplayPhase.Hidden),
+            $"Act 2 objective must not spoil Lena before tower wake finishes (id='{Objectives.CurrentObjectiveId}', phase={Objectives.CurrentPhase}).");
         Require(Station.BeaconPowered && Station.TowerGridPower.BasePower >= 0.99f,
             "Tower grid and Fresnel beacon must be powered after Act 1 wake sequence.");
         Require(Station.TowerWakeActive && Station.BeaconSignal.BeamGain < 0.1f,
@@ -160,6 +166,11 @@ public partial class EvacuationRunTest : WatchStartupTest
         await CheckCampaignBeaconFilter(expectedLoggedCallsign: null);
         await ExtractIslandInstrument("spit_shoal", EvacuationDirector.FactCoreSpit,
             ClimateInstrumentKind.CoastalHydrographWinch, new(860f, 140f), verifyDrySpit: true);
+        await WaitFor(() => Objectives.CurrentObjectiveId == "retrieve_cores" &&
+            Objectives.GetSubItemStrikeProgress("core_spit") >= 0.99f,
+            "Extracting SPIT did not strike through core_spit on the top-left objective tracker.");
+        Require(Objectives.GetSubItemStrikeProgress("core_legacy") == 0f && Objectives.GetSubItemStrikeProgress("core_kittiwake") == 0f,
+            "Uncollected Act 2 sub-items must remain unstruck after SPIT extraction.");
         await CheckCampaignBeaconFilter(expectedLoggedCallsign: "SPIT");
         float afterOne = Station.MagneticField.SampleAtWorld(Game.Voyage.LocalPosition(new(-560f, 2f, 1260f))).ElectromagneticInterference;
         Require(afterOne < initialInterference - 0.12f,
@@ -176,6 +187,8 @@ public partial class EvacuationRunTest : WatchStartupTest
             ClimateInstrumentKind.BarographConsole, new(0f, 1660f), verifyDrySpit: false);
         Require(Evac.CollectedCoreCount == 3 && Evac.Phase == EvacuationPhase.RaceToWatch,
             $"Expected RaceToWatch with 3 datasets, got {Evac.Phase} ({Evac.CollectedCoreCount}/3).");
+        await WaitFor(() => Objectives.CurrentObjectiveId == "race_home",
+            "Collecting all 3 cores did not refresh the top-left objective to 'race_home'.");
         Require(Evac.Music.TargetStage == EvacuationMusicStage.Stage4RaceToWatch,
             $"Expected Stage4RaceToWatch with all 3 cores, got {Evac.Music.TargetStage}.");
         Require(Station.MagneticField.StoryOverrideCount == 0,
@@ -284,6 +297,8 @@ public partial class EvacuationRunTest : WatchStartupTest
             "Tower must drop to complete dark silence after broadcast finishes.");
         Require(Game.EpilogueOverlay.CurrentPhase == ShiftEpilogueOverlay.Phase.HoldingSilence,
             $"Expected HoldingSilence immediately after broadcast, got {Game.EpilogueOverlay.CurrentPhase}.");
+        Require(Objectives.IsFinishingClear || Objectives.CurrentPhase == ObjectiveTrackerHud.DisplayPhase.Hidden,
+            $"Final objective must clear into silence on epilogue, got phase={Objectives.CurrentPhase}.");
         Require(Evac.Music.TargetStage == EvacuationMusicStage.Silence && Evac.Music.TensionBoostDb == 0f,
             $"Expected immediate Silence hard cut on epilogue (stage={Evac.Music.TargetStage}, boost={Evac.Music.TensionBoostDb:F2}dB).");
         GD.Print("Act 4 verified: blackout -> Floor 1 breaker -> Floor 2 8s telegraph hold -> silent darkness.");
@@ -302,6 +317,8 @@ public partial class EvacuationRunTest : WatchStartupTest
         var openLogbook = epilogue.GetNode<Button>("Epilogue/Card/Page/Actions/OpenLogbook");
         var freeRoam = epilogue.GetNode<Button>("Epilogue/Card/Page/Actions/FreeRoam");
         await WaitFor(() => !openLogbook.Disabled, "Epilogue buttons did not become enabled after card fade.");
+        Require(Objectives.CurrentPhase == ObjectiveTrackerHud.DisplayPhase.Hidden && !Objectives.Visible && !Objectives.IsProcessing(),
+            $"Objective tracker must stay hidden and idle during Epilogue (phase={Objectives.CurrentPhase}, vis={Objectives.Visible}, proc={Objectives.IsProcessing()}).");
         if (_capture && RenderingServer.GetRenderingDevice() != null) await CaptureViewport("evac-04-epilogue.png");
 
         openLogbook.EmitSignal(BaseButton.SignalName.Pressed);
@@ -319,6 +336,8 @@ public partial class EvacuationRunTest : WatchStartupTest
             Station.Ocean.BaselineEscalation == null && Station.Ocean.ControlMode == WeatherControlMode.Automatic,
             "Free Roam did not restore tower power, clear the Cloud Wall/escalation, and resume automatic weather.");
         Require(Player.HasControlInput, "Free Roam did not return player control.");
+        Require(Objectives.CurrentPhase == ObjectiveTrackerHud.DisplayPhase.Hidden && !Objectives.Visible && !Objectives.IsProcessing(),
+            $"Objective tracker must stay hidden and idle in Free Roam (phase={Objectives.CurrentPhase}, vis={Objectives.Visible}, proc={Objectives.IsProcessing()}).");
         Require(Evac.Music.TargetStage == EvacuationMusicStage.Stage2MidnightVoyage,
             $"Expected FreeRoam to resume Stage2MidnightVoyage, got {Evac.Music.TargetStage}.");
         await CheckFreeRoamBeaconsUnlocked();
@@ -512,6 +531,12 @@ public partial class EvacuationRunTest : WatchStartupTest
         await WaitFor(() => !Game.Voyage.IsPlacing && Player.HasControlInput, "Saved Act 2 reload did not settle.");
         Require(Evac.Phase == EvacuationPhase.RetrieveCores && Evac.CollectedCoreCount == 2,
             $"Expected RetrieveCores with 2/3 cores after cold reload, got {Evac.Phase} ({Evac.CollectedCoreCount}/3).");
+        Require(Objectives.CurrentObjectiveId == "retrieve_cores" &&
+            Objectives.CurrentPhase == ObjectiveTrackerHud.DisplayPhase.Settled && !Objectives.IsProcessing() &&
+            Objectives.GetSubItemStrikeProgress("core_spit") >= 0.99f &&
+            Objectives.GetSubItemStrikeProgress("core_legacy") >= 0.99f &&
+            Objectives.GetSubItemStrikeProgress("core_kittiwake") == 0f,
+            $"Cold reload did not silently restore Act 2 objective state (id='{Objectives.CurrentObjectiveId}', phase={Objectives.CurrentPhase}, proc={Objectives.IsProcessing()}).");
         Require(Station.BeaconPowered && Station.TowerGridPower.BasePower >= 0.99f,
             "Reloaded Act 2 tower must stay awake.");
         Require(Station.Ocean.BaselineEscalation != null,

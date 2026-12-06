@@ -33,7 +33,14 @@ public partial class Main
         _evacuation.Radio.CaptionChanged += OnEvacuationRadioCaption;
         _evacuation.Radio.SignalIntegrityChanged += OnEvacuationSignalIntegrity;
         _evacuation.SideNoticeRequested += _presentation.Story.QueueSideNotice;
+        _evacuation.SetHintDevice(_presentation.HintDevice);
+        _evacuation.ObjectiveUpdated += OnEvacuationObjectiveUpdated;
+        _evacuation.ObjectiveRestored += OnEvacuationObjectiveRestored;
+        _evacuation.ObjectiveClearRequested += OnEvacuationObjectiveClearRequested;
+        _evacuation.ObjectivePulseRequested += OnEvacuationObjectivePulseRequested;
         _evacuation.EpilogueTriggered += OnEvacuationEpilogue;
+        if (departure.OpeningSnapshot == null)
+            _presentation.Objectives.SetObjectiveImmediate(_evacuation.BuildCurrentObjectiveView());
         _epilogue = new ShiftEpilogueOverlay { Name = "ShiftEpilogue" };
         _presentation.AddChild(_epilogue);
         _epilogue.OpenLogbookRequested += OnEpilogueOpenLogbook;
@@ -61,7 +68,12 @@ public partial class Main
                 _evacuation.Radio.SignalIntegrityChanged -= OnEvacuationSignalIntegrity;
             }
             _evacuation.SideNoticeRequested -= _presentation.Story.QueueSideNotice;
+            _evacuation.ObjectiveUpdated -= OnEvacuationObjectiveUpdated;
+            _evacuation.ObjectiveRestored -= OnEvacuationObjectiveRestored;
+            _evacuation.ObjectiveClearRequested -= OnEvacuationObjectiveClearRequested;
+            _evacuation.ObjectivePulseRequested -= OnEvacuationObjectivePulseRequested;
             _evacuation.EpilogueTriggered -= OnEvacuationEpilogue;
+            if (IsInstanceValid(_presentation)) _presentation.Objectives?.ResetImmediate();
             _evacuation = null;
         }
         if (_epilogue != null)
@@ -80,6 +92,35 @@ public partial class Main
     {
         RefreshActiveRadioCaption();
         SyncEnvironmentCaptions();
+    }
+
+    private void OnEvacuationObjectiveUpdated(ObjectiveView view, bool completePrevious) =>
+        _presentation.Objectives.ShowObjective(view, completePrevious);
+
+    private void OnEvacuationObjectiveRestored(ObjectiveView? view) =>
+        _presentation.Objectives.SetObjectiveImmediate(view);
+
+    private void OnEvacuationObjectiveClearRequested() =>
+        _presentation.Objectives.CompleteAndClear();
+
+    private void OnEvacuationObjectivePulseRequested() =>
+        _presentation.Objectives.PulseCurrent();
+
+    private void OnHintDeviceChanged(BindingDevice device)
+    {
+        _evacuation?.SetHintDevice(device);
+        RefreshActiveObjectiveText();
+    }
+
+    private void RefreshActiveObjectiveText()
+    {
+        if (_evacuation == null || !IsInstanceValid(_presentation)) return;
+        var current = _evacuation.BuildCurrentObjectiveView();
+        if (current is { } currentView) _presentation.Objectives.RefreshText(currentView);
+        string shownId = _presentation.Objectives.CurrentObjectiveId;
+        if (!string.IsNullOrEmpty(shownId) && shownId != current?.Id &&
+            _evacuation.BuildObjectiveViewById(shownId) is { } shownView)
+            _presentation.Objectives.RefreshText(shownView);
     }
 
     private void OnReceiverSignalIntegrity(float integrity)

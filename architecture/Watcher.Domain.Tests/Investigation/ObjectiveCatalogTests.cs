@@ -102,8 +102,8 @@ public sealed class ObjectiveCatalogTests
     [TestMethod]
     public void ReadsReorderedCaseInsensitiveHeadersWithAnAdditionalColumn()
     {
-        const string csv = "NOTES,EN,ORDER,Parent_ID,PHASE,ID,FACT_ID,ZH_cn,extra\n" +
-            "注,English,4,,Phase,goal,,中文,unused";
+        const string csv = " NOTES , EN , ORDER , Parent_ID , PHASE , ID , FACT_ID , ZH_cn , extra \n" +
+            " 注 , English , 4 , , Phase , goal , , 中文 , unused ";
         Assert.AreEqual(new ObjectiveStepDefinition("goal", "Phase", null, null, 4, "中文", "English", "注"),
             ObjectiveCatalog.ParseCsv(csv).RequireEntry("goal"));
     }

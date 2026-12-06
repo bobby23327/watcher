@@ -11,6 +11,7 @@ internal partial class UiPresentationHub : CanvasLayer
     private InteractionStackHud _stackHud;
     private PauseBackdrop _backdrop;
     private NarrativeOverlay _story;
+    private ObjectiveTrackerHud _objectives;
     private UiPreferences _preferences = UiPreferences.Defaults;
     private InkQualityTier _inkQuality = InkQualityTier.Balanced;
     private PatrolFocus _focus;
@@ -22,10 +23,13 @@ internal partial class UiPresentationHub : CanvasLayer
 
     internal Theme InkTheme { get; private set; }
     internal NarrativeOverlay Story => _story;
+    internal ObjectiveTrackerHud Objectives => _objectives;
     internal LiquidPrompt Prompts { get; private set; }
+    internal BindingDevice HintDevice => _hintDevice;
     internal bool HasBackdrop => _hasBackdrop;
     internal Vector2 CurrentWind => _wind;
     internal float CurrentGale => _gale;
+    internal event System.Action<BindingDevice> HintDeviceChanged;
 
     public override void _Ready()
     {
@@ -42,6 +46,9 @@ internal partial class UiPresentationHub : CanvasLayer
         AddChild(_story);
         _story.Bind();
         _story.SetPresenting(false);
+        _objectives = new() { Name = "ObjectiveTracker", Theme = InkTheme };
+        AddChild(_objectives);
+        _objectives.SetPresenting(false);
         Prompts = new() { Name = "LiquidPrompt" };
         AddChild(Prompts);
         SetProcess(false);
@@ -62,6 +69,7 @@ internal partial class UiPresentationHub : CanvasLayer
         _focusView.SetMotion(preferences.AnimateInterface);
         _backdrop.ApplyAppearance(preferences.AnimateInterface, preferences.InkOpacity);
         _story.ApplyAppearance(preferences);
+        _objectives.ApplyAppearance(preferences);
         Prompts.Apply(preferences);
         RefreshInteraction();
         SetProcess(_backdrop.NeedsTick && preferences.AnimateInterface);
@@ -90,6 +98,7 @@ internal partial class UiPresentationHub : CanvasLayer
             _interactionStack = default;
         }
         _story.SetPresenting(presenting);
+        _objectives.SetPresenting(presenting);
         RefreshInteraction();
     }
 
@@ -127,6 +136,7 @@ internal partial class UiPresentationHub : CanvasLayer
         if (_hintDevice == device) return;
         _hintDevice = device;
         RefreshInteraction();
+        HintDeviceChanged?.Invoke(device);
     }
 
     private string StackHint()
@@ -235,6 +245,7 @@ internal partial class UiPresentationHub : CanvasLayer
 
     public override void _ExitTree()
     {
+        HintDeviceChanged = null;
         if (_hasPublishedEnvironment) RenderingServer.GlobalShaderParameterSet(EnvironmentState, Vector4.Zero);
     }
 }

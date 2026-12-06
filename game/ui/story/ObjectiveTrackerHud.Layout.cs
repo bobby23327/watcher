@@ -9,7 +9,7 @@ internal sealed partial class ObjectiveTrackerHud
     private const float PrimaryMarkerX = 13f, SubItemMarkerX = 27f;
     private const float GroupGap = 7f, RowGap = 3f;
     private const int PrimaryFontSize = 20, SubItemFontSize = 16;
-    private const float CompletedTextOpacity = 0.54f;
+    private const float CompletedTextOpacity = 0.62f;
     private static readonly Vector2 ContentOrigin = new(Left, Top);
     private static readonly Color OutlineInk = new(0.015f, 0.035f, 0.055f, 0.92f);
     private static readonly Color ShadowInk = new(0f, 0.015f, 0.03f, 0.72f);
@@ -88,6 +88,8 @@ internal sealed partial class ObjectiveTrackerHud
             bool shown = i < _current.Count;
             _subItemLabels[i].Visible = shown;
             _subItemLabels[i].Text = shown ? _current.Items[i].Text : string.Empty;
+            float alpha = shown ? Mathf.Lerp(1f, CompletedTextOpacity, StrikeProgress(_subItemStrikeElapsed[i])) : 1f;
+            _subItemLabels[i].SelfModulate = Colors.White with { A = alpha };
         }
         if (HasObjective) LayoutContent();
         else _marks.ClearLayout();
@@ -96,7 +98,10 @@ internal sealed partial class ObjectiveTrackerHud
     private void LayoutContent()
     {
         if (_content == null || !HasObjective) return;
-        float width = Mathf.Floor(Mathf.Min(MaxContentWidth, Size.X * ViewportWidthFraction));
+        float viewportWidth = Size.X > 1f ? Size.X : GetViewportRect().Size.X;
+        float width = viewportWidth > 1f
+            ? Mathf.Floor(Mathf.Min(MaxContentWidth, viewportWidth * ViewportWidthFraction))
+            : MaxContentWidth;
         _marks.BeginLayout(_current.StrikeLines);
         float bottom = LayoutRow(_primaryLabel, 0, new Vector2(PrimaryTextX, 0f), width, PrimaryMarkerX);
         for (int i = 0; i < _current.Count; i++)
@@ -115,24 +120,25 @@ internal sealed partial class ObjectiveTrackerHud
         float height = Mathf.Ceil(label.GetMinimumSize().Y);
         label.Size = new Vector2(labelWidth, height);
         label.Position = origin;
-        var marker = new Vector2(markerX, origin.Y + label.GetLineHeight(0) * 0.5f);
         int start = _marks.NextLine;
         float length = CacheStrikeLines(label, origin);
-        _marks.SetRow(row, marker, start, length);
+        float markerY = _marks.NextLine > start ? _marks.LineStartY(start) : origin.Y + label.GetLineHeight(0) * 0.5f;
+        _marks.SetRow(row, new Vector2(markerX, markerY), start, length);
         return origin.Y + height;
     }
 
     private float CacheStrikeLines(Label label, Vector2 origin)
     {
-        // Label bounds account for its actual shaping, wrap, and fallback fonts.
+        // Merge glyphs whose vertical centers stay within one line band so mixed Latin/CJK fallback fonts share one crisp stroke.
         Rect2 line = default;
         float length = 0f;
+        float sameLineTolerance = Mathf.Max(4f, label.GetLineHeight(0) * 0.45f);
         int characterCount = label.GetTotalCharacterCount();
         for (int i = 0; i < characterCount; i++)
         {
             Rect2 glyph = label.GetCharacterBounds(i);
             if (glyph.Size.X <= 0f) continue;
-            if (line.Size.X > 0f && glyph.Position.Y != line.Position.Y)
+            if (line.Size.X > 0f && Mathf.Abs(glyph.GetCenter().Y - line.GetCenter().Y) > sameLineTolerance)
             {
                 length += CacheStrikeLine(line, origin);
                 line = default;
@@ -187,7 +193,7 @@ internal sealed partial class ObjectiveTrackerHud
         if (!_animate) return Vector2.Zero;
         return CurrentPhase switch
         {
-            DisplayPhase.Entering => new Vector2(0f, -EnterTravel * (1f - opacity)),
+            DisplayPhase.Entering => new Vector2(-EnterTravel * (1f - opacity), 0f),
             DisplayPhase.Exiting => new Vector2(0f, -ExitTravel * (1f - opacity)),
             DisplayPhase.Active => new Vector2(PulseTravel * pulse, 0f),
             _ => Vector2.Zero,

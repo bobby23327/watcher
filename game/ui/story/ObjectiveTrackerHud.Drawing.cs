@@ -32,6 +32,7 @@ internal sealed partial class ObjectiveTrackerHud
         private bool _dirty;
 
         internal int NextLine { get; private set; }
+        internal float LineStartY(int lineIndex) => _lines[lineIndex].Start.Y;
 
         internal void BeginLayout(StrikeLine[] lines)
         {
@@ -44,6 +45,8 @@ internal sealed partial class ObjectiveTrackerHud
         {
             _lines = Array.Empty<StrikeLine>();
             _rowCount = 0;
+            for (int i = 0; i < _rows.Length; i++) _rows[i] = default;
+            _dirty = true;
         }
 
         internal void AddLine(StrikeLine line)
@@ -86,9 +89,9 @@ internal sealed partial class ObjectiveTrackerHud
 
         internal void FlushRedraw()
         {
-            if (!_dirty) return;
+            if (!_dirty || !IsVisibleInTree()) return;
             _dirty = false;
-            if (IsVisibleInTree()) QueueRedraw();
+            QueueRedraw();
         }
 
         public override void _Draw()

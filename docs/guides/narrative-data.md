@@ -2,16 +2,17 @@
 
 叙事内容集中在 `game/narrative/data/`。文案通过 Godot 翻译表查键，通联用所选音轨的句级时间轴，值班簿用事实 ID 查标题、来源、正文和插画。固定接收机开局选择 `station-07.radio-check`，听完整段后玩家可手动记入 `station-07.callsign`。[主线与 Fact ID](../gdd/narrative.md#海图与主线事实) · [固定接收机交互](../../game/ui/StationReceiverInteraction.cs) · [值班簿绑定](../../game/Main.Narrative.cs)
 
-## 四张配置表
+## 五张配置表
 
 | 文件 | 根结构与用途 |
 | --- | --- |
 | [story_text.csv](../../game/narrative/data/story_text.csv) | `keys,zh_CN,en`。每行一个文案键，供人名、字幕、事实条目及唱片标题共用。以 UTF-8 无 BOM 保存。 |
+| [objectives.csv](../../game/narrative/data/objectives.csv) | `id,phase,parent_id,fact_id,order,zh_CN,en,notes`。定义左上角常驻第一人称当前目标与多目标子项（UTF-8，兼容带 BOM；Godot `keep` 导入，运行时直读，改完文字直接生效）。 |
 | [transmissions.json](../../game/narrative/data/transmissions.json) | `schemaVersion`、`defaultVoiceLocale`、`transmissions`、`remarkGroups`。保存通联通道、音轨和分语种 Cue，以及 Keeper 自语条件。 |
 | [narrative_catalog.json](../../game/narrative/data/narrative_catalog.json) | `schemaVersion`、`facts`。定义调查事实、场所、来源、值班簿文本与油画及写入前置。 |
 | [music_catalog.json](../../game/narrative/data/music_catalog.json) | `schemaVersion`、`records`、`stems`。登记留声机唱片、氛围和短乐句的资源及触发契约。 |
 
-三个 JSON 使用 `schemaVersion: 1` 和 camelCase 字段名。开局由 `NarrativeCatalogLoader.Load()` 读取事实与通联 JSON，在首次构建目录时登记给 `InvestigationJournal`。音乐目录由 `LoadMusic()` 单独读取。布局或数据错误在加载或资源校验时暴露，修改表后重启运行会话以重读目录。[运行层加载器](../../game/narrative/NarrativeCatalogLoader.cs) · [领域解析与校验](../../architecture/Watcher.Domain/Investigation/NarrativeCatalog.cs)
+三个 JSON 使用 `schemaVersion: 1` 和 camelCase 字段名。开局由 `NarrativeCatalogLoader.Load()` 读取事实与通联 JSON，在首次构建目录时登记给 `InvestigationJournal`。音乐目录由 `LoadMusic()` 单独读取，撤离篇左上角目标表由 `LoadObjectives()` 直接读取 `objectives.csv` 并按已知阶段与事实 ID 做快速失败校验。布局或数据错误在加载或资源校验时暴露，修改表后重启运行会话以重读目录。[运行层加载器](../../game/narrative/NarrativeCatalogLoader.cs) · [领域解析与校验](../../architecture/Watcher.Domain/Investigation/NarrativeCatalog.cs) · [目标表解析](../../architecture/Watcher.Domain/Investigation/ObjectiveCatalog.cs)
 
 ### `story_text.csv`
 
@@ -77,6 +78,17 @@ TX_EXAMPLE_PRESSURE,气压在降，完毕。,"Pressure falling, over."
 
 两类条目在 `in_use` 时要求可找到的音频路径，预约保留的条目用 `planned`。目录读取与资源校验已接入，唱片拾取、落针、天气铺底及短乐句的运行接线以具体事件装配为准。[主线音乐触发映射](../gdd/narrative.md#留声机唱片与动态氛围铺底)
 
+### `objectives.csv`
+
+定义撤离篇左上角常驻第一人称目标与子项清单，由 [ObjectiveCatalog](../../architecture/Watcher.Domain/Investigation/ObjectiveCatalog.cs) 直接解析并由 [ObjectiveTrackerHud](../../game/ui/story/ObjectiveTrackerHud.cs) 渲染（完成后划除并刷新，取代右上角原有的 `Task` 瞬时任务卡；右上角仅保留 `Tip` 操作提示与 `LogEntry` 值班簿新记录）。[objectives.csv.import](../../game/narrative/data/objectives.csv.import) 显式声明 `importer="keep"`，避免 Godot 误作翻译表导入，并已在 [export_presets.cfg](../../export_presets.cfg) 中纳入 Windows Voyage 导出。
+
+| 列 | 用途与约束 |
+| --- | --- |
+| `id`、`order` | 唯一条目 ID 与正整数排序键（同级按 `order`、`id` 排序）。 |
+| `phase` | 精确匹配 `EvacuationPhase` 枚举名；每个阶段最多一条主目标（`parent_id` 为空）。 |
+| `parent_id`、`fact_id` | 子项填写所属主目标的 `id`（仅支持一级子项且 `phase` 须与父项一致）并绑定唯一 `fact_id`（如 `evac.core-legacy`），运行时随 `InvestigationJournal` 自动判定勾选与划除。 |
+| `zh_CN`、`en`、`notes` | 必填的中英文第一人称短句及可选策划备注；兼容 `{interact}` 等既有按键占位符并随输入设备动态格式化。 |
+
 ## 字幕语言与配音选择
 
 - **字幕**由界面 locale 决定。中文为 `zh_CN`，英文为 `en`，切换后用相同 `speakerKey` 和 `textKey` 查当前语言。Godot 的翻译回退 locale 为 `zh_CN`，验收时逐列核对两种语言的实际翻译。
@@ -93,7 +105,7 @@ TX_EXAMPLE_PRESSURE,气压在降，完毕。,"Pressure falling, over."
 1. **写稿与登记**。先查主线 Fact、现场来源和幕次，给新事实、通联、配音项及文本分配稳定 ID。把字幕、说话人和事实文本录入 CSV，把新事实、依赖与插画登记进事实目录。沿用旧来源的文字改写保留原条目 ID。用通联 ID 与 Cue 序号对齐演出稿、录音棚表及游戏字幕。[配音导演手册](../voice-direction.md) · [主线录音棚配音表](../voice-recording-sheet.csv) · [撤离片段配音表](../evac-voice-recording-sheet.csv) · [撤离片段侧边提示表](../evac-side-hints-sheet.csv) · [男主人声效表](../keeper-vocal-sfx-sheet.csv)
 2. **登记通联**。在 `transmissions` 填事件已绑定的通联 ID、通道、说话人和默认 `en` 音轨。绑定可入簿的事实时同时核对 `factOnComplete` 和 `sourceId`。若通联仅供听取，省略 `factOnComplete`。已知自语组可直接更换、增加轮转条目和调整冷却。填写 `planned` 可先纳入本地化及配音准备。
 3. **接收干声**。按 48 kHz、24-bit 单声道 WAV 交录音，保留干净的语句边界和必要停连。新录音放 `res://game/narrative/voice/<locale>/<file>.wav`，在合格的实际文件上切 Cue 逐句计时。电台滤波、载噪及空间混音由游戏处理。监听确认后更新路径和 Cue，切为 `in_use`，登记录音来源与授权。现有试音 WAV 由场景直接引用，试听新通联时可保留该资源及原登记供兼容检查。[固定接收机场景](../../game/narrative/station_radio_output.tscn) · [音频来源记录](../../game/narrative/voice/SOURCES.txt) · [音频需求台账](../audio-requirements.csv)
-4. **导入与打包**。用 Godot 导入剧情 CSV、插画和音轨。检查 `story_text.zh_CN.translation`、`story_text.en.translation` 已登记，确认 Windows Voyage 导出包含三张由 `FileAccess` 读取的 JSON，以及按 `res://` 动态加载的已导入 WAV、音乐和插画。使用新导出包按对应入口复核双语字幕与声音。[导出预设](../../export_presets.cfg) · [Windows Voyage 导出](voyage.md#导出预设)
+4. **导入与打包**。用 Godot 导入剧情 CSV、插画和音轨。检查 `story_text.zh_CN.translation`、`story_text.en.translation` 已登记，确认 `objectives.csv.import` 保持 `keep`，并确认 Windows Voyage 导出包含三张由 `FileAccess` 读取的 JSON 与 `objectives.csv`，以及按 `res://` 动态加载的已导入 WAV、音乐和插画。使用新导出包按对应入口复核双语字幕、左上角目标与声音。[导出预设](../../export_presets.cfg) · [Windows Voyage 导出](voyage.md#导出预设)
 5. **验收**。用下面的回归检查文本、有效 Cue 区间和资源。人工核对实播和存读，尤其是新录音语种改变时，字幕是否保持和实际选择的音轨同步。
 
 四表可以直接扩写已知来讯、值班簿条目、自语轮转和素材登记。固定接收机的正式入口目前只选首条通联。在加入可操作的磁带机、现场采样、音乐调度或结局逻辑时，由对应玩法装配引用新 ID。目录回归当前把事实总数校验为 12。扩充主线之外的事实时，需同步主线统计口径与测试覆盖范围。[五幕现场入口](../gdd/narrative.md)
@@ -108,6 +120,7 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 & .\tools\godot.ps1 --headless --import
 & .\tools\godot.ps1 --headless --editor --build-solutions --quit
 & .\tools\godot.ps1 --headless --script res://tests/NarrativeCatalogTest.cs
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/ObjectiveTrackerTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/StationRadioTest.cs
 & .\tools\godot.ps1 --headless --script res://tests/VoyageStorageRecoveryTest.cs
 
@@ -117,8 +130,9 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 
 | 回归 | 核对要点 |
 | --- | --- |
-| `dotnet test` | 检查目录字段与版本、重复 ID、前置环和未知引用、音轨语种回退、Cue 顺序和事实写入约束。[目录单测](../../architecture/Watcher.Domain.Tests/Investigation/NarrativeCatalogTests.cs) · [调查领域单测](../../architecture/Watcher.Domain.Tests/Investigation/InvestigationJournalTests.cs) |
+| `dotnet test` | 检查目录字段与版本、重复 ID、前置环和未知引用、音轨语种回退、Cue 顺序、目标 CSV 解析校验与事实写入约束。[目录单测](../../architecture/Watcher.Domain.Tests/Investigation/NarrativeCatalogTests.cs) · [目标表单测](../../architecture/Watcher.Domain.Tests/Investigation/ObjectiveCatalogTests.cs) · [调查领域单测](../../architecture/Watcher.Domain.Tests/Investigation/InvestigationJournalTests.cs) |
 | `NarrativeCatalogTest.cs` | 检查两种 locale 的键、插画资源、已启用的音轨与 Cue 边界、四组自语轮转、主线事实写入及快照恢复。主线数量用例验证 12 项约定。[目录资源回归](../../tests/NarrativeCatalogTest.cs) |
+| `ObjectiveTrackerTest.cs` | 检查 `objectives.csv` 实表加载、按键占位符格式化、左上角完成划除与刷新状态机、Act 2 子项独立勾选、减少动态效果降级、热路径零托管分配及 D3D12 视觉采样。[左上角目标回归](../../tests/ObjectiveTrackerTest.cs) |
 | `StationRadioTest.cs` | 检查实际接收机播放、字幕键、暂停与取消、压降信号、听完整段后手动记录一次，以及重播。[固定接收机回归](../../tests/StationRadioTest.cs) |
 | `VoyageStorageRecoveryTest.cs` | 检查既有航程、旧调查存档、带天气及船况的事实快照、无效来源和损坏文件的备份恢复。[航程恢复回归](../../tests/VoyageStorageRecoveryTest.cs) · [调查快照用例](../../tests/VoyageStorageRecoveryTest.Journal.cs) |
 | `check_audio_assets.ps1` | 检查已登记音频与绑定、路径和授权。发行时再用 `-Release` 核对上包音频来源。[音频素材校验](../../tools/check_audio_assets.ps1) |

@@ -73,6 +73,7 @@ public partial class Main
         _settings.InkQualityChanged += OnInkQualityChanged;
         Player.InteractionFocusChanged += _presentation.ChangeFocus;
         Player.InteractionStackChanged += _presentation.ChangeInteractionStack;
+        _presentation.HintDeviceChanged += OnHintDeviceChanged;
         _settings.PresentationPreferencesChanged += ApplyInterfacePreferences;
         ApplyInterfacePreferences(_settings.PresentationPreferences);
         OnInkQualityChanged(_settings.CurrentInkQuality);
@@ -103,6 +104,7 @@ public partial class Main
         observation.Title = UiText.Label("UI_SETTINGS_PREVIEW_SITE");
         _settings.GetNode<Label>("%PreviewTitle").Text = observation.Title;
         if (_receiver != null || _evacuation != null) RefreshActiveRadioCaption();
+        RefreshActiveObjectiveText();
     }
 
     private void ApplyInterfacePreferences(UiPreferences preferences)
@@ -262,7 +264,11 @@ public partial class Main
         bool worldFrozen = IsWorldFrozen();
         bool defeat = _session == Session.KeeperDefeat;
         _presentation.SetPresenting(patrol);
-        if (!patrol && _session == Session.Epilogue) _presentation.Story.SetPresenting(true);
+        if (!patrol && _session == Session.Epilogue)
+        {
+            _presentation.Story.SetPresenting(true);
+            if (_presentation.Objectives.IsFinishingClear) _presentation.Objectives.SetPresenting(true);
+        }
         _keeperHealthOverlay?.SetPresenting(patrol || defeat);
         _presentation.SetReading(_session == Session.Logbook);
         _environmentCaptions.SetPresenting(patrol && !IsAnyRadioActive());
@@ -285,6 +291,7 @@ public partial class Main
         if (!IsInstanceValid(_presentation)) return;
         Player.InteractionFocusChanged -= _presentation.ChangeFocus;
         Player.InteractionStackChanged -= _presentation.ChangeInteractionStack;
+        _presentation.HintDeviceChanged -= OnHintDeviceChanged;
         UiText.LanguageChanged -= RefreshPresentationLanguage;
         _settings.PresentationPreferencesChanged -= ApplyInterfacePreferences;
         _settings.ControlPreferencesChanged -= ApplyControlPreferences;

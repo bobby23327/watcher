@@ -95,8 +95,11 @@ public sealed class ObjectiveCatalog
     {
         var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (int index = 0; index < header.Count; index++)
-            if (!columns.TryAdd(header[index], index))
-                throw new InvalidDataException($"Objective CSV has duplicate header column '{header[index]}'.");
+        {
+            string name = header[index].Trim();
+            if (!columns.TryAdd(name, index))
+                throw new InvalidDataException($"Objective CSV has duplicate header column '{name}'.");
+        }
 
         foreach (string column in RequiredColumns)
             if (!columns.ContainsKey(column))
@@ -119,19 +122,19 @@ public sealed class ObjectiveCatalog
         if (factId is not null && knownFactIds is not null && !knownFactIds.Contains(factId))
             throw new InvalidDataException($"{context} refers to unknown fact_id '{factId}'.");
 
-        string orderText = row[columns["order"]];
+        string orderText = row[columns["order"]].Trim();
         if (!int.TryParse(orderText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int order) || order < 1)
             throw new InvalidDataException($"{context} requires a positive integer 'order', got '{orderText}'.");
 
         string zhCn = RequireText(row[columns["zh_CN"]], "zh_CN", context);
         string en = RequireText(row[columns["en"]], "en", context);
-        return new(id, phase, parentId, factId, order, zhCn, en, row[columns["notes"]]);
+        return new(id, phase, parentId, factId, order, zhCn, en, row[columns["notes"]].Trim());
     }
 
     private static string RequireText(string value, string column, string context) =>
-        string.IsNullOrWhiteSpace(value) ? throw new InvalidDataException($"{context} requires '{column}'.") : value;
+        string.IsNullOrWhiteSpace(value) ? throw new InvalidDataException($"{context} requires '{column}'.") : value.Trim();
 
-    private static string? NullIfEmpty(string value) => value.Length == 0 ? null : value;
+    private static string? NullIfEmpty(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static ImmutableArray<ObjectiveGroupDefinition> BuildGroups(ImmutableDictionary<string, ObjectiveStepDefinition> entries)
     {
