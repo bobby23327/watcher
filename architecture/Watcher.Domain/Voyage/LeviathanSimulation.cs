@@ -18,11 +18,20 @@ public sealed class LeviathanSimulation
     private const float SurgeMistRadiusMeters = 24f;
     private const float SurgeImpactRadiusMeters = 10f;
     private const float SurgeRunoutMeters = 22f;
-    private const float MaxSurgeApproachMeters = 130f;
+    private const float MaxAttackLeadMeters = 2f * SurgeRunoutMeters;
+    private const float MaxSurgeApproachMeters = 180f;
+    // Allow for lead and runout at full approach range, with one extra probe for rounding.
+    private const int MaxSurgePathProbes = 1 + (int)((MaxSurgeApproachMeters + MaxAttackLeadMeters + SurgeRunoutMeters)
+        / PathProbeSpacingMeters);
     private const float StalkSpeedMps = 16f;
     private const float StalkApproachLimitSeconds = 14f;
     private const float ComboEscalationThreshold = 2f / 3f;
     private const float VisibleDepthMeters = 9f;
+    private const float InitialCooldownFractionScale = 0.2f;
+    private const float FirstCallMinimumDelaySeconds = 2.5f;
+    private const float FirstCallDelaySpreadSeconds = 4f;
+    private const float BaseVocalCallIntensity = 0.58f;
+    private const float VocalCallAggressionGain = 0.25f;
 
     private readonly Agent[] _agents = new Agent[LeviathanSettings.HardBeastLimit];
     private LeviathanSettings _settings;
@@ -35,6 +44,7 @@ public sealed class LeviathanSimulation
     private ulong _randomState;
     private ulong _lastId;
     private int _turn;
+    private int _attackTurn;
     private double _clock;
     private double _envClock;
     private double _lastAttackAt = double.NegativeInfinity;
@@ -186,7 +196,7 @@ public sealed class LeviathanSimulation
     public void ClearAll()
     {
         ActiveCount = 0;
-        _turn = 0;
+        _turn = _attackTurn = 0;
         _nextSiteCheckAt = _clock;
     }
 
@@ -198,7 +208,7 @@ public sealed class LeviathanSimulation
         _clock = _envClock = 0d;
         _lastAttackAt = _lastEruptionAt = _lastSplashdownAt = double.NegativeInfinity;
         _nextPlanCheckAt = 0d;
-        _nextCallAt = _settings.DistantCallIntervalSeconds.Sample(NextUnit());
+        _nextCallAt = FirstCallMinimumDelaySeconds + NextUnit() * FirstCallDelaySpreadSeconds;
         _observedProgression = _beaconWasLit = _inauguralPending = _inauguralPresented = false;
         _world = null;
         Escalation = default;
@@ -239,7 +249,7 @@ public sealed class LeviathanSimulation
         _boatHeading = LeviathanKinematics.UnitOr(new(input.BoatHeadingX, input.BoatHeadingZ), Vector2.UnitX);
         // Weather fast-forward must preserve reaction windows and attack gaps.
         _clock += input.DeltaSeconds;
-        _envClock += input.EnvDeltaSeconds;
+        if (escalation.Unlocked) _envClock += input.EnvDeltaSeconds;
     }
 
     private void AdvancePopulation(ref EventWriter events)
@@ -321,7 +331,7 @@ public sealed class LeviathanSimulation
             Id = _lastId + 1UL,
             SeedFraction = seed,
             BodyLength = _settings.BodyLengthMeters.Sample(NextUnit()),
-            CooldownFraction = NextUnit(),
+            CooldownFraction = InitialCooldownFractionScale * NextUnit(),
             ReadySince = _clock,
             LastAttackAt = double.NegativeInfinity,
             LastEruptionAt = double.NegativeInfinity,
@@ -355,7 +365,7 @@ public sealed class LeviathanSimulation
         _nextPlanCheckAt = _clock + PlanRetrySeconds;
         for (int offset = 0; offset < ActiveCount; offset++)
         {
-            int index = (_turn + offset) % ActiveCount;
+            int index = (_attackTurn + offset) % ActiveCount;
             ref var beast = ref _agents[index];
             if (beast.Action != LeviathanActionKind.PatrolSubmerged || !Ready(in beast)) continue;
             float distance = Vector2.Distance(beast.Position, _boat);
@@ -364,7 +374,7 @@ public sealed class LeviathanSimulation
             Vector2 target = AimPoint(kind, distance);
             Vector2 facing = AttackHeading(in beast, kind, target);
             if (!TryStart(ref beast, kind, facing, target)) continue;
-            _turn = index + 1;
+            _attackTurn = index + 1;
             Announce(ref beast, ref events);
             return;
         }
@@ -375,9 +385,9 @@ public sealed class LeviathanSimulation
         if (beast.ComboBreach && distance >= _settings.EncounterDistanceMeters.Min)
             return LeviathanActionKind.BreachSlam;
         // Renormalize over attacks that can reach the boat from this patrol position.
-        float breach = distance >= _settings.EncounterDistanceMeters.Min ? 0.48f : 0f;
+        float breach = distance >= _settings.EncounterDistanceMeters.Min ? 0.44f : 0f;
         float tail = distance >= MinimumTailSlapDistance ? 0.18f : 0f;
-        float surge = distance is >= SurgeMistRadiusMeters and <= MaxSurgeApproachMeters ? 0.12f : 0f;
+        float surge = distance is >= SurgeMistRadiusMeters and <= MaxSurgeApproachMeters ? 0.16f : 0f;
         float stalk = distance <= StalkSpeedMps * StalkApproachLimitSeconds ? 0.10f : 0f;
         const float bubble = 0.12f;
         float pick = NextUnit() * (breach + tail + bubble + surge + stalk);
@@ -395,7 +405,7 @@ public sealed class LeviathanSimulation
             LeviathanActionKind.SurfaceSurge => MathF.Min(distance / _settings.SurfaceSurgeSpeedMps, 4f),
             _ => 0f,
         };
-        return _boat + _boatHeading * MathF.Min(_input.BoatSpeedMps * lead, SurgeRunoutMeters * 2f);
+        return _boat + _boatHeading * MathF.Min(_input.BoatSpeedMps * lead, MaxAttackLeadMeters);
     }
 
     private static Vector2 AttackHeading(in Agent beast, LeviathanActionKind kind, Vector2 target)
@@ -467,7 +477,8 @@ public sealed class LeviathanSimulation
             LeviathanActionKind.BubbleNetVortex => IsSafe(plan.Target)
                 && CheckBubblePath(beast.Position, in plan, Side(in beast), 0f, plan.Duration),
             LeviathanActionKind.SurfaceSurge => Vector2.Distance(beast.Position, _boat) >= SurgeMistRadiusMeters
-                && CheckPath(beast.Position, beast.Position + plan.Direction * (plan.Speed * plan.Duration)),
+                && CheckPath(beast.Position, beast.Position + plan.Direction * (plan.Speed * plan.Duration),
+                    maxProbes: MaxSurgePathProbes),
             LeviathanActionKind.UnderHullStalk => IsSafe(plan.Target) && CheckPath(beast.Position, plan.Target),
             _ => false,
         };
@@ -716,7 +727,7 @@ public sealed class LeviathanSimulation
         var plan = beast.Plan;
         float next = Age(in beast);
         Vector2 previous = beast.Position;
-        if (!Move(ref beast, beast.ActionOrigin + plan.Direction * (plan.Speed * next))) return;
+        if (!Move(ref beast, beast.ActionOrigin + plan.Direction * (plan.Speed * next), maxProbes: MaxSurgePathProbes)) return;
         beast.Pose = LeviathanKinematics.SwimPose(in beast.Pose, -0.9f, plan.Speed, next - beast.Age);
         EmitSurgeEvents(ref beast, previous, next, ref events);
         beast.Age = next;
@@ -903,15 +914,13 @@ public sealed class LeviathanSimulation
 
     private void ScheduleVocalCall(ref EventWriter events)
     {
-        if (_input.DeadCalm || _envClock < _nextCallAt || !_input.BoatUnderway && _input.EngineNoise01 < 0.1f) return;
-        for (int i = 0; i < ActiveCount; i++)
-        {
-            ref readonly var beast = ref _agents[(_turn + i) % ActiveCount];
-            if (beast.Action != LeviathanActionKind.PatrolSubmerged) continue;
-            events.Add(Event(in beast, LeviathanEventKind.DistantVocalCall, beast.Position, _clock, 0.28f));
-            _nextCallAt = _envClock + _settings.DistantCallIntervalSeconds.Sample(NextUnit());
-            return;
-        }
+        if (_input.DeadCalm || ActiveCount == 0 || _envClock < _nextCallAt) return;
+        int index = _turn % ActiveCount;
+        ref readonly var beast = ref _agents[index];
+        float intensity = BaseVocalCallIntensity + VocalCallAggressionGain * Escalation.Aggression01;
+        events.Add(Event(in beast, LeviathanEventKind.DistantVocalCall, beast.Position, _clock, intensity));
+        _turn = index + 1;
+        _nextCallAt = _envClock + _settings.DistantCallIntervalSeconds.Sample(NextUnit());
     }
 
     private LeviathanAgentView AgentView(in Agent beast)
@@ -935,9 +944,9 @@ public sealed class LeviathanSimulation
             ? LeviathanBreachPhase.Splashdown : LeviathanBreachPhase.SubmergeRecovery;
     }
 
-    private bool Move(ref Agent beast, Vector2 point, float depth = 0f)
+    private bool Move(ref Agent beast, Vector2 point, float depth = 0f, int maxProbes = MaxPathProbes)
     {
-        if (beast.IgnoreClearance || CheckPath(beast.Position, point, depth))
+        if (beast.IgnoreClearance || CheckPath(beast.Position, point, depth, maxProbes))
         {
             beast.Position = point;
             return true;
@@ -947,16 +956,16 @@ public sealed class LeviathanSimulation
         return false;
     }
 
-    private bool CheckPath(Vector2 from, Vector2 to, float depth = 0f)
+    private bool CheckPath(Vector2 from, Vector2 to, float depth = 0f, int maxProbes = MaxPathProbes)
     {
-        int samples = ProbeCount(Vector2.Distance(from, to));
+        int samples = ProbeCount(Vector2.Distance(from, to), maxProbes);
         if (samples < 0) return false;
         for (int i = 1; i <= samples; i++)
             if (!IsSafe(Vector2.Lerp(from, to, (float)i / samples), depth)) return false;
         return true;
     }
 
-    private static int ProbeCount(float travel) => travel <= PathProbeSpacingMeters * MaxPathProbes
+    private static int ProbeCount(float travel, int maxProbes = MaxPathProbes) => travel <= PathProbeSpacingMeters * maxProbes
         ? Math.Max(1, (int)MathF.Ceiling(travel / PathProbeSpacingMeters)) : -1;
 
     private bool IsSafe(Vector2 point, float depth = 0f)

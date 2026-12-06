@@ -109,8 +109,8 @@ public static class LeviathanEscalationEvaluator
 public readonly record struct LeviathanSettings
 {
     public const int HardBeastLimit = 3;
-    public const float MinBreachCooldownFloorSeconds = 16f;
-    public const float MinGlobalBreachGapFloorSeconds = 9.5f;
+    public const float MinBreachCooldownFloorSeconds = 9f;
+    public const float MinGlobalBreachGapFloorSeconds = 5f;
     public const float SplashdownInitialRadiusMeters = 14f;
     public const float FalseBottomRadiusMeters = 18f;
     public const float MinFalseBottomDepthMeters = 4.8f;
@@ -118,12 +118,12 @@ public readonly record struct LeviathanSettings
 
     public bool Enabled { get; init; } = true;
     public bool TriggerInauguralBreachOnLight { get; init; } = true;
-    public FloatRange EarlyBreachIntervalSeconds { get; init; } = new(48f, 70f);
-    public FloatRange LateBreachIntervalSeconds { get; init; } = new(16f, 24f);
-    public float EarlyGlobalBreachGapSeconds { get; init; } = 18f;
+    public FloatRange EarlyBreachIntervalSeconds { get; init; } = new(16f, 26f);
+    public FloatRange LateBreachIntervalSeconds { get; init; } = new(MinBreachCooldownFloorSeconds, 14f);
+    public float EarlyGlobalBreachGapSeconds { get; init; } = 9.5f;
     public float LateGlobalBreachGapSeconds { get; init; } = MinGlobalBreachGapFloorSeconds;
-    public float EscalationMidMinutes { get; init; } = 4f;
-    public float EscalationPeakMinutes { get; init; } = 9f;
+    public float EscalationMidMinutes { get; init; } = 2f;
+    public float EscalationPeakMinutes { get; init; } = 5f;
     public float MinWaterDepthMeters { get; init; } = 14f;
     public FloatRange EncounterDistanceMeters { get; init; } = new(65f, 240f);
     public FloatRange InauguralDistanceMeters { get; init; } = new(290f, 350f);
@@ -158,7 +158,7 @@ public readonly record struct LeviathanSettings
     public float LightResistanceSeconds { get; init; } = 22f;
     public float HornRangeMeters { get; init; } = 62f;
     public float HornResistanceSeconds { get; init; } = 24f;
-    public FloatRange DistantCallIntervalSeconds { get; init; } = new(30f, 60f);
+    public FloatRange DistantCallIntervalSeconds { get; init; } = new(7f, 15f);
 
     public LeviathanSettings() { }
 

@@ -67,11 +67,11 @@ public sealed class LeviathanSimulationTests
 
     [DataTestMethod]
     [DataRow(0, 0f, false, 1)]
-    [DataRow(0, 3.99f, false, 1)]
-    [DataRow(0, 4f, false, 2)]
+    [DataRow(0, 1.99f, false, 1)]
+    [DataRow(0, 2f, false, 2)]
     [DataRow(1, 0f, false, 2)]
-    [DataRow(1, 8.99f, false, 2)]
-    [DataRow(0, 9f, false, 3)]
+    [DataRow(0, 4.99f, false, 2)]
+    [DataRow(0, 5f, false, 3)]
     [DataRow(2, 0f, false, 3)]
     [DataRow(3, 60f, false, 3)]
     [DataRow(0, 0f, true, 3)]
@@ -103,9 +103,9 @@ public sealed class LeviathanSimulationTests
     {
         var settings = LeviathanSettings.Default;
         var previous = LeviathanEscalationEvaluator.Evaluate(settings, Progression(true));
-        Assert.AreEqual(48f, previous.BreachIntervalMinSeconds);
-        Assert.AreEqual(70f, previous.BreachIntervalMaxSeconds);
-        Assert.AreEqual(18f, previous.GlobalMinBreachGapSeconds);
+        Assert.AreEqual(16f, previous.BreachIntervalMinSeconds);
+        Assert.AreEqual(26f, previous.BreachIntervalMaxSeconds);
+        Assert.AreEqual(9.5f, previous.GlobalMinBreachGapSeconds);
         for (int i = 1; i <= 100; i++)
         {
             var state = LeviathanEscalationEvaluator.Evaluate(settings, Progression(true) with
@@ -119,9 +119,9 @@ public sealed class LeviathanSimulationTests
             previous = state;
         }
 
-        Assert.AreEqual(LeviathanSettings.MinBreachCooldownFloorSeconds, previous.BreachIntervalMinSeconds);
-        Assert.AreEqual(24f, previous.BreachIntervalMaxSeconds);
-        Assert.AreEqual(LeviathanSettings.MinGlobalBreachGapFloorSeconds, previous.GlobalMinBreachGapSeconds);
+        Assert.AreEqual(9f, previous.BreachIntervalMinSeconds);
+        Assert.AreEqual(14f, previous.BreachIntervalMaxSeconds);
+        Assert.AreEqual(5f, previous.GlobalMinBreachGapSeconds);
     }
 
     [TestMethod]
@@ -143,33 +143,88 @@ public sealed class LeviathanSimulationTests
     }
 
     [TestMethod]
+    public void ThreeBeastsAtPeakRespectTheHardFloorsForEveryAttackStart()
+    {
+        const float stepSeconds = 0.125f;
+        var rig = new Rig();
+        rig.Simulation.ApplySettings(LeviathanSettings.Default with { LateBreachIntervalSeconds = new(9f, 9f) });
+        var progression = Progression(true) with { IsRaceHome = true };
+        Span<LeviathanAgentView> views = stackalloc LeviathanAgentView[LeviathanSettings.HardBeastLimit];
+        Span<LeviathanActionKind> previousActions = stackalloc LeviathanActionKind[views.Length];
+        previousActions.Clear();
+        var lastPersonalAttackAt = new Dictionary<ulong, float>();
+        float lastGlobalAttackAt = float.NegativeInfinity;
+        int attacks = 0;
+        for (int frame = 1; frame <= 4_800; frame++)
+        {
+            rig.Tick(stepSeconds, environment: stepSeconds * 20f, progression: progression);
+            float time = frame * stepSeconds;
+            int count = rig.Simulation.CopyViews(views);
+            for (int i = 0; i < count; i++)
+            {
+                var view = views[i];
+                if (!AttackStarted(in view, ref previousActions[i])) continue;
+                if (lastPersonalAttackAt.TryGetValue(view.BeastId, out float previous))
+                    Assert.IsTrue(time - previous >= 9f, $"Beast {view.BeastId} attacked at {time} after {previous}.");
+                Assert.IsTrue(time - lastGlobalAttackAt >= 5f, $"Attacks at {lastGlobalAttackAt} and {time}.");
+                lastPersonalAttackAt[view.BeastId] = lastGlobalAttackAt = time;
+                attacks++;
+            }
+        }
+        Assert.AreEqual(3, lastPersonalAttackAt.Count);
+        Assert.IsTrue(attacks >= 75, $"Expected frequent attacks over 600 seconds, got {attacks}.");
+    }
+
+    private static bool AttackStarted(in LeviathanAgentView view, ref LeviathanActionKind previousAction)
+    {
+        bool started = view.Action switch
+        {
+            LeviathanActionKind.PatrolSubmerged or LeviathanActionKind.RetreatDive => false,
+            LeviathanActionKind.UnderHullStalk => previousAction != view.Action,
+            _ => view.ActionProgress == 0f,
+        };
+        previousAction = view.Action;
+        return started;
+    }
+
+    [TestMethod]
     public void ForcedActionsAlsoRespectLiveGlobalGapAndPersonalFloor()
     {
         var rig = new Rig();
-        rig.Tick(0f, progression: Progression(true) with { DebugEscalationOverride = 1f });
-        rig.Force(LeviathanActionKind.BreachSlam, x: 95f, dx: 0f, dz: 1f);
-        rig.Tick(9.6f);
+        var progression = Progression(true) with { DebugEscalationOverride = 1f };
+        rig.Tick(0f, progression: progression);
+        rig.Force(LeviathanActionKind.TailSlap);
+        rig.Tick(2f);
+        rig.Tick(6.75f);
+        Assert.AreEqual(LeviathanActionKind.PatrolSubmerged, rig.View().Action);
         Assert.IsFalse(rig.TryForce(LeviathanActionKind.TailSlap, out _));
-        rig.Tick(6.4f);
+        rig.Tick(0.25f);
         Assert.IsTrue(rig.TryForce(LeviathanActionKind.TailSlap, out _));
+        rig.Tick(4.75f, progression: progression with { DebugForcedCount = 2 });
+        Assert.AreEqual(2, rig.Simulation.ActiveCount);
         Assert.IsFalse(rig.TryForce(LeviathanActionKind.TailSlap, out _));
+        rig.Tick(0.25f);
+        Assert.IsTrue(rig.TryForce(LeviathanActionKind.TailSlap, out _));
     }
 
     [TestMethod]
     public void RetuningTheWindupPreservesTheGapBetweenOneBeastsImpacts()
     {
         var rig = new Rig();
-        var settings = LeviathanSettings.Default with { LateBreachIntervalSeconds = new(24f, 24f) };
-        rig.Simulation.ApplySettings(settings with { PreBreachBoilSeconds = new(6f, 6f) });
+        var settings = LeviathanSettings.Default with
+        {
+            LateBreachIntervalSeconds = new(14f, 14f), PreBreachBoilSeconds = new(1f, 1f),
+        };
+        rig.Simulation.ApplySettings(settings with { PreBreachBoilSeconds = new(4f, 4f) });
         rig.Tick(0f, progression: Progression(true) with { DebugEscalationOverride = 1f });
         rig.Force(LeviathanActionKind.BreachSlam, x: 95f, dx: 0f, dz: 1f);
-        rig.Tick(13f);
+        rig.Tick(11f);
         rig.Simulation.ApplySettings(settings);
-        rig.Tick(3.1f);
+        Assert.AreEqual(LeviathanActionKind.PatrolSubmerged, rig.View().Action);
         Assert.IsFalse(rig.TryForce(LeviathanActionKind.BreachSlam, out _, x: 95f, dx: 0f, dz: 1f));
-        rig.Tick(4f);
+        rig.Tick(1.1f);
         rig.Force(LeviathanActionKind.BreachSlam, x: 95f, dx: 0f, dz: 1f);
-        rig.Tick(13f);
+        rig.Tick(8f);
         Assert.AreEqual(2, rig.Count(LeviathanEventKind.SplashdownImpact));
         AssertGaps(rig.History.Where(item => item.Kind == LeviathanEventKind.SplashdownImpact),
             LeviathanSettings.MinBreachCooldownFloorSeconds);
@@ -234,6 +289,7 @@ public sealed class LeviathanSimulationTests
         CollectionAssert.AreEqual(new[]
         {
             LeviathanEventKind.PreBreachBoil, LeviathanEventKind.BreachErupt, LeviathanEventKind.SplashdownImpact,
+            LeviathanEventKind.DistantVocalCall,
         }, rig.History.Select(item => item.Kind).ToArray());
         Assert.AreEqual(LeviathanActionKind.PatrolSubmerged, rig.View().Action);
         rig.Tick(10f);
@@ -290,21 +346,24 @@ public sealed class LeviathanSimulationTests
         rig.Simulation.ApplySettings(LeviathanSettings.Default with { BubbleNetBreachComboChance = 1f });
         rig.Tick(0f, progression: Progression(true) with { DebugEscalationOverride = 1f });
         rig.Force(LeviathanActionKind.BubbleNetVortex, x: 62f);
-        for (int i = 0; i < 160; i++) rig.Tick(0.1f);
+        for (int i = 0; i < 179; i++) rig.Tick(0.05f);
         Assert.AreEqual(0, rig.Count(LeviathanEventKind.PreBreachBoil));
-        for (int i = 0; i < 20; i++) rig.Tick(0.1f);
+        for (int i = 0; i < 80; i++) rig.Tick(0.05f);
         var vortex = rig.SingleEvent(LeviathanEventKind.VortexFormed);
         var boil = rig.SingleEvent(LeviathanEventKind.PreBreachBoil);
         Assert.AreEqual(vortex.BeastId, boil.BeastId);
-        Assert.IsTrue(boil.SimulationTimeSeconds is >= LeviathanSettings.MinBreachCooldownFloorSeconds and < 17d);
+        Assert.IsTrue(boil.SimulationTimeSeconds is >= LeviathanSettings.MinBreachCooldownFloorSeconds and < 13d);
     }
 
-    [TestMethod]
-    public void CoarseSurgeStepSweepsThroughMistAndBoatImpactRadii()
+    [DataTestMethod]
+    [DataRow(90f, 8f)]
+    [DataRow(180f, 14f)]
+    public void CoarseSurgeStepSweepsThroughMistAndBoatImpactRadii(float approachMeters, float stepSeconds)
     {
         var rig = new Rig();
-        rig.Force(LeviathanActionKind.SurfaceSurge, x: 90f);
-        rig.Tick(8f);
+        rig.Force(LeviathanActionKind.SurfaceSurge, x: approachMeters);
+        rig.Simulation.AutoScheduleEnabled = false;
+        rig.Tick(stepSeconds);
         var mist = rig.SingleEvent(LeviathanEventKind.SurgeBlowMist);
         var hit = rig.SingleEvent(LeviathanEventKind.SurgeBoatImpact);
         Assert.AreEqual(24f, mist.ChartX, 0.001f);
@@ -327,7 +386,7 @@ public sealed class LeviathanSimulationTests
         var view = rig.View();
         Assert.AreEqual(LeviathanActionKind.UnderHullStalk, view.Action);
         Assert.AreEqual(0f, view.ChartX, 0.001f);
-        Assert.AreEqual(1, rig.Count(LeviathanEventKind.DistantVocalCall));
+        Assert.IsTrue(rig.History.Any(item => item.Kind == LeviathanEventKind.DistantVocalCall && item.Intensity == 0.42f));
         Assert.IsTrue(rig.Simulation.SampleUnderHullDepthOverride(18f, 0f, out float back));
         Assert.IsTrue(back is >= 4.8f and <= 9.5f);
         Assert.AreEqual(-view.HeightMeters - view.BodyLengthMeters * 0.066f, back, 1e-5f);
@@ -449,6 +508,47 @@ public sealed class LeviathanSimulationTests
         Assert.IsFalse(rig.TryForce(LeviathanActionKind.TailSlap, out _));
     }
 
+    [DataTestMethod]
+    [DataRow(0f)]
+    [DataRow(0.05f)]
+    public void VocalCallsStartAfterUnlockAndRotateAtRestWithLowEngineNoise(float engineNoise)
+    {
+        const float stepSeconds = 0.125f;
+        var rig = new Rig(lit: false);
+        rig.Tick(120f);
+        rig.Tick(0f, progression: Progression(true) with { IsRaceHome = true }, engineNoise: engineNoise);
+        for (int i = 0; i < 960; i++) rig.Tick(stepSeconds, engineNoise: engineNoise);
+        float intensity = 0.58f + 0.25f * rig.Simulation.Escalation.Aggression01;
+        var calls = rig.History.Where(item => item.Kind == LeviathanEventKind.DistantVocalCall
+            && item.Intensity == intensity).ToArray();
+        Assert.IsTrue(calls.Length >= 8, $"Expected frequent calls at rest, got {calls.Length}.");
+        Assert.IsTrue(calls[0].SimulationTimeSeconds - 120d is >= 2.5d and <= 6.5d);
+        Assert.AreEqual(3, calls.Take(3).Select(item => item.BeastId).Distinct().Count());
+        for (int i = 1; i < calls.Length; i++)
+        {
+            double gap = calls[i].SimulationTimeSeconds - calls[i - 1].SimulationTimeSeconds;
+            Assert.IsTrue(gap >= 7d && gap < 15d + stepSeconds, $"Vocal call gap was {gap} seconds.");
+            if (i >= 3) Assert.AreEqual(calls[i - 3].BeastId, calls[i].BeastId);
+        }
+    }
+
+    [DataTestMethod]
+    [DataRow(LeviathanActionKind.BreachSlam, 95f, 0f, 1f)]
+    [DataRow(LeviathanActionKind.SurfaceSurge, 180f, -1f, 0f)]
+    [DataRow(LeviathanActionKind.BubbleNetVortex, 62f, -1f, 0f)]
+    public void ABeastCanVocalizeWhilePerformingAnAttack(LeviathanActionKind action, float x, float dx, float dz)
+    {
+        var rig = new Rig();
+        rig.Force(action, x, dx, dz);
+        rig.Tick(3f);
+        var view = rig.View();
+        var call = rig.SingleEvent(LeviathanEventKind.DistantVocalCall);
+        Assert.AreEqual(action, view.Action);
+        if (action == LeviathanActionKind.BreachSlam) Assert.IsTrue(view.IsAirborne);
+        Assert.AreEqual(view.BeastId, call.BeastId);
+        Assert.AreEqual(0.58f + 0.25f * rig.Simulation.Escalation.Aggression01, call.Intensity);
+    }
+
     [TestMethod]
     public void ResetRewindsIdsPosesAndEventsForTheSameSeed()
     {
@@ -473,9 +573,9 @@ public sealed class LeviathanSimulationTests
         var settings = LeviathanSettings.Default;
         settings.Validate();
         Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
-            (settings with { LateBreachIntervalSeconds = new(15.9f, 24f) }).Validate());
+            (settings with { LateBreachIntervalSeconds = new(8.9f, 14f) }).Validate());
         Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
-            (settings with { LateGlobalBreachGapSeconds = 9.4f }).Validate());
+            (settings with { LateGlobalBreachGapSeconds = 4.9f }).Validate());
         Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
             (settings with { BreachLaunchDepthMeters = float.NaN }).Validate());
         var rig = new Rig(lit: false);
@@ -614,13 +714,14 @@ public sealed class LeviathanSimulationTests
         }
 
         public void Tick(float delta, float? environment = null, LeviathanProgressionInput? progression = null,
-            bool calm = false, bool light = false, float beamX = 1f, float? irradiance = null, float boatX = 0f)
+            bool calm = false, bool light = false, float beamX = 1f, float? irradiance = null, float boatX = 0f,
+            float engineNoise = 0f)
         {
             _progression = progression ?? _progression;
             var input = BaseInput(_progression) with
             {
                 DeltaSeconds = delta, EnvDeltaSeconds = environment ?? delta, BoatChartX = boatX, DeadCalm = calm,
-                SearchlightPowered = light, SearchlightDirX = beamX, SearchlightIrradiance01 = irradiance,
+                SearchlightPowered = light, SearchlightDirX = beamX, SearchlightIrradiance01 = irradiance, EngineNoise01 = engineNoise,
             };
             Simulation.Step(input, World, EventBuffer, out int count);
             for (int i = 0; i < count; i++) History.Add(EventBuffer[i]);

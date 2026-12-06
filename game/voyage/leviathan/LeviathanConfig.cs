@@ -7,8 +7,8 @@ public partial class LeviathanConfig : Resource
 {
     public const string DefaultResourcePath = "res://game/voyage/leviathan/voyage_leviathan.tres";
     private const int BeastLimit = 3;
-    private const float LateBreachFloorSeconds = 16f;
-    private const float GlobalBreachGapFloorSeconds = 9.5f;
+    private const float LateBreachFloorSeconds = LeviathanSettings.MinBreachCooldownFloorSeconds;
+    private const float GlobalBreachGapFloorSeconds = LeviathanSettings.MinGlobalBreachGapFloorSeconds;
 
     [ExportGroup("Activation and population")]
     [Export] public bool Enabled { get; set; } = true;
@@ -18,13 +18,13 @@ public partial class LeviathanConfig : Resource
     [Export(PropertyHint.Range, "1,3,1")] public int MaxBeastCount { get; set; } = BeastLimit;
 
     [ExportGroup("Breach pacing")]
-    [Export(PropertyHint.Range, "16,180,0.5,or_greater,suffix:s")] public float EarlyBreachIntervalMinSeconds { get; set; } = 48f;
-    [Export(PropertyHint.Range, "16,180,0.5,or_greater,suffix:s")] public float EarlyBreachIntervalMaxSeconds { get; set; } = 70f;
-    [Export(PropertyHint.Range, "16,120,0.5,or_greater,suffix:s")] public float LateBreachIntervalMinSeconds { get; set; } = LateBreachFloorSeconds;
-    [Export(PropertyHint.Range, "16,120,0.5,or_greater,suffix:s")] public float LateBreachIntervalMaxSeconds { get; set; } = 24f;
-    [Export(PropertyHint.Range, "9.5,60,0.5,or_greater,suffix:s")] public float MinGlobalBreachGapSeconds { get; set; } = GlobalBreachGapFloorSeconds;
-    [Export(PropertyHint.Range, "0.1,30,0.1,or_greater,suffix:min")] public float EscalationMidMinutes { get; set; } = 4f;
-    [Export(PropertyHint.Range, "0.1,60,0.1,or_greater,suffix:min")] public float EscalationPeakMinutes { get; set; } = 9.5f;
+    [Export(PropertyHint.Range, "9,180,0.5,or_greater,suffix:s")] public float EarlyBreachIntervalMinSeconds { get; set; } = 16f;
+    [Export(PropertyHint.Range, "9,180,0.5,or_greater,suffix:s")] public float EarlyBreachIntervalMaxSeconds { get; set; } = 26f;
+    [Export(PropertyHint.Range, "9,120,0.5,or_greater,suffix:s")] public float LateBreachIntervalMinSeconds { get; set; } = LateBreachFloorSeconds;
+    [Export(PropertyHint.Range, "9,120,0.5,or_greater,suffix:s")] public float LateBreachIntervalMaxSeconds { get; set; } = 14f;
+    [Export(PropertyHint.Range, "5,60,0.5,or_greater,suffix:s")] public float MinGlobalBreachGapSeconds { get; set; } = GlobalBreachGapFloorSeconds;
+    [Export(PropertyHint.Range, "0.1,30,0.1,or_greater,suffix:min")] public float EscalationMidMinutes { get; set; } = 2f;
+    [Export(PropertyHint.Range, "0.1,60,0.1,or_greater,suffix:min")] public float EscalationPeakMinutes { get; set; } = 5f;
 
     [ExportGroup("Depth and clearances")]
     [Export(PropertyHint.Range, "1,100,1,or_greater,suffix:m")] public float MinWaterDepthMeters { get; set; } = 14f;
