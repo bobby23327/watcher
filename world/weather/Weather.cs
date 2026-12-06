@@ -27,6 +27,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
 
     private const float SquallCloudSpeedRatio = 2.2f;
     private const float DeadCalmCloudSpeedRatio = 0.12f;
+    private const float MammatusDeckAltitudeMeters = 1500f;
+    private const float MaxLunarCloudProjectionMeters = 25000f;
     private const int LocalAirSampleCapacity = 8;
     private readonly record struct AirVersion(ulong Weather, ulong Influences, ulong Stage, SquallFront Wall, double WallAge,
         Vector2 Origin, WeatherRainField Field, double ClimateTime, double ClimateSolarHour);
@@ -617,16 +619,26 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         bool hasRainSources = bgRain > 0.001f || HasConvectiveCells || CloudWallActive || _weatherBlend.X > 0.15f;
         _cloudShadows.Update(water, sun, _weatherBlend, (float)_cloudClock, delta, realDelta, island, farObserver,
             HasSupercell(), moon.Direction, bgRain, hasRainSources);
-        float overcast = _coverage.OvercastAt(island, _publishedCloudWind.DriftKm, _publishedCloudWind.CellAxis);
+        float overcast = _coverage.OvercastAt(farObserver, _publishedCloudWind.DriftKm, _publishedCloudWind.CellAxis);
+        float lunarOvercast = sun.Y < 0f ? LunarOvercastAt(farObserver, moon.Direction, overcast) : overcast;
         float pathGain = SolarCarrier == SeaCloudShadows.SolarCarrierMode.Unoccluded && sun.Y > 0f
             ? 1f - Mathf.Clamp(overcast, 0f, 1f) : _cloudShadows.IslandGain;
         ApplyCloudWallLighting(sun, moon.Direction);
         PublishAurora(sun, water);
         Rain.SetSolarRainLighting(_cloudShadows, sun, UsesRainSolar && _cloudShadows.CanCapture);
-        _air.Illuminate(sun, moon, _weatherBlend, overcast, pathGain, _cloudShadows.SolarCarrierGain, rainRate);
+        _air.Illuminate(sun, moon, _weatherBlend, overcast, lunarOvercast, pathGain, _cloudShadows.SolarCarrierGain, rainRate);
         if (_sea.VoyageOpenWaterEnabled)
             _air.PublishVoyageVisibility(water, (_sea.GlobalPosition.Y + _sea.TideLevel) * WeatherKilometresPerMetre, _weatherBlend.X);
         _sea.UpdateScattering(_air.Sun, _air.Environment, _air.Moon);
+    }
+
+    private float LunarOvercastAt(Vector2 observerMeters, Vector3 moonDirection, float overhead)
+    {
+        if (overhead >= 1f || moonDirection.Y <= 0f) return overhead;
+        // Project the moon ray onto the mammatus deck so an approaching front dims moonlight as it crosses the moon.
+        float distance = Mathf.Min(MammatusDeckAltitudeMeters / moonDirection.Y, MaxLunarCloudProjectionMeters);
+        var projected = observerMeters + new Vector2(moonDirection.X, moonDirection.Z) * distance;
+        return Mathf.Max(overhead, _coverage.OvercastAt(projected, _publishedCloudWind.DriftKm, _publishedCloudWind.CellAxis));
     }
 
     private void ApplyWeather(Vector2 stageBlend)

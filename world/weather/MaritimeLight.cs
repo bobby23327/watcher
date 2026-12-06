@@ -41,9 +41,20 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     private const float CloudDiffuseFraction = 0.14f;
     private const float SquallSunFogFraction = 0.12f;
     private const float MoonriseFadeAltitude = 0.012f;
+    private const float MammatusShadeStart = 0.25f;
+    private const float MammatusShadeFull = 0.90f;
+    private const float MammatusDayAmbientReduction = 0.30f;
+    private const float MammatusNightAmbientReduction = 0.60f;
+    private const float MammatusDayFogReduction = 0.32f;
+    private const float MammatusNightFogReduction = 0.70f;
+    private const float MammatusFogSkyReduction = 0.91f;
+    private const float MammatusMoonRetention = 0.10f;
+    // Cloud cover scatters the remaining moonlight, suppressing the sharp clear-sky disc reflection on water.
+    private const float MammatusMoonSpecularRetention = 0.06f;
     private const float PcfShadowAngularDistance = 0f;
     private const float FixedRadiusShadowBlur = 2f;
     private (float AngularDistance, float Blur) _authoredSolarShadow;
+    private float _authoredMoonSpecular;
     internal SolarShadowMode SunShadowMode { get; private set; }
     public DirectionalLight3D Sun { get; private set; }
     public DirectionalLight3D Moon { get; private set; }
@@ -79,6 +90,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         Sun = GetNode<DirectionalLight3D>("Sun");
         _authoredSolarShadow = (Sun.LightAngularDistance, Sun.ShadowBlur);
         Moon = GetNode<DirectionalLight3D>("Moon");
+        _authoredMoonSpecular = Moon.LightSpecular;
         Flash = GetNode<DirectionalLight3D>("SheetLightning");
         _cloudSpill = GetNode<SpotLight3D>("CloudDischargeSpill");
         ConfigureDirectionalShadows();
@@ -316,11 +328,17 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     }
 
     internal void Illuminate(Vector3 direction, Vector2 weather, float overcast, float islandGain, float rainRate = 0f) =>
-        Illuminate(direction, new LunarObservation(-direction, 1f, 1f, false), weather, overcast, islandGain, islandGain, rainRate);
+        Illuminate(direction, new LunarObservation(-direction, 1f, 1f, false), weather, overcast, overcast, islandGain, islandGain, rainRate);
 
     internal void Illuminate(Vector3 direction, LunarObservation moon, Vector2 weather, float overcast,
+        float islandGain, float solarCarrierGain, float rainRate = 0f) =>
+        Illuminate(direction, moon, weather, overcast, overcast, islandGain, solarCarrierGain, rainRate);
+
+    internal void Illuminate(Vector3 direction, LunarObservation moon, Vector2 weather, float overcast, float lunarOvercast,
         float islandGain, float solarCarrierGain, float rainRate = 0f)
     {
+        if (!float.IsFinite(overcast) || !float.IsFinite(lunarOvercast))
+            throw new ArgumentOutOfRangeException(nameof(overcast));
         var altitude = direction.Y;
         var daylight = Mathf.SmoothStep(-0.18f, 0.24f, altitude);
         var dusk = Mathf.SmoothStep(-0.24f, -0.04f, altitude) * (1.0f - Mathf.SmoothStep(0.02f, 0.27f, altitude));
@@ -329,7 +347,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         float stormDay = weather.X * Mathf.SmoothStep(0f, 0.12f, altitude);
         var direct = DirectLight(direction, moon, weather, daylight, dusk, sunset, stormDay);
         var air = AirLight(daylight, dusk, sunset, weather, stormDay, rainRate);
-        ApplyCloudLight(altitude, overcast, islandGain, solarCarrierGain, direct, air);
+        ApplyCloudLight(altitude, daylight, overcast, lunarOvercast, islandGain, solarCarrierGain, direct, air);
         UpdateAtmosphere(direction, weather, rainRate);
         PublishMoon(moon);
         UpdatePainterlyFinish(altitude);
@@ -338,17 +356,23 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         _lastSolarDirection = direction;
     }
 
-    private void ApplyCloudLight(float altitude, float overcast, float islandGain, float solarCarrierGain, Vector2 direct, Vector2 air)
+    private void ApplyCloudLight(float altitude, float daylight, float overcast, float lunarOvercast,
+        float islandGain, float solarCarrierGain, Vector2 direct, Vector2 air)
     {
-        float shade = Mathf.SmoothStep(0.25f, 0.90f, overcast);
+        float shade = Mathf.SmoothStep(MammatusShadeStart, MammatusShadeFull, overcast);
+        float moonShade = Mathf.SmoothStep(MammatusShadeStart, MammatusShadeFull, lunarOvercast);
+        float ambientReduction = Mathf.Lerp(MammatusNightAmbientReduction, MammatusDayAmbientReduction, daylight);
+        float fogReduction = Mathf.Lerp(MammatusNightFogReduction, MammatusDayFogReduction, daylight);
         float scattered = altitude > 0f ? CloudDiffuseFraction * direct.X * (1f - islandGain) : 0f;
-        float fill = air.X * (1f - 0.30f * shade) + scattered;
+        float fill = air.X * (1f - ambientReduction * shade) + scattered;
         Sun.LightEnergy = direct.X * (altitude >= 0 ? solarCarrierGain : 1f) * _wallCarriers.X;
-        Moon.LightEnergy = direct.Y * (1f - 0.65f * shade) * (altitude < 0 ? islandGain : 1f) * _wallCarriers.Y;
+        float moonTransmission = Mathf.Lerp(1f, MammatusMoonRetention, moonShade);
+        Moon.LightEnergy = direct.Y * moonTransmission * (altitude < 0 ? islandGain : 1f) * _wallCarriers.Y;
+        Moon.LightSpecular = _authoredMoonSpecular * Mathf.Lerp(1f, MammatusMoonSpecularRetention, moonShade);
         if (_wallLighting) _cloudShadows.SetWallOpenFill(Environment.AmbientLightColor.SrgbToLinear() * fill);
         Environment.AmbientLightEnergy = fill * _wallCarriers.Z;
-        Environment.FogLightEnergy = air.Y * (1f - 0.32f * shade) * _wallCarriers.Z;
-        Environment.FogSkyAffect = _clearSkyFog * (1f - 0.91f * shade);
+        Environment.FogLightEnergy = air.Y * (1f - fogReduction * shade) * _wallCarriers.Z;
+        Environment.FogSkyAffect = _clearSkyFog * (1f - MammatusFogSkyReduction * shade);
     }
 
     internal void SetWallLight(bool active, Vector3 carriers, float nearby)

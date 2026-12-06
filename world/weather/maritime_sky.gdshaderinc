@@ -36,6 +36,9 @@ const float CLEAR_BANK_SKIP_THRESHOLD = 0.02;
 const float COARSE_EMPTY_STRETCH_LIMIT = 0.12;
 const vec2 CUMULUS_FINE_SCALE_RANGE = vec2(1.25, 2.0);
 const vec2 SCUD_FINE_SCALE_RANGE = vec2(1.15, 1.65);
+const vec3 MAMMATUS_NIGHT_AMBIENT_TINT = vec3(0.42, 0.56, 0.78);
+const vec3 MAMMATUS_NIGHT_DIRECT_TINT = vec3(0.28, 0.38, 0.54);
+const float MAMMATUS_NIGHT_HAZE_SCALE = 0.45;
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
 #include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
@@ -88,7 +91,14 @@ vec2 distant_cloud_light_density(vec3 p, vec3 source, vec2 drift, float bank) {
 }
 
 vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, float bank, vec2 footprint_lod, vec3 direct, vec3 ambient, vec3 phase) {
-	float pendants = mammatus_front(p.xz) * (1.0 - smoothstep(2.75, 3.15, p.y + MAMMATUS_DESCENT_KM));
+	float cover = mammatus_front(p.xz);
+	float night_cover = cover * (1.0 - sky_daylight());
+	if (night_cover > 0.0) {
+		// Suppress night sky fill and moonlight bounce under dense mammatus while preserving deep ink-blue pouch relief.
+		ambient *= mix(vec3(1.0), MAMMATUS_NIGHT_AMBIENT_TINT, night_cover);
+		direct *= mix(vec3(1.0), MAMMATUS_NIGHT_DIRECT_TINT, night_cover);
+	}
+	float pendants = cover * (1.0 - smoothstep(2.75, 3.15, p.y + MAMMATUS_DESCENT_KM));
 	vec3 pendant_light = vec3(0.0);
 	if (pendants > 0.0) {
 		pendant_light = shade_pendants(p, source, direct, ambient, phase, density);
@@ -163,6 +173,7 @@ CloudLighting evaluate_cloud_lighting(vec3 ray) {
 	float directional_haze = clear_light + storm_day;
 	if (directional_haze > 0.0) { haze = mix(haze, maritime_atmosphere(ray, squall, anomaly), directional_haze); }
 	haze *= mix(vec3(1.0), vec3(0.17, 0.23, 0.32), mammatus_cover * smoothstep(0.015, 0.22, ray.y));
+	haze *= mix(1.0, MAMMATUS_NIGHT_HAZE_SCALE, mammatus_cover * (1.0 - sky_daylight()));
 	return CloudLighting(source, direct, ambient, haze, cloud_phase_octaves(clamp(dot(ray, source), -1.0, 1.0)));
 }
 
