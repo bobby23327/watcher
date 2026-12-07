@@ -4,11 +4,13 @@ param(
     [Parameter(Mandatory)] [string] $TargetReleaseDirectory,
     [Parameter(Mandatory, ParameterSetName = 'Output')] [string] $OutputDirectory,
     [Parameter(Mandatory, ParameterSetName = 'InPlace')] [switch] $InPlace,
-    [switch] $AllowDifferentExecutable
+    [switch] $AllowDifferentExecutable,
+    [ValidatePattern('^[0-9a-fA-F]{64}$')] [string] $ExpectedSourcePckSha256
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'shader_cache_container.ps1')
 
 # Keep directory parsing and the bulk file copy in compiled code on both PowerShell runtimes.
 if (-not ('WatcherTools.PckShaderTransfer' -as [type])) {
@@ -38,11 +40,7 @@ namespace WatcherTools
         private const string CachePrefix = ".godot/shader_cache/";
         private const uint ShaderMagic = 0x43534447;
         private const uint ShaderVersion = 4;
-        private const uint VariantMagic = 0x43535247;
-        private const uint VariantVersion = 2;
-        private const uint D3D12 = 0x43443344;
         private const int ShaderHeaderSize = 3 * sizeof(uint);
-        private const int VariantHeaderSize = 3 * sizeof(uint);
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
 
         public sealed class Result
@@ -184,7 +182,7 @@ namespace WatcherTools
             return bytes;
         }
 
-        private static ArraySegment<byte>[] ReadVariants(byte[] bytes, string path)
+        private static ArraySegment<byte>[] ReadVariants(byte[] bytes, string path, Func<byte[], int, int, bool> validate)
         {
             if (bytes.Length < ShaderHeaderSize || BitConverter.ToUInt32(bytes, 0) != ShaderMagic
                 || BitConverter.ToUInt32(bytes, sizeof(uint)) != ShaderVersion)
@@ -202,16 +200,15 @@ namespace WatcherTools
                 offset += sizeof(uint);
                 if (length == 0)
                     continue;
-                if (length > bytes.Length - offset || length < VariantHeaderSize
-                    || BitConverter.ToUInt32(bytes, offset) != VariantMagic
-                    || BitConverter.ToUInt32(bytes, offset + sizeof(uint)) != VariantVersion
-                    || BitConverter.ToUInt32(bytes, offset + 2 * sizeof(uint)) != D3D12)
+                if (length > bytes.Length - offset || !validate(bytes, offset, (int)length))
                     throw new InvalidDataException("Invalid D3D12 ShaderRD variant in '" + path + "'.");
                 variants[i] = new ArraySegment<byte>(bytes, offset, (int)length);
                 offset += (int)length;
             }
             if (offset != bytes.Length)
                 throw new InvalidDataException("Unexpected bytes after ShaderRD variants in '" + path + "'.");
+            if (!variants.Any(item => item.Count > 0))
+                throw new InvalidDataException("Empty D3D12 ShaderRD container in '" + path + "'.");
             return variants;
         }
 
@@ -289,22 +286,25 @@ namespace WatcherTools
             private readonly Index index;
             private readonly SHA256 sha256;
             private readonly MD5 md5;
+            private readonly Func<byte[], int, int, bool> validateVariant;
             private readonly Dictionary<string, Payload> payloads = new Dictionary<string, Payload>(StringComparer.Ordinal);
             private readonly Dictionary<string, string> targetHashes = new Dictionary<string, string>(StringComparer.Ordinal);
             private BinaryWriter writer;
             public readonly Result Report = new Result();
 
-            public TransferWriter(string stagingPath, BinaryReader target, Index index, SHA256 sha256, MD5 md5)
+            public TransferWriter(string stagingPath, BinaryReader target, Index index, SHA256 sha256, MD5 md5,
+                                  Func<byte[], int, int, bool> validateVariant)
             {
                 this.stagingPath = stagingPath;
                 this.target = target;
                 this.index = index;
                 this.sha256 = sha256;
                 this.md5 = md5;
+                this.validateVariant = validateVariant;
                 foreach (Entry entry in index.ShaderEntries())
                 {
                     byte[] bytes = ReadContainer(target, entry, md5);
-                    ReadVariants(bytes, entry.Path);
+                    ReadVariants(bytes, entry.Path, validateVariant);
                     string hash = Hash(bytes);
                     targetHashes.Add(entry.Path, hash);
                     payloads[hash] = entry.Data;
@@ -319,7 +319,7 @@ namespace WatcherTools
             public void Transfer(BinaryReader source, Entry entry)
             {
                 byte[] bytes = ReadContainer(source, entry, md5);
-                ArraySegment<byte>[] variants = ReadVariants(bytes, entry.Path);
+                ArraySegment<byte>[] variants = ReadVariants(bytes, entry.Path, validateVariant);
                 string hash = Hash(bytes);
                 Report.SourceContainers++;
                 Entry existing;
@@ -331,7 +331,7 @@ namespace WatcherTools
                 }
                 if (hash != targetHashes[entry.Path])
                 {
-                    ArraySegment<byte>[] targetVariants = ReadVariants(ReadContainer(target, existing, md5), entry.Path);
+                    ArraySegment<byte>[] targetVariants = ReadVariants(ReadContainer(target, existing, md5), entry.Path, validateVariant);
                     int filled = FillVariants(entry.Path, targetVariants, variants);
                     if (filled > 0)
                     {
@@ -430,15 +430,23 @@ namespace WatcherTools
             }
         }
 
-        public static Result Transfer(string sourcePath, string targetPath, string stagingPath, bool copyUnchanged, SHA256 sha256)
+        public static Result Transfer(string sourcePath, string targetPath, string stagingPath, bool copyUnchanged,
+                                      SHA256 sha256, string expectedSourceHash, Func<byte[], int, int, bool> validateVariant)
         {
             using (BinaryReader source = OpenPack(sourcePath))
             using (BinaryReader target = OpenPack(targetPath))
             using (MD5 md5 = MD5.Create())
             {
+                if (!string.IsNullOrEmpty(expectedSourceHash))
+                {
+                    string hash = BitConverter.ToString(sha256.ComputeHash(source.BaseStream)).Replace("-", "");
+                    if (!string.Equals(hash, expectedSourceHash, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Baseline watcher.pck SHA-256 mismatch for '" + sourcePath + "'.");
+                    source.BaseStream.Position = 0;
+                }
                 Index sourceIndex = ReadIndex(source);
                 Index targetIndex = ReadIndex(target);
-                using (TransferWriter writer = new TransferWriter(stagingPath, target, targetIndex, sha256, md5))
+                using (TransferWriter writer = new TransferWriter(stagingPath, target, targetIndex, sha256, md5, validateVariant))
                 {
                     foreach (Entry entry in sourceIndex.ShaderEntries())
                         writer.Transfer(source, entry);
@@ -509,7 +517,8 @@ function Publish-PckTransfer([string] $Source, [string] $Target, [string] $Outpu
             [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
         $partial = "$targetPack.$([guid]::NewGuid().ToString('N')).tmp"
         try {
-            $result = [WatcherTools.PckShaderTransfer]::Transfer($sourcePack, $targetPack, $partial, $false, $sha256)
+            $result = [WatcherTools.PckShaderTransfer]::Transfer($sourcePack, $targetPack, $partial, $false, $sha256,
+                $ExpectedSourcePckSha256, [WatcherTools.ShaderCacheContainer]::D3D12VariantValidator)
             if ($result.Written) { [IO.File]::Replace($partial, $targetPack, [NullString]::Value) }
             return $result
         } finally {
@@ -522,9 +531,12 @@ function Publish-PckTransfer([string] $Source, [string] $Target, [string] $Outpu
     [void] [IO.Directory]::CreateDirectory($staging)
     try {
         $stagedPack = Join-Path $staging 'watcher.pck'
-        $result = [WatcherTools.PckShaderTransfer]::Transfer($sourcePack, $targetPack, $stagedPack, $true, $sha256)
+        $result = [WatcherTools.PckShaderTransfer]::Transfer($sourcePack, $targetPack, $stagedPack, $true, $sha256,
+            $ExpectedSourcePckSha256, [WatcherTools.ShaderCacheContainer]::D3D12VariantValidator)
         $omit = @('watcher.pck')
-        if ($result.AddedContainers -gt 0 -or $result.MergedContainers -gt 0) { $omit += 'opening-shader-cache-manifest.json' }
+        if ($result.AddedContainers -gt 0 -or $result.MergedContainers -gt 0) {
+            $omit += 'opening-shader-cache-manifest.json', 'watcher-release-manifest.json'
+        }
         Copy-TransferCompanions $Target $staging $omit
         [IO.Directory]::Move($staging, $Output)
         $result

@@ -123,16 +123,19 @@ def main():
     args = parser.parse_args()
     root = args.data.resolve()
     (root / 'Config').mkdir(parents=True, exist_ok=True)
-    with BoundedServer(('127.0.0.1', args.port), Handler) as server, acquire_data_lock(root / 'Config'):
-        server.project = Project(root, DEFAULT_SHEET)
-        url = f'http://127.0.0.1:{server.server_port}/'
-        print(f'Voicebench · {url} · Ctrl+C to stop', flush=True)
-        if not args.no_open:
-            webbrowser.open(url)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            server.project.stop.set()
+    with acquire_data_lock(root / 'Config'):
+        with BoundedServer(('127.0.0.1', args.port), Handler) as server:
+            server.project = Project(root, DEFAULT_SHEET)
+            try:
+                url = f'http://127.0.0.1:{server.server_port}/'
+                print(f'Voicebench · {url} · Ctrl+C to stop', flush=True)
+                if not args.no_open:
+                    webbrowser.open(url)
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                server.project.shutdown()
 
 
 if __name__ == '__main__':

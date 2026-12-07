@@ -205,7 +205,8 @@ public partial class ReleaseStartupControlTiming : Node
 
     private void ReportRenderHandoff(InputTiming input)
     {
-        if (!StartupNativeStatus.IsActive) return;
+        if (!OS.HasFeature("release") || !OS.HasFeature("watcher_native_startup") ||
+            DisplayServer.GetName() != "Windows" || RenderingServer.GetCurrentRenderingDriverName() != "d3d12") return;
         long timestamp = StartupNativeStatus.RequiredReadyTimestamp;
         if (timestamp < 0) throw new InvalidOperationException("The native startup audit was not enabled.");
         double ready = RequiredReadyMs(timestamp);

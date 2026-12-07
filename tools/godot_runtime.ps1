@@ -229,7 +229,7 @@ function Get-GodotExportPresetSections([string] $ConfigPath) {
             $sections[$Matches[1]] = $section
         } elseif ($line -match '^\s*\[') {
             $section = $null
-        } elseif ($null -ne $section -and $line -cmatch '^\s*(name|custom_template/release)\s*=\s*("(?:[^"\\]|\\.)*")\s*(?:;.*)?$') {
+        } elseif ($null -ne $section -and $line -cmatch '^\s*(name|custom_features|custom_template/release)\s*=\s*("(?:[^"\\]|\\.)*")\s*(?:;.*)?$') {
             $section[$Matches[1]] = $Matches[2] | ConvertFrom-Json
         }
     }
@@ -242,11 +242,15 @@ function Get-WatcherReleaseTemplate([string] $ProjectRoot, [string] $PresetName)
     foreach ($key in $sections.Keys) {
         if ($key.EndsWith('.options') -or $sections[$key]['name'] -cne $PresetName) { continue }
         $options = $sections["$key.options"]
-        if (!$options) { return }
-
-        $template = $options['custom_template/release']
+        $template = if ($options) { $options['custom_template/release'] }
         $resourceDirectory = 'res://.godot/native-startup/templates/'
-        if (!$template -or -not $template.StartsWith($resourceDirectory, [StringComparison]::Ordinal)) { return }
+        if (!$template -or -not $template.StartsWith($resourceDirectory, [StringComparison]::Ordinal)) {
+            $features = $sections[$key]['custom_features'] -split '\s*,\s*'
+            if ('watcher_native_startup' -cin $features) {
+                throw [IO.InvalidDataException]::new("Preset '$PresetName' requires a registered Watcher native startup release template.")
+            }
+            return
+        }
         $fileName = $template.Substring($resourceDirectory.Length)
         if (!$fileName -or $fileName -in '.', '..' -or $fileName.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) {
             throw [IO.InvalidDataException]::new("Invalid custom Watcher export template path '$template' in '$config'.")
@@ -263,6 +267,30 @@ function Initialize-GodotArtifactOperations {
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern bool MoveFileExW(string existingName, string newName, int flags);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern IntPtr LoadLibraryExW(string path, IntPtr file, uint flags);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
+    private static extern IntPtr GetProcAddress(IntPtr module, string name);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool FreeLibrary(IntPtr module);
+
+    public static string FindMissingExport(string path, string[] names)
+    {
+        const uint DontResolveDllReferences = 1;
+        IntPtr image = LoadLibraryExW(path, IntPtr.Zero, DontResolveDllReferences);
+        if (image == IntPtr.Zero)
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        try
+        {
+            foreach (string name in names)
+                if (GetProcAddress(image, name) == IntPtr.Zero) return name;
+            return null;
+        }
+        finally { FreeLibrary(image); }
+    }
 
     public static int HardLink(string source, string destination)
     {
@@ -333,18 +361,27 @@ function Copy-GodotArtifact([string] $Source, [string] $Destination, [switch] $C
     }
 }
 
+function Assert-WatcherNativeTemplate([string] $Path) {
+    Initialize-GodotArtifactOperations
+    $symbols = 'watcher_startup_set_appearance', 'watcher_startup_finish', 'watcher_startup_required_ready_qpc'
+    $missing = [Watcher.ArtifactOperations]::FindMissingExport((Get-GodotWin32Path $Path), $symbols)
+    if ($missing) {
+        throw [IO.InvalidDataException]::new("Watcher MSVC template '$Path' is missing native export '$missing'. Rebuild it with tools/native_startup/build_status_template.ps1 -Target Release.")
+    }
+}
+
 function Initialize-WatcherReleaseTemplate([string] $ProjectRoot, [string] $RelativeTemplate) {
+    $source = Join-Path (Get-MainRepositoryRoot $ProjectRoot) $RelativeTemplate
     $target = Join-Path $ProjectRoot $RelativeTemplate
-    if (-not [IO.File]::Exists($target)) {
-        $source = Join-Path (Get-MainRepositoryRoot $ProjectRoot) $RelativeTemplate
-        if (-not [IO.File]::Exists($source) -or [IO.FileInfo]::new($source).Length -eq 0) {
-            throw [IO.FileNotFoundException]::new("Missing or empty Watcher MSVC template '$source'. Run tools/native_startup/build_status_template.ps1 -Target Release in the main worktree.")
-        }
-        $null = Copy-GodotArtifact $source $target -KeepExisting
+    if (-not [IO.File]::Exists($source) -or [IO.FileInfo]::new($source).Length -eq 0) {
+        throw [IO.FileNotFoundException]::new("Missing or empty Watcher MSVC template '$source'. Run tools/native_startup/build_status_template.ps1 -Target Release in the main worktree.")
     }
-    if ([IO.FileInfo]::new($target).Length -eq 0) {
-        throw [IO.InvalidDataException]::new("Empty Watcher MSVC template '$target'. Rebuild it with tools/native_startup/build_status_template.ps1 -Target Release.")
+    Assert-WatcherNativeTemplate $source
+    if ($target -ne $source -and (-not [IO.File]::Exists($target) -or
+        (Get-FileHash -LiteralPath $target).Hash -cne (Get-FileHash -LiteralPath $source).Hash)) {
+        $null = Copy-GodotArtifact $source $target
     }
+    if ($target -ne $source) { Assert-WatcherNativeTemplate $target }
 }
 
 function Initialize-GodotExport([string] $ProjectRoot, [string[]] $GodotArguments, [bool] $IsCustomEditor) {

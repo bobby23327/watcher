@@ -3,6 +3,7 @@ param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'tools_shader_cache_fixture.ps1')
 $repoTools = Join-Path (Split-Path -Parent $PSScriptRoot) 'tools'
 $invalidate = Join-Path $repoTools 'invalidate_export_shader_cache.ps1'
 $transfer = Join-Path $repoTools 'transfer_pck_shader_cache.ps1'
@@ -120,20 +121,6 @@ function Test-ShaderInvalidation {
     $all = & $invalidate -ProjectDirectory $project -ShaderPaths $changed
     Assert-Test ($all.InvalidatedResources -contains 'res://world/root.tscn') 'Default preset scan missed another preset.'
     Write-Host 'Shader dependency and atomic file_cache tests passed.'
-}
-
-function New-ShaderContainer([byte[]] $Slots) {
-    $stream = [IO.MemoryStream]::new()
-    $writer = [IO.BinaryWriter]::new($stream)
-    try {
-        foreach ($word in 0x43534447, 4, $Slots.Length) { $writer.Write([uint32] $word) }
-        foreach ($slot in $Slots) {
-            if ($slot -eq 0) { $writer.Write([uint32] 0); continue }
-            foreach ($word in 13, 0x43535247, 2, 0x43443344) { $writer.Write([uint32] $word) }
-            $writer.Write($slot)
-        }
-        return ,$stream.ToArray()
-    } finally { $writer.Dispose() }
 }
 
 function Write-TestPadding([IO.BinaryWriter] $Writer, [int] $Alignment, [long] $Position) {
@@ -294,6 +281,12 @@ function Test-PckTransfer {
     Assert-Rejected { & $transfer -SourceReleaseDirectory $badShader -TargetReleaseDirectory $plain -OutputDirectory $rejectedOutput } 'D3D12 ShaderRD'
     Assert-Test (-not (Test-Path -LiteralPath $rejectedOutput) -and
         @(Get-ChildItem -LiteralPath $root -Filter 'rejected output.partial-*').Count -eq 0) 'Failed copy mode left output artifacts.'
+    foreach ($damage in 'SetCount', 'BindingCount', 'SpecializationCount', 'BitOffset', 'Stage', 'CodeSize', 'Footer') {
+        $corrupt = Join-Path $root "bad $damage"
+        $invalid["$($prefix)bad.d3d12.cache"] = New-ShaderContainer @(4) $damage
+        New-ReleaseFixture $corrupt $invalid
+        Assert-PackRejected $corrupt $plain 'Invalid D3D12 ShaderRD variant'
+    }
     Write-Host 'PCK transfer, variant merge, checksums and atomic publication tests passed.'
 }
 
@@ -302,18 +295,34 @@ function New-ExportProject([string] $Project) {
     Write-FixtureText (Join-Path $Project 'export_presets.cfg') ('[preset.0]' + $lf + 'name="Windows Voyage"')
     $tools = Join-Path $Project 'tools'
     [void] [IO.Directory]::CreateDirectory($tools)
-    foreach ($name in 'export_voyage_release.ps1', 'invalidate_export_shader_cache.ps1', 'transfer_pck_shader_cache.ps1') {
+    foreach ($name in 'export_voyage_release.ps1', 'invalidate_export_shader_cache.ps1', 'transfer_pck_shader_cache.ps1',
+            'shader_export_inputs.ps1', 'shader_cache_container.ps1') {
         [IO.File]::Copy((Join-Path $repoTools $name), (Join-Path $tools $name))
     }
     Write-FixtureText (Join-Path $tools 'godot.ps1') @'
 $ErrorActionPreference = 'Stop'
 $fixture = Join-Path (Get-Location).Path '.godot/fixture'
+if ($args -contains '--script') {
+    [IO.File]::AppendAllText((Join-Path $fixture 'bakers.log'), $args[-1] + [Environment]::NewLine)
+    exit 0
+}
 $log = Join-Path $fixture 'godot.log'
 [IO.File]::AppendAllText($log, "$($args -join '|')|$env:WATCHER_SHADER_BAKER_CACHE|$env:WATCHER_SHADER_BAKER_THREADS" + [Environment]::NewLine)
 $output = $args[-1]
 $exe = if ($args[0] -eq '--headless' -and [IO.File]::Exists((Join-Path $fixture 'wrong-engine'))) { 'other.exe' } else { 'watcher.exe' }
 [IO.File]::Copy((Join-Path $fixture $exe), $output)
-[IO.File]::Copy((Join-Path $fixture 'watcher.pck'), [IO.Path]::ChangeExtension($output, 'pck'))
+$pack = if ($args[0] -eq '--headless') { 'watcher.pck' } else { 'baked.pck' }
+[IO.File]::Copy((Join-Path $fixture $pack), [IO.Path]::ChangeExtension($output, 'pck'))
+$managed = Join-Path ([IO.Path]::GetDirectoryName($output)) 'data_watcher_windows_x86_64'
+[void] [IO.Directory]::CreateDirectory($managed)
+if (![IO.File]::Exists((Join-Path $fixture 'no-assembly'))) {
+    [IO.File]::WriteAllText((Join-Path $managed 'watcher.dll'), 'watcher assembly')
+}
+$domain = if ([IO.File]::Exists((Join-Path $fixture 'empty-domain'))) { '' } else { 'domain assembly' }
+[IO.File]::WriteAllText((Join-Path $managed 'Watcher.Domain.dll'), $domain)
+if ([IO.File]::Exists((Join-Path $fixture 'publish-error'))) {
+    [Console]::Error.WriteLine('System.InvalidOperationException: Failed to build project. Check MSBuild panel for details.')
+}
 exit 0
 '@
     Write-FixtureText (Join-Path $tools 'seed_export_cache.ps1') @'
@@ -324,6 +333,56 @@ param([string] $SourceProjectDirectory, [string] $TargetProjectDirectory)
     $fixture = Join-Path $Project '.godot/fixture'
     New-ReleaseFixture $fixture ([ordered] @{ 'ordinary.bin' = [byte[]] @(42) })
     Write-FixtureText (Join-Path $fixture 'other.exe') 'other engine'
+    [IO.File]::Copy((Join-Path $root 'source/watcher.pck'), (Join-Path $fixture 'baked.pck'))
+}
+
+function Test-ManagedExportFailure([string] $Export, [string] $Fixture) {
+    $failures = [ordered] @{ 'no-assembly' = 'watcher\.dll'; 'empty-domain' = 'Watcher\.Domain\.dll'; 'publish-error' = '\.NET publish failed' }
+    foreach ($failure in $failures.Keys) {
+        $marker = Join-Path $Fixture $failure
+        Write-FixtureText $marker ''
+        $output = Join-Path $root "rejected $failure"
+        try { Assert-Rejected { & $Export -OutputDirectory $output -Mode Graphical } $failures[$failure] }
+        finally { [IO.File]::Delete($marker) }
+        Assert-Test (-not [IO.Directory]::Exists($output) -and
+            @(Get-ChildItem -LiteralPath $root -Filter "rejected $failure.partial-*").Count -eq 0) 'Invalid managed package was promoted.'
+    }
+}
+
+function Test-BaselineManifest([string] $Export, [string] $Baseline, [string] $Preview) {
+    $missing = Join-Path $root 'source'
+    $plan = & $Export -OutputDirectory $Preview -BaselineReleaseDirectory $missing -BaseRef HEAD -DryRun
+    Assert-Test ($plan.Mode -ceq 'Graphical' -and $plan.Fallback -match 'missing') 'Auto accepted a missing baseline manifest.'
+    Assert-Rejected { & $Export -OutputDirectory $Preview -BaselineReleaseDirectory $missing -Mode HeadlessTransfer -DryRun } 'manifest'
+
+    $manifest = Join-Path $Baseline 'watcher-release-manifest.json'
+    $original = [IO.File]::ReadAllText($manifest, $utf8)
+    $identity = $original | ConvertFrom-Json
+    foreach ($key in 'ExecutableSha256', 'PckSha256', 'AssemblySha256', 'DomainAssemblySha256') {
+        Assert-Test ($identity.$key -cmatch '^[a-f0-9]{64}$') "Missing release artifact digest '$key'."
+    }
+    try {
+        foreach ($key in 'BaseCommit', 'ShaderSurfaceFingerprint', 'PckSha256') {
+            $record = $original | ConvertFrom-Json
+            $record.$key = '0' * $identity.$key.Length
+            Write-FixtureText $manifest (ConvertTo-Json $record)
+            $plan = & $Export -OutputDirectory $Preview -BaselineReleaseDirectory $Baseline -BaseRef HEAD -DryRun
+            Assert-Test ($plan.Mode -ceq 'Graphical' -and $plan.Fallback -match 'Baseline release manifest') "Auto accepted incorrect $key."
+            Assert-Rejected { & $Export -OutputDirectory $Preview -BaselineReleaseDirectory $Baseline -Mode HeadlessTransfer -DryRun } 'Baseline release manifest'
+        }
+    } finally { Write-FixtureText $manifest $original }
+}
+
+function Test-GeneratorExport([string] $Project, [string] $Export, [string] $Baseline, [string] $Fixture) {
+    $generator = 'world/materials/model_paint/ModelPaintStandard.cs'
+    Write-FixtureText (Join-Path $Project $generator) 'generator change'
+    $preview = & $Export -OutputDirectory (Join-Path $root 'generator preview') -BaselineReleaseDirectory $Baseline -BaseRef HEAD -DryRun
+    Assert-Test ($preview.Mode -ceq 'Graphical' -and $preview.ChangedShaders -ccontains $generator) 'C# shader generator did not block transfer.'
+    function dotnet { $global:LASTEXITCODE = 0 }
+    $null = & $Export -OutputDirectory (Join-Path $root 'generator export')
+    $bakers = [IO.File]::ReadAllLines((Join-Path $Fixture 'bakers.log'), $utf8)
+    Assert-Test ($bakers.Count -eq 2 -and $bakers[0] -match '/BakeRuntimeShaderPrograms\.cs$' -and
+        $bakers[1] -match '/BakeVoyageShaderPrograms\.cs$') 'The export did not run both shader catalog bakers for the generator change.'
 }
 
 function Test-ExportRouting {
@@ -331,8 +390,11 @@ function Test-ExportRouting {
     New-ExportProject $project
     $export = Join-Path $project 'tools/export_voyage_release.ps1'
     $fixture = Join-Path $project '.godot/fixture'
-    $baseline = Join-Path $root 'source'
+    $baseline = Join-Path $root 'export baseline'
     $preview = Join-Path $root 'dry-run output'
+    $null = & $export -OutputDirectory $baseline -Mode Graphical
+    [IO.File]::Delete((Join-Path $fixture 'godot.log'))
+    Test-BaselineManifest $export $baseline $preview
     $plan = & $export -OutputDirectory $preview -BaselineReleaseDirectory $baseline -DryRun
     Assert-Test ($plan.Mode -ceq 'Graphical' -and $plan.SeedPlanned) 'Auto used an implicit BaseRef for transfer.'
     $plan = & $export -OutputDirectory $preview -BaselineReleaseDirectory $baseline -BaseRef HEAD -DryRun
@@ -372,6 +434,8 @@ function Test-ExportRouting {
     Assert-Test (-not (Test-Path -LiteralPath $rejected) -and
         @(Get-ChildItem -LiteralPath $root -Filter 'headless mismatch.partial-*').Count -eq 0) 'Rejected headless package was published.'
     Test-CleanExport $project $export
+    Test-ManagedExportFailure $export $fixture
+    Test-GeneratorExport $project $export $baseline $fixture
     Write-Host 'Dry run, export mode selection, fallback, seed and clean tests passed.'
 }
 

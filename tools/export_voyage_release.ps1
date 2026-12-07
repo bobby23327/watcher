@@ -14,9 +14,18 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'shader_export_inputs.ps1')
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
 $shaderExtension = '\.(?:gdshader|gdshaderinc|glsl)$'
 $resourceExtension = '\.(?:tscn|scn|tres|res|glb|gltf)(?:\.import)?$'
+$manifestName = 'watcher-release-manifest.json'
+$releaseFiles = [ordered]@{
+    ExecutableSha256 = 'watcher.exe'
+    PckSha256 = 'watcher.pck'
+    AssemblySha256 = 'data_watcher_windows_x86_64/watcher.dll'
+    DomainAssemblySha256 = 'data_watcher_windows_x86_64/Watcher.Domain.dll'
+}
+$managedExportError = '(?:Export \.NET Project:|Failed to build project\. Check MSBuild|dotnet publish exited with code:\s*[1-9]|(?:\.NET|dotnet) publish (?:failed|error))'
 
 function Invoke-ExportGit([string[]] $Arguments) {
     $previousEncoding = [Console]::OutputEncoding
@@ -27,6 +36,22 @@ function Invoke-ExportGit([string[]] $Arguments) {
     } finally { [Console]::OutputEncoding = $previousEncoding }
 }
 
+function Test-ShaderSurfacePath([string] $Path) {
+    $Path -match $shaderExtension -or $Path -match $resourceExtension -or $Path -match '\.import$' -or
+        $Path -in 'export_presets.cfg', 'project.godot', 'override.cfg' -or (Test-ShaderGeneratorPath $Path)
+}
+
+function Get-OrderedShaderSurfacePaths([string[]] $Paths) {
+    $unique = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($path in $Paths) {
+        if (Test-ShaderSurfacePath $path) { [void] $unique.Add($path) }
+    }
+    $ordered = [string[]]::new($unique.Count)
+    $unique.CopyTo($ordered)
+    [Array]::Sort($ordered, [StringComparer]::Ordinal)
+    $ordered
+}
+
 function Get-ShaderSurfaceChanges([string] $Commit) {
     $diff = 'diff', '--name-only', '--no-renames', '--no-ext-diff', '--no-color'
     $paths = @(
@@ -34,18 +59,28 @@ function Get-ShaderSurfaceChanges([string] $Commit) {
         Invoke-ExportGit ($diff + @('--cached', '--'))
         Invoke-ExportGit @('ls-files', '--others', '--exclude-standard')
     )
-    $changes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($path in $paths) {
-        if ($path -match $shaderExtension -or $path -match $resourceExtension -or
-            $path -in 'export_presets.cfg', 'project.godot', 'override.cfg' -or
-            $path -match '(?:^|/)(?:BakeRuntimeShaderPrograms|BakeVoyageShaderPrograms|VoyagePipelineMaterials|ModelPaintShaderSource)\.cs$') {
-            [void] $changes.Add($path)
+    Get-OrderedShaderSurfacePaths $paths
+}
+
+function Get-ShaderSurfaceFingerprint {
+    $paths = @(Invoke-ExportGit @('ls-files', '--cached', '--others', '--exclude-standard'))
+    $inputs = [Text.StringBuilder]::new()
+    foreach ($path in Get-OrderedShaderSurfacePaths $paths) {
+        $file = Join-Path $project $path
+        if ([IO.File]::Exists($file)) {
+            [void] $inputs.AppendLine("$path`t$(Get-VoyageSha256 $file)")
         }
     }
-    $ordered = [string[]]::new($changes.Count)
-    $changes.CopyTo($ordered)
-    [Array]::Sort($ordered, [StringComparer]::Ordinal)
-    $ordered
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes($inputs.ToString()))).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+
+function Get-ChangedShaderInputs([string[]] $Paths) {
+    foreach ($path in $Paths) {
+        $inputPath = $path -creplace '\.import$', ''
+        if ($inputPath -match $shaderExtension -or (Test-ShaderGeneratorPath $inputPath)) { $inputPath }
+    }
 }
 
 function Resolve-VoyageOutput([string] $Path) {
@@ -55,16 +90,35 @@ function Resolve-VoyageOutput([string] $Path) {
 }
 
 function Get-VoyageBaseline([string] $Path) {
-    $item = Get-Item -LiteralPath $Path -Force
-    if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    if ([IO.File]::Exists($full) -or ([IO.Directory]::Exists($full) -and
+        ([IO.File]::GetAttributes($full) -band [IO.FileAttributes]::ReparsePoint))) {
         throw [IO.InvalidDataException]::new("Expected a baseline release directory at '$Path'.")
     }
-    foreach ($name in 'watcher.exe', 'watcher.pck') {
-        if (-not [IO.File]::Exists((Join-Path $item.FullName $name))) {
-            throw [IO.FileNotFoundException]::new("Baseline release '$Path' is missing '$name'.")
-        }
+    $full.TrimEnd([char[]] '/\')
+}
+
+function Assert-VoyageBaseline([string] $Directory, [string] $Commit, [string] $Fingerprint) {
+    $path = Join-Path $Directory $manifestName
+    if (-not [IO.File]::Exists($path)) { throw [IO.InvalidDataException]::new("Baseline release is missing '$manifestName'.") }
+    try {
+        $manifest = [IO.File]::ReadAllText($path, $utf8) | ConvertFrom-Json
+    } catch { throw [IO.InvalidDataException]::new("Invalid baseline release manifest '$path'.", $_.Exception) }
+    $expected = [ordered]@{ BaseCommit = $Commit; ShaderSurfaceFingerprint = $Fingerprint; Preset = $Preset }
+    foreach ($key in $expected.Keys) {
+        Assert-VoyageManifestField $manifest $key $expected[$key]
     }
-    $item.FullName
+    $identity = Get-VoyageOutputIdentity $Directory
+    foreach ($key in $releaseFiles.Keys) {
+        Assert-VoyageManifestField $manifest $key $identity.$key
+    }
+    return $identity
+}
+
+function Assert-VoyageManifestField($Manifest, [string] $Name, [string] $Expected) {
+    if ($Manifest -isnot [pscustomobject] -or -not $Manifest.PSObject.Properties[$Name] -or $Manifest.$Name -cne $Expected) {
+        throw [IO.InvalidDataException]::new("Baseline release manifest $Name does not match the requested build.")
+    }
 }
 
 function Get-VoyageExportMode([int] $ChangeCount, [bool] $ExplicitBaseRef) {
@@ -159,13 +213,21 @@ function Invoke-ExportPhase([string] $Name, [scriptblock] $Action) {
 function Invoke-VoyageExport([string] $Directory, [string[]] $RenderingArguments) {
     [void] [IO.Directory]::CreateDirectory($Directory)
     $exe = Join-Path $Directory 'watcher.exe'
-    & (Join-Path $PSScriptRoot 'godot.ps1') @RenderingArguments --export-release $Preset $exe | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw "Windows Voyage export exited with code $LASTEXITCODE." }
-    foreach ($path in $exe, (Join-Path $Directory 'watcher.pck')) {
-        if (-not [IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -eq 0) {
-            throw [IO.FileNotFoundException]::new("Export did not produce '$path'. Use a preset with a separate PCK.")
+    $shellName = if ($PSVersionTable.PSEdition -eq 'Desktop') { 'powershell.exe' } else { 'pwsh.exe' }
+    $shell = Join-Path $PSHOME $shellName
+    $failure = $null
+    # Godot's .NET export plugin reports publish failures on stderr without setting the export exit status.
+    $ErrorActionPreference = 'Continue'
+    $PSNativeCommandUseErrorActionPreference = $false
+    & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'godot.ps1') @RenderingArguments --export-release $Preset $exe 2>&1 |
+        ForEach-Object {
+            if ("$_" -match $managedExportError) { $failure = "$_" }
+            Write-Host "$_"
         }
-    }
+    $ErrorActionPreference = 'Stop'
+    if ($failure) { throw [InvalidOperationException]::new("Windows Voyage .NET publish failed. $failure") }
+    if ($LASTEXITCODE -ne 0) { throw "Windows Voyage export exited with code $LASTEXITCODE." }
+    Assert-VoyagePackage $Directory
 }
 
 function Invoke-GraphicalVoyageExport([string] $Directory, [string[]] $ShaderChanges) {
@@ -176,7 +238,9 @@ function Invoke-GraphicalVoyageExport([string] $Directory, [string[]] $ShaderCha
         $result = Invoke-ExportPhase 'Invalidate' { & (Join-Path $PSScriptRoot 'invalidate_export_shader_cache.ps1') @options }
         Write-Host "Invalidated $($result.InvalidatedResources.Count) resource paths in the export cache."
     }
+    $fingerprint = Get-ShaderSurfaceFingerprint
     Invoke-ExportPhase 'GodotExport' { Invoke-VoyageExport $Directory @('--rendering-driver', 'd3d12') }
+    return $fingerprint
 }
 
 function Get-VoyageSha256([string] $Path) {
@@ -206,13 +270,26 @@ function Invoke-VoyageVerification([string] $Directory, [string] $Audit) {
     if ($LASTEXITCODE -ne 0) { throw "RuntimeCatalog verification exited with code $LASTEXITCODE. See '$Audit'." }
 }
 
-function Get-VoyageOutputIdentity([string] $Directory) {
-    $dll = Join-Path $Directory 'data_watcher_windows_x86_64/watcher.dll'
-    [pscustomobject] @{
-        ExecutableSha256 = Get-VoyageSha256 (Join-Path $Directory 'watcher.exe')
-        PckSha256 = Get-VoyageSha256 (Join-Path $Directory 'watcher.pck')
-        AssemblySha256 = if ([IO.File]::Exists($dll)) { Get-VoyageSha256 $dll }
+function Assert-VoyagePackage([string] $Directory) {
+    foreach ($relative in $releaseFiles.Values) {
+        $path = Join-Path $Directory $relative
+        if (-not [IO.File]::Exists($path) -or [IO.FileInfo]::new($path).Length -eq 0) {
+            throw [IO.InvalidDataException]::new("Expected a nonempty Windows Voyage release file '$path'.")
+        }
     }
+}
+
+function Get-VoyageOutputIdentity([string] $Directory) {
+    Assert-VoyagePackage $Directory
+    $identity = [ordered]@{}
+    foreach ($key in $releaseFiles.Keys) { $identity[$key] = Get-VoyageSha256 (Join-Path $Directory $releaseFiles[$key]) }
+    [pscustomobject] $identity
+}
+
+function Write-VoyageManifest([string] $Directory, $Identity, [string] $Fingerprint) {
+    $manifest = [ordered]@{ BaseCommit = $buildCommit; ShaderSurfaceFingerprint = $Fingerprint; Preset = $Preset }
+    foreach ($key in $releaseFiles.Keys) { $manifest[$key] = $Identity.$key }
+    [IO.File]::WriteAllText((Join-Path $Directory $manifestName), (ConvertTo-Json -InputObject $manifest), $utf8)
 }
 
 function Remove-VoyageStaging([string] $Staging) {
@@ -239,13 +316,25 @@ if (-not [regex]::IsMatch($presetList, '(?m)^name[ \t]*=[ \t]*"' + [regex]::Esca
 }
 
 $commit = Invoke-ExportGit @('rev-parse', '--verify', '--end-of-options', "$BaseRef^{commit}")
+$buildCommit = Invoke-ExportGit @('rev-parse', '--verify', 'HEAD')
 $surfaceChanges = @(Get-ShaderSurfaceChanges $commit)
-$shaderChanges = @($surfaceChanges | Where-Object { $_ -match $shaderExtension })
+$shaderChanges = @(Get-ChangedShaderInputs $surfaceChanges)
 $selected = Get-VoyageExportMode $surfaceChanges.Count ($PSBoundParameters.ContainsKey('BaseRef'))
+$fallback = $null
+if ($selected -eq 'HeadlessTransfer') {
+    $fingerprint = Get-ShaderSurfaceFingerprint
+    try { $baselineIdentity = Assert-VoyageBaseline $baseline $commit $fingerprint }
+    catch [IO.InvalidDataException] {
+        if ($Mode -ne 'Auto') { throw }
+        $fallback = $_.Exception.Message
+        Write-Host "$fallback Using graphical export."
+        $selected = 'Graphical'
+    }
+}
 if ($DryRun) {
     [pscustomobject] @{
         Mode = $selected; RequestedMode = $Mode; OutputDirectory = $output; BaseCommit = $commit
-        RequiresExecutableMatch = $selected -eq 'HeadlessTransfer'
+        RequiresExecutableMatch = $selected -eq 'HeadlessTransfer'; Fallback = $fallback
         ShaderSurfaceChanges = $surfaceChanges; ChangedShaders = $shaderChanges
         SeedPlanned = $selected -eq 'Graphical' -and (Test-VoyageSeedNeeded)
         CleanPaths = @(if ($selected -eq 'Clean') { Get-VoyageCacheCleanup })
@@ -263,7 +352,6 @@ $environment = @{}
 if ($NoSharedCache) { $environment.WATCHER_SHADER_BAKER_CACHE = 'none' }
 if ($ShaderBakerThreads -gt 0) { $environment.WATCHER_SHADER_BAKER_THREADS = [string] $ShaderBakerThreads }
 $previous = @{}
-$fallback = $null
 $transfer = $null
 
 [void] [IO.Directory]::CreateDirectory($godotDirectory)
@@ -280,26 +368,32 @@ try {
         $package = Join-Path $staging 'headless'
         Invoke-ExportPhase 'GodotExport' { Invoke-VoyageExport $package @('--headless') }
         $surfaceChanges = @(Get-ShaderSurfaceChanges $commit)
-        if ($surfaceChanges.Count -ne 0) { $fallback = 'Shader surface changed during export.' }
-        elseif ((Get-VoyageSha256 (Join-Path $baseline 'watcher.exe')) -cne (Get-VoyageSha256 (Join-Path $package 'watcher.exe'))) {
+        if ($surfaceChanges.Count -ne 0 -or (Get-ShaderSurfaceFingerprint) -cne $fingerprint) { $fallback = 'Shader surface changed during export.' }
+        elseif ($baselineIdentity.ExecutableSha256 -cne (Get-VoyageSha256 (Join-Path $package 'watcher.exe'))) {
             $fallback = 'Exported watcher.exe SHA-256 differs from the baseline.'
         }
         if ($fallback) {
             if ($Mode -ne 'Auto') { throw [IO.InvalidDataException]::new($fallback) }
             Write-Host "$fallback Using graphical export."
             $selected = 'Graphical'
-            $shaderChanges = @($surfaceChanges | Where-Object { $_ -match $shaderExtension })
+            $shaderChanges = @(Get-ChangedShaderInputs $surfaceChanges)
         } else {
             $options = @{ SourceReleaseDirectory = $baseline; TargetReleaseDirectory = $package; InPlace = $true }
+            $options.ExpectedSourcePckSha256 = $baselineIdentity.PckSha256
             $transfer = Invoke-ExportPhase 'Transfer' { & (Join-Path $PSScriptRoot 'transfer_pck_shader_cache.ps1') @options }
         }
     }
     if ($selected -ne 'HeadlessTransfer') {
         $package = Join-Path $staging 'graphical'
-        Invoke-GraphicalVoyageExport $package $shaderChanges
+        $fingerprint = Invoke-GraphicalVoyageExport $package $shaderChanges
     }
     if ($VerifyBaked) { Invoke-ExportPhase 'Verify' { Invoke-VoyageVerification $package $audit } }
     $identity = Invoke-ExportPhase 'Identity' { Get-VoyageOutputIdentity $package }
+    if ((Invoke-ExportGit @('rev-parse', '--verify', 'HEAD')) -cne $buildCommit -or
+        (Get-ShaderSurfaceFingerprint) -cne $fingerprint) {
+        throw [IO.InvalidDataException]::new('Project revision or shader surface changed while preparing the release.')
+    }
+    Write-VoyageManifest $package $identity $fingerprint
     [IO.Directory]::Move($package, $output)
     Write-Host "Exported $selected release to '$output'."
     Write-Host "watcher.exe SHA-256 $($identity.ExecutableSha256)"

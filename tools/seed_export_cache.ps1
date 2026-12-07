@@ -231,21 +231,39 @@ function Install-SeedExportIndex([hashtable] $Index, [string] $Directory, [hasht
     $Statistics.SkippedMissingExportedResources += $Index.SkippedMissing
 }
 
+function Get-SeedBakerGroup([string] $Line, [string] $Path, [bool] $HasInputs) {
+    if ($HasInputs) {
+        $fields = $Line.Split([char] 9)
+        if ($fields.Count -ne 4 -or $fields[0] -cnotmatch '^res://' -or
+            $fields[1] -cnotmatch '^(?:[0-9a-f]{32}){1,2}(?:\|[0-9a-f]{32})?$' -or
+            ($fields[2] -and $fields[3] -cnotmatch '^[01]*1[01]*$') -or (!$fields[2] -and $fields[3])) {
+            throw [IO.InvalidDataException]::new("Invalid ShaderBaker export input in '$Path': '$Line'.")
+        }
+        return $fields[2]
+    }
+    $parts = $Line.Split('|')
+    if ($parts.Count -gt 2 -or ($parts.Count -eq 2 -and $parts[1] -cnotmatch '^[01]+$')) {
+        throw [IO.InvalidDataException]::new("Invalid shader baker index entry in '$Path': '$Line'.")
+    }
+    $parts[0]
+}
+
 function Get-ShaderBakerIndex([string] $SourceBaker, [hashtable] $Shaders) {
     $path = Join-Path $SourceBaker 'file_cache'
     Assert-OrdinaryCachePath $path $false
     if (-not [IO.File]::Exists($path)) { return }
     $lines = [Collections.Generic.List[string]]::new()
     $complete = $true
-    foreach ($raw in [IO.File]::ReadAllLines($path, $cacheEncoding)) {
-        $line = $raw.Trim()
-        if (!$line) { continue }
-        $parts = $line.Split('|')
-        if ($parts.Count -gt 2 -or ($parts.Count -eq 2 -and $parts[1] -cnotmatch '^[01]+$')) {
-            throw [IO.InvalidDataException]::new("Invalid shader baker index entry in '$path': '$line'.")
-        }
-        $relative = $parts[0]
-        if ([IO.Path]::IsPathRooted($relative) -or $relative -match '(^|[/\\])\.{1,2}([/\\]|$)' -or
+    $sourceLines = [IO.File]::ReadAllLines($path, $cacheEncoding)
+    $hasInputs = $sourceLines.Length -gt 0 -and $sourceLines[0] -ceq 'watcher-shader-groups-v3'
+    $start = [int] $hasInputs
+    if ($hasInputs) { $lines.Add($sourceLines[0]) }
+    for ($i = $start; $i -lt $sourceLines.Length; $i++) {
+        $line = $sourceLines[$i]
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        $relative = Get-SeedBakerGroup $line $path $hasInputs
+        if ($hasInputs -and !$relative) { $lines.Add($line); continue }
+        if ([IO.Path]::IsPathRooted($relative) -or $relative -match '[:|]|(^|[/\\])\.{1,2}([/\\]|$)' -or
             -not $relative.EndsWith('.d3d12.cache', [StringComparison]::OrdinalIgnoreCase)) {
             throw [IO.InvalidDataException]::new("Invalid shader baker path in '$path': '$relative'.")
         }
@@ -256,7 +274,7 @@ function Get-ShaderBakerIndex([string] $SourceBaker, [hashtable] $Shaders) {
 }
 
 function Install-SeedBakerIndex([hashtable] $BakerIndex, [string] $BakerDirectory) {
-    if ($null -eq $BakerIndex -or $BakerIndex.Lines.Count -eq 0) { return }
+    if ($null -eq $BakerIndex -or !$BakerIndex.Complete -or $BakerIndex.Lines.Count -eq 0) { return }
     $text = ($BakerIndex.Lines -join "`n") + "`n"
     Save-SeedTextFile (Join-Path $BakerDirectory 'file_cache') $text
 }
