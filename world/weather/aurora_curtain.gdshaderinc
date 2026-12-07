@@ -259,7 +259,7 @@ vec3 aurora_shade_ribbon(float core, float halo, float h0, float h1, float h_hit
 	float arc_mod = 0.50 + 0.34 * sin(s_hit * style_spec.z + style_spec.x * 4.3 - t * 0.14)
 			+ 0.24 * cos(s_hit * (style_spec.z * 0.57) - style_spec.x * 2.1 + t * 0.09);
 	float arc_window = mix(mix(0.14, 0.18, substorm), 1.24, smoothstep(0.16, 0.72, arc_mod));
-	float top_fade = smoothstep(1.0, 0.54, h_local) * smoothstep(1.0, 0.90, h_eval);
+	float top_fade = (1.0 - smoothstep(0.54, 1.0, h_local)) * (1.0 - smoothstep(0.90, 1.0, h_eval));
 	float zone_coord = s_hit * 0.52 + style_spec.y - t * 0.13 + zone_noise * 0.80;
 	vec3 halo_col;
 	vec3 core_col = aurora_emission_spectrum(h_eval, h_local, alt_spec.w, substorm, zone_coord, surge_pulse, halo_col);
@@ -312,7 +312,7 @@ vec3 aurora_eval_ribbon(vec2 w0, vec2 w1, float h0, float h1, float dist0, float
 			: 0.0;
 	// Smooth C-infinity halo over the 2.50-width skirt (independent of core u_mean, so zero edge seam at d_min = 2.15).
 	float d_mid = 0.5 * (d0 + d1);
-	float halo = exp(-d_mid * d_mid * 0.36) * smoothstep(AURORA_MAX_D_ENVELOPE, 1.50, d_min);
+	float halo = exp(-d_mid * d_mid * 0.36) * (1.0 - smoothstep(1.50, AURORA_MAX_D_ENVELOPE, d_min));
 	if (core + halo * 0.08 < 0.002) { return vec3(0.0); }
 	return aurora_shade_ribbon(core, halo, h0, h1, mix(h0, h1, u_mean), mix(dist0, dist1, u_mean),
 			mix(p0.x, p1.x, u_mean), abs(d1 - d0), abs(p1.x - p0.x), local_base, local_top,
@@ -500,10 +500,13 @@ vec3 eval_aurora_low(vec3 ray_dir) {
 		float hue_wave = 0.5 + 0.5 * sin(w.x * 0.72 - t * 0.18);
 		vec3 col_l = mix(COL_LOW, COL_MID, 0.32 * hue_wave);
 		vec3 col_h = mix(COL_HIGH, COL_LILAC, 0.50 * (1.0 - hue_wave));
-		float band_low = exp(-pow((w.y - (base_y - 0.34)) / 0.24, 2.0)) * smoothstep(0.0, 0.06, h_alt) * exp(-h_alt * 4.4);
-		float band_mid = exp(-pow((w.y - (base_y - 0.56 + 0.14 * sin(w.x * 0.65 - t * 0.40))) / 0.26, 2.0))
+		float low_offset = (w.y - (base_y - 0.34)) / 0.24;
+		float mid_offset = (w.y - (base_y - 0.56 + 0.14 * sin(w.x * 0.65 - t * 0.40))) / 0.26;
+		float high_offset = (w.y - (base_y - 0.22 - 0.16 * sin(w.x * 0.52 + t * 0.32))) / 0.28;
+		float band_low = exp(-low_offset * low_offset) * smoothstep(0.0, 0.06, h_alt) * exp(-h_alt * 4.4);
+		float band_mid = exp(-mid_offset * mid_offset)
 				* smoothstep(0.14, 0.26, h_alt) * exp(-max(0.0, h_alt - 0.18) * 3.4) * mix(0.48, 0.88, substorm);
-		float band_high = exp(-pow((w.y - (base_y - 0.22 - 0.16 * sin(w.x * 0.52 + t * 0.32))) / 0.28, 2.0))
+		float band_high = exp(-high_offset * high_offset)
 				* smoothstep(0.38, 0.54, h_alt) * exp(-max(0.0, h_alt - 0.46) * 2.4) * mix(0.40, 0.86, substorm);
 		accum += (col_l * band_low + COL_MID * band_mid + col_h * band_high) * atten;
 	}

@@ -241,9 +241,9 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
             previous = current;
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         }
-        if (publications < 2 || publications > 8)
-            throw new InvalidOperationException($"Expected bounded progress under continuous invalidation, got {publications} publications.");
-        GD.Print($"Continuous invalidation published {publications} complete atlas pairs.");
+        if (publications != 0)
+            throw new InvalidOperationException($"Continuous hard cuts published {publications} obsolete atlas pairs.");
+        GD.Print("Continuous hard cuts retained the last complete atlas pair.");
     }
 
     private static Texture2D CheckCompletePublication(ShaderMaterial material)

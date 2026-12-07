@@ -289,8 +289,6 @@ internal sealed class CloudWind
     {
         _originKm += shiftKm;
         CenterKm += shiftKm;
-        _lowDrift += shiftKm;
-        _upperDrift += shiftKm;
     }
 
     internal void ApplyTo(ShaderMaterial material)
@@ -299,9 +297,10 @@ internal sealed class CloudWind
         ApplyCell(material);
     }
 
-    internal void ApplyDrift(ShaderMaterial material)
+    internal void ApplyDrift(ShaderMaterial material, Vector2 chartOriginKm = default)
     {
-        CloudShaderSource.Set(material, UniformCloudDrift, _lowDrift);
+        // Mammatus footprints use local coordinates and reconstruct them from the advected point.
+        CloudShaderSource.Set(material, UniformCloudDrift, _lowDrift - chartOriginKm);
         CloudShaderSource.Set(material, UniformCirrusDrift, _upperDrift);
     }
 

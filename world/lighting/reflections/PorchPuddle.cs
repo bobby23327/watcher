@@ -91,8 +91,13 @@ public partial class PorchPuddle : MeshInstance3D, IEnvironmentPlayback, IRainBa
     private void DrawReflection()
     {
         // The gameplay camera can turn after this node processes. Cull against the rendered pose.
-        if (!IsProcessing() || !CanProcess()) return;
-        var observer = GetViewport().GetCamera3D();
+        var viewport = GetViewport();
+        if (!IsProcessing() || !CanProcess() || GetTree().Paused || viewport.Disable3D)
+        {
+            _capture.Suspend();
+            return;
+        }
+        var observer = viewport.GetCamera3D();
         float weight = ReflectionWeight(observer);
         if (weight > 0)
         {

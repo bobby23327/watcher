@@ -56,6 +56,7 @@ public partial class SeaSkyReflection : Node, ISerializationListener
     private CaptureMode _mode;
     private int _latest, _previous, _target, _tilesDrawn, _filterRowsDrawn;
     private bool _refreshRequested, _drawQueued;
+    private long _cutRevision, _requestedCutRevision;
     private float _captureAge, _blendAge;
     private float _publishedBlend = float.NaN;
     private SkyState _captured, _observed, _requested;
@@ -196,7 +197,13 @@ public partial class SeaSkyReflection : Node, ISerializationListener
         RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
     };
 
-    internal void Invalidate() => _refreshRequested = true;
+    internal void Invalidate()
+    {
+        _cutRevision++;
+        RequestTransientRefresh();
+    }
+
+    internal void RequestTransientRefresh() => _refreshRequested = true;
 
     internal void InvalidateFlashLighting()
     {
@@ -221,7 +228,9 @@ public partial class SeaSkyReflection : Node, ISerializationListener
         _blendAge = Mathf.Min(_blendAge + frameSeconds, RefreshSeconds);
         _captureAge = Mathf.Min(_captureAge + frameSeconds, RefreshSeconds);
         SkyState state = ObserveSky(eye, sun, preset, cloudClock, auroraClock);
-        _refreshRequested |= NeedsCut(state);
+        var reference = Capturing ? _requested : _captured;
+        if (_cutRevision == _requestedCutRevision && NeedsCut(state, reference)) Invalidate();
+        _refreshRequested |= state.Flash != reference.Flash || (state.Flash > 0f && state.FlashPosition != reference.FlashPosition);
         if (Quality == ReflectionQuality.StaggeredGgx) RememberFlashPeak(state);
         _observed = state;
         PublishCompletedCapture();
@@ -279,14 +288,11 @@ public partial class SeaSkyReflection : Node, ISerializationListener
         _publishedBlend = blend;
     }
 
-    private bool NeedsCut(SkyState state)
+    private bool NeedsCut(SkyState state, SkyState reference)
     {
-        var reference = Capturing ? _requested : _captured;
-        bool flashChanged = state.Flash != reference.Flash || (state.Flash > 0f && state.FlashPosition != reference.FlashPosition);
         bool pausedSeek = state.Clock == _observed.Clock && !state.Sun.IsEqualApprox(_observed.Sun);
         return (!HasPublished && !Capturing) || state.Preset != reference.Preset || pausedSeek || state.Sun.Dot(reference.Sun) < SunCutCosine
-            || state.Eye.DistanceSquaredTo(reference.Eye) > RecenterMeters * RecenterMeters || state.Clock < reference.Clock
-            || flashChanged;
+            || state.Eye.DistanceSquaredTo(reference.Eye) > RecenterMeters * RecenterMeters || state.Clock < reference.Clock;
     }
 
     private CaptureMode OrdinaryMode() => Quality == ReflectionQuality.Immediate ? CaptureMode.Immediate :
@@ -299,6 +305,7 @@ public partial class SeaSkyReflection : Node, ISerializationListener
         _maps[_target].Filtered = false;
         _capture.CopyFromSky(state.Eye);
         _requested = IncludeFlashPeak(state);
+        _requestedCutRevision = _cutRevision;
         _mode = mode;
         _phase = CapturePhase.Raw;
         _tilesDrawn = 0;
@@ -342,6 +349,11 @@ public partial class SeaSkyReflection : Node, ISerializationListener
     private void PublishCompletedCapture()
     {
         if (_phase != CapturePhase.Publish) return;
+        if (_requestedCutRevision != _cutRevision)
+        {
+            _phase = CapturePhase.Idle;
+            return;
+        }
         if (_mode == CaptureMode.Cut || _blendAge >= RefreshSeconds)
         {
             Publish();

@@ -219,6 +219,8 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
 
     internal void InvalidateCloudHistory() => _cloudRenderer?.Invalidate();
 
+    internal void InvalidateAuroraHistory() => _cloudRenderer?.InvalidateAurora();
+
     public void UseNativeCloudPreview(bool native)
     {
         if (_cloudRenderer == null) throw new System.InvalidOperationException("Cloud preview requires a compositor.");
@@ -395,8 +397,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         _strike = strike.Number;
         if (started)
         {
-            // The lower channel lights the waves at grazing incidence.
-            if (strike.ReachesSea) _channelLight.GlobalPosition = strike.End.Lerp(strike.Cloud, 0.085f);
+            if (strike.ReachesSea) PlaceChannelLight(strike);
             CloudShaderSource.Set(Clouds, UniformLightningRadiusKm, strike.CloudRadiusKm);
             _cloudSpill.SpotRange = Mathf.Clamp(strike.CloudRadiusKm * 1600f, 1100f, 3600f);
         }
@@ -418,10 +419,16 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         _channel.Illuminate(strike, pulse);
     }
 
-    internal void RebaseDischarge(LightningStrike strike, LightningPulse pulse)
+    internal void RebaseDischarge(LightningStrike strike)
     {
-        if (pulse.Cloud > 0f) AimCloudLight(strike.Cloud.Lerp(strike.End, pulse.CloudTravel));
+        if (strike.Number == 0 || strike.Number != _strike) return;
+        if (strike.ReachesSea) PlaceChannelLight(strike);
+        _channel.Rebase(strike);
+        if (_lastPulse.Cloud > 0f) AimCloudLight(strike.Cloud.Lerp(strike.End, _lastPulse.CloudTravel));
     }
+
+    // The lower channel lights the waves at grazing incidence.
+    private void PlaceChannelLight(LightningStrike strike) => _channelLight.GlobalPosition = strike.End.Lerp(strike.Cloud, 0.085f);
 
     private void AimCloudLight(Vector3 cloudPosition)
     {

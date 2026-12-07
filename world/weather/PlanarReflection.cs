@@ -57,6 +57,11 @@ public partial class PlanarReflection : SubViewport
         _shrinkAt = 0;
     }
 
+    internal void Suspend()
+    {
+        if (RenderTargetUpdateMode != UpdateMode.Disabled) RenderTargetUpdateMode = UpdateMode.Disabled;
+    }
+
     private static bool CanCapture(Camera3D observer, float amount, float planeHeight)
     {
         return amount > MinimumReflection && GodotObject.IsInstanceValid(observer)
@@ -79,11 +84,8 @@ public partial class PlanarReflection : SubViewport
         uint cullMask = observer.CullMask & ~ReflectingSurfaces;
         if (_mirror.CullMask != cullMask) _mirror.CullMask = cullMask;
         SetAperture(observer, center, depth);
-        if (!_hasCapture)
-        {
-            RenderTargetUpdateMode = UpdateMode.Always;
-            _hasCapture = true;
-        }
+        if (RenderTargetUpdateMode != UpdateMode.Always) RenderTargetUpdateMode = UpdateMode.Always;
+        _hasCapture = true;
         PublishMirror(surface, amount);
     }
 

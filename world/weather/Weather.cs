@@ -61,6 +61,8 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     public event Action<Vector3, int> LightningDischarged;
     public event Action<SeaState> SeaChanged;
     private readonly AtmosphericPlayback _atmosphere = new();
+    private bool _legacyPrecipitation = true;
+    private float? _legacyRainSeaLevel;
     private CloudWind ActiveCell => _stormEvents.Count > 0 ? _stormEvents[0].Cloud : _cloudWind;
     private bool CellRain => !_atmosphere.OverridesRain && HasConvectiveCells;
     [Export] public WeatherProfile FairWeather { get; set; }
@@ -303,6 +305,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     private float RefreshAir(float rainElapsed = 0f)
     {
         _airVersion++;
+        PublishLegacyPrecipitation();
         PublishRainField(rainElapsed);
         var measured = SampleAt(GlobalPosition);
         if (measured != Conditions)
@@ -326,6 +329,16 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         RefreshSeaWind(regional, observer, local, rainElapsed);
         UpdateRainEmission(observer, local);
         return local.RainRate;
+    }
+
+    private void PublishLegacyPrecipitation()
+    {
+        bool enabled = !_atmosphere.OverridesRain || _atmosphere.Current.RainRate > 0f;
+        if (enabled == _legacyPrecipitation) return;
+        _legacyPrecipitation = enabled;
+        CloudShaderSource.Set(_air.Clouds, SeaCloudShadows.PrecipitationEnabled, enabled);
+        _cloudShadows.SetPrecipitationEnabled(enabled);
+        InvalidateCloudMaps();
     }
 
     public AirConditions SampleAt(Vector3 worldPosition)
@@ -536,9 +549,10 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         _airVersion++;
         PublishStormNeighbors();
         RecordStormNeighbors();
-        _backgroundWind.ApplyDrift(_air.Clouds);
+        var chartOriginKm = _voyageOrigin * WeatherKilometresPerMetre;
+        _backgroundWind.ApplyDrift(_air.Clouds, chartOriginKm);
         ActiveCell.ApplyCell(_air.Clouds);
-        _publishedCloudWind = (_backgroundWind.LowDriftKm, ActiveCell.CellAxis);
+        _publishedCloudWind = (_backgroundWind.LowDriftKm - chartOriginKm, ActiveCell.CellAxis);
     }
 
     private void RecordStormNeighbors()
@@ -634,6 +648,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         var island = new Vector2(GlobalPosition.X, GlobalPosition.Z);
         var observer = RainObserverPosition;
         var farObserver = new Vector2(observer.X, observer.Z);
+        if (!UsesRainField) PublishLegacyRainSeaLevel(observer);
         float bgRain = Mathf.Clamp(RegionalAir.RainRate / 40f, 0f, 1f);
         bool hasRainSources = bgRain > 0.001f || HasConvectiveCells || CloudWallActive || _weatherBlend.X > 0.15f;
         _cloudShadows.Update(water, sun, _weatherBlend, (float)_cloudClock, delta, realDelta, island, farObserver,
@@ -649,6 +664,14 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         if (_sea.VoyageOpenWaterEnabled)
             _air.PublishVoyageVisibility(water, (_sea.GlobalPosition.Y + _sea.TideLevel + _sea.OffshoreRiseMeters) * WeatherKilometresPerMetre, _weatherBlend.X);
         _sea.UpdateScattering(_air.Sun, _air.Environment, _air.Moon);
+    }
+
+    private void PublishLegacyRainSeaLevel(Vector3 observer)
+    {
+        float seaLevel = MeanWaterLevelAt(observer);
+        if (_legacyRainSeaLevel == seaLevel) return;
+        _legacyRainSeaLevel = seaLevel;
+        CloudShaderSource.Set(_air.Clouds, RainFieldMaterials.SeaLevel, seaLevel);
     }
 
     private float LunarOvercastAt(Vector2 observerMeters, Vector3 moonDirection, float overhead)

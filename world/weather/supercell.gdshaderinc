@@ -1,4 +1,6 @@
 // The local X axis points downwind at anvil height. All lengths are in kilometres.
+#include "res://world/weather/rain_waterline.gdshaderinc"
+
 uniform vec2 anvil_slip = vec2(0.0);
 // Cloud scale, tower erosion, precipitation share and delayed shelf/anvil spread.
 uniform vec4 storm_evolution = vec4(1.0, 0.0, 1.0, 0.0);
@@ -240,13 +242,14 @@ const float STORM_RAIN_RANGE_KM = 112.0;
 // Accumulate only droplets between the sea and the nearest opaque cloud surface.
 vec2 core_rain(ConvectiveCell cell, vec3 eye, vec3 ray, float limit_km) {
 	float precipitation = cell.location.z * cell.evolution.z;
-	if (cell.compact || precipitation < 0.001 || (eye.y < 0.0 && ray.y <= 0.0)) { return vec2(0.0); }
+	float above_sea = eye.y - rain_sea_level_m * KM_PER_METRE;
+	if (!legacy_precipitation_enabled || cell.compact || precipitation < 0.001 || (above_sea < 0.0 && ray.y <= 0.0)) { return vec2(0.0); }
 	vec2 tilt = core_tilt(cell);
 	vec3 o = slant_to_core(eye - RAIN_CORE_KM, tilt), d = slant_to_core(ray, tilt);
 	vec2 span = rain_chord(o, d);
 	span = vec2(max(0.0, span.x), min(span.y, limit_km));
-	if (ray.y < 0.0) { span.y = min(span.y, -eye.y / ray.y); }
-	if (eye.y < 0.0) { span.x = max(span.x, -eye.y / ray.y); }
+	if (ray.y < 0.0) { span.y = min(span.y, -above_sea / ray.y); }
+	if (above_sea < 0.0) { span.x = max(span.x, -above_sea / ray.y); }
 	if (span.y <= span.x) { return vec2(0.0); }
 	int count = int(clamp(ceil((span.y - span.x) / 0.85), 6.0, 32.0));
 	float step_km = (span.y - span.x) / float(count), optical = 0.0, moment = 0.0;

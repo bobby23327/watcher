@@ -145,8 +145,10 @@ internal sealed class StormDischarges
 
     internal void TriggerStrike(WeatherPreset preset, float charge, Vector2 cellKm, Vector2? shelfTravel = null)
     {
-        _forecast ??= shelfTravel is Vector2 normal ? PlaceShelf(charge, cellKm, normal) : Place(preset, charge, cellKm);
-        Strike = _forecast.Value with { Number = _nextSequence?.Invoke() ?? ++_serial };
+        var strike = _forecast ?? (shelfTravel is Vector2 normal ? PlaceShelf(charge, cellKm, normal) : Place(preset, charge, cellKm));
+        if (_forecast.HasValue && strike.ReachesSea)
+            strike = strike with { End = strike.End with { Y = _seaHeight(new(strike.End.X, strike.End.Z)) } };
+        Strike = strike with { Number = _nextSequence?.Invoke() ?? ++_serial };
         _forecast = null;
         _warningSeconds = Range(1f, 1.8f);
         _age = _pendingAge;

@@ -120,10 +120,11 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private readonly CloudShadowReceivers _receivers = new();
     private WatchStation _station;
     private VoyageStreaming _voyageCoasts;
+    internal static readonly StringName PrecipitationEnabled = "legacy_precipitation_enabled";
     private static readonly StringName[] TransportParameters =
-        { "cloud_drift", "cell_axis", "storm_cell", "storm_evolution", "anvil_slip", "compact_cell", "mammatus_cover", "rain_slope", "pouch_field",
+        { "cloud_drift", "cloud_chart_origin_km", "cell_axis", "storm_cell", "storm_evolution", "anvil_slip", "compact_cell", "mammatus_cover", "rain_slope", "pouch_field",
           "mammatus_chart_origin_km", "mammatus_patch_count", "mammatus_patches", "mammatus_feather_km", "hp_forward", "hp_rear", "hp_hook",
-          "cloud_wall_front", "cloud_wall_motion" };
+          "cloud_wall_front", "cloud_wall_motion", PrecipitationEnabled, RainFieldMaterials.SeaLevel };
     private static readonly StringName[] NeighborParameters =
         ["storm_neighbor_cells", "storm_neighbor_frames", "storm_neighbor_evolution", "storm_neighbor_forward", "storm_neighbor_rear", "storm_neighbor_hook"];
     private const float WallShadowStepKm = 0.0015f;
@@ -139,12 +140,21 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     private float _sampleAge, _realAge;
     private bool _valid, _daylight, _nearNext = true;
     private bool _sampleIsland, _moon, _rainMapActive, _hasFarCenter;
+    private bool _precipitationEnabled = true;
     private LightReadback? _pendingLight;
     private bool _canReadLight;
     private SolarCarrierMode _solarCarrier;
     public float IslandTransmission => _island.Transmission;
     internal float IslandGain { get; private set; } = 1f;
     internal float SolarCarrierGain => _daylight && _solarCarrier == SolarCarrierMode.IslandSample ? IslandGain : DefaultSunCarrierGain;
+
+    internal void SetPrecipitationEnabled(bool enabled)
+    {
+        _precipitationEnabled = enabled;
+        if (enabled || !_rainMapActive) return;
+        _rainMapActive = false;
+        _receivers.Set(Uniform.RainMapActive, 0f);
+    }
 
     [Export]
     public SolarCarrierMode SolarCarrier
@@ -487,7 +497,8 @@ public partial class SeaCloudShadows : Node, ISerializationListener
     {
         bool daylight = sun.Y > 0f;
         bool moon = !daylight && sampleIsland && moonDirection.Y > 0f;
-        bool rainActive = (daylight || hasRainSources) && (hasRainSources || backgroundRainIntensity > 0.001f || weather.X > 0.15f);
+        bool rainActive = _precipitationEnabled && (daylight || hasRainSources)
+            && (hasRainSources || backgroundRainIntensity > 0.001f || weather.X > 0.15f);
         if (moon != _moon || daylight != _daylight || (!daylight && rainActive != _rainMapActive)) Invalidate(false);
         _daylight = daylight;
         _moon = moon;

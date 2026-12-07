@@ -23,6 +23,7 @@ internal sealed class WeatherRainField
     internal ReadOnlySpan<RainFieldCell> Cells => _cells.AsSpan(0, _cellCount);
     internal ReadOnlySpan<RainFieldInfluence> Influences => _influences.AsSpan(0, _influenceCount);
     internal float BackgroundRate { get; private set; }
+    internal float SeaLevelMeters { get; private set; }
     internal RainFrontSnapshot Front { get; private set; }
     internal Vector4 Whiteout { get; set; }
 
@@ -38,14 +39,16 @@ internal sealed class WeatherRainField
     }
 
     internal bool Matches(WeatherRainField other) =>
-        BackgroundRate == other.BackgroundRate && Front == other.Front && Whiteout == other.Whiteout &&
+        BackgroundRate == other.BackgroundRate && SeaLevelMeters == other.SeaLevelMeters && Front == other.Front && Whiteout == other.Whiteout &&
         Cells.SequenceEqual(other.Cells) && Influences.SequenceEqual(other.Influences);
 
-    internal void Begin(float rainRate, RainFrontSnapshot front)
+    internal void Begin(float rainRate, RainFrontSnapshot front, float seaLevelMeters = 0f)
     {
         if (!float.IsFinite(rainRate) || rainRate is < 0f or > 100f)
             throw new ArgumentOutOfRangeException(nameof(rainRate));
+        if (!float.IsFinite(seaLevelMeters)) throw new ArgumentOutOfRangeException(nameof(seaLevelMeters));
         BackgroundRate = rainRate;
+        SeaLevelMeters = seaLevelMeters;
         Front = front;
         (_cellCount, _influenceCount) = (0, 0);
     }
@@ -68,6 +71,7 @@ internal sealed class WeatherRainField
     {
         if (!point.IsFinite()) throw new ArgumentOutOfRangeException(nameof(point));
         float rate = RateAt(point);
+        if (point.Y < SeaLevelMeters) return new(rate, 0f);
         var pulsePosition = new Vector3(Whiteout.X, Whiteout.Y, Whiteout.Z);
         float pulse = RainFieldMath.WhiteoutExtinction(rate, pulsePosition.DistanceSquaredTo(point), Whiteout.W);
         return new(rate, RainFieldMath.Extinction(rate, point.Y) + pulse);

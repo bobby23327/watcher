@@ -14,6 +14,8 @@ public partial class CloudStartupWarmup : Node
     private readonly CancellationTokenSource _closing = new();
     private RenderingDevice _device;
     private OpeningWeatherWarmup _weather;
+    private CloudResolveWarmup _resolve;
+    private SubViewport _resolveView;
     private StartupComputePreparation _coastal;
     private Preparation _preparation;
     private string _fingerprint;
@@ -48,7 +50,11 @@ public partial class CloudStartupWarmup : Node
     {
         if (_status != Error.Ok) return _status;
         bool pending = _weather is { Complete: false };
-        try { pending |= _coastal?.IsReady() == false; }
+        try
+        {
+            pending |= _coastal?.IsReady() == false;
+            pending |= !ResolveReady();
+        }
         catch (Exception failure) { return ReportFailure(failure); }
         foreach (var preparation in _preparations)
         {
@@ -62,14 +68,15 @@ public partial class CloudStartupWarmup : Node
 
     public int GetCompletedCount()
     {
-        int count = (_coastal?.CompletedCount ?? 0) + (_weather is { Complete: true } ? 1 : 0);
+        int count = (_coastal?.CompletedCount ?? 0) + (_weather is { Complete: true } ? 1 : 0)
+            + (_resolve != null && _resolveView == null ? 1 : 0);
         foreach (var preparation in _preparations)
             if (preparation.Job.IsCompletedSuccessfully) count++;
         return count;
     }
 
     public int GetTotalCount() => _preparations.Count + (_coastal == null ? 0 : StartupComputePreparation.TotalCount)
-        + (_weather == null ? 0 : 1);
+        + (_weather == null ? 0 : 1) + (_resolve == null ? 0 : 1);
 
     public void ActivateCoastalPreparation() => _coastal?.Activate();
 
@@ -81,8 +88,15 @@ public partial class CloudStartupWarmup : Node
         {
             if (_active != null) throw new InvalidOperationException("Cloud startup warmup is already active.");
             _fingerprint = programs.Fingerprint;
-            BeginTrace(programs, compact);
+            BeginCompute(programs, CloudShaderPrograms.Version(trace: true, msaa: false, compact));
+            BeginCompute(programs, CloudShaderPrograms.DepthVersion);
+            BeginCompute(programs, CloudShaderPrograms.AuroraVersion);
             _active = this;
+        }
+        if (DisplayServer.GetName() != "headless")
+        {
+            _resolve = CloudResolveWarmup.Create(programs, compact, GetViewport(), out _resolveView);
+            AddChild(_resolveView);
         }
         if (_preparation != Preparation.PatrolOpening) return;
         bool prepareD3D12 = RenderingServer.GetCurrentRenderingDriverName() == "d3d12";
@@ -95,12 +109,30 @@ public partial class CloudStartupWarmup : Node
         AddChild(_weather);
     }
 
-    private void BeginTrace(CloudShaderPrograms programs, bool compact)
+    private void BeginCompute(CloudShaderPrograms programs, StringName version)
     {
         var closing = _closing.Token;
-        var version = CloudShaderPrograms.Version(trace: true, msaa: false, compact);
         var job = Task.Run(() => CloudTracePipeline.CreateCompute(_device, programs, version, CloudPipelinePhase.Loading, closing), closing);
         _preparations.Add(new(version, job));
+    }
+
+    private bool ResolveReady()
+    {
+        if (_resolveView == null) return true;
+        if (!_resolve.IsReady()) return false;
+        _resolveView.QueueFree();
+        _resolveView = null;
+        return true;
+    }
+
+    internal static bool TryTakeResolve(StringName version, string fingerprint, out CloudResolveWarmup.Prepared pipeline)
+    {
+        lock (Gate)
+        {
+            pipeline = default;
+            return _active?._fingerprint == fingerprint && _active._resolve != null
+                && _active._resolve.TryTake(version, out pipeline);
+        }
     }
 
     internal static bool TryTake(StringName version, string fingerprint, out CloudTracePipeline pipeline)
@@ -138,6 +170,7 @@ public partial class CloudStartupWarmup : Node
             if (_active == this) _active = null;
         _closing.Cancel();
         foreach (var preparation in _preparations) Finish(preparation);
+        _resolve?.Release(_device);
         _coastal?.Close();
         _coastal?.Dispose();
         _coastal = null;

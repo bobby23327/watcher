@@ -14,6 +14,7 @@ internal sealed class CloudShadowReceivers
         internal int Users;
     }
     private readonly record struct Slot(int Surface, Finish Finish, Material Previous);
+    private sealed record GeometryBinding(List<Slot> Slots, Action Exiting);
     private enum Scope { All, Land }
     private readonly record struct Uniform(Scope Scope, Variant Value);
     private sealed class Binding(Scope scope)
@@ -22,7 +23,7 @@ internal sealed class CloudShadowReceivers
         internal readonly Dictionary<StringName, Variant> Originals = new();
     }
     private readonly Dictionary<ShaderMaterial, Finish> _local = new();
-    private readonly Dictionary<GeometryInstance3D, List<Slot>> _bound = new();
+    private readonly Dictionary<GeometryInstance3D, GeometryBinding> _bound = new();
     private readonly Dictionary<StringName, Uniform> _state = new();
     private readonly Dictionary<ShaderMaterial, Binding> _materials = new();
 
@@ -76,38 +77,48 @@ internal sealed class CloudShadowReceivers
     private void Restore(ShaderMaterial material)
     {
         if (!_materials.Remove(material, out var binding)) return;
+        bool alive = GodotObject.IsInstanceValid(material);
         foreach (var (name, original) in binding.Originals)
         {
-            using var current = material.GetShaderParameter(name);
-            if (ShaderUniformValue.Same(current, _state[name].Value))
-            {
-                material.SetShaderParameter(name, original);
-                CloudShaderSource.RecordShadowReceiver(material, name, original);
-            }
+            if (alive) RestoreUniform(material, name, original);
             original.Dispose();
         }
+    }
+
+    private void RestoreUniform(ShaderMaterial material, StringName name, Variant original)
+    {
+        using var current = material.GetShaderParameter(name);
+        if (!ShaderUniformValue.Same(current, _state[name].Value)) return;
+        material.SetShaderParameter(name, original);
+        CloudShaderSource.RecordShadowReceiver(material, name, original);
     }
 
     internal void Bind(GeometryInstance3D geometry)
     {
         if (_bound.ContainsKey(geometry)) return;
         var slots = new List<Slot>();
-        if (geometry.MaterialOverride != null)
+        var material = geometry.MaterialOverride;
+        if (material != null)
         {
-            if (ForIsland(geometry.MaterialOverride) is not { } finish) return;
-            slots.Add(new(-1, finish, geometry.MaterialOverride));
+            if (ForIsland(material) is not { } finish) return;
+            slots.Add(new(-1, finish, material));
             geometry.MaterialOverride = finish.Local;
         }
-        else if (geometry is MeshInstance3D { Mesh: not null } mesh)
-            BindSurfaces(mesh, slots);
+        else if (geometry is MeshInstance3D instance && instance.Mesh is { } mesh)
+            BindSurfaces(instance, mesh, slots);
         if (slots.Count == 0) return;
-        _bound.Add(geometry, slots);
+        // Restore while the receiver is still in the tree and its scripted geometry can be marshalled.
+        Action exiting = () => Remove(geometry);
+        _bound.Add(geometry, new(slots, exiting));
+        geometry.TreeExiting += exiting;
     }
 
     internal void Remove(Node node)
     {
-        if (node is not GeometryInstance3D geometry || !_bound.Remove(geometry, out var slots)) return;
-        foreach (var slot in slots) Unbind(geometry, slot);
+        if (node is not GeometryInstance3D geometry || !_bound.Remove(geometry, out var binding)) return;
+        bool alive = GodotObject.IsInstanceValid(geometry);
+        if (alive) geometry.TreeExiting -= binding.Exiting;
+        foreach (var slot in binding.Slots) Unbind(alive ? geometry : null, slot);
     }
 
     internal void Clear()
@@ -118,13 +129,15 @@ internal sealed class CloudShadowReceivers
         _state.Clear();
     }
 
-    private void BindSurfaces(MeshInstance3D mesh, List<Slot> slots)
+    private void BindSurfaces(MeshInstance3D instance, Mesh mesh, List<Slot> slots)
     {
-        for (int index = 0; index < mesh.Mesh.GetSurfaceCount(); index++)
+        int surfaces = mesh.GetSurfaceCount();
+        for (int index = 0; index < surfaces; index++)
         {
-            if (ForIsland(mesh.GetActiveMaterial(index)) is not { } finish) continue;
-            slots.Add(new(index, finish, mesh.GetSurfaceOverrideMaterial(index)));
-            mesh.SetSurfaceOverrideMaterial(index, finish.Local);
+            var previous = instance.GetSurfaceOverrideMaterial(index);
+            if (ForIsland(previous ?? mesh.SurfaceGetMaterial(index)) is not { } finish) continue;
+            slots.Add(new(index, finish, previous));
+            instance.SetSurfaceOverrideMaterial(index, finish.Local);
         }
     }
 
@@ -145,7 +158,7 @@ internal sealed class CloudShadowReceivers
     private void Unbind(GeometryInstance3D geometry, Slot slot)
     {
         var (surface, finish, previous) = slot;
-        if (surface < 0 && geometry.MaterialOverride == finish.Local)
+        if (surface < 0 && geometry != null && geometry.MaterialOverride == finish.Local)
             geometry.MaterialOverride = previous;
         else if (surface >= 0 && geometry is MeshInstance3D mesh && surface < mesh.GetSurfaceOverrideMaterialCount()
             && mesh.GetSurfaceOverrideMaterial(surface) == finish.Local)

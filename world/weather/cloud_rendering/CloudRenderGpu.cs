@@ -46,7 +46,14 @@ internal sealed class CloudRenderGpu
         try
         {
             _ = _compute.Trace;
-            _resolve = programs.CreateShader(_device, trace: false, msaa, _compactHistory, CloudPipelinePhase.Callback);
+            var version = CloudShaderPrograms.Version(trace: false, msaa, _compactHistory);
+            if (CloudStartupWarmup.TryTakeResolve(version, programs.Fingerprint, out var prepared))
+            {
+                _resolve = prepared.Resources.Shader;
+                _drawPipelines.Add(prepared.Format, prepared.Resources.Pipeline);
+                CloudPipelineTiming.End(version, CloudPipelinePhase.Callback, "resolve_reused", CloudPipelineTiming.Start());
+            }
+            else _resolve = programs.CreateShader(_device, version, CloudPipelinePhase.Callback);
             _camera = Require(_device.UniformBufferCreate((uint)(sizeof(float) * cameraFloats)), "camera buffer");
             _nearest = Sampler(false, false, false);
             _linear = Sampler(true, false, false);
@@ -164,6 +171,8 @@ internal sealed class CloudRenderGpu
 
     internal static void ReleaseAurora(RenderSceneBuffersRD buffers) => buffers.ClearContext(AuroraContext);
 
+    internal static void ReleaseClouds(RenderSceneBuffersRD buffers) => buffers.ClearContext(Context);
+
     private static Rid AuroraTexture(RenderSceneBuffersRD buffers, ViewTarget target, int index) => target.AuroraActive
         ? Texture(buffers, AuroraContext, $"history_{target.Layer}_{index}", target.FullSize, RenderingDevice.DataFormat.R16G16B16A16Sfloat)
         : Texture(buffers, "unused_aurora", Vector2I.One, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
@@ -257,21 +266,31 @@ internal sealed class CloudRenderGpu
     {
         long format = _device.FramebufferGetFormat(framebuffer);
         if (_drawPipelines.TryGetValue(format, out var pipeline)) return pipeline;
+        var version = CloudShaderPrograms.Version(trace: false, _msaa, _compactHistory);
+        pipeline = CreateResolvePipeline(_device, _resolve, target, format, version, CloudPipelinePhase.Callback);
+        _drawPipelines.Add(format, pipeline);
+        return pipeline;
+    }
+
+    internal static long ColorFramebufferFormat(RenderingDevice device, Rid target) =>
+        device.FramebufferGetFormat(Require(FramebufferCacheRD.GetCacheMultipass([target], [], 1), "color framebuffer"));
+
+    internal static Rid CreateResolvePipeline(RenderingDevice device, Rid shader, Rid target, long format,
+        StringName version, CloudPipelinePhase phase)
+    {
         using var attachment = new RDPipelineColorBlendStateAttachment { EnableBlend = true,
             SrcColorBlendFactor = RenderingDevice.BlendFactor.One,
             DstColorBlendFactor = RenderingDevice.BlendFactor.OneMinusSrcAlpha, WriteA = false };
         using var blend = new RDPipelineColorBlendState { Attachments = [attachment] };
-        using var texture = _device.TextureGetFormat(target);
+        using var texture = device.TextureGetFormat(target);
         // gl_SampleID selects sample-frequency resolve without the D3D12-unsupported sample-shading state.
         using var samples = new RDPipelineMultisampleState { SampleCount = texture.Samples };
         using var raster = new RDPipelineRasterizationState();
         using var depth = new RDPipelineDepthStencilState();
         ulong start = CloudPipelineTiming.Start();
-        pipeline = Require(_device.RenderPipelineCreate(_resolve, format, -1, RenderingDevice.RenderPrimitive.Triangles,
+        var pipeline = Require(device.RenderPipelineCreate(shader, format, -1, RenderingDevice.RenderPrimitive.Triangles,
             raster, samples, depth, blend), "cloud resolve pipeline");
-        var version = CloudShaderPrograms.Version(trace: false, _msaa, _compactHistory);
-        CloudPipelineTiming.End(version, CloudPipelinePhase.Callback, "render_pipeline", start);
-        _drawPipelines.Add(format, pipeline);
+        CloudPipelineTiming.End(version, phase, "render_pipeline", start);
         return pipeline;
     }
 
@@ -349,9 +368,9 @@ internal sealed class CloudComputePrograms(RenderingDevice device, CloudShaderPr
     private Rid _weather;
     private long _uploadedWeather;
 
-    internal CloudTracePipeline Trace => _trace ??= PrepareTrace();
-    internal CloudTracePipeline Depth => _depth ??= Create(CloudShaderPrograms.DepthVersion);
-    internal CloudTracePipeline Aurora => _aurora ??= Create(CloudShaderPrograms.AuroraVersion);
+    internal CloudTracePipeline Trace => _trace ??= Prepare(CloudShaderPrograms.Version(trace: true, msaa: false, compact));
+    internal CloudTracePipeline Depth => _depth ??= Prepare(CloudShaderPrograms.DepthVersion);
+    internal CloudTracePipeline Aurora => _aurora ??= Prepare(CloudShaderPrograms.AuroraVersion);
     internal Rid Weather => _weather.IsValid ? _weather : throw new InvalidOperationException("Cloud weather has not been uploaded.");
 
     internal void UploadWeather(ReadOnlySpan<float> values, long publication)
@@ -372,17 +391,15 @@ internal sealed class CloudComputePrograms(RenderingDevice device, CloudShaderPr
         _uploadedWeather = publication;
     }
 
-    private CloudTracePipeline PrepareTrace()
+    private CloudTracePipeline Prepare(StringName version)
     {
-        var version = CloudShaderPrograms.Version(trace: true, msaa: false, compact);
         ulong start = CloudPipelineTiming.Start();
-        if (!CloudStartupWarmup.TryTake(version, programs.Fingerprint, out var pipeline)) return Create(version);
-        CloudPipelineTiming.End(version, CloudPipelinePhase.Callback, "trace_reused", start);
+        if (!CloudStartupWarmup.TryTake(version, programs.Fingerprint, out var pipeline))
+            return CloudTracePipeline.CreateCompute(device, programs, version, CloudPipelinePhase.Callback);
+        CloudPipelineTiming.End(version, CloudPipelinePhase.Callback,
+            version == CloudShaderPrograms.DepthVersion || version == CloudShaderPrograms.AuroraVersion ? "compute_reused" : "trace_reused", start);
         return pipeline;
     }
-
-    private CloudTracePipeline Create(StringName version) =>
-        CloudTracePipeline.CreateCompute(device, programs, version, CloudPipelinePhase.Callback);
 
     internal void Release()
     {

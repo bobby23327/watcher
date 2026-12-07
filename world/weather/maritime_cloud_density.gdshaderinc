@@ -3,12 +3,14 @@ uniform sampler3D billows : repeat_enable, filter_linear_mipmap;
 uniform float squall = 0.0;
 uniform float anomaly = 0.0;
 uniform float cloud_clock = 0.0;
+uniform vec2 cloud_chart_origin_km = vec2(0.0);
 uniform vec2 cloud_drift = vec2(0.0);
 uniform vec2 cirrus_drift = vec2(0.0);
 uniform vec4 storm_cell = vec4(0.0); // World X/Z in km, lifecycle opacity, generation seed.
 uniform vec2 cell_axis = vec2(1.0, 0.0);
 uniform bool compact_cell = false;
 uniform vec2 rain_slope = vec2(0.0);
+uniform bool legacy_precipitation_enabled = true;
 
 // A shorter visual radius brings the offshore cloud bank into the island's visible range.
 const float CLOUD_CURVATURE_RADIUS_KM = 300.0;

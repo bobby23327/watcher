@@ -64,7 +64,7 @@ float wall_surface_rain(vec2 world_xz_km) {
 float sea_surface_rain_intensity(vec2 world_xz_km, vec2 drift) {
 	float rain = 0.0;
 	if (background_rain_intensity > 0.001 || squall > 0.15) {
-		vec2 source_xz = world_xz_km - rain_slope * RAIN_BASE_HEIGHT_KM - drift;
+		vec2 source_xz = world_xz_km + cloud_chart_origin_km - rain_slope * RAIN_BASE_HEIGHT_KM - drift;
 		float bank = maritime_bank(source_xz);
 		float cloud_rain = smoothstep(0.42, 0.84, bank);
 		rain = max(background_rain_intensity * mix(0.45, 1.0, cloud_rain),
@@ -112,6 +112,6 @@ void fragment() {
 		cell_light = projected_cell_transmission(origin);
 		sunlight *= cell_light;
 	}
-	float surface_rain = rain_projection_enabled ? sea_surface_rain_intensity(point, drift) : 0.0;
+	float surface_rain = rain_projection_enabled && legacy_precipitation_enabled ? sea_surface_rain_intensity(point, drift) : 0.0;
 	COLOR = vec4(sunlight, cell_light, surface_rain, 1.0);
 }

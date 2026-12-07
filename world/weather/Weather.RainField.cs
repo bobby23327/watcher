@@ -26,6 +26,7 @@ public partial class Weather
         {
             Rain.ClearRainField();
             _rainField = null;
+            _legacyRainSeaLevel = null;
             _rainWhiteout.Clear();
         }
         InvalidateCloudMaps();
@@ -44,12 +45,12 @@ public partial class Weather
     {
         if (!UsesRainField) return;
         var next = _rainFieldBuilder ??= new();
-        next.Begin(BackgroundAir.RainRate, CaptureRainFront());
+        var eye = RainObserverPosition;
+        next.Begin(BackgroundAir.RainRate, CaptureRainFront(), MeanWaterLevelAt(eye));
         if (CellRain) CaptureRainCells(next);
         _influences.CaptureRain(next);
         bool layoutChanged = _influences.RainLayoutRevision != _rainInfluenceRevision;
         _rainInfluenceRevision = _influences.RainLayoutRevision;
-        var eye = RainObserverPosition;
         next.Whiteout = _rainWhiteout.Advance(elapsed, eye, elapsed > 0f && CanWhiteout(next, eye));
         if (_rainField == null || !next.Matches(_rainField))
         {
@@ -59,6 +60,8 @@ public partial class Weather
         }
         Rain.PublishRainField(_air.Clouds, _rainField);
     }
+
+    private float MeanWaterLevelAt(Vector3 world) => _sea.MeanVoyageSurfaceLevelAt(new(world.X, world.Z));
 
     private bool CanWhiteout(WeatherRainField field, Vector3 eye)
     {
