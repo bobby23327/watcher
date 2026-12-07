@@ -1,7 +1,7 @@
 extends SceneTree
 
-const Reader = preload("res://prototypes/twin_review/ReviewLayout.cs")
-const Geology = preload("res://prototypes/twin_review/ReviewGeology.cs")
+const Reader = preload("res://world/island/window_station/ReviewLayout.cs")
+const Geology = preload("res://world/island/window_station/WindowGeology.cs")
 const DEFAULT_LAYOUT := "res://prototypes/twin_review/layouts/window.json"
 const FOUNDATION_RADIUS_M := 5.55
 const RING_SAMPLES := 40

@@ -1,6 +1,6 @@
 extends SceneTree
 
-const ROCKS := preload("res://prototypes/twin_review/erosion/window.glb")
+const ROCKS := preload("res://world/island/window_station/window.glb")
 const OUTPUT := "res://world/island/window_station/rock_shadows.scn"
 const CELL_METERS := Vector3(40.0, 24.0, 40.0)
 const SHADOW_LOD_BIAS := 0.26

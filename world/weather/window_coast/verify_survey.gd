@@ -1,9 +1,9 @@
 extends SceneTree
 
-const ROCKS := preload("res://prototypes/twin_review/erosion/window.glb")
+const ROCKS := preload("res://world/island/window_station/window.glb")
 const SHELF := preload("res://world/weather/window_coast/continental_shelf.res")
 const SECTIONS := preload("res://world/weather/window_coast/continental_shelf_sections.scn")
-const SOURCE := "res://prototypes/twin_review/layouts/window.json"
+const SOURCE := "res://world/island/window_station/window_layout.json"
 const SURVEY := preload("res://world/weather/island_survey.tres")
 const NAVIGATION_HALF_WIDTH_M := 2.4
 const SAMPLE_SPACING_M := 0.5

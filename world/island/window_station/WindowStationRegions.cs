@@ -10,7 +10,7 @@ internal sealed class WindowStationRegions
     internal const string InstrumentsPath = "Instruments";
     internal const string HabitatPath = "BasaltIsland/CoastalHabitat";
     internal const string LighthouseAssetsPath = "res://game/opening_lighthouse_assets.tscn";
-    private const string LayoutPath = "res://prototypes/twin_review/layouts/window.json";
+    private const string LayoutPath = "res://world/island/window_station/window_layout.json";
     private const float PrefetchMeters = 85f;
     private const float IslandPrefetchRadius = 160f;
     private const float InstallationMeters = 42f;

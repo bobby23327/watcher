@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://world/island/window_station/WindowStationIsland.cs" id="island"]
 [ext_resource type="Script" path="res://world/island/TerrainLayout.cs" id="layout"]
-[ext_resource type="Script" path="res://prototypes/twin_review/structure_builder.gd" id="structures"]
+[ext_resource type="Script" path="res://world/island/window_station/structure_builder.gd" id="structures"]
 [ext_resource type="Material" path="res://world/island/window_station/limestone.tres" id="rock"]
 [ext_resource type="Resource" path="res://world/interaction/shore_stone.tres" id="ground"]
 [ext_resource type="Resource" path="res://world/interaction/wood.tres" id="wood"]
@@ -13,7 +13,7 @@
 
 [sub_resource type="Resource" id="TerrainLayout_window"]
 script = ExtResource("layout")
-SourceFile = "res://prototypes/twin_review/layouts/window.json"
+SourceFile = "res://world/island/window_station/window_layout.json"
 
 [node name="BasaltIsland" type="Node3D"]
 script = ExtResource("island")
@@ -22,6 +22,7 @@ CliffStone = ExtResource("rock")
 Ground = ExtResource("ground")
 Timber = ExtResource("wood")
 Structures = ExtResource("structures")
+RockCollisionFile = "res://world/island/window_station/rock_collision.scn"
 RockShadows = ExtResource("shadows")
 RockSections = ExtResource("sections")
 

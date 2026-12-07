@@ -3,7 +3,6 @@ using Godot;
 internal partial class UiPresentationHub : CanvasLayer
 {
     private const int WorldPresentationLayer = 5;
-    private static readonly StringName EnvironmentState = "u_ui_env_state";
     private static readonly StringName PaperWhite = "u_ui_paper_white";
     private static readonly StringName MenuFocusVariant = "SeaInkOption";
     private static readonly StringName StackAction = ControlCatalog.Interact;
@@ -19,7 +18,7 @@ internal partial class UiPresentationHub : CanvasLayer
     private PatrolInteractionStackView _interactionStack;
     private Vector2 _wind;
     private float _gale, _sag;
-    private bool _presenting, _hasPublishedEnvironment, _hasBackdrop;
+    private bool _presenting, _hasPublishedPaperWhite, _hasBackdrop;
     private BindingDevice _hintDevice;
 
     internal Theme InkTheme { get; private set; }
@@ -142,7 +141,7 @@ internal partial class UiPresentationHub : CanvasLayer
         }
         string hint = _preferences.ShowButtonHints ? HintFor(_focus) : string.Empty;
         _focusView.Present(MarkFor(_focus.Kind), _focus.Engaged, hint, _sag);
-        PublishEnvironment();
+        PublishPaperWhite();
     }
 
     internal void ObserveDevice(InputEvent input)
@@ -211,7 +210,6 @@ internal partial class UiPresentationHub : CanvasLayer
         if (_wind == wind && _gale == gale) return;
         _wind = wind;
         _gale = gale;
-        if (_focusView.Visible) PublishEnvironment();
         _story.ApplyConditions(_wind, _sag);
         _stackHud.SetWind(_wind, _gale);
         Prompts.SetWeather(_wind, _gale, _sag);
@@ -224,14 +222,13 @@ internal partial class UiPresentationHub : CanvasLayer
         Prompts.SetWeather(_wind, _gale, sag);
         if (!_focusView.Visible) return;
         _focusView.ApplySag(sag);
-        PublishEnvironment();
     }
 
     internal void ShowBackdrop(PauseFrame frame)
     {
         _hasBackdrop = true;
         _backdrop.Present(frame, _preferences.AnimateInterface, _preferences.InkOpacity);
-        PublishEnvironment();
+        PublishPaperWhite();
         SetProcess(_backdrop.NeedsTick && _preferences.AnimateInterface);
     }
 
@@ -250,18 +247,15 @@ internal partial class UiPresentationHub : CanvasLayer
         if (!_backdrop.NeedsTick) SetProcess(false);
     }
 
-    private void PublishEnvironment()
+    private void PublishPaperWhite()
     {
-        if (RenderingServer.GetRenderingDevice() == null) return;
-        RenderingServer.GlobalShaderParameterSet(EnvironmentState, new Vector4(_wind.X, _wind.Y, _gale, _sag));
-        if (_hasPublishedEnvironment) return;
-        _hasPublishedEnvironment = true;
+        if (_hasPublishedPaperWhite || RenderingServer.GetRenderingDevice() == null) return;
+        _hasPublishedPaperWhite = true;
         RenderingServer.GlobalShaderParameterSet(PaperWhite, 1f);
     }
 
     public override void _ExitTree()
     {
         HintDeviceChanged = null;
-        if (_hasPublishedEnvironment) RenderingServer.GlobalShaderParameterSet(EnvironmentState, Vector4.Zero);
     }
 }

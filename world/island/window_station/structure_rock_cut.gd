@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Fabric = preload("res://prototypes/twin_review/structure_fabric.gd")
+const Fabric = preload("res://world/island/window_station/structure_fabric.gd")
 const SECTION_LENGTH := 0.95
 const CUT_GOING := 0.51
 const CUT_RISE_LIMIT := 0.12
