@@ -12,11 +12,11 @@ uniform float turn_seconds : hint_range(0.1, 2.0) = 0.55;
 const int MAX_LITTER_SOURCES = 32;
 uniform int litter_source_count;
 uniform vec3 litter_sources[MAX_LITTER_SOURCES];
+uniform vec4 litter_wind[MAX_LITTER_SOURCES];
 
-vec3 litter_birth(vec3 randoms) {
-	int source = clamp(int(randoms.x * float(litter_source_count)), 0, max(0, litter_source_count - 1));
+vec3 litter_birth(int source, vec2 jitter) {
 	vec3 ground = litter_sources[source];
-	ground.xz += (randoms.yz - 0.5) * 2.4;
+	ground.xz += (jitter - 0.5) * 2.4;
 	ground.y += 0.7;
 	return ground;
 }
@@ -53,14 +53,19 @@ bool find_ribbon_birth(vec3 eye, float stand_off, bool seek_sea, inout uint seed
 	return clear_air;
 }
 
-bool start_litter(inout uint seed, float seconds, out vec3 position, out vec3 velocity, out vec4 custom, out vec4 color) {
+bool start_litter(inout uint seed, float seconds, float admission, out vec3 position, out vec3 velocity,
+		out vec4 custom, out vec4 color) {
+	if (litter_source_count == 0) { return false; }
 	vec3 randoms = random_triplet(seed);
-	vec3 birth = litter_birth(randoms);
+	int source = min(int(randoms.x * float(litter_source_count)), litter_source_count - 1);
+	vec4 forcing = litter_wind[source];
+	if (admission >= forcing.z) { return false; }
+	vec3 birth = litter_birth(source, randoms.yz);
 	position = outside_tower(birth);
-	velocity = local_airflow(birth, seconds) * 0.2;
+	velocity = airflow_for_wind(birth, seconds, forcing.xy) * 0.2;
 	custom = vec4(0.0, randoms.y * TAU, 0.65 + 0.8 * randoms.z, step(0.955, next_random(seed)));
-	color = vec4(1.0, 1.0, 1.0, 0.0);
-	return litter_source_count > 0;
+	color = vec4(float(source), 1.0, 1.0, 0.0);
+	return true;
 }
 
 bool start_ribbon(vec3 eye, inout uint seed, float seconds, inout vec3 position, inout vec3 velocity, inout vec4 custom, inout vec4 color) {
@@ -87,22 +92,23 @@ bool start_ribbon(vec3 eye, inout uint seed, float seconds, inout vec3 position,
 
 void start() {
 	uint seed = (NUMBER + 1u) * 747796405u ^ RANDOM_SEED;
-	ACTIVE = next_random(seed) < AMOUNT_RATIO;
+	float admission = next_random(seed);
+	ACTIVE = admission < AMOUNT_RATIO;
 	if (ACTIVE) {
 		TRANSFORM = mat4(1.0);
 		float seconds = wind_seconds >= 0.0 ? wind_seconds : TIME;
 		if (particle_kind == PARTICLE_LITTER) {
-			ACTIVE = start_litter(seed, seconds, TRANSFORM[3].xyz, VELOCITY, CUSTOM, COLOR);
+			ACTIVE = start_litter(seed, seconds, admission, TRANSFORM[3].xyz, VELOCITY, CUSTOM, COLOR);
 		} else {
 			ACTIVE = start_ribbon(EMISSION_TRANSFORM[3].xyz, seed, seconds, TRANSFORM[3].xyz, VELOCITY, CUSTOM, COLOR);
 		}
 	}
 }
 
-vec3 step_litter(vec3 point, float seconds, float dt, vec4 custom, inout vec3 velocity) {
-	vec3 air = local_airflow(point, seconds);
+vec3 step_litter(vec3 point, float seconds, float dt, vec4 custom, vec2 wind, inout vec3 velocity) {
+	vec3 air = airflow_for_wind(point, seconds, wind);
 	float flutter = sin(custom.y + custom.x * mix(6.3, 3.7, custom.w));
-	air.y += length(air_velocity) * (0.15 + 0.12 * flutter) - mix(1.0, 0.55, custom.w);
+	air.y += length(wind) * (0.15 + 0.12 * flutter) - mix(1.0, 0.55, custom.w);
 	velocity = mix(velocity, air, 1.0 - exp(-dt * mix(2.4, 1.4, custom.w)));
 	return outside_tower(point + velocity * dt);
 }
@@ -134,10 +140,16 @@ void process() {
 	float seconds = wind_seconds >= 0.0 ? wind_seconds : TIME;
 	CUSTOM.x += DELTA;
 	if (particle_kind == PARTICLE_LITTER) {
-		float life = CUSTOM.x / LIFETIME;
-		COLOR.a = smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.72, 1.0, life));
-		TRANSFORM[3].xyz = step_litter(point, seconds, DELTA, CUSTOM, VELOCITY);
-		if (coastal_elevation(TRANSFORM[3].xyz) < 0.1) { ACTIVE = false; }
+		int source = int(COLOR.r);
+		vec4 forcing = litter_wind[source];
+		if (source < litter_source_count && forcing.w > 0.0) {
+			float life = CUSTOM.x / LIFETIME;
+			COLOR.a = smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.72, 1.0, life));
+			TRANSFORM[3].xyz = step_litter(point, seconds, DELTA, CUSTOM, forcing.xy, VELOCITY);
+			if (coastal_elevation(TRANSFORM[3].xyz) < 0.1) { ACTIVE = false; }
+		} else {
+			ACTIVE = false;
+		}
 	} else {
 		record_ribbon_step(point, seconds, DELTA, EMISSION_TRANSFORM[3].xyz, TRANSFORM[3].xyz, CUSTOM, COLOR, VELOCITY, ACTIVE);
 	}

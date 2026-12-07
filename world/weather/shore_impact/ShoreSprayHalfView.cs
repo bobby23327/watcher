@@ -1,5 +1,4 @@
 using Godot;
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -24,13 +23,13 @@ internal partial class ShoreSprayHalfView : SubViewport
     private bool _updating;
 
     internal static ShoreSprayEmitter Register(Surf owner, CoastalSprayDraw draw) =>
-        Register(owner, draw.BindOffscreen(), ShoreSprayViewLayers.Source.Coast, draw.CopyOffscreenInputs);
+        Register(owner, draw.BindOffscreen(), ShoreSprayViewLayers.Source.Coast, draw);
 
     internal static ShoreSprayEmitter RegisterLaunch(MultiMeshInstance3D owner, ShaderMaterial material) =>
         Register(owner, material, ShoreSprayViewLayers.Source.Launch, null);
 
     private static ShoreSprayEmitter Register(MultiMeshInstance3D owner, ShaderMaterial material,
-        ShoreSprayViewLayers.Source stage, Action prepare)
+        ShoreSprayViewLayers.Source stage, CoastalSprayDraw coast)
     {
         var source = owner.GetViewport();
         var shared = source.GetChildren().OfType<ShoreSprayHalfView>()
@@ -40,7 +39,7 @@ internal partial class ShoreSprayHalfView : SubViewport
             shared = new ShoreSprayHalfView();
             shared.Initialize(source, owner.GetWorld3D());
         }
-        var emitter = new ShoreSprayEmitter(owner, material, shared, stage, prepare);
+        var emitter = new ShoreSprayEmitter(owner, material, shared, stage, coast);
         shared._emitters.Add(emitter);
         return emitter;
     }
@@ -105,14 +104,14 @@ internal partial class ShoreSprayHalfView : SubViewport
     {
         var eye = _source.GetCamera3D();
         bool useCapture = TryPlanCapture(eye, out var visible);
-        _resolve.Mist = UpdateEmitters(eye, useCapture);
+        _resolve.Mist = UpdateEmitters(eye, useCapture, out bool nativeMist);
         if (!useCapture)
         {
             if (_observer != null) Deactivate();
             return;
         }
         if (eye != _observer || eye.Compositor != _installed) Attach(eye);
-        _layers.Apply(eye, _capture, visible);
+        _layers.Apply(eye, _capture, visible, nativeMist);
         ConfigureCapture(eye);
         RenderTargetUpdateMode = UpdateMode.Always;
     }
@@ -143,12 +142,14 @@ internal partial class ShoreSprayHalfView : SubViewport
 
     private bool CanDrawAir() => !_source.Disable3D && !CoastalSubmersion.CoversAirView(_source);
 
-    private CoastalMistVolume.Capture UpdateEmitters(Camera3D eye, bool useCapture)
+    private CoastalMistVolume.Capture UpdateEmitters(Camera3D eye, bool useCapture, out bool nativeMist)
     {
+        nativeMist = false;
         CoastalMistVolume.Capture nearestMist = null;
         foreach (var emitter in _emitters)
         {
             if (!emitter.Sync(eye, useCapture)) continue;
+            nativeMist |= emitter.DrawsNativeMist;
             var field = emitter.MistFor(eye);
             if (field != null && (nearestMist == null || field.DistanceSquared < nearestMist.DistanceSquared)) nearestMist = field;
         }
@@ -177,6 +178,7 @@ internal partial class ShoreSprayHalfView : SubViewport
     private void Attach(Camera3D eye)
     {
         Detach();
+        _resolve.ResetSource();
         _observer = eye;
         _original = eye.Compositor;
         var inherited = _original ?? _source.GetTree().Root.FindChildren("*", "WorldEnvironment", true, false)
@@ -194,7 +196,6 @@ internal partial class ShoreSprayHalfView : SubViewport
         if (GodotObject.IsInstanceValid(_observer) && _observer.Compositor == _installed) _observer.Compositor = _original;
         _original = _installed = null;
         _observer = null;
-        _resolve.ResetSource();
     }
 
     private void Deactivate()
@@ -202,6 +203,7 @@ internal partial class ShoreSprayHalfView : SubViewport
         Detach();
         _layers.Restore();
         RenderTargetUpdateMode = UpdateMode.Disabled;
+        _resolve.ReleaseCaptureOnRenderThread();
     }
 
     public override void _ExitTree()

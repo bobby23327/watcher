@@ -246,7 +246,7 @@ public partial class WaterlineView : CanvasLayer
     {
         if (_capture.World3D != eye.GetWorld3D()) _capture.World3D = eye.GetWorld3D();
         if (_capture.GetCamera3D() != _camera) _camera.MakeCurrent();
-        uint mask = eye.CullMask & ~(uint)CoastalSubmersion.AirborneMask;
+        uint mask = eye.CullMask & ~(CoastalSubmersion.AirborneMask | ShoreSprayViewLayers.PrimaryMist);
         if (_motes != null) mask |= WaterMotes.Layer;
         if (_camera.CullMask != mask) _camera.CullMask = mask;
         if (_camera.Environment != water) _camera.Environment = water;

@@ -12,7 +12,6 @@ const float VEIL_DRAG = 0.83;
 const float VEIL_MAX_DRIFT_M = 41.0;
 const float MIST_PROXY_CORNER_UV = 0.20;
 const float MIST_PROXY_CLIP_GAP_M = 0.0001;
-const float MIST_UNOCCLUDED_RANGE_M = 1e6;
 const vec2 MIST_BILLOW_HEIGHT_M = vec2(0.16, 0.55);
 const vec2 MIST_SURFACE_FADE_M = vec2(0.015, 0.42);
 const vec2 MIST_EXTINCTION_PER_M = vec2(0.36, 0.71);

@@ -40,9 +40,10 @@ internal sealed class ShoreImpactFeedback(bool includeShoreMaterials = false)
                 ear.DistanceSquaredTo(cell.Position) > FeedbackRange * FeedbackRange) continue;
             var approach = heading;
             var preview = fft.CrossSeaPreview;
-            if (preview.Crossing.W > 0 && cell.Outward.Dot(preview.CrossingHeading) < cell.Outward.Dot(approach))
+            bool pile = cell.Kind == CoastalImpactKind.Pile;
+            if (!pile && preview.Crossing.W > 0 && cell.Outward.Dot(preview.CrossingHeading) < cell.Outward.Dot(approach))
                 approach = preview.CrossingHeading;
-            float incidence = -cell.Outward.Dot(approach);
+            float incidence = pile ? 1f : -cell.Outward.Dot(approach);
             if (incidence < MinimumIncidence) continue;
             var probe = cell.Position - approach * ProbeMeters;
             float elevation = fft.SampleDisplacement(probe, CoastalImpactCells.CellMeters).Y;

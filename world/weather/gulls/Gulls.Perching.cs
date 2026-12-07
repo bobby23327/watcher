@@ -239,6 +239,7 @@ public partial class Gulls
         _touchdownVerticalSpeed = Mathf.Max(_touchdownVerticalSpeed, Mathf.Abs(verticalSpeed));
         if (bird.Approach == ApproachKind.LowFlare) _lowApproachLandings++;
         bird.Mode = Activity.Settling;
+        if (bird.Perch.Tilts) bird.SupportBasis = bird.Perch.Surface.GlobalBasis.Orthonormalized();
         bird.Heading = Flat(bird.Runway - bird.Position).Normalized() * -1;
         bird.Bank = bird.Flare = 0;
         bird.AirVelocity = -bird.Wind;

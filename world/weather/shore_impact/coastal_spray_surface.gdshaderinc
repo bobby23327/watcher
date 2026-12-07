@@ -15,12 +15,12 @@ uniform sampler2D surge_light_positive : repeat_disable, filter_linear;
 uniform sampler2D surge_light_negative : repeat_disable, filter_linear;
 uniform sampler3D spray_billows : repeat_enable, filter_linear;
 uniform sampler2DArray crest_lace_variants : source_color, repeat_disable, filter_linear_mipmap;
-#ifndef COASTAL_HALF_PASS
+instance uniform int spray_parts = 0;
+const int SPRAY_SHEETS_ONLY = 1, SPRAY_MIST_ONLY = 2;
 #ifdef COASTAL_REPLAY_OPAQUE_DEPTH
 uniform sampler2D opaque_depth : repeat_disable, filter_nearest;
 #else
 uniform sampler2D opaque_depth : hint_depth_texture, repeat_disable, filter_nearest;
-#endif
 #endif
 uniform sampler2D coastal_wind_field : repeat_disable, filter_linear;
 uniform sampler2D coastal_spray_history : repeat_disable, filter_nearest;
@@ -509,10 +509,18 @@ float crest_lace_layer(vec2 cell, float birth, int panel) {
     return float(index == 2 ? shapes.z : shapes.w);
 }
 
+bool draws_spray_part(float key) {
+    if (spray_parts == 0) return true;
+    int packed = int(key + 0.5);
+    int part = packed % SPRAY_LANES;
+    bool mist = packed < CREST_INSTANCE_BASE && (part == SPRAY_MIST || part == SURGE_VEIL);
+    return spray_parts == (mist ? SPRAY_MIST_ONLY : SPRAY_SHEETS_ONLY);
+}
+
 void vertex() {
     CrestInput source = crest_input(INSTANCE_CUSTOM, MODEL_MATRIX);
     POSITION = CULLED_SPRAY_POSITION;
-    if (source.weight > 0.0 && spray_activity > 0.0) {
+    if (source.weight > 0.0 && spray_activity > 0.0 && draws_spray_part(source.custom.z)) {
         int packed = int(source.custom.z + 0.5);
         bool crest = packed >= CREST_INSTANCE_BASE;
         int card = (VERTEX_ID - BODY_VERTICES) / 4 - MAX_RIM_DROPS;
@@ -807,11 +815,11 @@ float droplet_density(vec2 uv) {
     return 1.0 - smoothstep(-width, width, edge);
 }
 
-#ifndef COASTAL_HALF_PASS
 vec3 spray_opaque_hit(vec2 screen, mat4 inv_projection) {
     return spray_unproject(screen, textureLod(opaque_depth, screen, 0.0).r, inv_projection);
 }
 
+#ifndef COASTAL_HALF_PASS
 float sheet_depth_fade(vec2 screen, float front_z, mat4 inv_projection, float thickness_z) {
     return smoothstep(0.0, max(THIN_SHEET_CONTACT_M, thickness_z), front_z - spray_opaque_hit(screen, inv_projection).z);
 }
@@ -995,12 +1003,7 @@ float sheet_coverage(vec2 screen, vec3 view_point, vec3 view, mat4 inv_projectio
 float mist_coverage(vec2 screen, ivec2 pixel, mat4 inv_projection, mat4 inv_view, mat4 view, mat4 projection,
         float envelope, out MistTrace trace, out float depth) {
     SprayRay ray = spray_view_ray(screen, inv_projection, inv_view);
-#ifdef COASTAL_HALF_PASS
-    // The shared half-resolution capture receives scene depth during resolve.
-    float opaque_range = MIST_UNOCCLUDED_RANGE_M;
-#else
     float opaque_range = dot(spray_opaque_hit(screen, inv_projection) - ray.view_origin, ray.view_direction);
-#endif
     trace = integrate_mist(ray, opaque_range, mat3(view), pixel, envelope);
     float coverage = trace.opacity * envelope * spray_activity;
     if (coverage < MIN_SPRAY_ALPHA) discard;
