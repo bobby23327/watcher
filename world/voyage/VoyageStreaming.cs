@@ -128,7 +128,7 @@ public partial class VoyageStreaming : Node3D
         CaptureMetrics(started);
     }
 
-    public bool CanEnter(Vector2 globalXz) => !TryGetBlockedTerrain(globalXz, out _);
+    public bool CanEnter(Vector2 globalXz) => !TryGetBlockedCoast(globalXz, out _);
 
     internal bool IsWaterlineVisible(VoyageCoastDefinition coast)
     {
@@ -137,18 +137,18 @@ public partial class VoyageStreaming : Node3D
     }
 
     internal string ApproachBlockReason(Vector2 globalXz) =>
-        TryGetBlockedTerrain(globalXz, out var coast) ? DescribeBlockage(coast, _coasts[coast].Terrain.Failure) : "";
+        TryGetBlockedCoast(globalXz, out var coast) ? DescribeBlockage(coast, _coasts[coast].Failure) : "";
 
-    private bool TryGetBlockedTerrain(Vector2 globalXz, out VoyageCoastDefinition blocked)
+    private bool TryGetBlockedCoast(Vector2 globalXz, out VoyageCoastDefinition blocked)
     {
         QuerySafety(globalXz, SafeApproachDistance);
         blocked = null;
         foreach (var coast in _safety)
         {
-            var terrain = _coasts[coast].Terrain;
-            if (terrain.CollisionAvailable) continue;
+            var slots = _coasts[coast];
+            if (slots.ReadyForLanding) continue;
             blocked ??= coast;
-            if (terrain.Failure.Length == 0) continue;
+            if (slots.Failure.Length == 0) continue;
             blocked = coast;
             return true;
         }

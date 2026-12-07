@@ -21,6 +21,12 @@ public partial class ExposureField : Node
     internal float OffshoreRainAccess(Vector3 position, AirConditions air) =>
         _offshoreRainAccess?.Invoke(position, air) ?? 1f;
 
+    internal static Vector3 Rainward(AirConditions air)
+    {
+        Vector2 wind = air.Velocity;
+        return new(-wind.X, Weather.RainFallSpeed, -wind.Y);
+    }
+
     public override void _Ready()
     {
         foreach (var node in GetParent().FindChildren("*", "", true, false)) Register(node);
@@ -62,7 +68,7 @@ public partial class ExposureField : Node
     {
         var heading = air.Heading;
         var upwind = new Vector3(-heading.X, 0f, -heading.Y);
-        var towardRainSource = (upwind * air.WindSpeed + Vector3.Up * Weather.RainFallSpeed).Normalized();
+        var towardRainSource = Rainward(air).Normalized();
         var query = _terrainProbe ??= new();
         query.From = worldPosition;
         query.CollisionMask = collisionMask;

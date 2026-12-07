@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 internal sealed partial class VoyageStructureReflection : Node
 {
-    private const string CaptureShaderPath = "res://world/voyage/obstacles/surface/voyage_structure_reflection_capture.gdshader";
+    internal const string CaptureShaderPath = "res://world/voyage/obstacles/surface/voyage_structure_reflection_capture.gdshader";
     private const float MinimumEyeHeight = 0.08f;
     private const float MaximumEyePoseLagMeters = 32f;
     private const float FadeInSeconds = 0.16f;
@@ -17,6 +17,7 @@ internal sealed partial class VoyageStructureReflection : Node
         Projection = "voyage_structure_reflection_projection", EyeAndReach = "voyage_structure_reflection_eye_reach";
     private static readonly StringName SeaLevel = "sea_level", SkyFill = "sea_sky_fill",
         ToSun = "sea_scatter_to_sun", Sunlight = "sea_scatter_irradiance", Fog = "fog_tint_density";
+    private static Shader _captureShader;
     private readonly Dictionary<Node3D, VoyageStructureReflectionSource> _sources = [];
     private readonly List<Node3D> _retired = [];
     private readonly List<VoyageStructureReflectionSource> _visible = [];
@@ -159,27 +160,51 @@ internal sealed partial class VoyageStructureReflection : Node
 
     private void CreateCapture()
     {
-        var shader = GD.Load<Shader>(CaptureShaderPath) ?? throw new InvalidOperationException($"Missing {CaptureShaderPath}.");
-        _capture = new ShaderMaterial { Shader = shader };
+        _capture = CreateCaptureMaterial();
+        _view = CreateCaptureViewport(out _mirror);
+        AddChild(_view);
+    }
+
+    internal static ShaderMaterial CreateCaptureMaterial() => new()
+    {
+        Shader = _captureShader ??= GD.Load<Shader>(CaptureShaderPath)
+            ?? throw new InvalidOperationException($"Missing {CaptureShaderPath}.")
+    };
+
+    internal static SubViewport DrawWarmup(Node host, MeshInstance3D sample)
+    {
+        var view = CreateCaptureViewport(out var mirror);
+        sample.MaterialOverride = CreateCaptureMaterial();
+        view.AddChild(sample);
+        host.AddChild(view);
+        mirror.Position = new Vector3(1.6f, -0.8f, 1.6f);
+        mirror.LookAt(Vector3.Up * 0.45f);
+        mirror.SetFrustum(0.12f, Vector2.Zero, VoyageStructureReflectionFrame.NearPlane, FarPlane);
+        view.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        return view;
+    }
+
+    private static SubViewport CreateCaptureViewport(out Camera3D mirror)
+    {
         var environment = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Color,
             BackgroundColor = Colors.Black,
             TonemapMode = Godot.Environment.ToneMapper.Linear,
         };
-        _view = new SubViewport
+        var view = new SubViewport
         {
             Name = "StructureReflectionView", World3D = new World3D { Environment = environment }, Size = CaptureSize,
             UseHdr2D = true, TransparentBg = true, GuiDisableInput = true, PositionalShadowAtlasSize = 0,
             UseDebanding = false, Msaa3D = Viewport.Msaa.Disabled, RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
         };
-        _mirror = new Camera3D
+        mirror = new Camera3D
         {
             PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off,
             KeepAspect = Camera3D.KeepAspectEnum.Height
         };
-        _view.AddChild(_mirror);
-        AddChild(_view);
+        view.AddChild(mirror);
+        return view;
     }
 
     private void Draw(Camera3D observer, ShaderMaterial water, VoyageStructureReflectionFrame frame, Rect2 bounds, float reach, ulong now)

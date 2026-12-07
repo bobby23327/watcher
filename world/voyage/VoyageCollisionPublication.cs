@@ -54,7 +54,7 @@ internal sealed class VoyageCollisionPublication : IDisposable
         var space = PhysicsServer3D.BodyGetSpace(rid);
         if (!space.IsValid) return;
         var pose = body.GlobalTransform;
-        if (PhysicsServer3D.BodyGetState(rid, PhysicsServer3D.BodyState.Transform).AsTransform3D().Origin == pose.Origin) return;
+        if (PhysicsServer3D.BodyGetState(rid, PhysicsServer3D.BodyState.Transform).AsTransform3D().IsEqualApprox(pose)) return;
 
         // Jolt queues an in-space kinematic transform for the next step. Reinsertion applies the new
         // broadphase position immediately and keeps the body RID, creation velocities and node interpolation history.

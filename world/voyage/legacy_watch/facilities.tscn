@@ -12,9 +12,13 @@
 [ext_resource type="PackedScene" path="res://world/harbour/diesel_station.tscn" id="diesel"]
 [ext_resource type="PackedScene" path="res://world/harbour/supply_jetty.tscn" id="jetty"]
 [ext_resource type="PackedScene" path="res://world/harbour/models/leviathan_mooring.gltf" id="mooring"]
+[ext_resource type="PackedScene" path="res://world/quarters/models/DeckFinishes.glb" id="deck_finishes"]
+[ext_resource type="PackedScene" path="res://world/quarters/models/GalleryConsole.glb" id="gallery_console"]
+[ext_resource type="PackedScene" path="res://world/instruments/models/salt_bloom.glb" id="salt_bloom"]
 
 [node name="LegacyWatchFacilities" type="Node3D"]
 script = ExtResource("props")
+DetailScenes = Array[PackedScene]([ExtResource("deck_finishes"), ExtResource("gallery_console"), ExtResource("salt_bloom")])
 
 [node name="LighthouseSite" type="Node3D" parent="."]
 position = Vector3(0, 22, 0)

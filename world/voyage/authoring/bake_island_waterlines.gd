@@ -19,13 +19,18 @@ const LEGACY_GROUND := [
 ]
 const OFFSHORE_ELEVATION := -48.0
 const SEAM_TOLERANCE := 0.00001
+const WRECK_SOLIDS := &"wreck_solids"
 
 
 func _initialize() -> void:
 	var check := "--check" in OS.get_cmdline_user_args()
+	var shoals_only := "--shoals-only" in OS.get_cmdline_user_args()
 	for survey: String in SURVEYS:
+		if shoals_only and not survey.begins_with("shoals/"):
+			continue
 		_bake(ROOT + survey, SURVEYS[survey], check)
-	_bake_legacy(check)
+	if not shoals_only:
+		_bake_legacy(check)
 	quit()
 
 
@@ -33,7 +38,43 @@ func _bake(stem: String, side: int, check: bool) -> void:
 	var source := load(stem + "_collision.tres") as ConcavePolygonShape3D
 	var ground := _new_ground(side)
 	_paint(ground, CELL_METERS, source, Transform3D.IDENTITY)
+	if stem.begins_with(ROOT + "shoals/"):
+		# Wrecks need a solid section at the sampled tide, with open water below elevated pieces.
+		ground.set_meta(WRECK_SOLIDS, _wreck_solids(stem + "_coast.tscn", source))
 	_publish(stem + "_waterline.res", ground, CELL_METERS, check)
+
+
+func _wreck_solids(path: String, terrain: ConcavePolygonShape3D) -> Dictionary:
+	var coast := (load(path) as PackedScene).instantiate() as Node3D
+	var solids := {}
+	for body: StaticBody3D in coast.find_children("*", "StaticBody3D", true, false):
+		if not body.is_in_group("wave_barrier") or not body.is_in_group("coastal_impact"):
+			continue
+		for child: Node in body.get_children():
+			var collider := child as CollisionShape3D
+			if collider == null or collider.disabled or collider.shape == terrain:
+				continue
+			solids[String(coast.get_path_to(collider))] = _encode_solid(collider, _relative_pose(coast, collider))
+	coast.free()
+	return solids
+
+
+func _encode_solid(collider: CollisionShape3D, pose: Transform3D) -> Dictionary:
+	var shape := collider.shape
+	if shape is BoxShape3D:
+		return {"pose": pose, "size": shape.size}
+	if shape is CapsuleShape3D:
+		return {"pose": pose, "radius": shape.radius, "height": shape.height}
+	assert(false, "Unsupported waterline solid at " + str(collider.name))
+	return {}
+
+
+func _relative_pose(root: Node3D, spatial: Node3D) -> Transform3D:
+	var pose := Transform3D.IDENTITY
+	while spatial != root:
+		pose = spatial.transform * pose
+		spatial = spatial.get_parent() as Node3D
+	return pose
 
 
 func _bake_legacy(check: bool) -> void:
@@ -41,12 +82,7 @@ func _bake_legacy(check: bool) -> void:
 	var ground := _new_ground(LEGACY_SIDE)
 	for path: String in LEGACY_GROUND:
 		var collider := landform.get_node(path) as CollisionShape3D
-		var pose := Transform3D.IDENTITY
-		var ancestor: Node3D = collider
-		while ancestor != landform:
-			pose = ancestor.transform * pose
-			ancestor = ancestor.get_parent() as Node3D
-		_paint(ground, LEGACY_CELL_METERS, collider.shape as ConcavePolygonShape3D, pose)
+		_paint(ground, LEGACY_CELL_METERS, collider.shape as ConcavePolygonShape3D, _relative_pose(landform, collider))
 	landform.free()
 	_publish(LEGACY_ROOT + "legacy_waterline.res", ground, LEGACY_CELL_METERS, check)
 
@@ -72,6 +108,9 @@ func _publish(output: String, ground: Image, cell: float, check: bool) -> void:
 		assert(baked != null and baked.get_size() == ground.get_size() and baked.get_format() == ground.get_format(),
 			output + " has an invalid survey layout.")
 		assert(baked.get_data() == ground.get_data(), "Rebake " + output + " after changing the terrain.")
+		if ground.has_meta(WRECK_SOLIDS):
+			assert(baked.has_meta(WRECK_SOLIDS) and baked.get_meta(WRECK_SOLIDS) == ground.get_meta(WRECK_SOLIDS),
+				"Rebake " + output + " after changing the wreckage.")
 	else:
 		var error := ResourceSaver.save(ground, output, ResourceSaver.FLAG_COMPRESS)
 		assert(error == OK, "Cannot save " + output + ": " + error_string(error))

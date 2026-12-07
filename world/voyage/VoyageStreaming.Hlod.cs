@@ -6,6 +6,7 @@ using System.Linq;
 public partial class VoyageStreaming
 {
     private const float PrefetchReleasePixels = 0.75f;
+    private const float MiddlePrefetchHysteresisMeters = 32f;
     private readonly List<CoastSlots> _hlodCoasts = new();
     private CoastSlots _homeHlod;
     private IslandHlodView? _lastHlodView;
@@ -88,12 +89,22 @@ public partial class VoyageStreaming
         foreach (var coast in _hlodCoasts)
         {
             var middle = coast.Middle;
-            float minimum = middle.WantsRead ? PrefetchReleasePixels : IslandHlodState.DemotePixels;
-            float forecastError = coast.Forecast(view, HlodWorldBounds(coast), advance, _lastMagnification);
-            bool prepare = coast.Proxy.WantsEntry && (coast.NeedsMiddle || forecastError >= minimum);
             float distance = VoyageChartIndex.Distance(coast.Coast, player);
+            bool prepare = ShouldPrepareMiddle(coast, distance, forecast, view, advance);
             SetDemand(middle, prepare, prepare, distance);
         }
+    }
+
+    private bool ShouldPrepareMiddle(CoastSlots coast, float distance, Vector2 forecast, IslandHlodView view, Vector3 advance)
+    {
+        if (!coast.Proxy.WantsEntry) return false;
+        if (coast.NeedsMiddle) return true;
+        bool prefetched = coast.Middle.WantsRead;
+        float departureBand = PrefetchDistance - (prefetched ? MiddlePrefetchHysteresisMeters : 0f);
+        if (coast.HasStableNear && distance < departureBand &&
+            VoyageChartIndex.Distance(coast.Coast, forecast) < departureBand) return false;
+        float minimum = prefetched ? PrefetchReleasePixels : IslandHlodState.DemotePixels;
+        return coast.Forecast(view, HlodWorldBounds(coast), advance, _lastMagnification) >= minimum;
     }
 
     private bool HoldNearForHandoff(VoyageSceneSlot slot)
@@ -123,6 +134,7 @@ public partial class VoyageStreaming
         internal bool ShowsProxy => Hlod?.Displayed is IslandVisualTier.Far or IslandVisualTier.Mid;
         internal bool NeedsMiddle => Hlod.Desired == IslandVisualTier.Mid ||
             Hlod.Displayed == IslandVisualTier.Mid || Hlod.IsTransitioning;
+        internal bool HasStableNear => ShowsNear && ReadyForLanding;
         internal IslandHlodStatus HlodStatus => Hlod.Status(AvailableTiers());
 
         private void ConfigureHlod()

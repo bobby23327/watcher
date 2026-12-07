@@ -8,6 +8,7 @@ const OFFSHORE_DEPTH_M := 48.0
 const OFFSHORE_BLEND_M := 18.0
 const PERIMETER_EDGE_LOCK_M := 18.0
 const PERIMETER_BLEND_OUTER_M := 68.0
+const COLLISION_FLOOR_M := -8.0
 const DEEP_SUBMERGED_SHADOW_CUTOFF_M := -2.0
 const DEFAULT_SKIRT_DEPTH_M := 185.0
 const DEFAULT_SKIRT_EXTRA_M := 220.0
@@ -82,12 +83,6 @@ func build_island(spec: Dictionary, sample_fn: Callable) -> void:
 	var landing_local: Vector3 = spec.landing_local
 
 	print("=== Baking shoal island: ", id, " (", grid_size, "x", grid_size, " m) ===")
-	var soundings_path := out_dir.path_join(id + "_soundings.res")
-	var soundings := _bake_soundings(grid_size, sample_fn)
-	_save_res(soundings, soundings_path, false)
-	var shoreline := _extract_shoreline(grid_size, sample_fn, int(spec.get("shore_rays", 72)))
-
-	# Build prop wind-drift sand grounding field BEFORE terrain mesh & collision so drift mounds rise around props.
 	var enriched_props := _enrich_wrack_clusters(
 		spec.get("props", []), landing_local, int(spec.get("colony_seed", 101)), sample_fn
 	)
@@ -96,6 +91,15 @@ func build_island(spec: Dictionary, sample_fn: Callable) -> void:
 	var wind_dir: Vector2 = eco_cfg.get("wind_dir", ShoalEcology.DEFAULT_WIND_DIR)
 	var prop_field := ecology.build_prop_drift_field(enriched_props, _manifests, wind_dir, sample_fn)
 	var grounded_sample_fn := _make_grounded_sampler(sample_fn, ecology, prop_field, landing_local)
+	var collision_grid := _terrain_collision_grid(half, maxf(step, 2.0), grounded_sample_fn)
+	var collision_sampler := _collision_height_sampler(half, collision_grid)
+	var soundings_path := out_dir.path_join(id + "_soundings.res")
+	var scene_path := out_dir.path_join(id + "_coast.tscn")
+	_save_res(_bake_soundings(grid_size, grounded_sample_fn, collision_sampler), soundings_path, false)
+	var shoreline := _extract_shoreline(grid_size, collision_sampler, int(spec.get("shore_rays", 72)))
+	if "--survey-only" in OS.get_cmdline_user_args():
+		_write_chart_tres(spec, soundings_path, scene_path, shoreline)
+		return
 
 	var root := Node3D.new()
 	root.name = _to_pascal(id) + "Coast"
@@ -114,7 +118,7 @@ func build_island(spec: Dictionary, sample_fn: Callable) -> void:
 
 	# 2. Terrain Collision (uses grounded terrain with wind-drift sand mounds)
 	var collision_path := out_dir.path_join(id + "_collision.tres")
-	var col_shape := _bake_terrain_collision(half, max(step, 2.0), grounded_sample_fn)
+	var col_shape := _bake_terrain_collision(collision_grid)
 	_save_res(col_shape, collision_path, true)
 	var terrain_body := StaticBody3D.new()
 	terrain_body.name = "TerrainCollision"
@@ -216,7 +220,6 @@ func build_island(spec: Dictionary, sample_fn: Callable) -> void:
 	_add_owned(root, root, mooring_marker)
 
 	# Pack coast scene
-	var scene_path := out_dir.path_join(id + "_coast.tscn")
 	var packed := PackedScene.new()
 	var err := packed.pack(root)
 	assert(err == OK, "Failed to pack coast scene " + scene_path + ": " + error_string(err))
@@ -283,19 +286,18 @@ func _radial_offshore_elev(x: float, z: float, half: float, raw_elev: float) -> 
 	return lerpf(-OFFSHORE_DEPTH_M, raw_elev, radial_blend)
 
 
-func _bake_soundings(grid_size: int, sample_fn: Callable) -> Image:
+func _bake_soundings(grid_size: int, grounded_sample: Callable, collision_height: Callable) -> Image:
 	var half := float(grid_size) * 0.5
 	var img := Image.create(grid_size, grid_size, false, Image.FORMAT_RGBAH)
 	for gz in range(grid_size):
 		var z := -half + (float(gz) + 0.5)
 		for gx in range(grid_size):
 			var x := -half + (float(gx) + 0.5)
-			var s: Dictionary = sample_fn.call(x, z)
-			var blended_elev := _radial_offshore_elev(x, z, half, float(s.y))
-			var depth_m: float = clampf(-blended_elev, MIN_DEPTH_M, OFFSHORE_DEPTH_M)
+			var elevation: float = collision_height.call(x, z)
+			var depth_m: float = clampf(-elevation, MIN_DEPTH_M, OFFSHORE_DEPTH_M)
 			var depth_frac: float = clampf((depth_m - MIN_DEPTH_M) / (OFFSHORE_DEPTH_M - MIN_DEPTH_M), 0.0, 1.0)
-			var rock: float = clampf(float(s.color.r), 0.0, 1.0)
-			img.set_pixel(gx, gz, Color(depth_frac, rock, 0.0, blended_elev))
+			var rock: float = clampf(float(grounded_sample.call(x, z).color.r), 0.0, 1.0)
+			img.set_pixel(gx, gz, Color(depth_frac, rock, 0.0, elevation))
 	return img
 
 
@@ -310,7 +312,7 @@ func _extract_shoreline(grid_size: int, sample_fn: Callable, rays: int) -> Packe
 		var r := max_r
 		while r >= 4.0:
 			var p := dir * r
-			var y: float = float(sample_fn.call(p.x, p.y).y)
+			var y: float = sample_fn.call(p.x, p.y)
 			if y >= -0.05:
 				hit_r = r
 				break
@@ -322,7 +324,7 @@ func _extract_shoreline(grid_size: int, sample_fn: Callable, rays: int) -> Packe
 			for _iter in range(5):
 				var mid := (lo + hi) * 0.5
 				var mp := dir * mid
-				if float(sample_fn.call(mp.x, mp.y).y) >= 0.0:
+				if float(sample_fn.call(mp.x, mp.y)) >= 0.0:
 					lo = mid
 				else:
 					hi = mid
@@ -340,7 +342,7 @@ func _extract_hull_shoreline(grid_size: int, sample_fn: Callable) -> PackedVecto
 	var sum := Vector2.ZERO
 	for z_i in range(int(-half) + 12, int(half) - 12, 4):
 		for x_i in range(int(-half) + 12, int(half) - 12, 4):
-			if float(sample_fn.call(float(x_i), float(z_i)).y) >= 0.0:
+			if float(sample_fn.call(float(x_i), float(z_i))) >= 0.0:
 				var p := Vector2(float(x_i), float(z_i))
 				land_pts.append(p)
 				sum += p
@@ -367,7 +369,7 @@ func _extract_hull_shoreline(grid_size: int, sample_fn: Callable) -> PackedVecto
 	return result
 
 
-func _bake_terrain_collision(half: float, step: float, sample_fn: Callable) -> ConcavePolygonShape3D:
+func _terrain_collision_grid(half: float, step: float, sample_fn: Callable) -> PackedVector3Array:
 	var cells := int(round((half * 2.0) / step))
 	var actual_step := (half * 2.0) / float(cells)
 	var stride := cells + 1
@@ -379,6 +381,37 @@ func _bake_terrain_collision(half: float, step: float, sample_fn: Callable) -> C
 			var x := -half + float(gx) * actual_step
 			var y: float = float(sample_fn.call(x, z).y)
 			grid[gz * stride + gx] = Vector3(x, y, z)
+	return grid
+
+
+func _collision_height_sampler(half: float, grid: PackedVector3Array) -> Callable:
+	var stride := roundi(sqrt(grid.size()))
+	var cells := stride - 1
+	var step := (half * 2.0) / float(cells)
+	return func(x: float, z: float) -> float:
+		var gx := clampi(floori((x + half) / step), 0, cells - 1)
+		var gz := clampi(floori((z + half) / step), 0, cells - 1)
+		var a := grid[gz * stride + gx]
+		var b := grid[gz * stride + gx + 1]
+		var c := grid[(gz + 1) * stride + gx + 1]
+		var d := grid[(gz + 1) * stride + gx]
+		# Interpolate the two collision triangles across their shared A–C diagonal.
+		var u := (x - a.x) / (b.x - a.x)
+		var v := (z - a.z) / (d.z - a.z)
+		var y := a.y + u * (b.y - a.y) + v * (c.y - b.y) if u >= v \
+			else a.y + u * (c.y - d.y) + v * (d.y - a.y)
+		if _has_collision(a, b, c, d):
+			return y
+		return _radial_offshore_elev(x, z, half, y)
+
+
+func _has_collision(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> bool:
+	return maxf(maxf(a.y, b.y), maxf(c.y, d.y)) >= COLLISION_FLOOR_M
+
+
+func _bake_terrain_collision(grid: PackedVector3Array) -> ConcavePolygonShape3D:
+	var stride := roundi(sqrt(grid.size()))
+	var cells := stride - 1
 	var faces := PackedVector3Array()
 	for gz in range(cells):
 		for gx in range(cells):
@@ -387,7 +420,7 @@ func _bake_terrain_collision(half: float, step: float, sample_fn: Callable) -> C
 			var c := grid[(gz + 1) * stride + gx + 1]
 			var d := grid[(gz + 1) * stride + gx]
 			# Skip deep offshore floor where neither player nor boat hull can reach
-			if a.y < -8.0 and b.y < -8.0 and c.y < -8.0 and d.y < -8.0:
+			if not _has_collision(a, b, c, d):
 				continue
 			faces.append(a); faces.append(b); faces.append(c)
 			faces.append(a); faces.append(c); faces.append(d)

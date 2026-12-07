@@ -52,6 +52,21 @@ internal static class VoyageStructureKit
     internal static float FortressColumnRadius(int variant)
         => StructureFortress.Radius(Alternate(variant));
 
+    internal static bool RoofBlocksRain(VoyageObstacle obstacle, Vector2 chart, float height, Vector3 rainward)
+    {
+        Vector2 point = obstacle.ToLocal(chart);
+        Vector2 slope = new Vector2(rainward.X, rainward.Z).Rotated(obstacle.Yaw) / rainward.Y;
+        var origin = new Vector3(point.X, height, point.Y);
+        var ray = new Vector3(slope.X, 1f, slope.Y);
+        bool alternate = Alternate(obstacle.Variant);
+        return obstacle.Kind switch
+        {
+            VoyageObstacleKind.Fortress => StructureFortress.BlocksRain(alternate, origin, ray),
+            VoyageObstacleKind.Bridge => StructureBridge.BlocksRain(alternate, origin, ray),
+            _ => throw new ArgumentOutOfRangeException(nameof(obstacle), obstacle.Kind, "Expected a fortress or bridge.")
+        };
+    }
+
     internal static bool TryGetRoofHeight(VoyageObstacle obstacle, Vector2 localPoint, out float height)
     {
         bool alternate = Alternate(obstacle.Variant);

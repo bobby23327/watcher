@@ -27,14 +27,16 @@ void vertex() {
 	// UV2.x encodes slack/billow weight: 0.0 at pinned ropes/buried sand edge, 1.0 at hanging belly/shredded tail.
 	float slack = clamp(UV2.x, 0.0, 1.0);
 	if (slack > 0.001) {
+		// Wreck meshes store island-local vertices, which stay fixed when the render origin shifts.
+		vec3 net_pos = VERTEX;
 		float t = ENVIRONMENT_TIME;
-		float gust = coastal_gust(world_pos, t);
+		float gust = coastal_gust(net_pos, t);
 		float energy = smoothstep(0.0, 26.0, wind_speed_mps);
 		float travel = max(wind_travel, idle_breeze_amplitude) * billow_scale;
 		float sway = (0.36 + 0.64 * gust) * mix(0.65, 1.38, energy);
-		float phase = dot(world_pos.xz, wind_heading) * 1.45 - t * mix(2.1, 5.4, energy) + world_pos.y * 0.90;
-		float wave = sin(phase) * 0.65 + sin(phase * 2.13 + world_pos.x * 1.70) * 0.35;
-		float flutter = sin(t * mix(5.2, 12.6, energy) + dot(world_pos, vec3(3.7, 2.9, 4.1))) * (0.14 + 0.22 * gust);
+		float phase = dot(net_pos.xz, wind_heading) * 1.45 - t * mix(2.1, 5.4, energy) + net_pos.y * 0.90;
+		float wave = sin(phase) * 0.65 + sin(phase * 2.13 + net_pos.x * 1.70) * 0.35;
+		float flutter = sin(t * mix(5.2, 12.6, energy) + dot(net_pos, vec3(3.7, 2.9, 4.1))) * (0.14 + 0.22 * gust);
 		vec3 wind_vec = vec3(wind_heading.x, 0.16 * (0.4 + gust), wind_heading.y);
 		vec3 disp_world = wind_vec * (travel * sway * (0.55 + 0.45 * wave))
 				+ world_normal * (travel * (0.32 * wave + 0.26 * flutter));

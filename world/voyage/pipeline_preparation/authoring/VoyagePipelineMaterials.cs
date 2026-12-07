@@ -15,6 +15,7 @@ internal sealed class VoyagePipelineMaterials
         "res://world/voyage/island_hlod/steady.gdshader",
         HlodDither,
         Reef,
+        VoyageStructureReflection.CaptureShaderPath,
     ];
 
     private readonly Dictionary<ShaderMaterial, ShaderMaterial> _seeds = [];

@@ -18,7 +18,7 @@ public partial class BakeVoyageShaderPrograms : AsyncSceneTest
     ];
     private static readonly string[] RenderEffects =
     [
-        "res://world/voyage/obstacles/surface/voyage_structure_reflection_capture.gdshader",
+        VoyageStructureReflection.CaptureShaderPath,
         "res://world/voyage/obstacles/surface/voyage_structure_impact.gdshader",
         "res://game/voyage/whirlpools/whirlpool_mist.gdshader",
         "res://game/voyage/whirlpools/whirlpool_splash.gdshader",

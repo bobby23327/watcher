@@ -9,6 +9,12 @@ internal static class StructureFortress
     private static readonly Vector2[] QuadCentres = [new(-26, -19), new(26, -19), new(-26, 19), new(26, 19)];
     private const float TwinRoof = 36f;
     private const float QuadRoof = 39f;
+    private static readonly CitadelShape TwinCitadel = new(TwinRoof, 15f, 46f, 30f, 5f);
+    private static readonly CitadelShape QuadCitadel = new(QuadRoof, 17f, 43f, 36f, 8f);
+    private static readonly StructureRoof.Cover TwinCover = RainCover(false);
+    private static readonly StructureRoof.Cover QuadCover = RainCover(true);
+
+    private readonly record struct CitadelShape(float Top, float Belly, float HalfWidth, float HalfDepth, float Bevel);
 
     internal static ReadOnlySpan<Vector2> Centres(bool square) => square ? QuadCentres : TwinCentres;
     internal static float Radius(bool square) => square ? 9.5f : 10f;
@@ -25,9 +31,20 @@ internal static class StructureFortress
 
     internal static bool TryRoof(bool square, Vector2 point, out float height)
     {
-        height = square ? QuadRoof : TwinRoof;
-        return StructureRoof.Contains(point, Vector2.Zero, square ? new(43, 36) : new(46, 30), square ? 8f : 5f);
+        var shape = square ? QuadCitadel : TwinCitadel;
+        height = shape.Top;
+        return StructureRoof.Contains(point, Vector2.Zero, new(shape.HalfWidth, shape.HalfDepth), shape.Bevel);
     }
+
+    internal static bool BlocksRain(bool square, Vector3 origin, Vector3 rainward) =>
+        (square ? QuadCover : TwinCover).Blocks(origin, rainward);
+
+    private static StructureRoof.Cover RainCover(bool square) => StructureRoof.From(part =>
+    {
+        Cantilever(part, square ? QuadCitadel : TwinCitadel);
+        if (square) SquareRoof(part.At(new(0, QuadRoof, 0)), false);
+        else TwinRoofHouses(part.At(new(0, TwinRoof, 0)), false);
+    });
 
     private static void Column(StructureAssembly build, Vector2 center, int index, float radius, bool square)
     {
@@ -61,23 +78,26 @@ internal static class StructureFortress
 
     private static void Citadel(StructureAssembly build, bool square)
     {
-        float height = square ? QuadRoof : TwinRoof;
-        float belly = square ? 17f : 15f;
-        float x = square ? 43f : 46f;
-        float z = square ? 36f : 30f;
-        float n = square ? 8f : 5f;
+        var shape = square ? QuadCitadel : TwinCitadel;
+        var (height, belly, x, z, _) = shape;
         var shell = build.Part("Cantilever");
+        Cantilever(shell, shape);
+        if (!build.Detailed) return;
+        foreach (int sign in new[] { -1, 1 })
+            Facade(shell.At(Vector3.Zero, new Basis(Vector3.Up, sign < 0 ? Mathf.Pi : 0f)), x, z, height, square);
+        for (float rib = -32; rib <= 32; rib += 8f)
+            Girder(shell, new(rib, belly - 0.16f, -z + 5.6f), new(rib, belly - 0.16f, z - 5.6f), 0.52f, 0.72f);
+    }
+
+    private static void Cantilever(StructurePart shell, CitadelShape shape)
+    {
+        var (height, belly, x, z, n) = shape;
         shell.Loft(StructurePart.Rectangle(new(0, belly, 0), x - 5.8f, z - 5f, n),
             StructurePart.Rectangle(new(0, belly + 5f, 0), x, z, n), Formwork);
         shell.Block(new(0, (height + belly + 5f) / 2, 0), new(x * 2, height - belly - 5f, z * 2),
             n, Concrete);
         shell.Block(new(0, height - 1.0f, 0), new(x * 2 + 0.42f, 1.4f, z * 2 + 0.42f),
             n, Aggregate, false);
-        if (!build.Detailed) return;
-        foreach (int sign in new[] { -1, 1 })
-            Facade(shell.At(Vector3.Zero, new Basis(Vector3.Up, sign < 0 ? Mathf.Pi : 0f)), x, z, height, square);
-        for (float rib = -32; rib <= 32; rib += 8f)
-            Girder(shell, new(rib, belly - 0.16f, -z + 5.6f), new(rib, belly - 0.16f, z - 5.6f), 0.52f, 0.72f);
     }
 
     private static void Facade(StructurePart wall, float x, float z, float top, bool square)

@@ -17,6 +17,7 @@ internal sealed class VoyageIslandWaterline : IWaterlineSection
     private readonly int _texelBytes;
     private readonly int _groundOffset;
     private readonly Lazy<Tile[]> _contactTiles;
+    private readonly VoyageWreckWaterline _wreck;
 
     private readonly record struct Tile(Vector2I First, Vector2I End, float Low, float High);
     private readonly record struct Ground(float Height, Vector2 Slope);
@@ -46,11 +47,11 @@ internal sealed class VoyageIslandWaterline : IWaterlineSection
         bool dedicated = coast.WaterlineGrid != null;
         _texelBytes = (dedicated ? 1 : SoundingChannels) * sizeof(ushort);
         _groundOffset = (dedicated ? 0 : GroundChannel) * sizeof(ushort);
-        _heights = ReadHeights(coast, dedicated);
+        (_heights, _wreck) = ReadHeights(coast, dedicated);
         _contactTiles = new(BuildContactTiles);
     }
 
-    private byte[] ReadHeights(VoyageCoastDefinition coast, bool dedicated)
+    private (byte[], VoyageWreckWaterline) ReadHeights(VoyageCoastDefinition coast, bool dedicated)
     {
         using var baked = dedicated
             ? ResourceLoader.Load<Image>(coast.WaterlineHeightPath, cacheMode: ResourceLoader.CacheMode.Ignore) : null;
@@ -62,13 +63,19 @@ internal sealed class VoyageIslandWaterline : IWaterlineSection
         var heights = survey.GetData();
         if (heights.Length != checked(_size.X * _size.Y * _texelBytes))
             throw new InvalidDataException($"'{coast.Id}' has an invalid waterline survey byte count.");
-        return heights;
+        return (heights, VoyageWreckWaterline.Read(survey));
     }
 
     public float SignedAt(Vector2 point, float elevation)
     {
         if (!point.IsFinite()) throw new ArgumentOutOfRangeException(nameof(point));
         if (!float.IsFinite(elevation)) throw new ArgumentOutOfRangeException(nameof(elevation));
+        float ground = TerrainDistance(point, elevation);
+        return _wreck == null ? ground : Mathf.Min(ground, _wreck.DistanceAt(point, elevation));
+    }
+
+    private float TerrainDistance(Vector2 point, float elevation)
+    {
         if (!Bounds.HasPoint(point)) return DistanceLimitMeters;
         Ground ground = SampleGround(point);
         float distance = (elevation - ground.Height) / Mathf.Max(ground.Slope.Length(), MinimumDistanceSlope);
@@ -96,6 +103,9 @@ internal sealed class VoyageIslandWaterline : IWaterlineSection
         contacts.Clear();
         foreach (Tile tile in _contactTiles.Value)
             if (tile.Low < elevation && tile.High >= elevation) CollectTile(tile, elevation, contacts);
+        if (_wreck == null) return;
+        contacts.RemoveAll(contact => _wreck.DistanceAt(contact.Position, elevation) < 0f);
+        _wreck.AppendContacts(elevation, contacts, TerrainDistance);
     }
 
     private Tile[] BuildContactTiles()
