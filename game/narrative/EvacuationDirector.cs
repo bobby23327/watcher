@@ -19,6 +19,8 @@ internal enum EvacuationPhase
     FreeRoam,
 }
 
+internal readonly record struct EvacuationResumeState(bool LanternClutchEngaged, bool EmergencyBreakerClosed, double ElapsedSeconds);
+
 internal sealed partial class EvacuationDirector : Node
 {
     internal const string WeatherProcessPath = "res://world/weather/processes/evacuation_superstorm.tres";
@@ -42,6 +44,8 @@ internal sealed partial class EvacuationDirector : Node
     private const float RaceWallLeadMeters = 700f;
     private const float BlackoutWallArrivalMeters = 220f;
     private const float SampleIntervalSeconds = 0.25f;
+    private const float EmergencyGridPower = 0.35f;
+    private const float EmergencyGridJitter = 0.72f;
     private const float AnomalyAlertThreshold = 0.62f;
     private const float BearingLostThreshold = 0.78f;
     private const float MaxRadioInterference = 0.85f;
@@ -67,7 +71,7 @@ internal sealed partial class EvacuationDirector : Node
     private EvacuationMusicDirector _music;
     private EvacuationInteractables _interactables;
     private double _elapsedSeconds;
-    private float _sampleElapsed;
+    private double _sampleElapsed;
     private float _telegraphHoldSeconds;
     private float _wakeDialogueRemaining;
     private bool _wakeDialoguePending;
@@ -88,6 +92,7 @@ internal sealed partial class EvacuationDirector : Node
     internal bool TelegraphComplete => Phase is EvacuationPhase.Epilogue or EvacuationPhase.FreeRoam;
     internal bool IsBlackoutActive => Phase is EvacuationPhase.BlackoutBypass or EvacuationPhase.OverloadBroadcast;
     internal bool SuppressesFixedReceiver => IsBlackoutActive || Phase == EvacuationPhase.Epilogue;
+    private bool LanternClutchEngaged => Phase is not (EvacuationPhase.OffshoreEscape or EvacuationPhase.WakeLanternLever);
     internal int CollectedCoreCount => CountCollectedCores();
     internal TimeSpan ShiftElapsed => TimeSpan.FromSeconds(_elapsedSeconds);
 
@@ -134,7 +139,7 @@ internal sealed partial class EvacuationDirector : Node
         {
             _music?.TransitionTo(EvacuationMusicStage.Stage1DarkHarbour, Stage1FadeInSeconds);
             _voyage.CaptureOpeningCheckpoint();
-            _radio.Play("evac.act0.wall_inbound", interrupt: true);
+            _radio.Play("evac.alert.wall_inbound", interrupt: true);
             PublishCurrentObjective(completePrevious: false);
             return;
         }
@@ -214,7 +219,7 @@ internal sealed partial class EvacuationDirector : Node
         }
         _telegraphHoldSeconds = Mathf.Min(BroadcastHoldSeconds, _telegraphHoldSeconds + delta);
         float progress = TelegraphProgress;
-        _station.SetTowerGridPower(Mathf.Lerp(0.35f, 0.22f, progress), Mathf.Lerp(0.72f, 1.0f, progress));
+        _station.SetTowerGridPower(Mathf.Lerp(EmergencyGridPower, 0.22f, progress), Mathf.Lerp(EmergencyGridJitter, 1.0f, progress));
         _interactables.SetTelegraphProgress(active: true, progress);
         _music?.SetTensionBoostDb(progress * BroadcastTensionBoostDb);
         if (_telegraphHoldSeconds >= BroadcastHoldSeconds) CompleteBroadcast();
@@ -247,10 +252,11 @@ internal sealed partial class EvacuationDirector : Node
         _interactables.StepVisuals(dt, _player.Lens.GlobalPosition, Phase);
         if (Phase == EvacuationPhase.OverloadBroadcast && !_broadcastAudioStarted)
             _interactables.SetTelegraphProgress(active: true, 0f);
-        _sampleElapsed += dt;
+        _sampleElapsed += delta;
         if (_sampleElapsed < SampleIntervalSeconds) return;
-        float stepDt = _sampleElapsed;
-        _sampleElapsed %= SampleIntervalSeconds;
+        double remainder = _sampleElapsed % SampleIntervalSeconds;
+        float stepDt = (float)(_sampleElapsed - remainder);
+        _sampleElapsed = remainder;
         StepPhaseChecks(stepDt);
         StepDynamicBeats(stepDt);
     }
@@ -274,14 +280,32 @@ internal sealed partial class EvacuationDirector : Node
         _voyage.CaptureOpeningCheckpoint();
     }
 
-    private void SyncFromSavedJournal()
+    internal EvacuationResumeState CaptureResumeState() =>
+        new(LanternClutchEngaged, Phase == EvacuationPhase.OverloadBroadcast, _elapsedSeconds);
+
+    private void SyncFromSavedJournal() => RestoreResumeState(null);
+
+    internal void RestoreResumeState(EvacuationResumeState? state)
     {
-        RestorePhaseFromJournal();
+        if (state is { } progress)
+        {
+            if (!double.IsFinite(progress.ElapsedSeconds) || progress.ElapsedSeconds < 0d ||
+                progress.ElapsedSeconds >= TimeSpan.MaxValue.TotalSeconds)
+                throw new ArgumentOutOfRangeException(nameof(state), progress.ElapsedSeconds, "Invalid evacuation elapsed time.");
+            _elapsedSeconds = progress.ElapsedSeconds;
+        }
+        ResetRestoredPhaseState();
+        RestorePhaseFromJournal(state);
+        _interactables.SetLeverEngaged(LanternClutchEngaged);
+        _interactables.SyncExtractedStates(Phase);
+        ResetBeatsForRestoredPhase();
+        PublishRestoredObjective();
         if (_gameplayStarted) SyncMusicForCurrentPhase(ResumeMusicFadeSeconds);
     }
 
-    private void RestorePhaseFromJournal()
+    private void ResetRestoredPhaseState()
     {
+        _sampleElapsed = 0d;
         _act2ObjectiveDeferred = false;
         _wakeDialoguePending = false;
         _wakeDialogueRemaining = 0f;
@@ -295,65 +319,68 @@ internal sealed partial class EvacuationDirector : Node
         _music?.SetTensionBoostDb(0f);
         _interactables.SetTelegraphProgress(active: false, 0f);
         SyncDialogueBusy();
+    }
 
+    private void RestorePhaseFromJournal(EvacuationResumeState? state)
+    {
         if (_journal.Contains(FactWarningSent))
         {
-            Phase = EvacuationPhase.FreeRoam;
-            _voyage.ClearBeaconFilter();
-            _voyage.DisposeOpeningDebris();
-            _station.Ocean.ClearCloudWall();
-            _station.Ocean.ClearBaselineEscalation();
-            _station.Ocean.ResumeAutomatic();
-            ClearMagneticOverrides();
-            _station.SetTowerGridPower(1f, 0f);
-            _station.SetBeaconPowered(true);
-            _radio.SetInterference(0f);
-            _interactables.SetLeverEngaged(true);
-            _interactables.SyncExtractedStates(Phase);
-            ResetBeatsForRestoredPhase();
-            PublishRestoredObjective();
+            RestoreFreeRoam();
             return;
         }
         ApplyCampaignBeaconFilter();
         _station.Ocean.SetBaselineEscalation(StormEscalationProfile.Evacuation);
-        if (CountCollectedCores() == 3)
+        if (CountCollectedCores() == 3) RestoreAfterCoreCollection(state?.EmergencyBreakerClosed == true);
+        else if (_journal.Contains(FactTowerAwake)) RestoreCoreCollection();
+        else RestoreTowerWake(state?.LanternClutchEngaged == true);
+    }
+
+    private void RestoreFreeRoam()
+    {
+        Phase = EvacuationPhase.FreeRoam;
+        _voyage.ClearBeaconFilter();
+        _voyage.DisposeOpeningDebris();
+        _station.Ocean.ClearCloudWall();
+        _station.Ocean.ClearBaselineEscalation();
+        _station.Ocean.ResumeAutomatic();
+        ClearMagneticOverrides();
+        _station.SetTowerGridPower(1f, 0f);
+        _station.SetBeaconPowered(true);
+        _radio.SetInterference(0f);
+    }
+
+    private void RestoreAfterCoreCollection(bool breakerClosed)
+    {
+        ClearMagneticOverrides();
+        _voyage.DisposeOpeningDebris();
+        _radio.SetInterference(0f);
+        if (breakerClosed || ShouldTriggerBlackout())
         {
-            ClearMagneticOverrides();
-            _voyage.DisposeOpeningDebris();
-            _radio.SetInterference(0f);
-            _interactables.SetLeverEngaged(true);
-            if (ShouldTriggerBlackout())
-            {
-                Phase = EvacuationPhase.BlackoutBypass;
-                _station.SetTowerGridPower(0f, 0f);
-                _station.SetBeaconPowered(false);
-            }
-            else
-            {
-                Phase = EvacuationPhase.RaceToWatch;
-                _station.SetTowerGridPower(1f, 0f);
-                _station.SetBeaconPowered(true);
-            }
-            _interactables.SyncExtractedStates(Phase);
-            ResetBeatsForRestoredPhase();
-            PublishRestoredObjective();
+            Phase = breakerClosed ? EvacuationPhase.OverloadBroadcast : EvacuationPhase.BlackoutBypass;
+            _station.SetTowerGridPower(breakerClosed ? EmergencyGridPower : 0f, breakerClosed ? EmergencyGridJitter : 0f);
+            _station.SetBeaconPowered(false);
+            _interactables.SetTelegraphProgress(active: breakerClosed, 0f);
             return;
         }
-        if (_journal.Contains(FactTowerAwake))
-        {
-            Phase = EvacuationPhase.RetrieveCores;
-            _voyage.DisposeOpeningDebris();
-            _station.SetTowerGridPower(1f, 0f);
-            _station.SetBeaconPowered(true);
-            ApplyElectromagneticState();
-            _interactables.SetLeverEngaged(true);
-            _interactables.SyncExtractedStates(Phase);
-            ResetBeatsForRestoredPhase();
-            PublishRestoredObjective();
-            return;
-        }
+        Phase = EvacuationPhase.RaceToWatch;
+        _station.SetTowerGridPower(1f, 0f);
+        _station.SetBeaconPowered(true);
+    }
+
+    private void RestoreCoreCollection()
+    {
+        Phase = EvacuationPhase.RetrieveCores;
+        _voyage.DisposeOpeningDebris();
+        _station.SetTowerGridPower(1f, 0f);
+        _station.SetBeaconPowered(true);
+        ApplyElectromagneticState();
+    }
+
+    private void RestoreTowerWake(bool clutchEngaged)
+    {
         bool nearWatch = DistanceToWatchMeters() <= HarbourArrivalMeters;
-        Phase = nearWatch ? EvacuationPhase.WakeLanternLever : EvacuationPhase.OffshoreEscape;
+        Phase = clutchEngaged ? EvacuationPhase.WakeHarbourDiesel :
+            nearWatch ? EvacuationPhase.WakeLanternLever : EvacuationPhase.OffshoreEscape;
         ClearMagneticOverrides();
         _radio.SetInterference(0f);
         if (Phase == EvacuationPhase.OffshoreEscape)
@@ -364,10 +391,6 @@ internal sealed partial class EvacuationDirector : Node
         else _voyage.DisposeOpeningDebris();
         _station.SetTowerGridPower(0f, 0f);
         _station.SetBeaconPowered(false);
-        _interactables.SetLeverEngaged(false);
-        _interactables.SyncExtractedStates(Phase);
-        ResetBeatsForRestoredPhase();
-        PublishRestoredObjective();
     }
 
     private void StepPhaseChecks(float stepDt)
@@ -532,7 +555,7 @@ internal sealed partial class EvacuationDirector : Node
     private void ToggleEmergencyBreaker()
     {
         if (Phase != EvacuationPhase.BlackoutBypass) return;
-        _station.SetTowerGridPower(0.35f, 0.72f);
+        _station.SetTowerGridPower(EmergencyGridPower, EmergencyGridJitter);
         Phase = EvacuationPhase.OverloadBroadcast;
         _telegraphHoldSeconds = 0f;
         _broadcastAudioStarted = false;
@@ -549,7 +572,7 @@ internal sealed partial class EvacuationDirector : Node
         _telegraphHoldSeconds = 0f;
         _broadcastAudioStarted = false;
         _radio.Stop();
-        _station.SetTowerGridPower(0.35f, 0.72f);
+        _station.SetTowerGridPower(EmergencyGridPower, EmergencyGridJitter);
         _interactables.SetTelegraphProgress(active: true, 0f);
         _music?.SetTensionBoostDb(0f);
         if (abortedMidHold)

@@ -6,10 +6,11 @@ public partial class IslandVisit : Node3D
 {
     internal const OilPaintProfile.Preset DefaultPaintPreset = OilPaintProfile.Preset.ProjectDefault;
     internal const string ReleasePaintProfilePath = "res://world/materials/oil_paint/release-default.cfg";
+    internal const string UserPaintProfilePath = "user://oil-paint.cfg";
     [Export] public Compositor BaseCompositor { get; set; }
     public WatchStation Station { get; private set; }
     public OilPaintProfile PaintProfile { get; } = new();
-    internal string PaintProfilePath { get; set; } = "user://oil-paint.cfg";
+    internal string PaintProfilePath { get; set; } = UserPaintProfilePath;
     internal float ComparisonDivider { get; set; } = 0.5f;
     internal bool ComparingPaint { get; set; }
     internal OilPaintProfile.Preset? PaintPreset { get; set; }
@@ -36,8 +37,10 @@ public partial class IslandVisit : Node3D
     {
         string path = PaintProfilePath;
         var status = PaintProfile.LoadFrom(path);
-        if (status == Error.FileNotFound)
+        if (status == Error.FileNotFound || path == UserPaintProfilePath && status != Error.Ok)
         {
+            if (status != Error.FileNotFound)
+                GD.PushError($"Could not load oil paint profile '{path}': {status}. Using the default oil paint profile.");
             if (!OS.HasFeature("release"))
             {
                 PaintProfile.ApplyPreset(DefaultPaintPreset);

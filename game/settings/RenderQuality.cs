@@ -23,10 +23,19 @@ internal readonly record struct RenderQuality(
     private const int MinFogDimension = 16, MaxFogDimension = 512;
     private const float PerformanceScale = 0.75f, BalancedScale = 0.85f, NativeScale = 1f;
     private static readonly Vector2I PerformanceFog = new(32, 32), BalancedFog = new(64, 64);
+    private static readonly ShadowFilter AuthoredSun =
+        (ShadowFilter)(int)Setting("rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality");
+    private static readonly OcclusionQuality AuthoredOcclusion = (OcclusionQuality)(int)Setting(SsaoSettings + "quality");
+    private static readonly Vector2I AuthoredFog = new((int)Setting(FogSettings + "volume_size"), (int)Setting(FogSettings + "volume_depth"));
+
     // RenderingServer exposes setters only for these process-wide quality levels.
-    private static ShadowFilter _sun = (ShadowFilter)(int)Setting("rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality");
-    private static OcclusionQuality _occlusion = (OcclusionQuality)(int)Setting(SsaoSettings + "quality");
-    private static Vector2I _fog = new((int)Setting(FogSettings + "volume_size"), (int)Setting(FogSettings + "volume_depth"));
+    private static ShadowFilter _sun = AuthoredSun;
+    private static OcclusionQuality _occlusion = AuthoredOcclusion;
+    private static Vector2I _fog = AuthoredFog;
+
+    internal static RenderQuality Authored { get; } =
+        new(NativeScale, (Viewport.Msaa)(int)Setting("rendering/anti_aliasing/quality/msaa_3d"),
+            AuthoredSun, AuthoredOcclusion, AuthoredFog, Surf.SprayResolution.Full, LighthouseBeacon.BeamQuality.High);
 
     internal static RenderQuality Current(Viewport view, Surf surf, LighthouseSignal beacon, MaritimeLight lighting = null) =>
         new(view.Scaling3DScale, view.Msaa3D, _sun, _occlusion, _fog, surf.Resolution, beacon.Quality,

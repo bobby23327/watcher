@@ -229,7 +229,7 @@ internal sealed class AcousticVoices
     internal void Clear()
     {
         for (int i = 0; i < ActiveCount; i++)
-            if (IsLive(_slots[i].Owner)) new Player(_slots[i].Owner!).Stop();
+            if (GodotObject.IsInstanceValid(_slots[i].Owner)) new Player(_slots[i].Owner!).Stop();
         Array.Clear(_slots);
         Array.Clear(_scores);
         _virtual.Clear();

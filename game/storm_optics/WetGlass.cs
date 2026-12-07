@@ -7,8 +7,6 @@ internal sealed class WetGlass : IDisposable
     private const double StepSeconds = 1.0 / 30.0;
     // Even the largest moving drop dries in eleven seconds; its last deposit needs under fourteen more.
     private const float DryAfterSeconds = 25f;
-    // Matches the maximum footprint lifetime in glass_dynamics.glsl.
-    private const float ImpactLifetimeSeconds = 0.55f;
     private static readonly StringName Particles = "glass_particles";
     private static readonly StringName Trails = "glass_trails";
     private static readonly StringName Flow = "lens_flow";
@@ -27,7 +25,8 @@ internal sealed class WetGlass : IDisposable
     private double _remainder, _dryTime = DryAfterSeconds;
     private uint _tick, _rainSequence;
     private Vector2 _viewport;
-    private float _impactUntil, _lastBlend = -1f, _lastTime = -1f;
+    private int _impactEpoch;
+    private float _lastBlend = -1f, _lastTime = -1f;
     internal bool HasWater => _dryTime < DryAfterSeconds;
 
     internal WetGlass(MultiMeshInstance2D caps, MultiMeshInstance2D trails, MultiMeshInstance2D scatter, ColorRect film,
@@ -67,11 +66,14 @@ internal sealed class WetGlass : IDisposable
 
     internal void Clear()
     {
-        if (HasWater || _steps.Count > 0) _reset = true;
+        if (HasWater || _steps.Count > 0)
+        {
+            _reset = true;
+            _impactEpoch++;
+        }
         _steps.Clear();
         _tick = 0;
         _remainder = 0;
-        _impactUntil = 0f;
         _dryTime = DryAfterSeconds;
         _film.Hide();
         DrawImpacts(false);
@@ -102,7 +104,6 @@ internal sealed class WetGlass : IDisposable
             _tick++;
             _steps.Add(new(++_rainSequence, (float)StepSeconds, (float)(_tick * StepSeconds), rain, viewport.Aspect(), wind));
         }
-        if (rain > 0f) _impactUntil = (float)(_tick * StepSeconds) + ImpactLifetimeSeconds;
         PresentFrame();
         _film.Show();
     }
@@ -120,7 +121,7 @@ internal sealed class WetGlass : IDisposable
             _scatter.Material.SetShaderParameter(StepBlend, blend);
             _sheet.SetShaderParameter(StepBlend, blend);
         }
-        DrawImpacts(time < _impactUntil);
+        DrawImpacts(time < _gpu.ImpactDeadline(_impactEpoch));
         if (time == _lastTime) return;
         _lastTime = time;
         _impacts.Material.SetShaderParameter(GlassTime, time);
@@ -151,7 +152,7 @@ internal sealed class WetGlass : IDisposable
         if (_steps.Count == 0 && !_reset) return;
         var ready = _steps;
         _steps = _gpu.RentSteps();
-        _gpu.Submit(ready, _reset);
+        _gpu.Submit(ready, _reset, _impactEpoch);
         _reset = false;
     }
 

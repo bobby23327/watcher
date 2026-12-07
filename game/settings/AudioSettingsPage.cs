@@ -36,6 +36,8 @@ public partial class AudioSettingsPage : VBoxContainer, ISettingsPage
 
     public void Capture(ConfigFile state) => Store(state, AudioPreferences.Current);
 
+    internal static void WriteDefaults(ConfigFile state) => Store(state, AudioPreferences.Defaults);
+
     public void Edit(ConfigFile state)
     {
         var audio = Read(state);

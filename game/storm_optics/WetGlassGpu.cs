@@ -3,6 +3,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 // These dimensions and dispatch sizes are the layout shared with glass_dynamics.glsl.
 internal sealed class WetGlassGpu : IDisposable
@@ -12,7 +13,8 @@ internal sealed class WetGlassGpu : IDisposable
     private const int Columns = 48, Rows = 28, Threads = 64;
     private const int SpatialBins = 48 * 32;
     private const int RetainedStepBuffers = 2;
-    private const int ScratchWords = 2 * SpatialBins + 4 * BeadCount + 2 * SegmentCount + 3;
+    private const int ImpactDeadlineOffset = (2 * SpatialBins + 4 * BeadCount + 2 * SegmentCount + 3) * sizeof(uint);
+    private const int ScratchBytes = ImpactDeadlineOffset + sizeof(uint);
     private enum Stage { Clear, ClearBins, Move, Bin, FindContact, Collect, Finish }
     internal readonly record struct Step(uint RainSequence, float Seconds, float Time, float Rain, float Aspect, Vector2 Wind);
     [StructLayout(LayoutKind.Sequential)]
@@ -26,6 +28,7 @@ internal sealed class WetGlassGpu : IDisposable
     private readonly ConcurrentQueue<List<Step>> _availableSteps = new();
     private Rid _dynamics, _transport, _solve, _flow, _particles, _trails, _scratch, _deposits, _map, _temp;
     private Rid _simulation, _depositPass, _drainPass, _previousMap;
+    private long _impactSample;
     private bool _disposed;
     internal Texture2Drd Particles { get; } = new();
     internal Texture2Drd Trails { get; } = new();
@@ -70,7 +73,7 @@ internal sealed class WetGlassGpu : IDisposable
         _map = Image(Columns, Rows, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
         _temp = Image(Columns, Rows, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
         _previousMap = Image(Columns, Rows, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
-        _scratch = Require(_device.StorageBufferCreate(ScratchWords * sizeof(uint)), "scratch buffer");
+        _scratch = Require(_device.StorageBufferCreate(ScratchBytes), "scratch buffer");
         _deposits = Require(_device.StorageBufferCreate(Columns * Rows * 4 * sizeof(int)), "deposit buffer");
     }
 
@@ -104,10 +107,16 @@ internal sealed class WetGlassGpu : IDisposable
 
     internal List<Step> RentSteps() => _availableSteps.TryDequeue(out var steps) ? steps : new List<Step>();
 
-    internal void Submit(List<Step> steps, bool reset) =>
+    internal float ImpactDeadline(int epoch)
+    {
+        long sample = Volatile.Read(ref _impactSample);
+        return (int)(sample >> 32) == epoch ? BitConverter.Int32BitsToSingle((int)sample) : 0f;
+    }
+
+    internal void Submit(List<Step> steps, bool reset, int epoch) =>
         RenderingServer.CallOnRenderThread(Callable.From(() =>
         {
-            try { Simulate(steps, reset); }
+            try { Simulate(steps, reset, epoch); }
             finally
             {
                 steps.Clear();
@@ -115,21 +124,33 @@ internal sealed class WetGlassGpu : IDisposable
             }
         }));
 
-    private void Simulate(List<Step> steps, bool reset)
+    private void Simulate(List<Step> steps, bool reset, int epoch)
     {
         if (!_solve.IsValid) throw new InvalidOperationException("Wet glass has no initialized solver.");
         if (reset) ResetState();
         if (steps.Count == 0) return;
+        bool raining = false;
         long list = _device.ComputeListBegin();
         try
         {
             foreach (var step in steps)
             {
+                raining |= step.Rain > 0f;
                 AdvanceDrops(list, step);
                 TransportFilm(list, new(0, 0, step.Seconds, step.Aspect));
             }
         }
         finally { _device.ComputeListEnd(); }
+        if (raining) RequestImpactDeadline(epoch);
+    }
+
+    private void RequestImpactDeadline(int epoch)
+    {
+        // The draw gate needs four bytes from the solver. Reading back asynchronously keeps the frame pipeline running.
+        var callback = Callable.From<byte[]>(bytes =>
+            Volatile.Write(ref _impactSample, ((long)epoch << 32) | BitConverter.ToUInt32(bytes)));
+        Error result = _device.BufferGetDataAsync(_scratch, callback, ImpactDeadlineOffset, sizeof(uint));
+        if (result != Error.Ok) throw new InvalidOperationException($"Could not read wet glass impact deadline: {result}.");
     }
 
     private void ResetState()

@@ -12,10 +12,16 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     internal const string WindowSizeKey = "window_size";
     private const string VsyncKey = "vsync";
     private const string FpsLimitKey = "fps_limit";
+    private const int DefaultFpsLimit = 0;
     private static readonly Window.ModeEnum[] ModeOptions =
         [Window.ModeEnum.Windowed, Window.ModeEnum.Maximized, Window.ModeEnum.Fullscreen, Window.ModeEnum.ExclusiveFullscreen];
-    private static readonly DisplayServer.VSyncMode[] SyncOptions =
-        [DisplayServer.VSyncMode.Disabled, DisplayServer.VSyncMode.Enabled, DisplayServer.VSyncMode.Adaptive, DisplayServer.VSyncMode.Mailbox];
+    private static readonly (DisplayServer.VSyncMode Mode, string Label)[] SyncOptions =
+    [
+        (DisplayServer.VSyncMode.Disabled, "UI_SETTINGS_OFF"),
+        (DisplayServer.VSyncMode.Enabled, "UI_SETTINGS_ON"),
+        (DisplayServer.VSyncMode.Adaptive, "UI_SETTINGS_VSYNC_ADAPTIVE"),
+        (DisplayServer.VSyncMode.Mailbox, "UI_SETTINGS_VSYNC_MAILBOX"),
+    ];
 
     private static readonly Vector2I[] WindowSizes =
     {
@@ -29,7 +35,7 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     private static readonly SettingField<Vector2I> WindowSize = new(Section, WindowSizeKey, value => value,
         value => value.AsVector2I(), value => value.X > 0 && value.Y > 0);
     private static readonly SettingField<int> Vsync = new(Section, VsyncKey, value => value,
-        Integer, value => Array.IndexOf(SyncOptions, (DisplayServer.VSyncMode)value) >= 0);
+        Integer, value => Array.Exists(SyncOptions, option => option.Mode == (DisplayServer.VSyncMode)value));
     private static readonly SettingField<int> FrameLimit = new(Section, FpsLimitKey, value => value,
         Integer, value => value >= 0);
 
@@ -39,6 +45,8 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     private Vector2I _windowedSize;
     private Vector2I[] _resolutions;
     private int[] _limits;
+    private (DisplayServer.VSyncMode Mode, string Label)[] _syncOptions;
+    private bool _isD3D12;
 
     private bool HasDisplay => DisplayServer.GetName() != "headless";
     internal bool HasNativeWindow => HasDisplay && !Engine.IsEmbeddedInEditor();
@@ -64,6 +72,9 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
         _vsync = GetNode<SettingsChoice>("%Vsync");
         _fpsLimit = GetNode<SettingsChoice>("%FpsLimit");
         _windowHint = GetNode<Label>("%WindowHint");
+        _isD3D12 = HasDisplay && RenderingServer.GetCurrentRenderingDriverName() == "d3d12";
+        _syncOptions = _isD3D12 ? SyncOptions.Where(option => option.Mode != DisplayServer.VSyncMode.Adaptive).ToArray()
+            : SyncOptions;
         _mode.ValueChanged += () => { UpdateWindowControls(); Edited?.Invoke(); };
         _resolution.ValueChanged += () => Edited?.Invoke();
         _vsync.ValueChanged += () => Edited?.Invoke();
@@ -74,8 +85,26 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     {
         CaptureWindow(state);
         if (HasDisplay)
-            Vsync.Write(state, (int)DisplayServer.WindowGetVsyncMode(GetWindow().GetWindowId()));
+            Vsync.Write(state, (int)NormalizeVsync(DisplayServer.WindowGetVsyncMode(GetWindow().GetWindowId())));
         FrameLimit.Write(state, Engine.MaxFps);
+    }
+
+    internal void WriteDefaults(ConfigFile state)
+    {
+        if (HasNativeWindow)
+        {
+            WindowMode.Write(state, (int)Window.ModeEnum.Windowed);
+            WindowSize.Write(state, new Vector2I(ProjectWindowDimension("width"), ProjectWindowDimension("height")));
+        }
+        if (HasDisplay) Vsync.Write(state, (int)DisplayServer.VSyncMode.Enabled);
+        FrameLimit.Write(state, DefaultFpsLimit);
+    }
+
+    internal void MigrateSavedVsync(ConfigFile state)
+    {
+        int enabled = (int)DisplayServer.VSyncMode.Enabled;
+        if (_isD3D12 && Vsync.Read(state, enabled) == (int)DisplayServer.VSyncMode.Adaptive)
+            Vsync.Write(state, enabled);
     }
 
     internal void CaptureWindow(ConfigFile state)
@@ -90,8 +119,8 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
         var settings = Read(state);
         _mode.SetLocalizedOptions(Array.IndexOf(ModeOptions, settings.Mode), "UI_SETTINGS_WINDOWED",
             "UI_SETTINGS_MAXIMIZED", "UI_SETTINGS_BORDERLESS", "UI_SETTINGS_EXCLUSIVE");
-        _vsync.SetLocalizedOptions(Array.IndexOf(SyncOptions, settings.Vsync),
-            "UI_SETTINGS_OFF", "UI_SETTINGS_ON", "UI_SETTINGS_VSYNC_ADAPTIVE", "UI_SETTINGS_VSYNC_MAILBOX");
+        _vsync.SetOptions(_syncOptions.Select(option => UiText.Label(option.Label)),
+            Array.FindIndex(_syncOptions, option => option.Mode == settings.Vsync));
         _vsync.Disabled = !HasDisplay;
         PopulateResolutions(settings.WindowSize);
         PopulateFrameRates(settings.Fps);
@@ -106,7 +135,7 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
             WindowSize.Write(state, _resolutions[_resolution.SelectedIndex]);
         }
         if (HasDisplay)
-            Vsync.Write(state, (int)SyncOptions[_vsync.SelectedIndex]);
+            Vsync.Write(state, (int)_syncOptions[_vsync.SelectedIndex].Mode);
         FrameLimit.Write(state, _limits[_fpsLimit.SelectedIndex]);
     }
 
@@ -294,9 +323,12 @@ public partial class DisplaySettingsPage : VBoxContainer, ISettingsPage
     {
         var currentSync = HasDisplay ? DisplayServer.WindowGetVsyncMode(GetWindow().GetWindowId()) : DisplayServer.VSyncMode.Disabled;
         return new((Window.ModeEnum)WindowMode.Read(state, (int)CurrentMode()),
-            WindowSize.Read(state, CurrentWindowedSize()), (DisplayServer.VSyncMode)Vsync.Read(state, (int)currentSync),
+            WindowSize.Read(state, CurrentWindowedSize()), NormalizeVsync((DisplayServer.VSyncMode)Vsync.Read(state, (int)currentSync)),
             FrameLimit.Read(state, Engine.MaxFps));
     }
+
+    private DisplayServer.VSyncMode NormalizeVsync(DisplayServer.VSyncMode mode) =>
+        _isD3D12 && mode == DisplayServer.VSyncMode.Adaptive ? DisplayServer.VSyncMode.Enabled : mode;
 
     private static int Integer(Variant value) => value.AsInt64() is >= 0 and <= int.MaxValue ? value.AsInt32() : -1;
 }

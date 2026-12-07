@@ -536,12 +536,15 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         SeedImpact(state, 0, 0.5f, MaxImpactRadius, 0.55f);
         SeedImpact(state, 1, 0.7f, MinImpactRadius, 0.20f);
         await UploadState(_drops, "glass_particles", state);
+        ShowInjectedImpacts();
         using var wet = await Frame();
         await CheckImpactColour();
         await CheckOverlapOrder();
         _lens.Advance(0.28f, 0, _wind);
+        ShowInjectedImpacts();
         using var fading = await Frame();
         _lens.Advance(0.32f, 0, _wind);
+        ShowInjectedImpacts();
         using var clear = await Frame();
         CheckImpactFrames(dry, wet, fading, clear);
         _lens.Reset();
@@ -571,6 +574,13 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         const float settledContactAge = 0.04f;
         state.SetPixel(slot, ImpactRow, new Color(x, 0.5f, 1, duration - settledContactAge));
         state.SetPixel(slot, 2, new Color(0, 0, radius, duration));
+    }
+
+    private void ShowInjectedImpacts()
+    {
+        // Direct texture uploads bypass the solver's draw gate.
+        _lens.GetNode<MultiMeshInstance2D>("ImpactBlur").Show();
+        _lens.GetNode<BackBufferCopy>("WetGlassCopy").Show();
     }
 
     private async Task CheckOverlapOrder()
@@ -647,6 +657,7 @@ public partial class PatrolStormOpticsRender : AsyncSceneTest
         SeedImpact(state, 0, 0.5f, MaxImpactRadius, 0.55f);
         using var texture = ImageTexture.CreateFromImage(state);
         impacts.SetShaderParameter("glass_particles", texture);
+        ShowInjectedImpacts();
         using var blurred = await Frame();
         var patch = new Rect2(0.487f, 0.48f, 0.026f, 0.04f);
         int spread = ReflectedPixelsOutsideBead(dry, bead, blurred, patch);

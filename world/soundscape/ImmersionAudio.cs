@@ -136,6 +136,9 @@ public partial class ImmersionAudio : Node, IEnvironmentPlayback
         _plunge = GetNode<AudioStreamPlayer>("Plunge");
         _surface = GetNode<AudioStreamPlayer>("Surface");
         _bed.Bus = WaterBus;
+        _bed.Stop();
+        _bed.StreamPaused = _environmentPaused;
+        _bed.VolumeLinear = 0f;
         _plunge.Bus = _surface.Bus = WaterEffectsBus;
         _playback = AcousticPlayback.Enabled;
         ReadyDialogue();

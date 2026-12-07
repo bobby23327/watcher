@@ -47,7 +47,7 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
     internal void BindBeacon(LighthouseSignal beacon)
     {
         _beacon = beacon ?? throw new ArgumentNullException(nameof(beacon));
-        _qualityDefault = Current() with { Offshore = LighthouseBeacon.BeamQuality.High };
+        _qualityDefault = RenderQuality.Authored;
     }
 
     internal void BindSolarLight(MaritimeLight lighting) =>

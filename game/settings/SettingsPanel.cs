@@ -55,6 +55,7 @@ public partial class SettingsPanel : CanvasLayer
     private ConfigFile _draft;
     private ConfigFile _applied;
     private ConfigFile _defaults;
+    private readonly ConfigFile _savedOptions = new();
     private Page _activePage;
     private bool _sessionBackdrop, _recoveredConfig;
     private readonly Viewport3DSuspension _sceneDrawSuspension = new();
@@ -74,8 +75,7 @@ public partial class SettingsPanel : CanvasLayer
     {
         DisconnectStationReady();
         BindLighting();
-        _defaults = CaptureSettings();
-        _quality.WriteDefaultPreset(_defaults);
+        _defaults = CreateDefaults();
         RestoreSavedOptions();
         PublishInkQuality();
     }
@@ -302,6 +302,7 @@ public partial class SettingsPanel : CanvasLayer
         for (int index = 0; index < (_pageEdits?.Length ?? 0); index++)
             _pages[index].Edited -= _pageEdits[index];
         _defaults?.Dispose();
+        _savedOptions.Dispose();
         DisposeDraft();
     }
 
@@ -338,6 +339,18 @@ public partial class SettingsPanel : CanvasLayer
     {
         var state = new ConfigFile();
         foreach (var page in _pages) page.Capture(state);
+        return state;
+    }
+
+    private ConfigFile CreateDefaults()
+    {
+        var state = new ConfigFile();
+        _display.WriteDefaults(state);
+        _quality.WriteDefaultPreset(state);
+        AudioSettingsPage.WriteDefaults(state);
+        UiPreferences.Defaults.Write(state);
+        ControlPreferences.Defaults.Write(state);
+        ControlBindings.Defaults.Write(state);
         return state;
     }
 
@@ -454,11 +467,10 @@ public partial class SettingsPanel : CanvasLayer
         {
             foreach (var page in _pages) page.Validate(_draft);
             foreach (var page in Enum.GetValues<Page>()) ApplyPage(page, _draft);
-            using var saved = SettingsStorage.Load(ConfigPath);
+            using var saved = ReadOptionsForSave();
             SettingsValues.Copy(_draft, saved);
             _display.CaptureWindow(saved);
-            SettingsStorage.Save(ConfigPath, saved, _recoveredConfig);
-            _recoveredConfig = false;
+            SaveOptions(saved);
             return true;
         }
         catch (Exception failure) when (IsSettingFailure(failure))
@@ -467,6 +479,23 @@ public partial class SettingsPanel : CanvasLayer
             ShowFailure(failure);
             return false;
         }
+    }
+
+    private ConfigFile ReadOptionsForSave()
+    {
+        if (!_recoveredConfig) return SettingsStorage.Load(ConfigPath, out _recoveredConfig);
+        var copy = new ConfigFile();
+        SettingsValues.Copy(_savedOptions, copy);
+        return copy;
+    }
+
+    private void SaveOptions(ConfigFile config)
+    {
+        foreach (var page in _pages) page.Validate(config);
+        _display.MigrateSavedVsync(config);
+        SettingsStorage.Save(ConfigPath, config, _recoveredConfig);
+        SettingsValues.Copy(config, _savedOptions);
+        _recoveredConfig = false;
     }
 
     private void RequireOpen()
@@ -480,17 +509,14 @@ public partial class SettingsPanel : CanvasLayer
         if (TryApplyStoredOptions(saved)) return;
         _recoveredConfig = true;
         using var backup = SettingsStorage.LoadBackup(ConfigPath);
-        if (!TryApplyStoredOptions(backup)) TryApplyStoredOptions(_defaults);
+        if (!TryApplyStoredOptions(backup)) ApplyStoredOptions(_defaults);
     }
 
     private bool TryApplyStoredOptions(ConfigFile config)
     {
         try
         {
-            if (config.GetSections().Length == 0) return true;
-            ApplyInitialQualityDefault(config);
-            foreach (var page in _pages) page.Validate(config);
-            foreach (var page in _pages) page.Apply(config);
+            ApplyStoredOptions(config);
             return true;
         }
         catch (Exception failure) when (IsSettingFailure(failure))
@@ -498,6 +524,16 @@ public partial class SettingsPanel : CanvasLayer
             GD.PushWarning(failure.Message);
             return false;
         }
+    }
+
+    private void ApplyStoredOptions(ConfigFile config)
+    {
+        if (config.GetSections().Length == 0) return;
+        ApplyInitialQualityDefault(config);
+        foreach (var page in _pages) page.Validate(config);
+        _display.MigrateSavedVsync(config);
+        foreach (var page in _pages) page.Apply(config);
+        SettingsValues.Copy(config, _savedOptions);
     }
 
     private void ApplyInitialQualityDefault(ConfigFile config)

@@ -118,8 +118,11 @@ public partial class Main
         SyncDialogueBusy();
     }
 
-    private void OnEvacuationObjectiveUpdated(ObjectiveView view, bool completePrevious) =>
+    private void OnEvacuationObjectiveUpdated(ObjectiveView view, bool completePrevious)
+    {
+        if (_evacuation.SuppressesFixedReceiver) _receiver?.CancelListening();
         _presentation.Objectives.ShowObjective(view, completePrevious);
+    }
 
     private void OnEvacuationObjectiveRestored(ObjectiveView? view) =>
         _presentation.Objectives.SetObjectiveImmediate(view);
@@ -151,26 +154,34 @@ public partial class Main
 
     private void OnReceiverSignalIntegrity(float integrity)
     {
-        if (_evacuation?.Radio.IsPlaying != true) _presentation.Story.SetSignalIntegrity(integrity);
+        if (_receiver?.IsListening == true) _presentation.Story.SetSignalIntegrity(integrity);
     }
 
     private void OnEvacuationSignalIntegrity(float integrity)
     {
-        if (_evacuation?.Radio.IsPlaying == true) _presentation.Story.SetSignalIntegrity(integrity);
+        if (_receiver?.IsListening != true && _evacuation?.Radio.IsPlaying == true)
+            _presentation.Story.SetSignalIntegrity(integrity);
     }
 
     private void RefreshActiveRadioCaption()
     {
-        if (_evacuation?.Radio is { IsPlaying: true, Caption: { } evacCue } radio)
+        if (_receiver is { IsListening: true } receiver)
+        {
+            if (receiver.Caption is { } cue)
+                _presentation.Story.SetCaption(UiText.Label(cue.SpeakerKey), UiText.Subtitle(cue.TranslationKey), receiver.SignalIntegrity);
+            else
+                _presentation.Story.ClearCaption();
+        }
+        else if (_evacuation?.Radio is { IsPlaying: true, Caption: { } evacCue } radio)
             _presentation.Story.SetCaption(UiText.Label(evacCue.SpeakerKey), UiText.Subtitle(evacCue.TranslationKey), radio.SignalIntegrity);
-        else if (_receiver?.Caption is { } receiverCue)
-            _presentation.Story.SetCaption(UiText.Label(receiverCue.SpeakerKey), UiText.Subtitle(receiverCue.TranslationKey), _receiver.SignalIntegrity);
         else
             _presentation.Story.ClearCaption();
     }
 
     private void OnListeningChanged(bool listening)
     {
+        _evacuation?.Radio.SetReceiverListening(listening);
+        RefreshActiveRadioCaption();
         SyncEnvironmentCaptions();
         SyncDialogueBusy();
     }
