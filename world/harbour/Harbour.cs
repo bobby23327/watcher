@@ -21,8 +21,7 @@ public partial class Harbour : Node3D
     public void ConfigureOcean(Weather surface)
     {
         ArgumentNullException.ThrowIfNull(surface);
-        _buoy.BindHeightSampler(surface.SampleHeight);
-        _buoy.BindAtmosphere(surface);
+        _buoy.BindOcean(surface);
         _station.BindWind(surface);
     }
 

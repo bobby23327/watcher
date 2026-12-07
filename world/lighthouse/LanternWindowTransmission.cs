@@ -9,12 +9,14 @@ internal sealed class LanternWindowTransmission
     private readonly MeshInstance3D _posts;
     private readonly SpotLight3D _source;
     private readonly ShaderMaterial _beam;
-    private readonly float _fullEnergy, _orbit, _firstBearing, _bayAngle;
+    private readonly float _orbit, _firstBearing, _bayAngle;
     private readonly float _footRadius, _headRadius, _apertureRadius, _divergence;
     private readonly Aabb _bounds;
     private Vector4 _appliedProfile;
+    private Transform3D _previousPosts, _previousSource;
+    private bool _occluding;
     internal float Transmission => _appliedProfile.W;
-    internal float LanternRadius => _orbit + Mathf.Max(_footRadius, _headRadius);
+    internal float LanternRadius => (_orbit + Mathf.Max(_footRadius, _headRadius)) * _posts.GlobalBasis.X.Length();
 
     public LanternWindowTransmission(MeshInstance3D posts, SpotLight3D source, ShaderMaterial beam, CylinderMesh envelope)
     {
@@ -37,25 +39,35 @@ internal sealed class LanternWindowTransmission
         _bayAngle = Mathf.Tau / count;
         _apertureRadius = envelope.TopRadius;
         _divergence = (envelope.BottomRadius - envelope.TopRadius) / envelope.Height;
-        _fullEnergy = source.LightEnergy;
         // Other lights still see the steel in their shadow maps. This projector uses its finite pupil for these uprights.
         posts.Layers = UprightLayer;
         source.ShadowCasterMask &= ~UprightLayer;
     }
 
-    public void Update()
+    public bool Update()
     {
-        var profile = _posts.IsVisibleInTree() && _posts.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off
-            ? NearestPost() : OpenPane;
-        if (profile == _appliedProfile) return;
+        bool occluding = _posts.IsVisibleInTree() && _posts.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off;
+        var profile = OpenPane;
+        if (occluding)
+        {
+            var posts = _posts.GlobalTransform;
+            var source = _source.GlobalTransform;
+            if (_occluding && posts == _previousPosts && source == _previousSource) return false;
+            _previousPosts = posts;
+            _previousSource = source;
+            profile = NearestPost(posts, source);
+        }
+        _occluding = occluding;
+        if (profile == _appliedProfile) return false;
+        bool transmissionChanged = profile.W != _appliedProfile.W;
         _appliedProfile = profile;
-        _source.LightEnergy = _fullEnergy * profile.W;
         _beam.SetShaderParameter(WindowProfile, profile);
+        return transmissionChanged;
     }
 
-    private Vector4 NearestPost()
+    private Vector4 NearestPost(Transform3D posts, Transform3D source)
     {
-        var pose = _posts.GlobalTransform.AffineInverse() * _source.GlobalTransform;
+        var pose = posts.AffineInverse() * source;
         var axis = new Vector2(-pose.Basis.Z.X, -pose.Basis.Z.Z).Normalized();
         var right = new Vector2(-axis.Y, axis.X);
         var origin = new Vector2(pose.Origin.X, pose.Origin.Z);
@@ -75,7 +87,8 @@ internal sealed class LanternWindowTransmission
         float center = offset.Dot(right);
         float footprint = _apertureRadius + _divergence * run;
         float blocked = DiskArea((center + radius) / footprint) - DiskArea((center - radius) / footprint);
-        return new Vector4(center, radius, run, 1.0f - blocked);
+        float scale = posts.Basis.X.Length();
+        return new Vector4(center * scale, radius * scale, run * scale, 1.0f - blocked);
     }
 
     private static float DiskArea(float x)

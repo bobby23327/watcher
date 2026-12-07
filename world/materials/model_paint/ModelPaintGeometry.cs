@@ -3,12 +3,19 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
-internal sealed class ModelPaintGeometry(GeometryInstance3D geometry)
+internal sealed class ModelPaintGeometry
 {
     internal readonly record struct Use(Material Source, bool SkinUv, Mesh EmptyMesh = null, int Slot = -1);
     private readonly List<Use> _bound = new();
-    internal GeometryInstance3D Geometry { get; } = geometry;
+    internal GeometryInstance3D Geometry { get; }
+    internal LinkedListNode<ModelPaintGeometry> PendingBinding { get; }
     internal bool InScope { get; set; }
+
+    internal ModelPaintGeometry(GeometryInstance3D geometry)
+    {
+        Geometry = geometry;
+        PendingBinding = new(this);
+    }
 
     internal void Refresh(ModelPaintMaterials materials, List<Use> next)
     {

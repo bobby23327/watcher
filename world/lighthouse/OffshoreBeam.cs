@@ -40,7 +40,7 @@ public partial class LighthouseBeacon
 
     internal OffshoreBeam CaptureResidentOffshore(float seaLevel) => CaptureOffshore(seaLevel, hasLanternGeometry: false);
 
-    internal void RefreshOffshoreOptics() => _window.Update();
+    internal void RefreshOffshoreOptics() => UpdateWindowTransmission();
 
     private OffshoreBeam CaptureOffshore(float seaLevel, bool hasLanternGeometry)
     {

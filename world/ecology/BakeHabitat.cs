@@ -2,11 +2,27 @@ using Godot;
 using System;
 using System.IO;
 
-public partial class BakeHabitat : ResourceBake
+public partial class BakeHabitat : SceneTree
 {
     private enum Products { All, SurfaceMaterials }
 
-    protected override void Bake()
+    public override void _Initialize() => Callable.From(RunBake).CallDeferred();
+
+    private void RunBake()
+    {
+        try
+        {
+            Bake();
+            Quit();
+        }
+        catch (Exception failure)
+        {
+            GD.PushError(failure.ToString());
+            Quit(1);
+        }
+    }
+
+    private void Bake()
     {
         if (RenderingServer.GetRenderingDevice() == null)
             throw new InvalidOperationException("Use Forward+ to persist MultiMesh transforms and custom data.");
@@ -16,19 +32,42 @@ public partial class BakeHabitat : ResourceBake
         var plan = GD.Load<HabitatBakePlan>(args[0]) ?? throw new ArgumentException($"Invalid habitat plan {args[0]}.");
         plan.Validate();
         var root = GD.Load<PackedScene>(plan.SourceScene).Instantiate<Node3D>();
-        try { Generate(plan, root, products); }
+        try { Generate(plan, ReadGeometry(plan, root, Root), products); }
         finally { root.Free(); }
-        Quit();
     }
 
-    private static void Generate(HabitatBakePlan plan, Node3D root, Products products)
+    internal static HabitatGeometry ReadGeometry(HabitatBakePlan plan, Node3D root, Node authoringHost)
     {
-        if (root is WatchStation)
+        if (root is WatchStation station)
         {
+            if (station.Coast.Island is WindowStationIsland island) PrepareWindowIsland(island, authoringHost);
             var horizon = root.GetNode<Horizon>("Weather/Horizon");
             horizon.GetNode<MeshInstance3D>("AbandonedBreakwaters").Mesh = horizon.BuildPillars();
         }
-        var geometry = new HabitatGeometry(plan, root);
+        return new HabitatGeometry(plan, root);
+    }
+
+    private static void PrepareWindowIsland(WindowStationIsland island, Node authoringHost)
+    {
+        if (!authoringHost.IsInsideTree()) throw new InvalidOperationException("The habitat baker requires an active authoring host.");
+        var parent = island.GetParent();
+        var owner = island.Owner;
+        int index = island.GetIndex();
+        var skylight = island.GetNode<TerrainSkylight>("TerrainSkylight");
+        skylight.Baking = true;
+        // Generate the survey meshes through tree entry without starting the station's weather and gameplay.
+        island.Owner = null;
+        parent.RemoveChild(island);
+        authoringHost.AddChild(island);
+        authoringHost.RemoveChild(island);
+        parent.AddChild(island);
+        parent.MoveChild(island, index);
+        island.Owner = owner;
+        skylight.Baking = false;
+    }
+
+    private static void Generate(HabitatBakePlan plan, HabitatGeometry geometry, Products products)
+    {
         var grid = new HabitatGrid(geometry, plan.Survey, plan.MeanTideMeters);
         var climate = new HabitatClimate(plan, geometry, grid);
         SaveSurfaces(plan, climate, grid);

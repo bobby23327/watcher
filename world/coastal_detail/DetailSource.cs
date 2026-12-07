@@ -133,6 +133,7 @@ internal readonly record struct DetailBinding(MeshInstance3D Node, Node Host, Co
 internal readonly record struct DetailInput(CoastRole Role, MeshInstance3D Node, Mesh Mesh, Transform3D Pose, string Finish, string JointFinishes, string SitePath)
 {
     public bool SupportsContacts => Role is CoastRole.Basalt or CoastRole.Apron;
+    public bool RequiresContactSupport => Role is CoastRole.Apron or CoastRole.Foundation or CoastRole.Steps;
     public Aabb Bounds => Pose * Mesh.GetAabb();
 
     public List<DetailFace> Faces(string finish)

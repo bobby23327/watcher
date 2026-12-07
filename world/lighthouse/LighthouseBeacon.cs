@@ -89,12 +89,15 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private ShaderMaterial _apertureMaterial;
     private MarineFog _marineFog;
     private ShaderMaterial _beamMaterial;
-    private Aabb _handoffBounds;
+    private CylinderMesh _beamHull;
+    private float _beamScale;
+    private bool _offshoreHandoff;
     internal ShaderMaterial BeamScattering => _beamMaterial;
     internal void SetOffshoreHandoff(bool active)
     {
+        _offshoreHandoff = active;
         _beamMaterial.SetShaderParameter(HandoffEndParameter, active ? OffshoreBeam.HandoffEndMeters : 0f);
-        _beam.CustomAabb = active ? _handoffBounds : default;
+        _beam.CustomAabb = active ? GetHandoffBounds(_beamHull, _beamScale) : default;
     }
     private LanternWindowTransmission _window;
     private SpotLight3D _projector;
@@ -157,7 +160,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _weather = weather;
         ScatterLight(weather.AtmosphereBlend());
         ApplyOptics();
-        _window.Update();
+        UpdateWindowTransmission();
     }
 
     private void BindOpticalSurfaces()
@@ -180,14 +183,13 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _aperture.Transform = _projector.Transform.RotatedLocal(Vector3.Up, Mathf.Pi);
         _apertureMaterial = _aperture.MaterialOverride as ShaderMaterial
             ?? throw new InvalidOperationException("The lens aperture requires its directional radiance material.");
-        var hull = _beam.Mesh as CylinderMesh
+        var hull = _beamHull = _beam.Mesh as CylinderMesh
             ?? throw new InvalidOperationException("The beam requires a closed tapered optical envelope.");
         if (hull.TopRadius <= 0 || hull.BottomRadius < hull.TopRadius || hull.Height <= 0)
             throw new InvalidOperationException("The beam envelope must widen from a nonzero lens aperture.");
         var centeredHull = new Transform3D(new Basis(Vector3.Right, Mathf.Pi * 0.5f), Vector3.Forward * (hull.Height * 0.5f));
         _beam.Transform = _projector.Transform * centeredHull;
-        _handoffBounds = GetHandoffBounds(hull);
-        _beamMaterial.SetShaderParameter(BeamShapeParameter, new Vector3(hull.TopRadius, hull.BottomRadius, hull.Height));
+        UpdateBeamDimensions();
         _beamMaterial.SetShaderParameter(ProjectorAttenuationParameter, _projector.SpotAttenuation);
         _beamMaterial.SetShaderParameter(ProjectorRangeParameter, _projector.SpotRange);
         if (_projector.DistanceFadeEnabled)
@@ -196,17 +198,28 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _marineFog.BindBeam(_beamMaterial);
         _window = new LanternWindowTransmission(GetNode<MeshInstance3D>("../LanternRoom/WindowUprights"),
             _projector, _beamMaterial, hull);
-        _window.Update();
+        UpdateWindowTransmission();
     }
 
-    private static Aabb GetHandoffBounds(CylinderMesh hull)
+    private void UpdateBeamDimensions()
     {
-        float run = Mathf.Min(hull.Height, OffshoreBeam.HandoffEndMeters);
+        float scale = _beam.GlobalBasis.Y.Length();
+        if (!float.IsFinite(scale) || scale <= 0f) throw new InvalidOperationException("The beam requires a positive mount scale.");
+        if (Mathf.IsEqualApprox(scale, _beamScale)) return;
+        _beamScale = scale;
+        var hull = _beamHull;
+        _beamMaterial.SetShaderParameter(BeamShapeParameter, new Vector3(hull.TopRadius, hull.BottomRadius, hull.Height) * scale);
+        if (_offshoreHandoff) _beam.CustomAabb = GetHandoffBounds(hull, scale);
+    }
+
+    private static Aabb GetHandoffBounds(CylinderMesh hull, float scale)
+    {
+        float run = Mathf.Min(hull.Height, OffshoreBeam.HandoffEndMeters / scale);
         float slope = (hull.BottomRadius - hull.TopRadius) / hull.Height;
         float radius = hull.TopRadius + slope * run;
         // The lens lies at the cylinder's top. The shader moves the far cap toward it.
         return new Aabb(new Vector3(-radius, hull.Height * 0.5f - run, -radius),
-            new Vector3(radius * 2f, run, radius * 2f)).Grow(BeamCullMarginMeters);
+            new Vector3(radius * 2f, run, radius * 2f)).Grow(BeamCullMarginMeters / scale);
     }
 
     public Error SetWeather(SeaState state)
@@ -246,13 +259,12 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     public override void _Process(double deltaSeconds)
     {
         UpdateBeamReach();
+        UpdateBeamDimensions();
         float delta = (float)deltaSeconds * _environmentRate;
         float effectiveRpm = RotationsPerMinute * Signal.RotorSpeedFraction;
-        if (Powered && effectiveRpm > 0f)
-        {
+        if (Powered && effectiveRpm > 0f && delta != 0f)
             RotateY(Mathf.Tau * effectiveRpm * delta / 60.0f);
-            _window.Update();
-        }
+        UpdateWindowTransmission();
     }
 
     private void UpdateBeamReach()
@@ -305,8 +317,16 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         float parentYaw = GetParent() is Node3D parent ? parent.GlobalBasis.GetEuler().Y : 0f;
         float localYaw = targetWorldYaw - parentYaw - Mathf.DegToRad(leadDegrees);
         Rotation = new(Rotation.X, localYaw, Rotation.Z);
-        if (_opticsBound) _window.Update();
+        if (_opticsBound) UpdateWindowTransmission();
     }
+
+    private void UpdateWindowTransmission()
+    {
+        if (_window.Update()) UpdateProjectorEnergy();
+    }
+
+    private void UpdateProjectorEnergy() =>
+        _projector.LightEnergy = _projectorEnergy * Signal.BeamGain * _window.Transmission;
 
     private static Color ScaleSrgbColor(Color srgb, float linearGain)
     {
@@ -324,7 +344,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _aperture.Visible = beamActive;
         _apertureMaterial.SetShaderParameter(OpticalTintParameter, ScaleSrgbColor(color, Signal.BeamGain));
         _projector.Visible = beamActive;
-        _projector.LightEnergy = _projectorEnergy * Signal.BeamGain;
+        UpdateProjectorEnergy();
         _lowerSpill.Visible = beamActive;
         _lensExit.Visible = beamActive;
         _lensExit.LightEnergy = _lensExitEnergy * Signal.BeamGain;

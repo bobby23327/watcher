@@ -20,10 +20,15 @@ void vertex() {
 }
 void fragment() {
     vec3 n = normalize(site_normal);
-    float joint = 1.0 - smoothstep(0.03, 0.15, abs(fract(site.y * 1.3 + 0.45 * colony_patch(site)) - 0.5));
+    float grain = colony_patch(site);
+    vec2 uv = deposit_uv(site.xz, grain);
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    float joint = 1.0 - smoothstep(0.03, 0.15, abs(fract(site.y * 1.3 + 0.45 * grain) - 0.5));
     ALBEDO = COLOR.rgb;
     ROUGHNESS = 0.85;
     IRRADIANCE = terrain_skylight(UV2, vec4(0.0));
     living_rock(site, n, joint, 0.0, false, ALBEDO, ROUGHNESS, NORMAL, habitat_to_view);
-    if (n.y > 0.70 && site.y < 2.3) grade_sediment(site, n, coast_deposits(site.xz).g, colony_patch(site), ALBEDO, ROUGHNESS);
+    if (n.y > 0.70 && site.y < 2.3) {
+        grade_sediment_grad(site, n, coast_deposits(site.xz).g, grain, uv, dx, dy, ALBEDO, ROUGHNESS);
+    }
 }

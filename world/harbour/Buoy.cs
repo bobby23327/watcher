@@ -3,6 +3,7 @@ using System;
 
 public partial class Buoy : Node3D, IEnvironmentPlayback
 {
+    internal static readonly StringName OceanReceiverGroup = "harbour_buoy";
     private const float LensHalfHeight = 0.165f;
     private const float LensRings = 6.0f;
     private const float OpticRadiusMeters = 0.24f;
@@ -40,6 +41,8 @@ public partial class Buoy : Node3D, IEnvironmentPlayback
     private double _elapsed;
     private double _clockSeconds;
 
+    public override void _EnterTree() => AddToGroup(OceanReceiverGroup);
+
     public override void _Ready()
     {
         if (!float.IsFinite(HullSampleRadius) || HullSampleRadius <= 0.0f)
@@ -70,10 +73,18 @@ public partial class Buoy : Node3D, IEnvironmentPlayback
             FollowWave();
     }
 
-    internal void BindAtmosphere(Weather weather)
+    internal void BindOcean(Weather weather)
     {
         ArgumentNullException.ThrowIfNull(weather);
         _weather = weather;
+        BindHeightSampler(weather.SampleHeight);
+    }
+
+    internal void UnbindOcean(Weather weather)
+    {
+        if (_weather != weather) return;
+        _weather = null;
+        _sampleHeight = null;
     }
 
     public override void _Process(double deltaSeconds)

@@ -168,6 +168,13 @@ public partial class CoastalDetails : Node3D
         var grounds = Supports(part);
         ulong key = DetailStamp.Text(part.Input.SitePath);
         bool clearRegions = ClearsRegions(part);
+        if (grounds.Count == 0 && part.Input.RequiresContactSupport)
+        {
+            ulong emptyStamp = IncludeSettings(DetailStamp.Offset, part.Input.Role, clearRegions);
+            if (regenerate || part.Output == null || part.OutputStamp != emptyStamp)
+                AttachOutput(part, new Node3D(), key, emptyStamp);
+            return;
+        }
         if (!regenerate && TryUseIndexedBake(part, grounds, key, clearRegions)) return;
 
         ulong stamp = OutputFingerprint(part, grounds, clearRegions);

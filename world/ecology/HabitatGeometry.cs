@@ -34,7 +34,8 @@ internal sealed class HabitatGeometry
     {
         foreach (var path in paths)
         {
-            var branch = root.GetNode<Node3D>(path);
+            var branch = root.GetNodeOrNull<Node3D>(path)
+                ?? throw new InvalidOperationException($"Missing habitat host {path} in {root.SceneFilePath}.");
             var meshes = branch is MeshInstance3D single ? new[] { single } :
                 branch.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToArray();
             if (meshes.Length == 0) throw new InvalidOperationException($"No habitat surface at {path}.");
