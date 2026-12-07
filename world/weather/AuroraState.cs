@@ -39,7 +39,6 @@ public sealed class AuroraState
     private const double SubstormWindowSeconds = 210.0;
     private const float TwilightFadeStartSolarY = -0.02f;
     private const float FullNightSolarY = -0.17f;
-    private const float ClockWrapSeconds = 4096f;
     private static readonly Vector3 QuietAmbientLinear = new(0.014f, 0.084f, 0.080f);
     private static readonly Vector3 SubstormAmbientLinear = new(0.048f, 0.208f, 0.194f);
 
@@ -55,7 +54,8 @@ public sealed class AuroraState
     {
         if (!double.IsFinite(environmentSeconds) || environmentSeconds < 0d)
             throw new ArgumentOutOfRangeException(nameof(environmentSeconds));
-        _clockSeconds = (_clockSeconds + environmentSeconds) % ClockWrapSeconds;
+        // Ribbon noise scrolls through non-periodic coordinates. Retain its accumulated time across epochs.
+        _clockSeconds += environmentSeconds;
     }
 
     public void SetManual(float intensity, float substorm)
@@ -106,14 +106,16 @@ public sealed class AuroraState
     private static void EvaluateGeomagneticCycle(int seed, double playbackSeconds,
         out float intensity, out float substorm, out float ovalShift)
     {
-        uint hash = HashSeed(seed);
+        uint seedBits = unchecked((uint)seed);
+        uint hash = HashSeed(seedBits);
         double phaseOffset = (hash & 0xFFFFu) / 65536.0 * SubstormCycleSeconds;
         double cycleTime = playbackSeconds + phaseOffset;
         double cycleIndex = Math.Floor(cycleTime / SubstormCycleSeconds);
         double withinCycle = cycleTime - cycleIndex * SubstormCycleSeconds;
 
         // Per-cycle deterministic jitter keeps substorm timing natural across sessions and saves.
-        uint cycleHash = HashSeed(unchecked(seed ^ (int)(cycleIndex * 2654435761.0)));
+        uint cycleBits = unchecked((uint)(cycleIndex % (1L << 32)) * 2654435761u);
+        uint cycleHash = HashSeed(seedBits ^ cycleBits);
         double windowStart = 0.18 * SubstormCycleSeconds
             + ((cycleHash & 0xFFFFu) / 65536.0) * (0.64 * SubstormCycleSeconds);
         double distance = Math.Abs(withinCycle - windowStart);
@@ -122,20 +124,19 @@ public sealed class AuroraState
             : 0f;
         surge *= surge;
 
-        float slowBreath = 0.5f + 0.5f * Mathf.Sin((float)(cycleTime * 0.017 + (hash >> 16) * 0.001));
+        float slowBreath = 0.5f + 0.5f * (float)Math.Sin(cycleTime * 0.017 + (hash >> 16) * 0.001);
         float quiet = QuietArcIntensity + QuietArcModulation * (slowBreath - 0.5f);
         intensity = Mathf.Lerp(quiet, SubstormPeakIntensity, surge);
         substorm = Mathf.Lerp(QuietSubstormLevel, SubstormPeakLevel, surge);
-        ovalShift = Mathf.Lerp(-0.20f, 0.35f, surge) + 0.12f * Mathf.Sin((float)(cycleTime * 0.009));
+        ovalShift = Mathf.Lerp(-0.20f, 0.35f, surge) + 0.12f * (float)Math.Sin(cycleTime * 0.009);
     }
 
-    private static uint HashSeed(int value)
+    private static uint HashSeed(uint x)
     {
-        uint x = unchecked((uint)value);
         x ^= x >> 16;
-        x *= 0x7FEB352Du;
+        x = unchecked(x * 0x7FEB352Du);
         x ^= x >> 15;
-        x *= 0x846CA68Bu;
+        x = unchecked(x * 0x846CA68Bu);
         x ^= x >> 16;
         return x;
     }

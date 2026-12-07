@@ -2,6 +2,7 @@
 #define WATCHER_RAIN_FIELD
 
 #include "res://world/weather/rain_field/rain_field_math.gdshaderinc"
+#include "res://world/weather/rain_waterline.gdshaderinc"
 
 uniform bool rain_field_enabled = false;
 uniform float rain_field_background = 0.0;
@@ -81,6 +82,7 @@ float rain_field_rate(vec3 point_m) {
 }
 
 float rain_field_extinction(vec3 point_m) {
+    if (point_m.y < rain_sea_level_m) return 0.0;
     float rate = rain_field_rate(point_m);
     vec3 from_pulse = point_m - rain_field_whiteout.xyz;
     return rf_extinction(rate, point_m.y) + rf_whiteout_extinction(rate, dot(from_pulse, from_pulse), rain_field_whiteout.w);
@@ -100,30 +102,42 @@ vec2 rf_clip_horizontal(vec2 span, vec2 origin, vec2 direction, vec2 extent) {
 
 vec2 rf_merge_span(vec2 a, vec2 b) {
     if (b.y <= b.x) return a;
+    if (a.y <= a.x) return b;
     return vec2(min(a.x, b.x), max(a.y, b.y));
 }
 
-vec2 rf_cell_span(vec2 span, vec3 origin, vec3 direction, int first) {
+vec2 rf_cell_column_span(vec2 span, vec3 origin, vec3 direction, int first, bool tilted) {
+    if (span.y <= span.x) return span;
     vec4 cell = rain_field_cells[first];
     vec4 frame = rain_field_cells[first + 1];
     vec2 offset = origin.xz - cell.xy;
+    float height = tilted ? origin.y : 0.0;
+    float vertical = tilted ? direction.y : 0.0;
     if (cell.w == RF_SHOWER) {
-        span = rf_clip_axis(span, origin.y, direction.y, 0.0, rf_shower_base());
-        return rf_clip_horizontal(span, offset - frame.zw * (rf_shower_base() - origin.y),
-            direction.xz + frame.zw * direction.y, vec2(rf_shower_edge()));
+        return rf_clip_horizontal(span, offset - frame.zw * (rf_shower_base() - height),
+            direction.xz + frame.zw * vertical, vec2(rf_shower_edge()));
     }
-    span = rf_clip_axis(span, origin.y, direction.y, 0.0, rf_hp_top());
-    if (span.y <= span.x) return span;
-    vec2 q = rf_hp_section(offset, frame, max(origin.y, 0.0));
     vec2 tilt_bias = vec2(rf_axis(frame.z, frame.w, frame.x, frame.y) + 0.55,
         rf_axis(frame.z, frame.w, -frame.y, frame.x) - 0.16);
-    q += min(0.0, origin.y) * tilt_bias;
+    vec2 q = rf_hp_section(offset, frame, height) + min(0.0, height) * tilt_bias;
     vec2 heading = vec2(rf_axis(direction.x, direction.z, frame.x, frame.y),
-        rf_axis(direction.x, direction.z, -frame.y, frame.x)) + direction.y * tilt_bias;
+        rf_axis(direction.x, direction.z, -frame.y, frame.x)) + vertical * tilt_bias;
     vec2 result = vec2(span.y, span.x);
     for (int i = 2; i < RF_CELL_STRIDE; i++) {
         vec4 lobe = rain_field_cells[first + i];
         result = rf_merge_span(result, rf_clip_horizontal(span, q - lobe.xy, heading, lobe.zw));
+    }
+    return result;
+}
+
+vec2 rf_cell_span(vec2 span, vec3 origin, vec3 direction, int first) {
+    float top = rain_field_cells[first].w == RF_SHOWER ? rf_shower_base() : rf_hp_top();
+    vec2 above = rf_clip_axis(span, origin.y, direction.y, max(rain_sea_level_m, 0.0), top);
+    vec2 result = rf_cell_column_span(above, origin, direction, first, true);
+    // The field holds its ground footprint below datum at low tide.
+    if (rain_sea_level_m < 0.0) {
+        vec2 below = rf_clip_axis(span, origin.y, direction.y, rain_sea_level_m, 0.0);
+        result = rf_merge_span(result, rf_cell_column_span(below, origin, direction, first, false));
     }
     return result;
 }
@@ -149,7 +163,7 @@ vec2 rf_overlay_span(vec2 air, vec3 origin_m, vec3 direction, vec2 result) {
 }
 
 vec2 rain_field_trace_span(vec3 origin_m, vec3 direction, float start_m, float end_m) {
-    vec2 air = rf_clip_axis(vec2(start_m, end_m), origin_m.y, direction.y, 0.0, rf_optical_top());
+    vec2 air = rf_clip_axis(vec2(start_m, end_m), origin_m.y, direction.y, rain_sea_level_m, rf_optical_top());
     if (air.y <= air.x || rain_field_background > 0.0) return air;
     vec2 result = vec2(air.y, air.x);
     if (rain_field_front.w > 0.0)

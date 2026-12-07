@@ -501,7 +501,7 @@ float rain_shaft(vec3 eye_km, vec3 ray, float distance_km) {
 }
 
 vec4 storm_curtain(vec3 eye_km, vec3 ray, float limit_km) {
-	if (squall <= 0.0 || ray.y <= 0.0 || ray.y > 0.16) { return vec4(0.0); }
+	if (!legacy_precipitation_enabled || squall <= 0.0 || ray.y <= 0.0 || ray.y > 0.16) { return vec4(0.0); }
 	float near_rain = limit_km > 10.0 ? 0.47 * rain_shaft(eye_km, ray, 10.0) : 0.0;
 	float far_rain = limit_km > 23.0 ? 0.29 * rain_shaft(eye_km, ray, 23.0) : 0.0;
 	float rain = near_rain + far_rain;
@@ -525,7 +525,7 @@ float cirrus_veil(vec3 eye_km, vec3 ray) {
 	if (shell.y <= 0.0) { return 0.0; }
 	float distance_km = shell.x > 0.0 ? shell.x : shell.y;
 	if (distance_km >= CLOUD_RANGE_KM) { return 0.0; }
-	vec2 high = eye_km.xz + ray.xz * distance_km;
+	vec2 high = (eye_km.xz + cloud_chart_origin_km) + ray.xz * distance_km;
 	high -= cirrus_drift;
 	vec2 uv = vec2(dot(high, vec2(0.89, 0.45)), dot(high, vec2(-0.45, 0.89)));
 	float flow = textureLod(vapor, uv * 0.012 + 0.27, 0.0).r;

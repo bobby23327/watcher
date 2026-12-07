@@ -149,14 +149,25 @@ internal sealed class RainDepthLayers : IDisposable
         var set = moving ? _moving : _stationary;
         if (!set.TryAdd(source, new Member(source))) return false;
         if (moving) _movingChanged |= Eligible(source);
-        else _staticChanged |= Eligible(source);
+        else
+        {
+            // Node3D propagates this signal through visible children when an ancestor changes visibility.
+            source.VisibilityChanged += InvalidateStaticDepth;
+            _staticChanged |= Eligible(source);
+        }
         return true;
     }
+
+    private void InvalidateStaticDepth() => _staticChanged = true;
 
     private void Remove(Node node)
     {
         var source = (GeometryInstance3D)node;
-        if (_stationary.Remove(source, out var member)) _staticChanged |= (source.Layers & StaticLayer) != 0;
+        if (_stationary.Remove(source, out var member))
+        {
+            source.VisibilityChanged -= InvalidateStaticDepth;
+            _staticChanged |= (source.Layers & StaticLayer) != 0;
+        }
         else if (_moving.Remove(source, out member)) _movingChanged |= (source.Layers & MovingLayer) != 0;
         else return;
         member.Restore();
@@ -220,7 +231,11 @@ internal sealed class RainDepthLayers : IDisposable
         UnbindVoyageCoasts(_voyageCoasts);
         _scope.Dispose();
         _obstacleScope?.Dispose();
-        foreach (var member in _stationary.Values) member.Restore();
+        foreach (var (source, member) in _stationary)
+        {
+            source.VisibilityChanged -= InvalidateStaticDepth;
+            member.Restore();
+        }
         foreach (var member in _moving.Values) member.Restore();
         _stationary.Clear();
         _moving.Clear();

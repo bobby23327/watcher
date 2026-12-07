@@ -234,7 +234,6 @@ public partial class Weather
         _cloudWind = new CloudWind(fair);
         _backgroundWind = new CloudWind(fair);
         _cloudWind.Rebase(-_voyageOrigin * WeatherKilometresPerMetre);
-        _backgroundWind.Rebase(-_voyageOrigin * WeatherKilometresPerMetre);
         _lightning = CreateDischarges();
         ResetDischargeCoordination();
         _stageCellPending = false;

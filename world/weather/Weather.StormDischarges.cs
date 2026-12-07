@@ -217,7 +217,7 @@ public partial class Weather
             _air.Clouds.SetShaderParameter("storm_flash_sources", _secondaryFlashes);
             _air.Clouds.SetShaderParameter("storm_flash_energy", _secondaryEnergy);
         }
-        _skyReflection.Invalidate();
+        _skyReflection.RequestTransientRefresh();
     }
 
     private bool StoreSecondary(StormDischarges source, StormDischarges selected, ref int count)

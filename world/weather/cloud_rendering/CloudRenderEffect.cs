@@ -46,6 +46,7 @@ public partial class CloudRenderEffect : CompositorEffect
     private readonly CloudShaderPrograms _programs;
     private readonly Dictionary<Rid, ViewHistory> _history = new();
     private readonly CloudRenderGpu[] _gpu = new CloudRenderGpu[2];
+    private readonly HashSet<ulong> _cloudBuffers = new();
     private readonly HashSet<ulong> _auroraBuffers = new();
     private CloudComputePrograms _compute;
     private readonly object _frameLock = new();
@@ -57,6 +58,7 @@ public partial class CloudRenderEffect : CompositorEffect
     private Action<CloudShaderSource.State> _publishWeather;
     private long _publication;
     private int _revision;
+    private int _auroraRevision;
     private uint _lastSweep;
     private uint _auroraGeneration;
     private JitterMode _jitterSampling;
@@ -74,12 +76,15 @@ public partial class CloudRenderEffect : CompositorEffect
         internal Motion Weather;
         internal OffshoreBeam Beam;
         internal bool AuroraActive;
+        internal float AuroraClock;
+        internal int AuroraRevision;
         internal long Publication;
         internal long ValueVersion, TextureVersion;
     }
     private readonly record struct ViewHistory(uint GlobalFrame, uint Sequence, Motion Weather, Transform3D Eye,
         Projection Clip, Projection WorldToClip, Projection ClipToWorld, Vector2I Size, bool Reflection,
-        bool AuroraActive, uint AuroraSlice, uint AuroraGeneration, CloudRenderGpu.ViewPass[] Passes, CloudBlueNoise.PhaseSlices Noise);
+        bool AuroraActive, float AuroraClock, int AuroraRevision, uint AuroraSlice, uint AuroraGeneration,
+        CloudRenderGpu.ViewPass[] Passes, CloudBlueNoise.PhaseSlices Noise);
     private readonly record struct Motion(Vector2 Drift, Vector2 Cell, Vector4 Wall, Vector3 Sun, float Clock, bool Discharge,
         int Revision, JitterMode Jitter, bool RainFieldEnabled);
 
@@ -101,6 +106,8 @@ public partial class CloudRenderEffect : CompositorEffect
 
     internal void Invalidate() => _revision++;
 
+    internal void InvalidateAurora() => _auroraRevision++;
+
     internal CloudShaderSource.State TrackWeather(ShaderMaterial sky, Action<CloudShaderSource.State> publishWeather)
     {
         _publishWeather = publishWeather;
@@ -115,7 +122,10 @@ public partial class CloudRenderEffect : CompositorEffect
         frame.Background = environment.BackgroundEnergyMultiplier;
         frame.Weather = ReadMotion(frame.Values);
         frame.Beam = beam;
-        frame.AuroraActive = _source.ReadScalar(frame.Values, AuroraParams) > AuroraState.VisibilityThreshold;
+        var aurora = _source.ReadVector(frame.Values, AuroraParams);
+        frame.AuroraActive = aurora.X > AuroraState.VisibilityThreshold;
+        frame.AuroraClock = aurora.Z;
+        frame.AuroraRevision = _auroraRevision;
         frame.Publication = changed ? ++_publication : previous.Publication;
         lock (_frameLock) _frame = frame;
         if (previous?.AuroraActive == true && !frame.AuroraActive)
@@ -215,9 +225,11 @@ public partial class CloudRenderEffect : CompositorEffect
         gpu.UploadWeather(frame.Values, frame.Publication);
         uint globalFrame = (uint)Engine.GetFramesDrawn();
         PruneHistory(globalFrame);
+        ulong bufferId = buffers.GetInstanceId();
+        _cloudBuffers.Add(bufferId);
+        if (frame.AuroraActive) _auroraBuffers.Add(bufferId);
         for (uint view = 0; view < buffers.GetViewCount(); view++)
             DrawView(gpu, buffers, scene, view, size, globalFrame, frame, reflection, msaa);
-        if (frame.AuroraActive) _auroraBuffers.Add(buffers.GetInstanceId());
     }
 
     private void DrawView(CloudRenderGpu gpu, RenderSceneBuffersRD buffers, RenderSceneData scene, uint view,
@@ -242,13 +254,14 @@ public partial class CloudRenderEffect : CompositorEffect
         var noise = reuse ? previous.Noise.Advance(phase, frame.Weather.Clock) : new CloudBlueNoise.PhaseSlices(frame.Weather.Clock);
         bool auroraSnap = !reuse || eye.Basis.Z.Dot(previous.Eye.Basis.Z) < 0.96f;
         bool auroraReset = auroraSnap || !previous.AuroraActive || mode == TraceMode.Full
+            || previous.AuroraRevision != frame.AuroraRevision || !AuroraClockContinues(previous.AuroraClock, frame.AuroraClock)
             || previous.AuroraGeneration != _auroraGeneration;
         // Keep all four 2×2 checkerboard phases on the same STBN slice per cycle for spatial blue-noise cancellation.
         uint auroraSlice = frame.AuroraActive
             ? (auroraReset ? 0u : (phase == 0 ? (previous.AuroraSlice + 1u) & 31u : previous.AuroraSlice))
             : 0u;
         var current = new ViewHistory(globalFrame, sequence, frame.Weather, eye, clip, worldToClip, worldToClip.Inverse(),
-            size, reflection, frame.AuroraActive, auroraSlice, _auroraGeneration, passes, noise);
+            size, reflection, frame.AuroraActive, frame.AuroraClock, frame.AuroraRevision, auroraSlice, _auroraGeneration, passes, noise);
         Span<float> camera = stackalloc float[CameraFloats];
         CameraConstants(camera, current, reuse ? previous : current, frame, mode, phase,
             accumulate: reuse && Accumulates(previous, current), auroraReset);
@@ -258,6 +271,12 @@ public partial class CloudRenderEffect : CompositorEffect
             output, reset, CaptureGpuTimings, ref passes[output])) return;
         if (CountTraceModes) CountTrace(mode);
         _history[key] = current;
+    }
+
+    internal static bool AuroraClockContinues(float previous, float current)
+    {
+        const float MaxAuroraClockStep = 2f;
+        return current >= previous && current - previous <= MaxAuroraClockStep;
     }
 
     private void CountTrace(TraceMode mode)
@@ -362,20 +381,26 @@ public partial class CloudRenderEffect : CompositorEffect
         _lastSweep = frame;
         foreach (var (key, history) in _history)
             if (frame - history.GlobalFrame > KeepHistoryFrames) _history.Remove(key);
+        _cloudBuffers.RemoveWhere(static id => !GodotObject.IsInstanceIdValid(id));
         _auroraBuffers.RemoveWhere(static id => !GodotObject.IsInstanceIdValid(id));
     }
 
     private void ReleaseAuroraHistory()
     {
         if (_auroraBuffers.Count == 0) return;
-        foreach (ulong id in _auroraBuffers)
+        ClearContexts(_auroraBuffers, CloudRenderGpu.ReleaseAurora);
+        _auroraGeneration++;
+    }
+
+    private static void ClearContexts(HashSet<ulong> owners, Action<RenderSceneBuffersRD> clear)
+    {
+        foreach (ulong id in owners)
         {
             if (!GodotObject.IsInstanceIdValid(id)) continue;
             using var buffers = GodotObject.InstanceFromId(id) as RenderSceneBuffersRD;
-            if (buffers != null) CloudRenderGpu.ReleaseAurora(buffers);
+            if (buffers != null) clear(buffers);
         }
-        _auroraBuffers.Clear();
-        _auroraGeneration++;
+        owners.Clear();
     }
 
     private void ReleaseInactiveAuroraHistory()
@@ -390,11 +415,12 @@ public partial class CloudRenderEffect : CompositorEffect
         lock (_frameLock) _frame = null;
         RenderingServer.CallOnRenderThread(Callable.From(() =>
         {
+            ReleaseAuroraHistory();
+            ClearContexts(_cloudBuffers, CloudRenderGpu.ReleaseClouds);
             foreach (var renderer in _gpu) renderer?.Release();
             Array.Clear(_gpu);
             _compute?.Release();
             _compute = null;
-            ReleaseAuroraHistory();
             _history.Clear();
         }));
     }

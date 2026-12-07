@@ -63,6 +63,7 @@ public partial class Weather
         if (!IsNodeReady()) return;
         var daylight = Clock.Daylight;
         PublishAurora(daylight.SunDirection, (ShaderMaterial)_sea.MaterialOverride);
+        _air.InvalidateAuroraHistory();
         _skyReflection?.Invalidate();
         _directionalSky?.Invalidate();
     }

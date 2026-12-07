@@ -42,6 +42,11 @@ public partial class LightningChannel : MultiMeshInstance3D
         _plasma.SetShaderParameter("branches", pulse.Branches);
     }
 
+    internal void Rebase(LightningStrike strike)
+    {
+        if (strike.ReachesSea && strike.Number == _strike) GlobalPosition = strike.Cloud;
+    }
+
     private void Rebuild(Vector3 foot, int serial)
     {
         using var random = new RandomNumberGenerator { Seed = (ulong)serial };

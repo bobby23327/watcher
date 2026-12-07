@@ -7,6 +7,7 @@ using Watcher.Domain.Weather;
 internal sealed class RainFieldMaterials
 {
     internal static readonly StringName Enabled = "rain_field_enabled";
+    internal static readonly StringName SeaLevel = "rain_sea_level_m";
     private static readonly StringName Background = "rain_field_background";
     private static readonly StringName CellCount = "rain_field_cell_count";
     private static readonly StringName Cells = "rain_field_cells";
@@ -71,6 +72,7 @@ internal sealed class RainFieldMaterials
     {
         if (previous == null) CloudShaderSource.Set(material, Enabled, true);
         if (previous?.BackgroundRate != field.BackgroundRate) CloudShaderSource.Set(material, Background, field.BackgroundRate);
+        if (previous?.SeaLevelMeters != field.SeaLevelMeters) CloudShaderSource.Set(material, SeaLevel, field.SeaLevelMeters);
         if (previous == null || previous.Cells.Length != field.Cells.Length)
             CloudShaderSource.Set(material, CellCount, field.Cells.Length);
         if (cellsChanged && !field.Cells.IsEmpty) CloudShaderSource.Set(material, Cells, _cells);

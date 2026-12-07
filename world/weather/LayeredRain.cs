@@ -54,7 +54,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private Transform3D? _launchCoverPose;
     private ShaderMaterial _beam;
     private ShaderMaterial _shelfMist;
-    private Vector2 _wind, _bandDrift;
+    private Vector2 _wind, _bandDrift, _chartOrigin;
     private OffshoreBeam _publishedBeacon;
     private double _bandSeconds;
     private Vector3? _lastEye;
@@ -68,7 +68,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private readonly float[] _heights = new float[ExposureField.MaxShelters];
     private int _publishedCount = -1;
     public float EnvironmentRate { set => SpeedScale = _near.SpeedScale = value; }
-    internal Vector2 BandDrift => _bandDrift;
+    internal Vector2 BandDrift => _bandDrift - _chartOrigin;
 
     public override void _Ready()
     {
@@ -390,7 +390,13 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         _bandDrift += _wind * (delta * BandTransport);
         _bandSeconds += delta;
         SetBand(BandSecondsUniform, (float)_bandSeconds);
-        SetBand(BandDriftUniform, _bandDrift);
+        SetBand(BandDriftUniform, BandDrift);
+    }
+
+    internal void SetChartOrigin(Vector2 origin)
+    {
+        _chartOrigin = origin;
+        SetBand(BandDriftUniform, BandDrift);
     }
 
     private Vector3 SourceAbove(Vector3 eye, float height, float fallSpeed) =>

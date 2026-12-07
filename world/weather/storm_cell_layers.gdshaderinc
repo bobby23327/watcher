@@ -115,7 +115,9 @@ StormIntersection intersect_storm(ConvectiveCell cell, vec3 eye, vec3 ray, inout
     vec3 origin = cell_eye(cell, eye), heading = cell_frame(cell, ray), flash;
     vec2 hit = trace_cell_volume(cell, origin, heading, far_km, flash);
     vec2 rain = vec2(0.0);
-    if (!rain_field_enabled) { rain = core_rain(cell, origin, heading, hit.y > 0.001 ? hit.x : far_km); }
+    if (!rain_field_enabled && legacy_precipitation_enabled) {
+        rain = core_rain(cell, origin, heading, hit.y > 0.001 ? hit.x : far_km);
+    }
     if (hit.y >= 0.992) { far_km = min(far_km, hit.x); }
     return StormIntersection(rain, hit, flash);
 }
