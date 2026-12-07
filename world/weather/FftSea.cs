@@ -553,8 +553,9 @@ public partial class FftSea : Node
         {
             var timing = !resetFrames && tick.IsAfter(_future.Tick)
                 ? SnapshotTiming.OnPublication : SnapshotTiming.Eager;
+            var previous = PreserveShoreLookback && !resetFrames && tick == _upper.Tick ? _lower : null;
             var change = SelectPair(tick, resetFrames);
-            Publish(timing, change);
+            Publish(timing, change, previous);
         }
         finally
         {
@@ -580,13 +581,13 @@ public partial class FftSea : Node
         return AtlasChange.ReplacePair;
     }
 
-    private void Publish(SnapshotTiming forecast, AtlasChange change)
+    private void Publish(SnapshotTiming forecast, AtlasChange change, Frame previous = null)
     {
         _lower.StartPreparedBands();
         _upper.StartPreparedBands();
         WaitForSnapshot(_lower);
         WaitForSnapshot(_upper);
-        PublishAtlas(change);
+        PublishAtlas(change, previous);
         _future = Request(_snapshotClock.Next(_upper.Tick), forecast);
         _hasPublishedPair = true;
         AtlasRevision++;
@@ -726,10 +727,14 @@ public partial class FftSea : Node
     }
 
     internal Vector3 SampleOrbitalVelocity(Vector2 source, float gridSpan, float windFrequency = 1f,
-        Vector3 shortDamping = default, float coastWeight = 1f)
+        Vector3 shortDamping = default, float coastWeight = 1f) =>
+        SampleBandedOrbitalVelocity(source, gridSpan, windFrequency, shortDamping, coastWeight).Total;
+
+    internal BandedWaveDisplacement SampleBandedOrbitalVelocity(Vector2 source, float gridSpan, float windFrequency,
+        Vector3 shortDamping, float coastWeight)
     {
         ValidateSample(source, gridSpan);
-        return SampleBands(source, gridSpan, true, windFrequency, shortDamping, coastWeight).Total;
+        return SampleBands(source, gridSpan, true, windFrequency, shortDamping, coastWeight);
     }
 
     private void ValidateSample(Vector2 source, float gridSpan)

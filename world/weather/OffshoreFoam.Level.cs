@@ -21,7 +21,7 @@ public partial class OffshoreFoam
         private readonly Ocean _ocean;
         private int _latest;
         internal ShaderMaterial Material => _passes[_latest];
-        internal SubViewport Destination => _fields[_latest];
+        internal SubViewport FirstViewport => _fields[0];
 
         internal HistoryTargets(OffshoreFoam owner, Shader shader, string name, int side = Side)
         {
@@ -36,6 +36,23 @@ public partial class OffshoreFoam
                 _textures[i] = field.GetTexture();
             }
         }
+
+        internal void OrderPair()
+        {
+            SetRenderParent(_fields[0], _fields[1]);
+            // Parent changes alone leave Godot's active viewport ordering cached.
+            var last = _fields[1].GetViewportRid();
+            RenderingServer.ViewportSetActive(last, false);
+            RenderingServer.ViewportSetActive(last, true);
+        }
+
+        internal void DrawBefore(SubViewport receiver)
+        {
+            foreach (var field in _fields) SetRenderParent(field, receiver);
+        }
+
+        private static void SetRenderParent(SubViewport child, SubViewport parent) =>
+            RenderingServer.ViewportSetParentViewport(child.GetViewportRid(), parent.GetViewportRid());
 
         internal OceanShaderParameters Begin()
         {
@@ -74,6 +91,7 @@ public partial class OffshoreFoam
         private readonly HistoryTargets _targets = new(owner, shader, name);
         private readonly float _width = Side * cellMeters;
         internal HistoryField Current { get; private set; }
+        internal void DrawBefore(SubViewport receiver) => _targets.DrawBefore(receiver);
         internal Vector2 CenterAt(Vector2 eye) => (eye / cellMeters).Round() * cellMeters;
 
         internal bool IsDisjoint(Vector2 center)

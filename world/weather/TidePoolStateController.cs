@@ -10,6 +10,10 @@ internal sealed class TidePoolStateController
 {
     private const float UploadIntervalSeconds = 0.1f;
     private const float WaveRecoveryMeters = 0.35f;
+    // Match tide_pools.gdshaderinc and the retained surface's vertex coverage.
+    private const float RetainedFilmStartM = 0.001f, RetainedBankFeatherM = 0.03f, MinimumVisibleCover = 0.005f;
+    private const float OceanFadeBelowSillM = -0.08f, OceanFadeAboveSillM = 0.02f, TroughToEnvelope = 2f;
+    private const float RimFeatherCells = 0.5f, RetainedBankFullSupport = 0.76f;
     private const int StateChannels = 2;
     private readonly Rect2 _bounds;
     private readonly Vector2I _size;
@@ -49,9 +53,11 @@ internal sealed class TidePoolStateController
     private int Index(Vector2 point)
     {
         if (!_bounds.HasPoint(point)) return -1;
-        var cell = (Vector2I)((point - _bounds.Position) * ((Vector2)_size / _bounds.Size)).Floor();
-        return Math.Min(cell.Y, _size.Y - 1) * _size.X + Math.Min(cell.X, _size.X - 1);
+        return _maps.CellIndex(CellAtGrid(GridPosition(point)));
     }
+
+    private Vector2 GridPosition(Vector2 point) => (point - _bounds.Position) * ((Vector2)_size / _bounds.Size);
+    private Vector2I CellAtGrid(Vector2 grid) => ((Vector2I)grid.Floor()).Min(_size - Vector2I.One);
 
     internal float Attenuation(Vector2 source) => AttenuationAtSupport(_maps.WaveSupport.SupportAt(source));
 
@@ -70,6 +76,57 @@ internal sealed class TidePoolStateController
         if (i >= 0) return _state.TryGetIsolatedLevel(i, _lastReach, out level);
         level = default;
         return false;
+    }
+
+    internal float ResolveConnectedLevel(Vector2 point, float tide, float oceanHeight)
+    {
+        if (!_bounds.HasPoint(point)) return oceanHeight;
+        var grid = GridPosition(point);
+        var cell = CellAtGrid(grid);
+        var barrier = _maps.BarrierAt(cell);
+        if (barrier.Y <= 0f) return oceanHeight;
+        float level = (float)(Half)_state.Levels[_maps.CellIndex(cell)];
+        float trough = tide - TroughToEnvelope * Mathf.Max(0f, _lastReach - tide);
+        float retained = (1f - Mathf.SmoothStep(0f, OceanFadeAboveSillM, trough - barrier.X))
+            * Mathf.SmoothStep(RetainedFilmStartM, TidePoolState.DryFilmDepthMeters, level - _maps.TerrainAtCell(cell));
+        if (retained < MinimumVisibleCover) return oceanHeight;
+        var offset = grid - ((Vector2)cell + Vector2.One * 0.5f);
+        var toward = new Vector2I(Mathf.Sign(offset.X), Mathf.Sign(offset.Y));
+        float cover = RetainedBankCover(cell, toward, offset.Abs());
+        cover *= retained * Mathf.SmoothStep(0f, RetainedBankFeatherM, level - _maps.TerrainAtGrid(grid));
+        if (cover < MinimumVisibleCover) return oceanHeight;
+        if (oceanHeight <= level || OceanCover(cell, toward, offset.Abs(), barrier, oceanHeight) < MinimumVisibleCover)
+            return level;
+        return oceanHeight;
+    }
+
+    private float RetainedBankCover(Vector2I cell, Vector2I toward, Vector2 weight)
+    {
+        float a = Mathf.Lerp(1f, PitPresence(cell + new Vector2I(toward.X, 0)), weight.X);
+        float b = Mathf.Lerp(PitPresence(cell + new Vector2I(0, toward.Y)), PitPresence(cell + toward), weight.X);
+        return Mathf.SmoothStep(RimFeatherCells, RetainedBankFullSupport, Mathf.Lerp(a, b, weight.Y));
+    }
+
+    private float PitPresence(Vector2I cell) => _maps.BarrierAt(cell).Y > 0f ? 1f : 0f;
+
+    private float OceanCover(Vector2I cell, Vector2I toward, Vector2 offset, Vector2 barrier, float oceanHeight)
+    {
+        var gap = (Vector2.One * RimFeatherCells - offset).Max(Vector2.Zero);
+        float cover = OceanCellCover(barrier, oceanHeight);
+        cover = Mathf.Min(cover, OceanNeighbourCover(cell + new Vector2I(toward.X, 0), gap.X, oceanHeight));
+        cover = Mathf.Min(cover, OceanNeighbourCover(cell + new Vector2I(0, toward.Y), gap.Y, oceanHeight));
+        return Mathf.Min(cover, OceanNeighbourCover(cell + toward, gap.Length(), oceanHeight));
+    }
+
+    private float OceanNeighbourCover(Vector2I cell, float gap, float oceanHeight) => Mathf.Lerp(
+        OceanCellCover(_maps.BarrierAt(cell.Clamp(Vector2I.Zero, _size - Vector2I.One)), oceanHeight),
+        1f, Mathf.SmoothStep(0f, RimFeatherCells, gap));
+
+    private float OceanCellCover(Vector2 barrier, float oceanHeight)
+    {
+        if (barrier.Y <= 0f) return 1f;
+        float open = Mathf.SmoothStep(0f, OceanFadeAboveSillM, _lastReach - barrier.X);
+        return open * open * Mathf.SmoothStep(OceanFadeBelowSillM, OceanFadeAboveSillM, oceanHeight - barrier.X);
     }
 
     internal void Advance(float seconds, float reach, bool seek)

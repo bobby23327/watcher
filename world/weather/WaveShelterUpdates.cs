@@ -7,11 +7,14 @@ using System.Threading.Tasks;
 internal sealed class WaveShelterUpdates
 {
     private const float SurveyIntervalSeconds = 0.5f;
+    private const float WaterlineResolutionM = 0.05f;
     // Half a degree moves the shadow by less than half a metre over its 42 m recovery length.
     private const float BearingResolutionRad = Mathf.Pi / 360f;
     private readonly SwellShelterField _field;
     private readonly WaveParticles _particles;
-    internal SwellShelterField CrossingField { get; private set; }
+    private SwellShelterField _crossing;
+    private bool _crossingActive;
+    internal SwellShelterField CrossingField => _crossingActive ? _crossing : null;
     private Vector2 _crossingHeading;
     private WaveBarrierGeometry _geometry;
     private Vector2 _heading;
@@ -21,39 +24,47 @@ internal sealed class WaveShelterUpdates
     private bool _hasImpactCoast;
     internal event Action<CoastalImpactCell[]> CoastChanged;
 
-    private sealed record Boundary(float Rise, IReadOnlyList<(Vector2 A, Vector2 B)> Edges,
+    private sealed record Boundary(float Rise, float Tide, IReadOnlyList<(Vector2 A, Vector2 B)> Edges,
         IReadOnlyList<(Vector2 A, Vector2 B)> ImpactEdges, WaveBarrierSegments Reflectors, CoastalImpactCell[] Cells)
     {
-        public static Boundary Slice(float rise, CoastalBathymetry bed, WaveBarrierWaterlines lines, Boundary previous = null)
+        public bool WaterlineMoved(float rise, float tide)
+        {
+            // Local rise weights range from zero near protected shores to one offshore.
+            float tideShift = tide - Tide;
+            float riseShift = rise - Rise;
+            return Mathf.Max(Mathf.Abs(tideShift), Mathf.Abs(tideShift + riseShift)) >= WaterlineResolutionM;
+        }
+
+        public static Boundary Slice(float rise, float tide, CoastalBathymetry bed, WaveBarrierWaterlines lines, Boundary previous = null)
         {
             bool sameWaves = previous != null && lines.Waves.SequenceEqual(previous.Edges);
             bool sameImpacts = previous != null && previous.Rise == rise && lines.Impacts.SequenceEqual(previous.ImpactEdges);
-            return new(rise, sameWaves ? previous.Edges : lines.Waves, lines.Impacts,
+            return new(rise, tide, sameWaves ? previous.Edges : lines.Waves, lines.Impacts,
                 sameWaves ? previous.Reflectors : new WaveBarrierSegments(lines.Waves),
                 sameImpacts ? previous.Cells : CoastalImpactCells.Build(bed, rise, lines.Impacts));
         }
     }
 
-    public WaveShelterUpdates(SwellShelterField field, WaveParticles particles, Vector2 heading, float initialRise)
+    public WaveShelterUpdates(SwellShelterField field, WaveParticles particles, Vector2 heading, float initialRise, float initialTide)
     {
         _field = field;
         _particles = particles;
         _heading = heading;
-        _boundary = new Boundary(initialRise, [], [], WaveBarrierSegments.Empty, []);
+        _boundary = new Boundary(initialRise, initialTide, [], [], WaveBarrierSegments.Empty, []);
     }
 
-    public void Bind(WaveBarrierGeometry geometry, float rise)
+    public void Bind(WaveBarrierGeometry geometry, float rise, float tide)
     {
         if (_geometry != null) throw new InvalidOperationException("The island's wave barriers are already bound.");
         _geometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
-        _boundary = Boundary.Slice(rise, _particles.Bed, geometry.CaptureWaterlineSampler()(rise));
+        _boundary = Boundary.Slice(rise, tide, _particles.Bed, geometry.CaptureWaterlineSampler()(rise, tide));
         _field.Initialize(_boundary.Edges, _heading, rise);
-        CrossingField?.Initialize(_boundary.Edges, _crossingHeading, rise);
+        RequestCrossingPropagation();
         _particles.SetBarrierWaterline(_boundary.Reflectors);
         PublishCoast();
     }
 
-    public void Advance(float frameSeconds, float waveSeconds, float rise, Vector2 bearing, float peakMeters)
+    public void Advance(float frameSeconds, float waveSeconds, float rise, float tide, Vector2 bearing, float peakMeters)
     {
         if (!float.IsFinite(frameSeconds) || frameSeconds < 0) throw new ArgumentOutOfRangeException(nameof(frameSeconds));
         if (!float.IsFinite(waveSeconds) || waveSeconds < 0) throw new ArgumentOutOfRangeException(nameof(waveSeconds));
@@ -63,7 +74,7 @@ internal sealed class WaveShelterUpdates
         if (_untilSurvey <= 0)
         {
             _untilSurvey = SurveyIntervalSeconds;
-            Survey(rise, bearing);
+            Survey(rise, tide, bearing);
         }
         _field.Advance(waveSeconds, peakMeters);
         CrossingField?.Advance(waveSeconds, CrossSea.CrossingLength);
@@ -73,32 +84,36 @@ internal sealed class WaveShelterUpdates
     {
         if (sea.Blend == 0)
         {
-            CloseCrossing();
+            // Keep the single field available for reactivation without waiting for its last prediction.
+            _crossingActive = false;
             return;
         }
-        if (CrossingField != null) return;
+        if (_crossingActive) return;
+        _crossingActive = true;
         _crossingHeading = sea.CrossingHeading;
-        CrossingField = new SwellShelterField(_particles.Bed, _crossingHeading, _boundary.Edges, _boundary.Rise);
+        if (_crossing == null) _crossing = _field.CreateCrossing(_boundary.Edges, _crossingHeading, _boundary.Rise);
+        else RequestCrossingPropagation();
     }
 
     internal void CloseCrossing()
     {
-        CrossingField?.Shutdown();
-        CrossingField = null;
+        _crossing?.Shutdown();
+        _crossing = null;
+        _crossingActive = false;
     }
 
-    private void Survey(float rise, Vector2 bearing)
+    private void Survey(float rise, float tide, Vector2 bearing)
     {
         bool turned = Mathf.Abs(_heading.AngleTo(bearing)) >= BearingResolutionRad;
         if (turned) _heading = bearing;
         if (turned) RequestPropagation();
         if (_slice != null) return;
         bool geometryChanged = _geometry?.Refresh() == true;
-        if (_hasImpactCoast && !geometryChanged && rise == _boundary.Rise) return;
+        if (_hasImpactCoast && !geometryChanged && !_boundary.WaterlineMoved(rise, tide)) return;
         var sample = _geometry?.CaptureWaterlineSampler();
         var bed = _particles.Bed;
         var previous = _hasImpactCoast ? _boundary : null;
-        _slice = Task.Run(() => Boundary.Slice(rise, bed, sample?.Invoke(rise) ?? new([], []), previous));
+        _slice = Task.Run(() => Boundary.Slice(rise, tide, bed, sample?.Invoke(rise, tide) ?? new([], []), previous));
     }
 
     private void PublishReadyBoundary()
@@ -112,7 +127,7 @@ internal sealed class WaveShelterUpdates
         if (previous.Edges != _boundary.Edges || previous.Rise != _boundary.Rise)
         {
             RequestPropagation();
-            CrossingField?.SetForcing(_boundary.Edges, _crossingHeading, _boundary.Rise);
+            RequestCrossingPropagation();
         }
     }
 
@@ -123,6 +138,9 @@ internal sealed class WaveShelterUpdates
     }
 
     private void RequestPropagation() => _field.SetForcing(_boundary.Edges, _heading, _boundary.Rise);
+
+    private void RequestCrossingPropagation() =>
+        CrossingField?.SetForcing(_boundary.Edges, _crossingHeading, _boundary.Rise);
 
     public void Detach()
     {
@@ -137,7 +155,7 @@ internal sealed class WaveShelterUpdates
             _slice = null;
             _hasImpactCoast = false;
             _field.FinishPrediction();
-            CrossingField?.FinishPrediction();
+            _crossing?.FinishPrediction();
         }
     }
 }

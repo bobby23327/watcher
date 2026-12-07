@@ -8,6 +8,7 @@ internal enum WaveBarrierEffects { None = 0, Waves = 1, CoastalImpact = 2 }
 
 internal readonly record struct WaveBarrierWaterlines(
     IReadOnlyList<(Vector2 A, Vector2 B)> Waves, IReadOnlyList<(Vector2 A, Vector2 B)> Impacts);
+internal delegate WaveBarrierWaterlines WaveBarrierWaterlineSampler(float rise, float tide = 0f);
 
 internal sealed class WaveBarrierGeometry
 {
@@ -155,16 +156,16 @@ internal sealed class WaveBarrierGeometry
             _membershipDirty = true;
     }
 
-    public Func<float, WaveBarrierWaterlines> CaptureWaterlineSampler()
+    public WaveBarrierWaterlineSampler CaptureWaterlineSampler()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var snapshot = _surfaces;
-        return rise => WaterlinesAt(snapshot, rise);
+        return (rise, tide) => WaterlinesAt(snapshot, rise, tide);
     }
 
-    private static WaveBarrierWaterlines WaterlinesAt(Surface[] snapshot, float rise)
+    private static WaveBarrierWaterlines WaterlinesAt(Surface[] snapshot, float rise, float tide)
     {
-        WaveBarrierSlice.RequireWaterLevel(rise);
+        WaveBarrierSlice.RequireWaterLevel(rise, tide);
         var waves = new List<(Vector2 A, Vector2 B)>();
         var impacts = new List<(Vector2 A, Vector2 B)>();
         var section = new List<(Vector2 A, Vector2 B)>();
@@ -172,20 +173,20 @@ internal sealed class WaveBarrierGeometry
         {
             if (effects == WaveBarrierEffects.None) continue;
             section.Clear();
-            slice.AppendWaterline(rise, section);
+            slice.AppendWaterline(rise, section, tide);
             if ((effects & WaveBarrierEffects.Waves) != 0) waves.AddRange(section);
             if ((effects & WaveBarrierEffects.CoastalImpact) != 0) impacts.AddRange(section);
         }
         return new(waves, impacts);
     }
 
-    public IReadOnlyList<(Vector2 A, Vector2 B)> WaterlineAt(float rise, WaveBarrierEffects effects = WaveBarrierEffects.Waves)
+    public IReadOnlyList<(Vector2 A, Vector2 B)> WaterlineAt(float rise, WaveBarrierEffects effects = WaveBarrierEffects.Waves, float tide = 0f)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        WaveBarrierSlice.RequireWaterLevel(rise);
+        WaveBarrierSlice.RequireWaterLevel(rise, tide);
         var segments = new List<(Vector2 A, Vector2 B)>();
         foreach (var surface in _surfaces)
-            if ((surface.Effects & effects) == effects) surface.Slice.AppendWaterline(rise, segments);
+            if ((surface.Effects & effects) == effects) surface.Slice.AppendWaterline(rise, segments, tide);
         return segments;
     }
 

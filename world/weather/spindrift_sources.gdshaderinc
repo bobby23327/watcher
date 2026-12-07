@@ -54,15 +54,22 @@ SurfaceParcel sample_parcel(vec2 source) {
 	return parcel;
 }
 
-vec3 orbital_velocity(SurfaceParcel parcel) {
-	vec3 previous;
+vec3 parcel_orbit_at_offset(SurfaceParcel parcel, float offset_s) {
+	vec3 displacement;
 	vec2 gradient;
 	mat2 mapping;
-	sample_swell_surface_at_offset(parcel.source, parcel.span, -WATER_VELOCITY_INTERVAL_S, previous, gradient, mapping);
-	previous += vec3(parcel.source.x, 0.0, parcel.source.y);
-	previous.y += tide_mean_height(parcel.source, previous.xz);
+	sample_swell_surface_at_offset(parcel.source, parcel.span, offset_s, displacement, gradient, mapping);
+	displacement.y += tide_mean_height(parcel.source, parcel.source + displacement.xz);
+	return displacement;
+}
+
+vec3 orbital_velocity(SurfaceParcel parcel) {
+	float interval = fft_snapshot_timing.y;
+	float lower_offset = -fft_snapshot_timing.x * interval;
+	vec3 lower = parcel_orbit_at_offset(parcel, lower_offset);
+	vec3 upper = parcel_orbit_at_offset(parcel, lower_offset + interval);
 	float clock_rate = mix(0.10, 1.0, sea_activity);
-	vec3 travel = (parcel.position - previous) / WATER_VELOCITY_INTERVAL_S;
+	vec3 travel = (upper - lower) / interval;
 	travel.y += ocean_hill_vertical_speed(parcel.source);
 	return travel * clock_rate;
 }

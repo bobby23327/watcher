@@ -10,6 +10,8 @@ public partial class Ocean
     private float WindWaveFrequency => HillSurfaceActive ? HillConfig.WaveFreqScale : 1f;
 
     private readonly record struct CoupledSurfaceDisplacement(BandedWaveDisplacement Bands, float Y, float OpenWater);
+    private readonly record struct SurfaceForcing(Vector4 Hill, float OpenWater, float AmbientGain, float Height,
+        Vector2 Chart, float Reflection);
 
     private Vector3 SimulationDisplacement(Vector2 source, float span, float attenuation)
     {
@@ -19,6 +21,20 @@ public partial class Ocean
     }
 
     private CoupledSurfaceDisplacement UnrestrictedSurfaceDisplacement(Vector2 source, float span, float attenuation, out Vector4 hill)
+    {
+        var forcing = SampleSurfaceForcing(source, span, attenuation);
+        hill = forcing.Hill;
+        if (HillMacroOnly) return new(default, forcing.Height, forcing.OpenWater);
+        float coast = HillControlAt(source);
+        var surface = SampleSeaSurfaceWaves(source, span);
+        var wave = _oceanFft.SampleBandedDisplacement(source, span, WindWaveFrequency, surface.ShortDamping, coast);
+        var (horizontal, vertical) = WaveTransform(forcing, coast);
+        var bands = TransformWaves(wave, horizontal, vertical);
+        float height = forcing.Height + bands.Total.Y + attenuation * (surface.RingHeight + VoyageReflectedHeight(forcing.Chart, span, forcing.Reflection));
+        return new(bands, height, forcing.OpenWater);
+    }
+
+    private SurfaceForcing SampleSurfaceForcing(Vector2 source, float span, float attenuation)
     {
         Vector2 shelter = VoyageObstacleMotionAt(source, out var chart);
         float transmission = 1f - shelter.X;
@@ -32,20 +48,9 @@ public partial class Ocean
             envGain *= ring.AmbientWaveGain;
             breakingHeight += ring.Height;
         }
-        hill = HillAtFootprint(source, span, out float openWater) * (transmission * whirlpool.AmbientWaveGain);
+        var hill = HillAtFootprint(source, span, out float openWater) * (transmission * whirlpool.AmbientWaveGain);
         float height = hill.X + attenuation * (whirlpool.Height + breakingHeight);
-        if (HillMacroOnly) return new(default, height, openWater);
-        float coast = HillControlAt(source);
-        var surface = SampleSeaSurfaceWaves(source, span);
-        var wave = _oceanFft.SampleBandedDisplacement(source, span, WindWaveFrequency, surface.ShortDamping, coast);
-        float gain = attenuation * transmission * envGain;
-        var (horizontal, vertical) = HillSurfaceActive ? HillWaveTransform(hill, coast) : (1f, Vector3.Up);
-        horizontal *= _choppiness * gain;
-        vertical *= gain;
-        var bands = new BandedWaveDisplacement(TransformWave(wave.Swell, horizontal, vertical),
-            TransformWave(wave.Wind, horizontal, vertical), TransformWave(wave.Detail, horizontal, vertical));
-        height += bands.Total.Y + attenuation * (surface.RingHeight + VoyageReflectedHeight(chart, span, shelter.Y));
-        return new(bands, height, openWater);
+        return new(hill, openWater, attenuation * transmission * envGain, height, chart, shelter.Y);
     }
 
     private static Vector2 Xz(CoupledSurfaceDisplacement wave) => Xz(wave.Bands.Total);
@@ -56,20 +61,18 @@ public partial class Ocean
         return new(orbit.X, wave.Y, orbit.Y);
     }
 
-    private Vector2 SimulationOrbitalVelocity(Vector2 source)
+    private Vector2 SimulationOrbitalVelocity(Vector2 source, float attenuation)
     {
         if (HillMacroOnly) return Vector2.Zero;
-        float coast = HillControlAt(source);
-        float transmission = VoyageWaveTransmissionAt(source);
         float pitch = SimulationWavePitchMeters;
-        float wpGain = SampleWhirlpoolSurface(source, pitch).AmbientWaveGain;
-        float gain = transmission * wpGain * SampleRogueWaveSurface(source, pitch).AmbientWaveGain;
-        if (_ringWaveCount > 0) gain *= SampleRingWaveSurface(source, pitch).AmbientWaveGain;
-        var velocity = _oceanFft.SampleOrbitalVelocity(source, pitch, WindWaveFrequency,
-            SampleSeaSurfaceWaves(source, pitch).ShortDamping, coast) * gain;
-        velocity.X *= _choppiness;
-        velocity.Z *= _choppiness;
-        return Xz(HillSurfaceActive ? CoupleWaveToHill(velocity, HillAtFootprint(source, pitch) * (transmission * wpGain), coast) : velocity);
+        var forcing = SampleSurfaceForcing(source, pitch, attenuation);
+        float coast = HillControlAt(source);
+        var damping = SampleSeaSurfaceWaves(source, pitch).ShortDamping;
+        var wave = _oceanFft.SampleBandedDisplacement(source, pitch, WindWaveFrequency, damping, coast);
+        var rate = _oceanFft.SampleBandedOrbitalVelocity(source, pitch, WindWaveFrequency, damping, coast);
+        var (horizontal, vertical) = WaveTransform(forcing, coast);
+        return OceanSurfaceGrid.LimitUniformOrbitVelocity(TransformWaves(wave, horizontal, vertical),
+            TransformWaves(rate, horizontal, vertical), pitch, forcing.OpenWater);
     }
 
     private Vector4 HillAtFootprint(Vector2 source, float span)
@@ -109,6 +112,12 @@ public partial class Ocean
     private float HillControlAt(Vector2 source) => HillSurfaceActive && (HillConfig.WaveAmpScale != 1f
         || HillConfig.WaveSteepness != 1f || HillConfig.WaveFreqScale != 1f) ? HillWaveControlMask(source) : 1f;
 
+    private (float Horizontal, Vector3 Vertical) WaveTransform(SurfaceForcing forcing, float coast)
+    {
+        var (horizontal, vertical) = HillSurfaceActive ? HillWaveTransform(forcing.Hill, coast) : (1f, Vector3.Up);
+        return (horizontal * _choppiness * forcing.AmbientGain, vertical * forcing.AmbientGain);
+    }
+
     private Vector3 CoupleWaveToHill(Vector3 wave, Vector4 hill, float coast)
     {
         var (horizontal, vertical) = HillWaveTransform(hill, coast);
@@ -132,4 +141,8 @@ public partial class Ocean
 
     private static Vector3 TransformWave(Vector3 wave, float horizontal, Vector3 vertical) =>
         new Vector3(wave.X, 0f, wave.Z) * horizontal + vertical * wave.Y;
+
+    private static BandedWaveDisplacement TransformWaves(BandedWaveDisplacement wave, float horizontal, Vector3 vertical) =>
+        new(TransformWave(wave.Swell, horizontal, vertical), TransformWave(wave.Wind, horizontal, vertical),
+            TransformWave(wave.Detail, horizontal, vertical));
 }

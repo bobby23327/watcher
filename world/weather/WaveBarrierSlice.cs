@@ -9,7 +9,7 @@ internal sealed class WaveBarrierSlice
 
     private readonly record struct Vertex(Vector2 Xz, float Elevation, float RiseWeight)
     {
-        public float Freeboard(float rise) => Elevation - rise * RiseWeight;
+        public float Freeboard(float rise, float tide) => Elevation - (rise * RiseWeight + tide);
     }
 
     public WaveBarrierSlice(Vector3[] triangles, Transform3D pose, CoastalBathymetry bed)
@@ -48,16 +48,16 @@ internal sealed class WaveBarrierSlice
         if (!float.IsFinite(tide)) throw new ArgumentOutOfRangeException(nameof(tide));
     }
 
-    internal void AppendWaterline(float rise, List<(Vector2 A, Vector2 B)> segments, float tide = 0)
+    internal void AppendWaterline(float rise, List<(Vector2 A, Vector2 B)> segments, float tide)
     {
         var vertices = _survey.Value;
         for (int i = 0; i < vertices.Length; i += VerticesPerFace)
             CutFace(vertices[i], vertices[i + 1], vertices[i + 2], rise, segments, tide);
     }
 
-    private static void CutFace(Vertex a, Vertex b, Vertex c, float rise, List<(Vector2 A, Vector2 B)> segments, float tide = 0)
+    private static void CutFace(Vertex a, Vertex b, Vertex c, float rise, List<(Vector2 A, Vector2 B)> segments, float tide)
     {
-        float ha = a.Freeboard(rise) - tide, hb = b.Freeboard(rise) - tide, hc = c.Freeboard(rise) - tide;
+        float ha = a.Freeboard(rise, tide), hb = b.Freeboard(rise, tide), hc = c.Freeboard(rise, tide);
         if ((ha > 0) == (hb > 0) && (hb > 0) == (hc > 0)) return;
         // Keeping vertices on the plane on one side makes neighbouring faces agree at exact crossings.
         if ((ha > 0) == (hb > 0)) AddCrossing(c.Xz, a.Xz, b.Xz, hc, ha, hb, segments);

@@ -91,6 +91,19 @@ vec4 sample_breaking_wave_surface(vec2 source, float span) {
 	return waves;
 }
 
+vec2 breaker_ambient_gradient(vec2 source, float span, float gain) {
+	if (gain <= 1.0) return vec2(0.0);
+	const float BREAKER_GAIN_STEP_M = 0.05;
+	vec2 gradient;
+	for (int axis = 0; axis < 2; axis++) {
+		vec2 delta = axis == 0 ? vec2(BREAKER_GAIN_STEP_M, 0.0) : vec2(0.0, BREAKER_GAIN_STEP_M);
+		float ahead = sample_breaking_wave_surface(source + delta, span).w;
+		float behind = sample_breaking_wave_surface(source - delta, span).w;
+		gradient[axis] = (ahead - behind) / (2.0 * BREAKER_GAIN_STEP_M);
+	}
+	return gradient;
+}
+
 struct HillSurfaceOrbit {
 	BandedWaveOrbit bands;
 	vec4 hill;
@@ -121,21 +134,19 @@ void couple_hill_wave_bands(vec2 source, float span, bool mesh_tangents, HillWav
 }
 
 void sample_hill_wave_bands(vec2 source, float span, float offset_s, bool mesh_tangents,
-		VoyageObstacleMotion shelter, float environment_gain, inout HillSurfaceOrbit surface) {
+		vec3 transmission, inout HillSurfaceOrbit surface) {
 	vec3 coast = hill_wave_control_mask(source);
 	HillWaveFrame frame = hill_wave_frame(surface.hill, coast);
-	float gain = surface.attenuation * shelter.transmission * environment_gain;
 	float band_gain = hill_surface_active ? frame.horizontal : 1.0;
 	mat3 wind_gains = (sea_surface_mask & SEA_SURFACE_PHYSICAL) != 0
 			? sea_surface_wind_gains(sea_surface_waves(source)) : FFT_NOMINAL_WIND_GAINS;
-	sample_banded_fft_orbits_at_offset(source, span, offset_s, orbital_steepness, gain * band_gain,
+	sample_banded_fft_orbits_at_offset(source, span, offset_s, orbital_steepness, transmission * band_gain,
 			hill_fft_frequency(), coast, wind_gains, true, surface.bands, surface.compression, surface.curvature);
-	vec3 transmission = vec3(gain, surface.attenuation * shelter.transmission_slope * environment_gain);
 	if (transmission != vec3(1.0, 0.0, 0.0)) {
 		apply_local_fft_gain(transmission, surface.bands.swell.displacement, surface.bands.swell.slope, surface.bands.swell.mapping);
 		apply_local_fft_gain(transmission, surface.bands.wind.displacement, surface.bands.wind.slope, surface.bands.wind.mapping);
 		apply_local_fft_gain(transmission, surface.bands.detail.displacement, surface.bands.detail.slope, surface.bands.detail.mapping);
-		surface.curvature *= gain;
+		surface.curvature *= transmission.x;
 	}
 	if (hill_surface_active) couple_hill_wave_bands(source, span, mesh_tangents, frame, surface);
 }
@@ -150,7 +161,8 @@ HillSurfaceOrbit sample_hill_surface_orbit_input(vec2 source, float span, float 
 	surface.open_water = vec3(0.0);
 	surface.hill = vec4(0.0);
 	if (hill_surface_active && coverage > 0.0) surface.hill = ocean_hill_sample(source, surface.open_water) * coverage;
-	vec2 hill_slope = surface.hill.x * shelter.transmission_slope * whirlpool.ambient_gain;
+	vec2 hill_gain_gradient = shelter.transmission_slope * whirlpool.ambient_gain + shelter.transmission * whirlpool.ambient_gradient;
+	vec2 hill_slope = surface.hill.x * hill_gain_gradient;
 	surface.hill *= shelter.transmission * whirlpool.ambient_gain;
 	surface.whirlpool_height = surface.attenuation * whirlpool.height;
 	surface.extra_surface = surface.hill.xyz + surface.attenuation * (vec3(whirlpool.height, whirlpool.gradient) + breaking_wave.xyz)
@@ -159,13 +171,19 @@ HillSurfaceOrbit sample_hill_surface_orbit_input(vec2 source, float span, float 
 	surface.lighting_gain = shelter.transmission * environment_gain;
 	surface.normal_projection = vec3(0.0);
 	if (hill_macro_only()) {
+		surface.hill.yz += hill_slope;
 		surface.bands = empty_banded_wave_orbit();
 		surface.compression = vec4(0.0);
 		surface.curvature = vec4(0.0);
 		return surface;
 	}
 	surface.extra_surface += surface.attenuation * (shelter.lift + sea_surface_ring(source, span));
-	sample_hill_wave_bands(source, span, offset_s, mesh_tangents, shelter, environment_gain, surface);
+	vec2 environment_gradient = whirlpool.ambient_gradient * breaking_wave.w
+			+ whirlpool.ambient_gain * breaker_ambient_gradient(source, span, breaking_wave.w);
+	vec3 transmission = surface.attenuation * vec3(surface.lighting_gain,
+			shelter.transmission_slope * environment_gain + shelter.transmission * environment_gradient);
+	sample_hill_wave_bands(source, span, offset_s, mesh_tangents, transmission, surface);
+	surface.hill.yz += hill_slope;
 	return surface;
 }
 

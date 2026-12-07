@@ -44,7 +44,7 @@ void fragment() {
 	COLOR = vec4(0.0);
 	if (keep > 0.0 && offshore_breaking_coverage(depth_m) > 0.0) {
 		vec2 grid_orbit;
-		FoamSurface surface = foam_surface_at(p, grid_orbit);
+		FoamSurface surface = foam_surface_at(p, 0.0, grid_orbit);
 		float deep = offshore_breaking_coverage(depth_m + surface.hill.x);
 		float cell_m = SCREEN_PIXEL_SIZE.x / offshore_foam_domain.z;
 		float birth = surface_breaking(surface, depth_m);

@@ -9,7 +9,8 @@ internal sealed class SwellShelterField
     private const int SnapshotChannels = 2;
     private const int MaxBacklogSteps = 2;
     private const float InverseExtent = 1 / (2 * HalfExtentMeters);
-    private readonly SwellShadowTransport _transport;
+    private readonly LandSurvey _land;
+    private SwellShadowTransport _transport;
     private readonly Image _image;
     private byte[] _visible = new byte[GridSide * GridSide * SnapshotChannels];
     private byte[] _standby = new byte[GridSide * GridSide * SnapshotChannels];
@@ -27,15 +28,21 @@ internal sealed class SwellShelterField
 
     public SwellShelterField(CoastalBathymetry bed, Vector2 heading,
         IReadOnlyList<(Vector2 A, Vector2 B)> waterline = null, float rise = 0)
+        : this(new LandSurvey(bed), Capture(waterline ?? Array.Empty<(Vector2, Vector2)>(), heading, rise), settle: true) { }
+
+    private SwellShelterField(LandSurvey land, Forcing forcing, bool settle)
     {
-        _requested = Capture(waterline ?? Array.Empty<(Vector2, Vector2)>(), heading, rise);
-        _transport = new SwellShadowTransport(bed);
+        _land = land;
+        _requested = forcing;
         Array.Fill(_visible, byte.MaxValue);
         Array.Fill(_standby, byte.MaxValue);
-        SettleAtRequestedWaterline();
+        if (settle) SettleAtRequestedWaterline();
         _image = Image.CreateFromData(GridSide, GridSide, false, Image.Format.Rg8, _visible);
         Texture = ImageTexture.CreateFromImage(_image);
     }
+
+    internal SwellShelterField CreateCrossing(IReadOnlyList<(Vector2 A, Vector2 B)> segments, Vector2 heading, float rise) =>
+        new(_land, Capture(segments, heading, rise), settle: false);
 
     public void Rebuild(IReadOnlyList<(Vector2 A, Vector2 B)> segments) =>
         Initialize(segments, _requested.Heading, _requested.Rise);
@@ -50,6 +57,7 @@ internal sealed class SwellShelterField
 
     private void SettleAtRequestedWaterline()
     {
+        _transport ??= new SwellShadowTransport(_land);
         _scheduled = _requested;
         _transport.SetWaterline(_scheduled.Waterline, _scheduled.Heading, _scheduled.Rise);
         _transport.Settle();
@@ -110,8 +118,11 @@ internal sealed class SwellShelterField
         // One worker owns the floating-point history. The scene thread only reads the published RG pair.
         _prediction = Task.Run(() =>
         {
+            bool first = _transport == null;
+            _transport ??= new SwellShadowTransport(_land);
             if (replaceMask) _transport.SetWaterline(forcing.Waterline, forcing.Heading, forcing.Rise);
-            bool converged = _transport.AdvanceCell();
+            if (first) _transport.Settle();
+            bool converged = first || _transport.AdvanceCell();
             _transport.PackSnapshots(_visible, _standby);
             return converged;
         });

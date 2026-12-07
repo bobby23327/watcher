@@ -17,6 +17,17 @@ internal readonly struct OceanSurfaceGrid
     private const float AnchorBlendStartCells = 16f, AnchorBlendEndCells = 34f;
     // The budgets sum to 0.45 when all three bands use the actual edges.
     private readonly record struct OrbitBand(float Budget, float Knee, float FloorMeters);
+    private readonly record struct OrbitLimit(float Scale, float Load, float Response, Vector2 Edges, Vector2 Cells, Vector2 Magnitude)
+    {
+        internal Vector2 ApplyVelocity(Vector2 travel, Vector2 velocity)
+        {
+            if (Load == 0f) return velocity;
+            float loadSlope = (Response * Response - Scale) / Load;
+            var scaleGradient = (Cells / Magnitude / Edges) * loadSlope;
+            return velocity * Scale + travel * scaleGradient.Dot(velocity);
+        }
+    }
+
     private static readonly OrbitBand SwellOrbit = new(0.27f, 0.18f, 5.8f);
     private static readonly OrbitBand WindOrbit = new(0.10f, 0.07f, 1.8f);
     private static readonly OrbitBand DetailOrbit = new(0.08f, 0.05f, 0f);
@@ -170,6 +181,18 @@ internal readonly struct OceanSurfaceGrid
     internal static Vector2 LimitUniformOrbit(BandedWaveDisplacement wave, float pitch, float openWater) =>
         LimitOrbitAtEdges(wave, new Vector2(pitch, pitch), openWater);
 
+    internal static Vector2 LimitUniformOrbitVelocity(BandedWaveDisplacement wave, BandedWaveDisplacement velocity,
+        float pitch, float openWater)
+    {
+        var edges = new Vector2(pitch, pitch);
+        return LimitBandVelocity(wave.Swell, velocity.Swell, edges, openWater, SwellOrbit)
+            + LimitBandVelocity(wave.Wind, velocity.Wind, edges, openWater, WindOrbit)
+            + LimitBandVelocity(wave.Detail, velocity.Detail, edges, openWater, DetailOrbit);
+    }
+
+    private static Vector2 LimitBandVelocity(Vector3 displacement, Vector3 velocity, Vector2 edges, float openWater, OrbitBand band) =>
+        BandLimit(displacement, edges, openWater, band).ApplyVelocity(Horizontal(displacement), Horizontal(velocity));
+
     private static Vector2 LimitOrbitAtEdges(BandedWaveDisplacement wave, Vector2 edges, float openWater) =>
         LimitBandOrbit(wave.Swell, edges, openWater, SwellOrbit) + LimitBandOrbit(wave.Wind, edges, openWater, WindOrbit)
             + LimitBandOrbit(wave.Detail, edges, openWater, DetailOrbit);
@@ -177,18 +200,22 @@ internal readonly struct OceanSurfaceGrid
     private static bool IsUnrestricted(Vector3 displacement, float pitch, float knee) =>
         Mathf.Abs(displacement.X) + Mathf.Abs(displacement.Z) <= (knee - 2f * OrbitLoadSmoothing) * pitch;
 
-    private static Vector2 LimitBandOrbit(Vector3 displacement, Vector2 edges, float openWater, OrbitBand band)
+    private static Vector2 LimitBandOrbit(Vector3 displacement, Vector2 edges, float openWater, OrbitBand band) =>
+        Horizontal(displacement) * BandLimit(displacement, edges, openWater, band).Scale;
+
+    private static OrbitLimit BandLimit(Vector3 displacement, Vector2 edges, float openWater, OrbitBand band)
     {
-        var orbit = Horizontal(displacement);
-        if (IsUnrestricted(displacement, Mathf.Min(edges.X, edges.Y), band.Knee)) return orbit;
+        if (IsUnrestricted(displacement, Mathf.Min(edges.X, edges.Y), band.Knee)) return new(1f, 0f, 0f, default, default, default);
         float floor = band.FloorMeters * openWater;
-        var cells = orbit / new Vector2(EdgeWithFloor(edges.X, floor), EdgeWithFloor(edges.Y, floor));
+        edges = new(EdgeWithFloor(edges.X, floor), EdgeWithFloor(edges.Y, floor));
+        var cells = Horizontal(displacement) / edges;
         const float smoothingSquared = OrbitLoadSmoothing * OrbitLoadSmoothing;
-        float load = Mathf.Sqrt(cells.X * cells.X + smoothingSquared) + Mathf.Sqrt(cells.Y * cells.Y + smoothingSquared);
-        if (load <= band.Knee) return orbit;
+        var magnitude = new Vector2(Mathf.Sqrt(cells.X * cells.X + smoothingSquared), Mathf.Sqrt(cells.Y * cells.Y + smoothingSquared));
+        float load = magnitude.X + magnitude.Y;
+        if (load <= band.Knee) return new(1f, 0f, 0f, default, default, default);
         float shoulder = band.Budget - band.Knee;
         float response = shoulder / (load - band.Knee + shoulder);
-        return orbit * ((band.Budget - shoulder * response) / load);
+        return new((band.Budget - shoulder * response) / load, load, response, edges, cells, magnitude);
     }
 
     private static float EdgeWithFloor(float edge, float floor)

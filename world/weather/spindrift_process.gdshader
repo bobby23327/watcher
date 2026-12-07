@@ -10,7 +10,6 @@ uniform bool wavelet_splashes = true;
 const uint DROPLETS_PER_GUST = 8u;
 const int SOURCE_ATTEMPTS = 3;
 const float PATCH_REACH_M = 53.0;
-const float WATER_VELOCITY_INTERVAL_S = 0.045;
 const float SPRAY_GRAVITY_MPS2 = 9.81;
 const float DETACHMENT_HEIGHT_M = 0.045;
 const float REENTRY_TOLERANCE_M = 0.045;

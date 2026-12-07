@@ -45,6 +45,7 @@ public partial class CrestFronts : MultiMeshInstance3D
     private WaveParticles _localWaves;
     private bool _surfaceFieldsBound;
     private readonly ulong[] _lipRevisions = new ulong[3], _beachRevisions = new ulong[3];
+    private ulong _lipWaveRevision, _beachWaveRevision;
     private bool _frontMaskPublished;
     internal bool DrawBeachRollers { get; set; } = true;
     private static readonly StringName[] StaticSurfaceInputs =
@@ -113,6 +114,7 @@ public partial class CrestFronts : MultiMeshInstance3D
         _surfaceFieldsBound = false;
         Array.Clear(_lipRevisions);
         Array.Clear(_beachRevisions);
+        _lipWaveRevision = _beachWaveRevision = 0;
         _frontMaskPublished = false;
         Multimesh.InstanceCount = CrestFrontTracker.Capacity;
         Multimesh.VisibleInstanceCount = 0;
@@ -308,23 +310,26 @@ public partial class CrestFronts : MultiMeshInstance3D
         foreach (var parameter in LipLighting) CopyParameter(water, parameter, lip, beach);
         if (_ocean != null)
         {
-            if (lip) BindPublishedSurface(_lipParameters, _lipRevisions);
-            if (beach) BindPublishedSurface(_beachParameters, _beachRevisions);
+            if (lip) BindPublishedSurface(_lipParameters, _lipRevisions, ref _lipWaveRevision);
+            if (beach) BindPublishedSurface(_beachParameters, _beachRevisions, ref _beachWaveRevision);
         }
         else BindStandaloneSurface(water, lip, beach);
     }
 
-    private void BindPublishedSurface(OceanShaderParameters pass, ulong[] revisions)
+    private void BindPublishedSurface(OceanShaderParameters pass, ulong[] revisions, ref ulong waveRevision)
     {
         var source = _ocean.WaterParameters;
         source.CopyTo(pass, StaticSurfaceInputs, ref revisions[0]);
         source.CopyTo(pass, AnimatedSurfaceInputs, ref revisions[1]);
         if (_voyageSoundings) source.CopyTo(pass, VoyageSurfaceInputs, ref revisions[2]);
         if (source.TryGet<Transform3D>(CoastFrame, out var pose)) pass.Set(CoastFrame, pose);
+        _ocean.BindSeaSurfaceWaves(pass, ref waveRevision);
     }
 
     private void BindStandaloneSurface(ShaderMaterial water, bool lip, bool beach)
     {
+        if (lip) Ocean.SyncSeaSurfaceWaves(water, (ShaderMaterial)MaterialOverride);
+        if (beach) Ocean.SyncSeaSurfaceWaves(water, _beachLip);
         CopyParameter(water, CoastFrame, lip, beach);
         if (!_surfaceFieldsBound)
         {

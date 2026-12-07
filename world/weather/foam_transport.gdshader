@@ -1,6 +1,7 @@
 shader_type canvas_item;
 render_mode unshaded, blend_disabled;
 
+#define FFT_SHORE_LOOKBACK
 #include "res://world/weather/foam_transport_domain.gdshaderinc"
 #include "res://world/weather/foam_surface.gdshaderinc"
 #include "res://world/weather/shoal_current.gdshaderinc"
@@ -159,7 +160,7 @@ void fragment() {
 	bool connected = barrier.g <= 0.0 || u_WaveEnvelope > barrier.r;
 	if (connected && (depth_m > BED_DEPTH_RANGE_M.x + 0.02 || coast > WET_MARGIN_METERS.x)) {
 		vec2 unused_orbit;
-		FoamSurface surface = foam_surface_at(p, unused_orbit);
+	FoamSurface surface = foam_surface_at(p, 0.0, unused_orbit);
 		float breaking = surface_breaking(surface, depth_m);
 		float wet = smoothstep(0.0, 0.40, depth_m + surface.displacement.y);
 		float column = mean_y - bed.a + surface.displacement.y;

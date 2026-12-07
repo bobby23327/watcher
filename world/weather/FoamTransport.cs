@@ -24,6 +24,8 @@ public partial class FoamTransport : Node
         internal static readonly StringName HasPrevious = "has_previous_foam";
         internal static readonly StringName StepSeconds = "step_seconds";
         internal static readonly StringName PreviousWaveOffset = "previous_wave_offset_s";
+        internal static readonly StringName PreviousFftEndpoint = "fft_previous_endpoint";
+        internal static readonly StringName HasPreviousFftEndpoint = "fft_has_previous_endpoint";
         internal static readonly StringName WaveClock = "wave_clock";
         internal static readonly StringName Squall = "squall";
         internal static readonly StringName Calm = "calm";
@@ -159,6 +161,13 @@ public partial class FoamTransport : Node
 
     public override void _ExitTree()
     {
+        // Drop the sampler references before FFTSea releases its rendering-device texture.
+        foreach (var pass in _passes)
+        {
+            var parameters = OceanShaderParameters.For(pass);
+            parameters.Set<Texture2D>(Uniform.PreviousFftEndpoint, null);
+            parameters.Set(Uniform.HasPreviousFftEndpoint, false);
+        }
         _wetReceivers?.Dispose();
         _wetReceivers = null;
         _events = null;
@@ -254,6 +263,9 @@ public partial class FoamTransport : Node
         parameters.Set(Uniform.HasPrevious, _historyValid);
         parameters.Set(Uniform.StepSeconds, stepSeconds);
         parameters.Set(Uniform.PreviousWaveOffset, _historyValid ? (float)(_previousWaveClock - waveClock) : 0f);
+        var previousFft = _historyValid ? _sea?.ShoreLookbackEndpoint : null;
+        parameters.Set(Uniform.PreviousFftEndpoint, previousFft);
+        parameters.Set(Uniform.HasPreviousFftEndpoint, previousFft != null);
         parameters.Set(Uniform.WaveClock, (float)waveClock);
         parameters.Set(Uniform.Squall, blend.X);
         parameters.Set(Uniform.Calm, blend.Y);

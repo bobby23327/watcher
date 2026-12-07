@@ -11,23 +11,26 @@ internal sealed class SwellShadowTransport
     private const float EdgeBlendMeters = 14f;
     private const int FilterRadius = 2;
     private readonly SwellBarrierMask _mask;
-    private readonly float[] _attenuation = new float[GridSide * GridSide];
+    private static readonly float[] EdgeAttenuation = CreateEdgeAttenuation();
     private readonly float[] _filtered = new float[GridSide * GridSide];
     private float[] _shadow = new float[GridSide * GridSide];
     private float[] _next = new float[GridSide * GridSide];
     private int _sliceStride, _laneStride, _upwindLane;
     private float _laneBlend, _retention;
 
-    public SwellShadowTransport(CoastalBathymetry bed)
+    public SwellShadowTransport(LandSurvey land) => _mask = new SwellBarrierMask(land);
+
+    private static float[] CreateEdgeAttenuation()
     {
-        _mask = new SwellBarrierMask(bed);
+        var attenuation = new float[GridSide * GridSide];
         for (int z = FilterRadius; z < GridSide - FilterRadius; z++)
         for (int x = FilterRadius; x < GridSide - FilterRadius; x++)
         {
             int edge = Math.Min(Math.Min(x, z), GridSide - 1 - Math.Max(x, z));
             float fade = Mathf.SmoothStep(0, EdgeBlendMeters, (edge - FilterRadius) * CellMeters);
-            _attenuation[z * GridSide + x] = (1 - ResidualTransmission) * fade;
+            attenuation[z * GridSide + x] = (1 - ResidualTransmission) * fade;
         }
+        return attenuation;
     }
 
     public void SetWaterline(IReadOnlyList<(Vector2 A, Vector2 B)> segments, Vector2 heading, float rise)
@@ -98,7 +101,7 @@ internal sealed class SwellShadowTransport
         for (int x = FilterRadius; x < GridSide - FilterRadius; x++)
         {
             int i = z * GridSide + x;
-            byte value = (byte)Mathf.RoundToInt(byte.MaxValue * (1 - BinomialAverage(_filtered, i, GridSide) * _attenuation[i]));
+            byte value = (byte)Mathf.RoundToInt(byte.MaxValue * (1 - BinomialAverage(_filtered, i, GridSide) * EdgeAttenuation[i]));
             destination[2 * i] = published[2 * i + 1];
             destination[2 * i + 1] = value;
         }

@@ -59,8 +59,16 @@ internal sealed class FftSurfaceResolve : IDisposable
         return Require(_device.UniformSetCreate([input, output], _shader, 0), "bindings");
     }
 
-    internal void Publish()
+    internal float PublishedBlend => _published?.Blend ?? -1f;
+
+    internal void Publish(bool visible)
     {
+        if (!visible)
+        {
+            if (_published != null) _water.SetShaderParameter(Blend, -1f);
+            _published = null;
+            return;
+        }
         float weight = _sea.PublishedTiming.X;
         var revision = (_sea.AtlasRevision, weight);
         if (_published == revision) return;

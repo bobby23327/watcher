@@ -66,10 +66,7 @@ public partial class Ocean
         {
             Vector3 point = points[index];
             if (!point.IsFinite()) throw new ArgumentException("Water depth sample points must be finite.", nameof(points));
-            Vector2 local = TransformToCoastXZ(Xz(point));
-            if (_pools.TryGetIsolatedLevel(local, out float isolated)) depths[index] = _pose.Origin.Y + isolated - point.Y;
-            else if (OutsideSurfaceGrid(local)) depths[index] = ResolveShorePoint(local).Height - point.Y;
-            else depths[index] = _pose.Origin.Y + CachedTriangleHeight(local, version, ref cell, ref triangle) - point.Y;
+            depths[index] = SampleVisibleSurfaceHeight(TransformToCoastXZ(Xz(point)), version, ref cell, ref triangle) - point.Y;
         }
     }
 
@@ -81,14 +78,26 @@ public partial class Ocean
 
     private float SamplePlayerSurfaceHeight(Vector2 worldXz, ulong version)
     {
-        Vector2 local = TransformToCoastXZ(worldXz);
-        if (_pools.TryGetIsolatedLevel(local, out float level)) return _pose.Origin.Y + level;
-        // A teleport can query the destination before the camera's ocean mesh has moved there.
-        if (OutsideSurfaceGrid(local)) return ResolveShorePoint(local).Height;
-        float height = CachedTriangleHeight(local, version, ref _playerSurfaceCell, ref _playerSurfaceTriangle,
+        float height = SampleVisibleSurfaceHeight(TransformToCoastXZ(worldXz), version, ref _playerSurfaceCell, ref _playerSurfaceTriangle,
             triangleCurrent: version == _playerSurfaceVersion);
         _playerSurfaceVersion = version;
-        return _pose.Origin.Y + height;
+        return height;
+    }
+
+    private float SampleVisibleSurfaceHeight(Vector2 local, ulong version, ref OceanTileLayout.Cell? cell,
+        ref SurfaceTriangle triangle, bool triangleCurrent = true)
+    {
+        if (_pools.TryGetIsolatedLevel(local, out float level))
+        {
+            cell = null;
+            return _pose.Origin.Y + level;
+        }
+        // A teleport can query the destination before the camera's ocean mesh has moved there.
+        bool outside = OutsideSurfaceGrid(local);
+        if (outside) cell = null;
+        float oceanHeight = outside ? ResolveShorePoint(local).Height - _pose.Origin.Y
+            : CachedTriangleHeight(local, version, ref cell, ref triangle, triangleCurrent);
+        return _pose.Origin.Y + _pools.ResolveConnectedLevel(local, TideLevel, oceanHeight);
     }
 
     private bool OutsideSurfaceGrid(Vector2 local) => !_tileLayout.Contains(local);

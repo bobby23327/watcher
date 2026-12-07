@@ -16,6 +16,8 @@ struct WaveletSpectrum {
 	vec2 scaled_gains;
 	vec3 coast;
 	float frequency;
+	vec3 chop_gain;
+	vec3 ripple_gain;
 };
 
 vec2 wavelet_site(vec2 observer, uint trial) {
@@ -34,7 +36,9 @@ WaveletSpectrum wavelet_spectrum(vec2 source, float span) {
 	vec3 coast = frequency == 1.0 ? vec3(0.0) : hill_wave_control_mask(source);
 	vec2 filtered = gains * (1.0 - smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, phase_step));
 	vec2 scaled = frequency == 1.0 ? filtered : gains * (1.0 - smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, phase_step * frequency));
-	return WaveletSpectrum(source, filtered, scaled, coast, frequency);
+	mat3 wind_gains = (sea_surface_mask & SEA_SURFACE_PHYSICAL) != 0
+			? sea_surface_wind_gains(sea_surface_waves(source)) : FFT_NOMINAL_WIND_GAINS;
+	return WaveletSpectrum(source, filtered, scaled, coast, frequency, wind_gains[1], wind_gains[2]);
 }
 
 vec2 sample_wavelet_spectrum(WaveletSpectrum sea, float blend, bool derivatives, out mat2 mapping) {
@@ -44,10 +48,10 @@ vec2 sample_wavelet_spectrum(WaveletSpectrum sea, float blend, bool derivatives,
 	vec2 curvature;
 	vec3 axes = vec3(orbital_steepness, 1.0, orbital_steepness);
 	accumulate_wind_cascade(sea.source, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, blend, axes,
-			vec2(sea.gains.x, sea.scaled_gains.x), 1.0, sea.frequency, sea.coast, FFT_NOMINAL_WIND_GAINS[1], derivatives,
+			vec2(sea.gains.x, sea.scaled_gains.x), vec3(1.0, 0.0, 0.0), sea.frequency, sea.coast, sea.chop_gain, derivatives,
 			orbit, slope, mapping, curvature.x);
 	accumulate_wind_cascade(sea.source, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, blend, axes,
-			vec2(sea.gains.y, sea.scaled_gains.y), 1.0, sea.frequency, sea.coast, FFT_NOMINAL_WIND_GAINS[2], derivatives,
+			vec2(sea.gains.y, sea.scaled_gains.y), vec3(1.0, 0.0, 0.0), sea.frequency, sea.coast, sea.ripple_gain, derivatives,
 			orbit, slope, mapping, curvature.y);
 	return vec2(orbit.y, dot(curvature, vec2(1.0, 0.38)));
 }

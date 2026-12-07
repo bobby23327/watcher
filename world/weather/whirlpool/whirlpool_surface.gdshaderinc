@@ -22,6 +22,7 @@ struct WhirlpoolSurface {
 	float height;
 	vec2 gradient; // Coast-space XZ slope.
 	float ambient_gain;
+	vec2 ambient_gradient;
 };
 
 bool whirlpool_in_bounds(vec2 chart) {
@@ -48,7 +49,7 @@ vec2 whirlpool_bowl_eval(float rho, float tip, float amplitude) {
 }
 
 WhirlpoolSurface sample_whirlpool_surface(vec2 coast_xz, float span) {
-	WhirlpoolSurface result = WhirlpoolSurface(0.0, vec2(0.0), 1.0);
+	WhirlpoolSurface result = WhirlpoolSurface(0.0, vec2(0.0), 1.0, vec2(0.0));
 	if (whirlpool_count <= 0) return result;
 	vec2 chart = ocean_hill_chart_position(coast_xz);
 	if (!whirlpool_in_bounds(chart)) return result;
@@ -113,9 +114,19 @@ WhirlpoolSurface sample_whirlpool_surface(vec2 coast_xz, float span) {
 
 		result.height += h;
 		chart_grad += (d_ell.x * axis_a + d_ell.y * inv_aspect * axis_b) * inv_radius;
-		float damp = s3.w * strength * (1.0 - smoothstep(WHIRLPOOL_WAVE_DAMP_INNER, WHIRLPOOL_WAVE_DAMP_OUTER, rho));
-		result.ambient_gain *= 1.0 - damp;
+		float damping = s3.w * strength;
+		float damp_width = WHIRLPOOL_WAVE_DAMP_OUTER - WHIRLPOOL_WAVE_DAMP_INNER;
+		float t = clamp((rho - WHIRLPOOL_WAVE_DAMP_INNER) / damp_width, 0.0, 1.0);
+		float gain = 1.0 - damping * (1.0 - t * t * (3.0 - 2.0 * t));
+		vec2 gain_gradient = vec2(0.0);
+		if (t > 0.0 && t < 1.0) {
+			float slope = 6.0 * damping * t * (1.0 - t) / damp_width;
+			gain_gradient = (slope * inv_radius / rho) * (ell.x * axis_a + ell.y * inv_aspect * axis_b);
+		}
+		result.ambient_gradient = gain * result.ambient_gradient + result.ambient_gain * gain_gradient;
+		result.ambient_gain *= gain;
 	}
 	result.gradient = sea_surface_coast_slope(chart_grad);
+	result.ambient_gradient = sea_surface_coast_slope(result.ambient_gradient);
 	return result;
 }
