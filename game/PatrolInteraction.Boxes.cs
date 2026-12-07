@@ -13,7 +13,7 @@ internal sealed partial class PatrolBoxSalvage : IDisposable
     private readonly ScopedSceneNodes _scope;
     private readonly KeeperSalvageWorld _drops;
     private RustedBox _labelled;
-    private (KeeperHand Hand, HandheldItem Item)? _pendingDrop;
+    private readonly HandheldItem[] _pendingDrops = new HandheldItem[KeeperHands.All.Length];
     private VoyageRuntime _voyage;
 
     internal PatrolBoxSalvage(PatrolPlayer player, WatchStation station, Action<Node3D> forget)
@@ -41,16 +41,20 @@ internal sealed partial class PatrolBoxSalvage : IDisposable
     {
         _scope.Flush();
         _drops.Step(delta);
-        var request = _pendingDrop;
-        _pendingDrop = null;
-        if (request is { } drop && CanDrop && !_drops.TryDrop(drop.Hand, drop.Item))
-            Report("UI_SALVAGE_DROP_BLOCKED");
+        foreach (var hand in KeeperHands.All)
+        {
+            int slot = KeeperHands.Slot(hand);
+            var item = _pendingDrops[slot];
+            _pendingDrops[slot] = null;
+            if (item != null && CanDrop && !_drops.TryDrop(hand, item)) Report("UI_SALVAGE_DROP_BLOCKED");
+        }
     }
 
     internal bool QueueDrop(KeeperHand hand, HandheldItem item)
     {
-        if (!CanDrop || _pendingDrop != null || !_player.Hands.CanReleaseSalvage(hand, item)) return false;
-        _pendingDrop = (hand, item);
+        int slot = KeeperHands.Slot(hand);
+        if (!CanDrop || _pendingDrops[slot] != null || !_player.Hands.CanReleaseSalvage(hand, item)) return false;
+        _pendingDrops[slot] = item;
         return true;
     }
 
@@ -179,7 +183,7 @@ internal sealed partial class PatrolBoxSalvage : IDisposable
 
     internal void Cancel()
     {
-        _pendingDrop = null;
+        Array.Clear(_pendingDrops);
         _player.CancelSalvagePickup();
         foreach (var box in _boxes) box.Abort();
         Present(default);

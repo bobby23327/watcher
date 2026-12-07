@@ -21,7 +21,7 @@ emission_energy_multiplier = 2.0
 material = SubResource("Cable")
 top_radius = 0.028
 bottom_radius = 0.028
-height = 16.5
+height = 7.52
 radial_segments = 8
 rings = 1
 
@@ -52,7 +52,7 @@ StandHeight = 1.30
 Test = 1
 Mechanism = NodePath("../../HydrophoneCable")
 Sample = ExtResource("sample")
-Legend = "B · 收放水听探头"
+Legend = "{interact} · 收放水听探头"
 
 [node name="Operator" type="Marker3D" parent="."]
 position = Vector3(0, 0.02, 4.46)
@@ -78,11 +78,11 @@ metadata/fixture_id = &"hydrophone_cable"
 position = Vector3(0, 3.09, 8.57)
 
 [node name="Line" type="MeshInstance3D" parent="HydrophoneCable"]
-position = Vector3(0, -8.25, 0)
+position = Vector3(0, -3.76, 0)
 mesh = SubResource("Wire")
 
 [node name="DepthMarks" type="Node3D" parent="HydrophoneCable"]
 
 [node name="Pickup" type="MeshInstance3D" parent="HydrophoneCable/DepthMarks"]
-position = Vector3(0, -16.5, 0)
+position = Vector3(0, -7.52, 0)
 mesh = SubResource("Pickup")

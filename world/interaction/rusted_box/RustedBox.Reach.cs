@@ -86,11 +86,7 @@ public partial class RustedBox
 
     private bool SightClear(PatrolPlayer player, Vector3 point)
     {
-        var excluded = new Godot.Collections.Array<Rid> { player.GetRid() };
-        using var exclusions = (Godot.Collections.Array)excluded;
-        using var query = PhysicsRayQueryParameters3D.Create(player.Lens.GlobalPosition, point, player.CollisionMask, excluded);
-        query.HitFromInside = true;
-        using var hit = GetWorld3D().DirectSpaceState.IntersectRay(query);
+        using var hit = InteractionRay.Cast(player, player.Lens.GlobalPosition, point, hitFromInside: true);
         return hit.Count == 0;
     }
 }

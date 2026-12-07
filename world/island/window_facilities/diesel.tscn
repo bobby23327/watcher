@@ -70,7 +70,7 @@ script = ExtResource("test")
 StandHeight = 1.31
 Mechanism = NodePath("../../../DoorLight")
 Sample = ExtResource("sample")
-Legend = "B · 试验油压表"
+Legend = "{interact} · 试验油压表"
 
 [node name="Clothesline" type="Node3D" parent="."]
 position = Vector3(2.29, -0.15, -0.38)

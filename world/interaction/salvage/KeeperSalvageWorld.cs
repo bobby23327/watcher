@@ -182,10 +182,7 @@ internal sealed class KeeperSalvageWorld : IDisposable
         if (reachFrom.DistanceSquaredTo(at) > PickupReach * PickupReach || choice.Facing < PickupFacing) return false;
         if (afloat &&
             (body.FloatSupport <= 0f || _sea.MeanDepthAt(new(at.X, at.Z)) <= 0f)) return false;
-        Godot.Collections.Array<Rid> excluded = [_player.GetRid()];
-        using var exclusions = (Godot.Collections.Array)excluded;
-        using var query = PhysicsRayQueryParameters3D.Create(eye, at, _player.CollisionMask, excluded);
-        using var hit = _player.GetWorld3D().DirectSpaceState.IntersectRay(query);
+        using var hit = InteractionRay.Cast(_player, eye, at, hitFromInside: false);
         return hit.Count == 0;
     }
 
