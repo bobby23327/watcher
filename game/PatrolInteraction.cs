@@ -90,6 +90,8 @@ internal sealed partial class PatrolInteraction : IDisposable
     private readonly record struct Source(SourceKind Kind, int Device, long Code, StringName Action = null,
         KeyLocation Location = KeyLocation.Unspecified)
     {
+        internal bool FromGamepad => Kind is SourceKind.ControllerButton or SourceKind.Trigger;
+
         internal bool StillPressed => Kind switch
         {
             SourceKind.PhysicalKey => Input.IsPhysicalKeyPressed((Key)Code),
@@ -166,6 +168,7 @@ internal sealed partial class PatrolInteraction : IDisposable
         _facilities = new(station, node => node is FacilityBench, RegisterBench, RemoveBench);
         _boxes = new(player, station, ForgetTarget);
         _storm.DoorLeaving += ForgetTarget;
+        Input.Singleton.JoyConnectionChanged += OnJoyConnectionChanged;
     }
 
     internal bool HasVoyage => _voyage != null;
@@ -228,7 +231,7 @@ internal sealed partial class PatrolInteraction : IDisposable
     internal bool Receive(InputEvent input, bool acceptsInput)
     {
         if (input.IsEcho() || !Source.TryFrom(input, out var source)) return false;
-        bool enabled = acceptsInput && (_voyage?.AllowsInteractionInput ?? _player.HasControlInput);
+        bool enabled = acceptsInput && !ViewingTelescope && (_voyage?.AllowsInteractionInput ?? _player.HasControlInput);
         bool down = ControlBinding.IsDigitalPress(input);
         if (ReceiveSelector(input, source, enabled, down, out bool consumed)) return consumed;
         if (_down.TryGetValue(source, out var pressed))
@@ -291,6 +294,20 @@ internal sealed partial class PatrolInteraction : IDisposable
         if (binding.Pending.Sustained) binding.Pending = default;
     }
 
+    private void OnJoyConnectionChanged(long device, bool connected)
+    {
+        if (connected) return;
+        foreach (var (source, binding) in _down)
+        {
+            if (!source.FromGamepad || source.Device != device) continue;
+            Release(source, binding);
+            if (binding.PressedSources != 0) continue;
+            binding.Pending = default;
+            binding.SelectOnNextStep = false;
+            if (binding == _use && _gripping) ClearBench();
+        }
+    }
+
     internal void ReconcileInput()
     {
         ReconcileSelector();
@@ -320,10 +337,15 @@ internal sealed partial class PatrolInteraction : IDisposable
 
     private void Advance(Binding binding)
     {
-        AdvanceHeld(binding);
         var pending = binding.SelectOnNextStep ? binding.Focus : binding.Pending;
         binding.SelectOnNextStep = false;
         binding.Pending = default;
+        if (ViewingTelescope)
+        {
+            ClearHeld(binding);
+            return;
+        }
+        AdvanceHeld(binding);
         if (!pending.Matches(binding.Focus)) return;
         if (pending.Sustained)
         {
@@ -380,6 +402,7 @@ internal sealed partial class PatrolInteraction : IDisposable
 
     private void StartBench(FacilityBench bench, bool held)
     {
+        if (!bench.CanOperateFrom(_player)) return;
         ClearBench();
         if (TryChooseBenchHand(bench, out _workingHand, out _benchPose))
         {
@@ -464,7 +487,7 @@ internal sealed partial class PatrolInteraction : IDisposable
     internal bool DragControl(Vector2 radians)
     {
         if (_player.Piloting) return _player.DragHelm(radians);
-        if (!_gripping || _use.PressedSources == 0 || _activeBench == null) return false;
+        if (!_gripping || _use.PressedSources == 0 || _activeBench == null || ViewingTelescope) return false;
         _pendingControlTravel += (radians.X - radians.Y) * TravelPerRadian;
         return true;
     }
@@ -500,11 +523,14 @@ internal sealed partial class PatrolInteraction : IDisposable
     {
         _hasFocusSample = true;
         _stackChoices.Clear();
-        _voyage?.CollectInteractionChoices(_stackChoices);
-        bool free = _player.HasControlInput && !_player.PresentingBoatTransfer && !_player.IsClimbing &&
-            !CarryingBoatHook && !(_voyage?.IsPlacing ?? false);
-        if (free && _boxes.IsPrying) _stackChoices.Clear();
-        else if (free) CollectWorldChoices();
+        if (!ViewingTelescope)
+        {
+            _voyage?.CollectInteractionChoices(_stackChoices);
+            bool free = _player.HasControlInput && !_player.PresentingBoatTransfer && !_player.IsClimbing &&
+                !CarryingBoatHook && !(_voyage?.IsPlacing ?? false);
+            if (free && _boxes.IsPrying) _stackChoices.Clear();
+            else if (free) CollectWorldChoices();
+        }
         ReadLegacyFocus();
         _stackChoices.RemoveAll(static choice => !CanBrowseChoice(choice));
     }
@@ -521,7 +547,7 @@ internal sealed partial class PatrolInteraction : IDisposable
         foreach (var (bench, stableId) in _benches)
         {
             if (bench.IsQueuedForDeletion()) continue;
-            OfferCandidate(_stackChoices, bench.Choice(_player.Lens, stableId));
+            OfferCandidate(_stackChoices, bench.Choice(_player, stableId));
         }
     }
 
@@ -570,7 +596,7 @@ internal sealed partial class PatrolInteraction : IDisposable
 
     private (PatrolInteractionChoice Choice, Binding Binding, bool Engaged) VisibleFocus()
     {
-        if (_player.InspectingHooks || _player.UsingHelmPanel || _player.TelescopeRaise > 0f) return default;
+        if (!SelectionAvailable) return default;
         if (_use.Held.Sustained && _use.Held.HasLiveTarget)
             return (_use.Held, _use, true);
         var use = _use.Focus;
@@ -612,6 +638,7 @@ internal sealed partial class PatrolInteraction : IDisposable
 
     private void FocusBench(FacilityBench bench)
     {
+        bench?.RefreshLegend(_player.PromptDevice);
         if (ReferenceEquals(_focusedBench, bench)) return;
         if (GodotObject.IsInstanceValid(_focusedBench)) _focusedBench.ShowReadout(false);
         _focusedBench = bench;
@@ -620,6 +647,7 @@ internal sealed partial class PatrolInteraction : IDisposable
 
     public void Dispose()
     {
+        Input.Singleton.JoyConnectionChanged -= OnJoyConnectionChanged;
         Cancel();
         _facilities.Dispose();
         _boxes.Dispose();

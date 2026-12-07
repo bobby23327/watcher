@@ -9,12 +9,8 @@ internal static class SupplyTargetRay
     internal static bool TryHit(PatrolPlayer player, float range, out SupplyTargetHit target, uint extraLayer = 0)
     {
         var eye = player.Lens.GetCameraTransform();
-        var exclude = new Godot.Collections.Array<Rid> { player.GetRid() };
-        using var nativeExclude = (Godot.Collections.Array)exclude;
-        using var query = PhysicsRayQueryParameters3D.Create(
-            eye.Origin, eye.Origin - eye.Basis.Z * range, player.CollisionMask | extraLayer, exclude);
-        query.HitFromInside = true;
-        using var hit = player.GetWorld3D().DirectSpaceState.IntersectRay(query);
+        using var hit = InteractionRay.Cast(player, eye.Origin, eye.Origin - eye.Basis.Z * range,
+            hitFromInside: true, extraLayer: extraLayer);
         if (hit.Count > 0 && hit["collider"].AsGodotObject() is CollisionObject3D collider)
         {
             target = new(collider, hit["position"].AsVector3());

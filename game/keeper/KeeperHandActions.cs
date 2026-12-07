@@ -3,6 +3,7 @@ using System;
 
 public interface IKeeperHandAction
 {
+    bool RetainsHeldItem => false;
     bool TryGetContact(PatrolPlayer player, KeeperHand hand, out KeeperHandContact contact);
     void Released(KeeperHand hand);
 }
@@ -18,6 +19,8 @@ public sealed class KeeperHandActions
         _onExit = [() => Release(KeeperHand.Left), () => Release(KeeperHand.Right)];
 
     internal bool IsFree(KeeperHand hand) => _owners[KeeperHands.Slot(hand)] == null;
+
+    internal bool RetainsHeldItem(KeeperHand hand) => _owners[KeeperHands.Slot(hand)]?.RetainsHeldItem == true;
 
     public void Begin(KeeperHand hand, IKeeperHandAction action)
     {

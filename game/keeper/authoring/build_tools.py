@@ -232,6 +232,10 @@ def eye_draw():
 BLUED_STEEL = finish("283e54",.30,.82)
 VERMILION = finish("c4422c",.42,.08)
 RADIUM = [0.68, 0.86, 0.56]
+COMPASS_DIAL_Y = .0036
+COMPASS_NEEDLE_PIVOT_Y = .0068
+COMPASS_VISUAL_DIP = .12  # CompassItem.MaxVisualDipRadians
+COMPASS_MIN_NEEDLE_CLEARANCE = .0005
 
 
 def compass():
@@ -259,16 +263,16 @@ def compass():
 
     # Planar UV dial disc at Y=+0.0036 (maps [0..1] to compass_dial.svg, -Z is top v=0, +X is right u=1).
     dial_r = .0278
-    center = dial.point((0,.0036,0), CREAM, BONE, (.5,.5), 1)
+    center = dial.point((0,COMPASS_DIAL_Y,0), CREAM, BONE, (.5,.5), 1)
     ring = []
     for k in range(48):
         a = tau * k / 48
         px, pz = dial_r * sin(a), -dial_r * cos(a)
-        ring.append(dial.point((px,.0036,pz), CREAM, BONE, (.5 + .5*sin(a), .5 - .5*cos(a)), 1))
+        ring.append(dial.point((px,COMPASS_DIAL_Y,pz), CREAM, BONE, (.5 + .5*sin(a), .5 - .5*cos(a)), 1))
     for k in range(48):
         dial.tri(center, ring[k], ring[(k+1)%48], (0,1,0))
 
-    # Convex crystal glass dome giving clearance for +/-16 deg vertical magnetic dip.
+    # The crystal dome covers the visual sweep of the needle above the recessed dial.
     dome_rings, dome_r, dome_h, dome_y0 = 7, .0298, .0070, .0092
     apex = glass.point((0, dome_y0 + dome_h, 0), GLASS, BONE, (.5,.5), 1)
     prev = None
@@ -291,6 +295,7 @@ def compass():
 
     bezel_body, bezel_lume = compass_bezel()
     needle_body, needle_lume = compass_needle()
+    check_compass_needle_clearance(needle_body, needle_lume)
 
     dial_mat = dict(name="CompassDial", pbrMetallicRoughness={"baseColorFactor":[1,1,1,1],"metallicFactor":0,"roughnessFactor":.66})
     lume_mat = dict(name="CompassLume", emissiveFactor=RADIUM, pbrMetallicRoughness={
@@ -300,11 +305,20 @@ def compass():
 
     moving = [
         ("BezelRing", [(bezel_body, 0), (bezel_lume, 2)]),
-        ("NeedlePivot", [(needle_body, 0), (needle_lume, 2)], (0, .0068, 0)),
+        ("NeedlePivot", [(needle_body, 0), (needle_lume, 2)], (0, COMPASS_NEEDLE_PIVOT_Y, 0)),
     ]
     ToolFile(moving).write(
         [(housing, {"name":"KeeperFinish"}), (dial, dial_mat), (lume_pip, lume_mat), (glass, clear_mat)],
         ITEMS / "compass.glb")
+
+
+def check_compass_needle_clearance(*surfaces):
+    # Bound the lowest Y of every vertex across the full pitch interval in either direction.
+    c, s = cos(COMPASS_VISUAL_DIP), sin(COMPASS_VISUAL_DIP)
+    lowest_y = min(min(y, y*c) - abs(z)*s for surface in surfaces for _, y, z in surface.positions)
+    clearance = COMPASS_NEEDLE_PIVOT_Y + lowest_y - COMPASS_DIAL_Y
+    if clearance < COMPASS_MIN_NEEDLE_CLEARANCE:
+        raise ValueError(f"Compass needle has only {1000*clearance:.3f} mm of clearance over the dial")
 
 
 def compass_bezel():

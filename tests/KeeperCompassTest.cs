@@ -188,11 +188,45 @@ public partial class KeeperCompassTest : WatchStartupTest
                     UseMouse(Left, false);
                     await Frames(18);
                 }
+                await CheckExtremeDipClearance(anomaly);
             }
             finally { Game.Voyage.Remarks.Emitted -= onRemark; }
         }
         finally { anomaly.QueueFree(); }
         await Frames(35);
+    }
+
+    private async Task CheckExtremeDipClearance(MagneticAnomalyNode anomaly)
+    {
+        var housing = _compass.GetNode<MeshInstance3D>("Model/Housing");
+        var dialSurface = Enumerable.Range(0, housing.Mesh.GetSurfaceCount())
+            .Single(i => housing.Mesh.SurfaceGetMaterial(i).ResourcePath == "res://game/keeper/items/compass_dial.tres");
+        float dialY = Vertices(housing.Mesh, dialSurface).Max(vertex => (housing.Transform * vertex).Y);
+        var needle = _compass.GetNode<MeshInstance3D>("Model/NeedlePivot");
+        var vertices = Enumerable.Range(0, needle.Mesh.GetSurfaceCount())
+            .SelectMany(i => Vertices(needle.Mesh, i)).ToArray();
+        float nearLimit = CompassNeedleProfile.HandheldDry.MaxDipRadians - 0.01f;
+
+        await Until(() => _compass.NeedleDipRadians < -nearLimit, "Subsea attraction did not reach extreme negative dip.");
+        RequireNeedleClearance(needle, vertices, dialY);
+        anomaly.Strength = -anomaly.Strength;
+        await Until(() => _compass.NeedleDipRadians > nearLimit, "Subsea repulsion did not reach extreme positive dip.");
+        RequireNeedleClearance(needle, vertices, dialY);
+    }
+
+    private void RequireNeedleClearance(MeshInstance3D needle, Vector3[] vertices, float dialY)
+    {
+        const float MinimumClearance = 0.0005f;
+        float clearance = vertices.Min(vertex => (needle.Transform * vertex).Y) - dialY;
+        Require(clearance >= MinimumClearance,
+            $"The needle cleared the dial by {1000f * clearance:F3} mm at {_compass.NeedleDipRadians:F3} rad of magnetic dip.");
+        GD.Print($"Needle clearance at {_compass.NeedleDipRadians:F3} rad magnetic dip: {1000f * clearance:F3} mm.");
+    }
+
+    private static Vector3[] Vertices(Mesh mesh, int surface)
+    {
+        using var arrays = mesh.SurfaceGetArrays(surface);
+        return arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
     }
 
     private async Task CheckAuroraAndCarriedEmitter()

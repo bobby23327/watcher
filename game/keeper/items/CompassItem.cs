@@ -20,6 +20,8 @@ public partial class CompassItem : HandheldItem, IKeeperCarryPose, IKeeperItemIn
     private const float GlassTapCooldownSeconds = 0.28f;
     private const float BezelSoundCooldownSeconds = 0.11f;
     private const float NeedleSeedOffset = 4.19f;
+    // The authored 24.6 mm tip keeps at least 0.5 mm of clearance above the dial at this pitch.
+    private const float MaxVisualDipRadians = 0.12f;
 
     private CompassNeedleState _needle;
     private CompassBezelState _bezel;
@@ -212,7 +214,8 @@ public partial class CompassItem : HandheldItem, IKeeperCarryPose, IKeeperItemIn
         LastAnomalyIntensity = output.AnomalyIntensity;
         LastAnomalyKind = sample.DominantKind;
 
-        _needlePivot.Basis = new Basis(Vector3.Up, -output.YawRadians) * new Basis(Vector3.Right, output.DipRadians);
+        float visibleDip = Mathf.Clamp(output.DipRadians, -MaxVisualDipRadians, MaxVisualDipRadians);
+        _needlePivot.Basis = new Basis(Vector3.Up, -output.YawRadians) * new Basis(Vector3.Right, visibleDip);
         PresentGlassTap(delta, output);
     }
 

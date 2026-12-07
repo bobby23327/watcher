@@ -35,7 +35,7 @@ StandHeight = 1.38
 Test = 2
 Mechanism = NodePath("../AcousticMirror")
 Sample = ExtResource("sample")
-Legend = "B · 调节耳碗俯角"
+Legend = "{interact} · 调节耳碗俯角"
 
 [node name="CalibrationNeedle" parent="." groups=["calibration_needles"] instance=ExtResource("mast")]
 position = Vector3(44, 36, -53.2)
@@ -51,7 +51,7 @@ StandHeight = 1.35
 Test = 3
 Mechanism = NodePath("../CalibrationNeedle")
 Sample = ExtResource("sample")
-Legend = "B · 校准气象针"
+Legend = "{interact} · 校准气象针"
 
 [node name="WeatherShelter" type="Node3D" parent="." groups=["weather_shelters"]]
 position = Vector3(35, 36, -55.4)
@@ -78,7 +78,7 @@ StandHeight = 1.355
 Test = 4
 Mechanism = NodePath("../PhosphorSpill")
 Sample = ExtResource("sample")
-Legend = "B · 检验记录仪"
+Legend = "{interact} · 检验记录仪"
 
 [node name="Operator" type="Marker3D" parent="WeatherShelter"]
 position = Vector3(0.30, 0.02, -0.56)

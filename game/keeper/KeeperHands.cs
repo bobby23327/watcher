@@ -91,8 +91,19 @@ public partial class KeeperHands : Node
         heldHand = null;
         foreach (var item in _hookItems)
             if (item is HurricaneLanternItem hooked) return hooked;
+        foreach (var slot in _slots)
+        {
+            if (MountedLantern(slot.Assigned) is { } assigned) return assigned;
+            foreach (var carry in slot.Parked)
+                if (MountedLantern(carry) is { } parked) return parked;
+        }
         return null;
     }
+
+    private static HurricaneLanternItem MountedLantern(Carry carry) =>
+        carry is { Holster: not null, Item: HurricaneLanternItem lantern } && lantern.GetParent() == carry.Holster
+            ? lantern : null;
+
     internal void SetGripOffset(KeeperHand hand, Vector3 offset)
     {
         var socket = _slots[Slot(hand)].Socket;

@@ -39,7 +39,11 @@ internal sealed partial class PatrolInteraction
     private static bool CanBrowseChoice(PatrolInteractionChoice choice) => choice.CanPresentFocus || choice.Kind is
         Kind.ClimbLadder or Kind.RetryPlacement or Kind.RetryGeometry;
 
-    private bool SelectionAvailable => !_player.InspectingHooks && !_player.UsingHelmPanel && _player.TelescopeRaise <= 0f;
+    private bool ViewingTelescope => _player.TelescopeRaise > 0f ||
+        _player.Hands.GetHeld(KeeperHand.Left) is TelescopeItem { IsUsing: true } ||
+        _player.Hands.GetHeld(KeeperHand.Right) is TelescopeItem { IsUsing: true };
+
+    private bool SelectionAvailable => !_player.InspectingHooks && !_player.UsingHelmPanel && !ViewingTelescope;
 
     private bool ReceiveSelector(InputEvent input, Source source, bool enabled, bool pressed, out bool consumed)
     {

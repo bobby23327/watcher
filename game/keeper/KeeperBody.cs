@@ -134,7 +134,7 @@ public partial class KeeperBody : Node3D
         var right = Contact(KeeperHand.Right, immersed);
         bool bothBusy = HandsCommitted(immersed);
         _hands.SetImmersed(immersed);
-        _hands.StepCarry(dt, bothBusy || left.HasValue, bothBusy || right.HasValue);
+        _hands.StepCarry(dt, bothBusy || ReservesHand(KeeperHand.Left, left), bothBusy || ReservesHand(KeeperHand.Right, right));
         var leftHook = AvailableHook(KeeperHand.Left, left, bothBusy);
         var rightHook = AvailableHook(KeeperHand.Right, right, bothBusy);
         var toRig = toWorld.AffineInverse();
@@ -156,6 +156,9 @@ public partial class KeeperBody : Node3D
         PresentArms(pair.Left, pair.Right, toWorld.Basis, dt);
         UpdateLanternEnvironment();
     }
+
+    private bool ReservesHand(KeeperHand hand, KeeperHandContact? contact) =>
+        contact.HasValue && !_player.HandActions.RetainsHeldItem(hand);
 
     private void UpdateLanternEnvironment()
     {
