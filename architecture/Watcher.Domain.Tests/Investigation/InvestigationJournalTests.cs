@@ -121,6 +121,27 @@ public sealed class InvestigationJournalTests
     }
 
     [TestMethod]
+    public void StrictSnapshotRequiresTheWholeEvacuationFactChain()
+    {
+        InvestigationFact tower = new("evac.tower-awake", "watch-04.evac-wake", 900);
+        InvestigationFact legacy = new("evac.core-legacy", "legacy.relay-core", 920);
+        InvestigationFact kittiwake = new("evac.core-kittiwake", "kittiwake.relay-core", 950);
+        InvestigationFact spit = new("evac.core-spit", "spit.relay-core", 965);
+        InvestigationFact warning = new("evac.warning-sent", "watch-04.telegraph", 990);
+        var catalog = CatalogFromFacts([
+            Definition(tower), Definition(legacy, tower.Id), Definition(kittiwake, tower.Id), Definition(spit, tower.Id),
+            Definition(warning, legacy.Id, kittiwake.Id, spit.Id),
+        ]);
+
+        InvestigationJournal.ValidateSnapshot([warning], catalog);
+        Assert.ThrowsException<InvalidDataException>(() =>
+            InvestigationJournal.ValidateSnapshot([warning], catalog, enforcePrerequisites: true));
+        Assert.ThrowsException<InvalidDataException>(() =>
+            InvestigationJournal.ValidateSnapshot([legacy, kittiwake, spit, warning], catalog, enforcePrerequisites: true));
+        InvestigationJournal.ValidateSnapshot([tower, legacy, kittiwake, spit, warning], catalog, enforcePrerequisites: true);
+    }
+
+    [TestMethod]
     [DoNotParallelize]
     public void RegisteringAnActiveCatalogUpdatesDefaultJournalsAndStaticSnapshotValidation()
     {
@@ -155,9 +176,12 @@ public sealed class InvestigationJournalTests
             Definition(Echo, StationSeven.Id),
             Definition(Archive, TideCave.Id, Echo.Id),
         ];
-        return NarrativeCatalog.FromJson(JsonSerializer.Serialize(new { schemaVersion = 1, facts }),
-            """{ "schemaVersion": 1, "defaultVoiceLocale": "en", "transmissions": [], "remarkGroups": [] }""");
+        return CatalogFromFacts(facts);
     }
+
+    private static NarrativeCatalog CatalogFromFacts(FactDefinition[] facts) =>
+        NarrativeCatalog.FromJson(JsonSerializer.Serialize(new { schemaVersion = 1, facts }),
+            """{ "schemaVersion": 1, "defaultVoiceLocale": "en", "transmissions": [], "remarkGroups": [] }""");
 
     private static FactDefinition Definition(InvestigationFact fact, params string[] requires) =>
         new(fact.Id, 1, fact.Source, "watch_station", "TITLE", "SOURCE", "BODY", "res://art.webp", [.. requires]);

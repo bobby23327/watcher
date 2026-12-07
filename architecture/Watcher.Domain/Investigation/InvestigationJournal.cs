@@ -80,7 +80,14 @@ public sealed class InvestigationJournal
 
     public static void ValidateSnapshot(ImmutableArray<InvestigationFact> facts) => ValidateSnapshot(facts, ActiveCatalog);
 
-    public static void ValidateSnapshot(ImmutableArray<InvestigationFact> facts, NarrativeCatalog catalog)
+    public static void ValidateSnapshot(ImmutableArray<InvestigationFact> facts, bool enforcePrerequisites) =>
+        ValidateSnapshot(facts, ActiveCatalog, enforcePrerequisites);
+
+    public static void ValidateSnapshot(ImmutableArray<InvestigationFact> facts, NarrativeCatalog catalog) =>
+        ValidateSnapshot(facts, catalog, enforcePrerequisites: false);
+
+    public static void ValidateSnapshot(ImmutableArray<InvestigationFact> facts, NarrativeCatalog catalog,
+        bool enforcePrerequisites)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         if (facts.IsDefault) throw new InvalidDataException("Investigation facts must be initialized.");
@@ -94,6 +101,15 @@ public sealed class InvestigationJournal
             if (!identities.Add(fact.Id))
                 throw new InvalidDataException($"Duplicate investigation fact '{fact.Id}'.");
         }
+        if (enforcePrerequisites) ValidatePrerequisites(catalog, identities);
+    }
+
+    private static void ValidatePrerequisites(NarrativeCatalog catalog, HashSet<string> identities)
+    {
+        foreach (string id in identities)
+            foreach (string prerequisite in catalog.RequireFact(id).Requires)
+                if (!identities.Contains(prerequisite))
+                    throw new InvalidDataException($"Investigation fact '{id}' requires '{prerequisite}'.");
     }
 
     private static bool IsStoryMinute(int minute) => minute is >= 0 and < MinutesPerDay;

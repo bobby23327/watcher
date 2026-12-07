@@ -13,6 +13,7 @@ public sealed class LeviathanSimulation
     private const float PlanRetrySeconds = 0.75f;
     private const float SpawnBearingStride = 2.3999632f;
     private const float PatrolTurnRadiansPerSecond = 0.65f;
+    private const float MaxEngineApproachSpeedGain = 0.15f;
     private const float SplashdownPhaseSeconds = 0.16f;
     private const float MinimumTailSlapDistance = 32f;
     private const float SurgeMistRadiusMeters = 24f;
@@ -789,10 +790,12 @@ public sealed class LeviathanSimulation
 
     private void AdvancePatrol(ref Agent beast)
     {
-        float speed = _settings.PatrolSpeedMps;
-        float dt = MotionSeconds(speed);
         Vector2 radial = LeaveBoat(in beast);
         float radius = _settings.EncounterDistanceMeters.Min + SurgeMistRadiusMeters;
+        float speed = _settings.PatrolSpeedMps;
+        if (Vector2.DistanceSquared(beast.Position, _boat) > Squared(radius))
+            speed *= 1f + MaxEngineApproachSpeedGain * _input.EngineNoise01;
+        float dt = MotionSeconds(speed);
         Vector2 goal = _boat + radial * radius + LeviathanKinematics.Perpendicular(radial) * (20f * Side(in beast));
         Vector2 desired = LeviathanKinematics.UnitOr(goal - beast.Position, beast.Direction);
         float cross = beast.Direction.X * desired.Y - beast.Direction.Y * desired.X;
@@ -823,8 +826,9 @@ public sealed class LeviathanSimulation
         beast.LightExposure = light >= _settings.MinSearchlightIrradiance01 ? beast.LightExposure + exposureWindow : 0f;
         if (beast.LightExposure < _settings.SearchlightExposureSeconds) return false;
         beast.LightResistantUntil = _clock + _settings.LightResistanceSeconds;
-        Deter(ref beast, LeviathanEventKind.DeterredByLight, new(_input.SearchlightOriginX, _input.SearchlightOriginZ),
-            light, ref events);
+        Vector2 source = _input.SearchlightBeam is { } beam
+            ? new(beam.Origin.X, beam.Origin.Z) : new(_input.SearchlightOriginX, _input.SearchlightOriginZ);
+        Deter(ref beast, LeviathanEventKind.DeterredByLight, source, light, ref events);
         return true;
     }
 
@@ -840,13 +844,25 @@ public sealed class LeviathanSimulation
     {
         if (!_input.SearchlightPowered) return 0f;
         if (_input.SearchlightIrradiance01 is float supplied) return supplied;
-        Vector2 offset = beast.Position - new Vector2(_input.SearchlightOriginX, _input.SearchlightOriginZ);
-        float range = _settings.SearchlightRangeMeters;
+        if (_input.SearchlightBeam is { } beam)
+        {
+            Vector2 horizontal = beast.Position - new Vector2(beam.Origin.X, beam.Origin.Z);
+            if (horizontal.LengthSquared() >= Squared(beam.RangeMeters)) return 0f;
+            float surface = _world!.SampleMeanSurfaceLevel(beast.Position.X, beast.Position.Y);
+            Vector3 offset = new(horizontal.X, surface + beast.Pose.Height - beam.Origin.Y, horizontal.Y);
+            return ConeIrradiance(offset, beam.Forward, beam.RangeMeters, beam.HalfAngleDegrees);
+        }
+
+        return ConeIrradiance(new(beast.Position.X - _input.SearchlightOriginX, 0f, beast.Position.Y - _input.SearchlightOriginZ),
+            new(_input.SearchlightDirX, 0f, _input.SearchlightDirZ), _settings.SearchlightRangeMeters, _settings.SearchlightHalfAngleDegrees);
+    }
+
+    private static float ConeIrradiance(Vector3 offset, Vector3 forward, float range, float halfAngle)
+    {
         float distance = offset.Length();
         if (distance >= range) return 0f;
-        var beam = LeviathanKinematics.UnitOr(new(_input.SearchlightDirX, _input.SearchlightDirZ), Vector2.UnitX);
-        float outerCos = MathF.Cos(_settings.SearchlightHalfAngleDegrees * LeviathanKinematics.DegreesToRadians);
-        float cos = Vector2.Dot(beam, LeviathanKinematics.UnitOr(offset, beam));
+        float outerCos = MathF.Cos(halfAngle * LeviathanKinematics.DegreesToRadians);
+        float cos = distance > 0f ? Vector3.Dot(Vector3.Normalize(forward), offset / distance) : 1f;
         return LeviathanKinematics.Smooth01((cos - outerCos) / (1f - outerCos))
             * (1f - LeviathanKinematics.Smooth01((distance / range - 0.55f) / 0.45f));
     }

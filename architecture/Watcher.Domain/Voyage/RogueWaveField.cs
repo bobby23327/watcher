@@ -25,6 +25,10 @@ public readonly record struct RogueWaveSlot(
     float HazardSeverity,
     float AudioRangeMeters)
 {
+    public const float MaxFoamIntensity = 4f;
+    public const float MaxSprayIntensity = 4f;
+    public const float MaxChopIntensity = 3f;
+
     public void Validate()
     {
         if (!Enum.IsDefined(Tier)) throw new ArgumentOutOfRangeException(nameof(Tier));
@@ -43,9 +47,9 @@ public readonly record struct RogueWaveSlot(
         Require(SeedFraction is >= 0f and < 1f, nameof(SeedFraction));
         Require(Steepness is >= 0f and <= 1f, nameof(Steepness));
         Require(float.IsFinite(SpeedMps) && SpeedMps >= 0f, nameof(SpeedMps));
-        Require(FoamIntensity is >= 0f and <= 4f, nameof(FoamIntensity));
-        Require(SprayIntensity is >= 0f and <= 4f, nameof(SprayIntensity));
-        Require(ChopIntensity is >= 0f and <= 3f, nameof(ChopIntensity));
+        Require(FoamIntensity is >= 0f and <= MaxFoamIntensity, nameof(FoamIntensity));
+        Require(SprayIntensity is >= 0f and <= MaxSprayIntensity, nameof(SprayIntensity));
+        Require(ChopIntensity is >= 0f and <= MaxChopIntensity, nameof(ChopIntensity));
         Require(WaveBoost is >= 0f and <= 1.5f, nameof(WaveBoost));
         Require(HazardSeverity is >= 0f and <= 3f, nameof(HazardSeverity));
         Require(float.IsFinite(AudioRangeMeters) && AudioRangeMeters >= 0f, nameof(AudioRangeMeters));
@@ -89,17 +93,19 @@ public static class RogueWaveField
     public const float ChopAmplitudeFraction = 0.22f;
     public const float ChopRidgeSoftness = 0.045f;
     public const float Tau = MathF.PI * 2f;
+    private const float LobeGain = 0.40f;
+    private const float PhaseBaseRate = 1.25f;
+    private const float PhaseSpeedGain = 0.08f;
 
     public static float LifecycleEnvelope(float ageSeconds, float spinUpSeconds, float travelSeconds, float spinDownSeconds)
     {
-        if (ageSeconds <= 0f) return 0f;
-        if (ageSeconds < spinUpSeconds) return SmoothStep(0f, spinUpSeconds, ageSeconds);
         float decayStart = spinUpSeconds + travelSeconds;
-        if (ageSeconds <= decayStart) return 1f;
-        float total = decayStart + spinDownSeconds;
-        if (ageSeconds >= total) return 0f;
-        return 1f - SmoothStep(decayStart, total, ageSeconds);
+        return HazardLifecycle.SampleEnvelope(ageSeconds, spinUpSeconds, decayStart, decayStart + spinDownSeconds);
     }
+
+    // The surface and optics both scale this phase by fractional rates.
+    public static float AdvancePhase(float phase, float seconds, float speedMps) =>
+        phase + seconds * (PhaseBaseRate + PhaseSpeedGain * speedMps);
 
     public static void ComputeBounds(in RogueWaveSlot slot, out float minX, out float minZ, out float maxX, out float maxZ)
     {
@@ -111,6 +117,21 @@ public static class RogueWaveField
         maxX = slot.ChartX + extX;
         minZ = slot.ChartZ - extZ;
         maxZ = slot.ChartZ + extZ;
+    }
+
+    public static float ComputeVerticalBound(ReadOnlySpan<RogueWaveSlot> slots, float ambientWaveBound)
+    {
+        float combinedHeight = 0f, maxAmbientBoost = 0f;
+        foreach (ref readonly var slot in slots)
+        {
+            if (slot.Strength <= 0f || slot.Height <= 0f) continue;
+            float chop = slot.Height * ChopAmplitudeFraction * slot.ChopIntensity;
+            float crestOrTrough = MathF.Max(slot.Height * (1f + LobeGain), slot.TroughDepth);
+            combinedHeight += slot.Strength * (crestOrTrough + chop);
+            float maxCrest = MathF.Min(1f, (1f + LobeGain) * slot.Strength);
+            maxAmbientBoost = MathF.Max(maxAmbientBoost, maxCrest * slot.WaveBoost);
+        }
+        return combinedHeight + maxAmbientBoost * ambientWaveBound;
     }
 
     public static RogueWaveSurfaceSample SampleSurface(ReadOnlySpan<RogueWaveSlot> slots, float chartX, float chartZ, float gridSpan)
@@ -263,7 +284,7 @@ public static class RogueWaveField
     {
         float filter = 1f - SmoothStep(0.14f * halfThickness, 0.48f * halfThickness, gridSpan);
         if (filter <= 0f) return (1f, 0f);
-        float gain = 0.40f * filter;
+        float gain = LobeGain * filter;
         float b1 = t * 0.048f + phase * 0.42f + seedTau * 1.91f;
         float b2 = t * 0.123f - phase * 0.86f + seedTau * 0.67f;
         float val = 1f + gain * (0.58f * MathF.Sin(b1) + 0.42f * MathF.Cos(b2));

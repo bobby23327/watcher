@@ -46,7 +46,6 @@ public partial class Ocean
         if (slots.Length == 0 && _rogueWaveCount == 0) return;
 
         float minX = 1e9f, minZ = 1e9f, maxX = -1e9f, maxZ = -1e9f;
-        float maxVertical = 0f;
 
         for (int i = 0; i < slots.Length; i++)
         {
@@ -61,20 +60,27 @@ public partial class Ocean
             maxX = Mathf.Max(maxX, bMaxX);
             maxZ = Mathf.Max(maxZ, bMaxZ);
 
-            // Include lobe sub-peaks (+40%) and jagged chop headroom (+34% * ChopIntensity).
-            float vertical = slot.Height * (1.42f + 0.36f * slot.ChopIntensity) * slot.Strength;
-            maxVertical = Mathf.Max(maxVertical, vertical);
         }
 
         _rogueWaveCount = slots.Length;
         _rogueWaveBounds = slots.Length > 0 ? new(minX, minZ, maxX, maxZ) : new(1e9f, 1e9f, -1e9f, -1e9f);
-        float verticalBound = slots.Length > 0 ? Mathf.Ceil(maxVertical + 1f) : 0f;
+        float verticalBound = slots.Length > 0 ? RogueWaveCullingHeight(slots) : 0f;
         bool boundChanged = verticalBound != _rogueWaveVerticalBound;
         _rogueWaveVerticalBound = verticalBound;
         _shoreQueryVersion++;
 
         BindRogueWavesToAllMaterials(publishSlots: slots.Length > 0);
         if (boundChanged) RefreshCombinedCullingBounds();
+    }
+
+    private float RogueWaveCullingHeight(ReadOnlySpan<RogueWaveSlot> slots)
+    {
+        float ambient = HillMacroOnly ? 0f : _oceanFft.PublishedDisplacementBound().Y;
+        if (HillSurfaceActive)
+            ambient *= Mathf.Max(1f, HillConfig.WaveAmpScale) * (1f + HillConfig.CrestCouplingStrength);
+        // A ring wave can publish later in the same step and multiply the ambient gain.
+        ambient *= 1f + RingWaveSlot.MaxWaveBoost;
+        return Mathf.Ceil(RogueWaveField.ComputeVerticalBound(slots, ambient) + 1f);
     }
 
     internal void ClearRogueWaves()

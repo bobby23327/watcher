@@ -10,6 +10,7 @@ internal sealed class VoyageWhirlpoolDirector : IWhirlpoolController
     private const float ForwardHalfFanRadians = 75f * Mathf.Pi / 180f;
     private const float AnomalyFadeThreshold = 0.10f;
     private const float EarlyDecayRate = 2.6f;
+    private const float InitialWhirlpoolStrength = 0.01f;
 
     private struct LiveWhirlpool
     {
@@ -29,19 +30,12 @@ internal sealed class VoyageWhirlpoolDirector : IWhirlpoolController
         public float InvAspect;
         public int ArmCount;
         public float SeedFraction;
-        public float BaseFoamIntensity;
         public float WaveDamping;
-        public float BaseMistIntensity;
         public int DebrisCount;
         public float AudioRangeMeters;
         public float HazardSeverity;
-        public float Age;
-        public float SpinUp;
-        public float Sustain;
-        public float SpinDown;
         public float Phase;
-        public float Strength;
-        public bool Retiring;
+        public HazardLifecycle Lifecycle;
     }
 
     private readonly Ocean _ocean;
@@ -113,7 +107,14 @@ internal sealed class VoyageWhirlpoolDirector : IWhirlpoolController
         PublishCurrent();
     }
 
-    public bool TrySpawnAtWorld(WhirlpoolTier tier, Vector2 worldXz, bool ignoreStandoff, out WhirlpoolSlot spawned, out string reason)
+    public bool TrySpawnAtWorld(WhirlpoolTier tier, Vector2 worldXz, bool ignoreStandoff, out WhirlpoolSlot spawned, out string reason) =>
+        TrySpawnAtChart(tier, worldXz + _origin, ignoreStandoff, out spawned, out reason);
+
+    internal bool TrySpawnGameplayAtChart(WhirlpoolTier tier, Vector2 chartCenter) =>
+        _settings.CanSpawnGameplay(tier, _count, CountMajor())
+        && TrySpawnAtChart(tier, chartCenter, ignoreStandoff: true, out _, out _);
+
+    private bool TrySpawnAtChart(WhirlpoolTier tier, Vector2 chartCenter, bool ignoreStandoff, out WhirlpoolSlot spawned, out string reason)
     {
         spawned = default;
         if (_count >= WhirlpoolSettings.HardSlotLimit)
@@ -121,10 +122,9 @@ internal sealed class VoyageWhirlpoolDirector : IWhirlpoolController
             reason = $"已达最大并发槽位上限（{WhirlpoolSettings.HardSlotLimit}）";
             return false;
         }
-        Vector2 targetChart = worldXz + _origin;
         var spec = _settings.Tier(tier);
         float radius = spec.DiameterMeters.Sample(_random.NextDouble()) * 0.5f;
-        if (!TryResolveDebugSite(targetChart, radius, spec.MinimumChartDepthMeters, ignoreStandoff, out Vector2 resolved, out reason))
+        if (!TryResolveSite(chartCenter, radius, spec.MinimumChartDepthMeters, ignoreStandoff, out Vector2 resolved, out reason))
             return false;
 
         int index = AddLive(tier, resolved, radius, _lastCurrentHeading);
@@ -196,38 +196,28 @@ internal sealed class VoyageWhirlpoolDirector : IWhirlpoolController
         {
             var wp = _live[i];
             if (deadCalm || wp.Center.DistanceSquaredTo(observerChart) > despawnSq)
-                RetireEarly(ref wp);
+                wp.Lifecycle.RetireEarly();
 
-            if (!wp.Retiring)
+            if (!wp.Lifecycle.IsRetiring)
             {
                 Vector2 nextPos = wp.Center + wp.DriftVelocity * delta;
                 var spec = _settings.Tier(wp.Tier);
                 if (_placement.IsSafeDriftPosition(nextPos, wp.OuterRadius, spec.MinimumChartDepthMeters, in _settings))
                     wp.Center = nextPos;
                 else
-                    RetireEarly(ref wp);
+                    wp.Lifecycle.RetireEarly();
             }
 
-            float stepScale = wp.Retiring && deadCalm ? EarlyDecayRate : 1f;
-            wp.Age += delta * stepScale;
-            wp.Strength = WhirlpoolField.LifecycleEnvelope(wp.Age, wp.SpinUp, wp.Sustain, wp.SpinDown);
-            float totalLife = wp.SpinUp + wp.Sustain + wp.SpinDown;
-            if (wp.Age >= totalLife && wp.Strength <= 0f) continue;
+            float stepScale = wp.Lifecycle.IsRetiring && deadCalm ? EarlyDecayRate : 1f;
+            wp.Lifecycle.Advance(delta * stepScale);
+            if (wp.Lifecycle.IsFinished) continue;
 
             var slotPreview = BuildSlot(in wp);
-            wp.Phase += WhirlpoolField.AngularSpeedRadPerSecond(in slotPreview) * delta * (0.45f + 0.55f * wp.Strength);
+            wp.Phase += WhirlpoolField.AngularSpeedRadPerSecond(in slotPreview) * delta * (0.45f + 0.55f * wp.Lifecycle.Strength);
             if (wp.Phase > Mathf.Tau * 64f) wp.Phase -= Mathf.Tau * 64f;
             _live[write++] = wp;
         }
         _count = write;
-    }
-
-    private static void RetireEarly(ref LiveWhirlpool wp)
-    {
-        if (wp.Retiring) return;
-        wp.Retiring = true;
-        float decayStart = wp.SpinUp + wp.Sustain;
-        if (wp.Age < decayStart) wp.Age = MathF.Max(wp.Age, decayStart);
     }
 
     private void TryAutoSpawn(Vector2 observerChart, Vector2 observerHeading, bool underway, float stormWeight)
@@ -279,7 +269,7 @@ internal sealed class VoyageWhirlpoolDirector : IWhirlpoolController
         return false;
     }
 
-    private bool TryResolveDebugSite(Vector2 targetChart, float radius, float minDepth, bool ignoreStandoff, out Vector2 resolved, out string reason)
+    private bool TryResolveSite(Vector2 targetChart, float radius, float minDepth, bool ignoreStandoff, out Vector2 resolved, out string reason)
     {
         if (_placement.IsClear(targetChart, radius, minDepth, in _settings, _published.AsSpan(0, _count),
             _lastPlayerChart, _lastBoatChart, !ignoreStandoff, out reason))
@@ -318,7 +308,7 @@ internal sealed class VoyageWhirlpoolDirector : IWhirlpoolController
                 : WhirlpoolTier.Medium;
             var mainSpec = _settings.Tier(mainTier);
             float mainRadius = mainSpec.DiameterMeters.Sample(_random.NextDouble()) * 0.5f;
-            if (!TryResolveDebugSite(anchorChart, mainRadius, mainSpec.MinimumChartDepthMeters, !checkStandoff, out Vector2 mainPos, out _))
+            if (!TryResolveSite(anchorChart, mainRadius, mainSpec.MinimumChartDepthMeters, !checkStandoff, out Vector2 mainPos, out _))
                 return 0;
             AddLive(mainTier, mainPos, mainRadius, bandAxis);
             PublishCurrent();
@@ -399,19 +389,13 @@ internal sealed class VoyageWhirlpoolDirector : IWhirlpoolController
             InvAspect = 1f / aspect,
             ArmCount = arms,
             SeedFraction = (float)(_random.NextDouble() * 0.995d),
-            BaseFoamIntensity = spec.FoamIntensity,
             WaveDamping = spec.WaveDamping,
-            BaseMistIntensity = spec.MistIntensity,
             DebrisCount = spec.DebrisCount,
             AudioRangeMeters = spec.AudioRangeMeters,
             HazardSeverity = spec.HazardSeverity,
-            Age = 0.05f,
-            SpinUp = spec.SpinUpSeconds.Sample(_random.NextDouble()),
-            Sustain = spec.SustainSeconds.Sample(_random.NextDouble()),
-            SpinDown = spec.SpinDownSeconds.Sample(_random.NextDouble()),
+            Lifecycle = new(spec.SpinUpSeconds.Sample(_random.NextDouble()), spec.SustainSeconds.Sample(_random.NextDouble()),
+                spec.SpinDownSeconds.Sample(_random.NextDouble()), InitialWhirlpoolStrength),
             Phase = Range(0f, Mathf.Tau),
-            Strength = 0.01f,
-            Retiring = false,
         };
         return idx;
     }
@@ -424,7 +408,8 @@ internal sealed class VoyageWhirlpoolDirector : IWhirlpoolController
 
     private WhirlpoolSlot BuildSlot(in LiveWhirlpool wp)
     {
-        float strength = Mathf.Clamp(wp.Strength * _settings.StrengthMultiplier, 0f, 1f);
+        float strength = Mathf.Clamp(wp.Lifecycle.Strength * _settings.StrengthMultiplier, 0f, 1f);
+        var tier = _settings.Tier(wp.Tier);
         return new WhirlpoolSlot(
             wp.Id,
             wp.Tier,
@@ -443,9 +428,9 @@ internal sealed class VoyageWhirlpoolDirector : IWhirlpoolController
             wp.SeedFraction,
             wp.SpinSign * wp.BaseSwirlSpeed * _settings.FlowMultiplier,
             wp.BaseRadialSpeed * _settings.FlowMultiplier,
-            wp.BaseFoamIntensity * _settings.FoamMultiplier,
+            tier.FoamIntensity * _settings.FoamMultiplier,
             wp.WaveDamping,
-            wp.BaseMistIntensity * _config.MistIntensityMultiplier,
+            tier.MistIntensity * _settings.MistIntensityMultiplier,
             wp.AudioRangeMeters,
             wp.HazardSeverity);
     }

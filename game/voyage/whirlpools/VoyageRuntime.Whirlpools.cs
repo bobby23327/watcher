@@ -36,7 +36,7 @@ internal sealed partial class VoyageRuntime
             seed ^= (ulong)Random.Shared.NextInt64(1, long.MaxValue);
 
         _whirlpools = new VoyageWhirlpoolDirector(Sea, placement, seed);
-        _whirlpoolVisuals = new VoyageWhirlpoolVisuals(this);
+        _whirlpoolVisuals = new VoyageWhirlpoolVisuals(this, Sea);
         _whirlpoolAudio = new VoyageWhirlpoolAudio(this, _station.Audio);
         _meanSeaLevelAtChart = Sea.MeanVoyageSurfaceLevelAtChart;
         Sea.WhirlpoolController = _whirlpools;

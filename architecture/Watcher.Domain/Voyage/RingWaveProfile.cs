@@ -28,6 +28,8 @@ public readonly record struct RingWaveSlot(
     float HazardSeverity,
     float AudioRangeMeters)
 {
+    public const float MaxWaveBoost = 1.5f;
+
     public void Validate()
     {
         Require(float.IsFinite(ChartX), nameof(ChartX));
@@ -45,7 +47,7 @@ public readonly record struct RingWaveSlot(
         Require(SprayIntensity is >= 0f and <= 4f, nameof(SprayIntensity));
         Require(ImpactBoilStrength is >= 0f and <= 1f, nameof(ImpactBoilStrength));
         Require(ImpactCraterDepth is >= 0f and <= 10f, nameof(ImpactCraterDepth));
-        Require(WaveBoost is >= 0f and <= 1.5f, nameof(WaveBoost));
+        Require(WaveBoost is >= 0f and <= MaxWaveBoost, nameof(WaveBoost));
         Require(HazardSeverity is >= 0f and <= 3f, nameof(HazardSeverity));
         Require(float.IsFinite(AudioRangeMeters) && AudioRangeMeters >= 0f, nameof(AudioRangeMeters));
     }

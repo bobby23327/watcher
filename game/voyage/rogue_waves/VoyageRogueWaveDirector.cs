@@ -7,6 +7,7 @@ internal sealed class VoyageRogueWaveDirector : IRogueWaveController
     private const int SpawnAttempts = 8;
     private const float AnomalyFadeThreshold = 0.10f;
     private const float EarlyDecayRate = 2.4f;
+    private const float InitialWaveStrength = 0.02f;
 
     private struct LiveWave
     {
@@ -21,19 +22,11 @@ internal sealed class VoyageRogueWaveDirector : IRogueWaveController
         public float SpeedMps;
         public float Steepness;
         public float SeedFraction;
-        public float BaseFoam;
-        public float BaseSpray;
-        public float BaseChop;
         public float WaveBoost;
         public float HazardSeverity;
         public float AudioRangeMeters;
-        public float Age;
-        public float SpinUp;
-        public float Travel;
-        public float SpinDown;
         public float Phase;
-        public float Strength;
-        public bool Retiring;
+        public HazardLifecycle Lifecycle;
     }
 
     private readonly Ocean _ocean;
@@ -60,6 +53,7 @@ internal sealed class VoyageRogueWaveDirector : IRogueWaveController
 
     public RogueWaveConfig Config => _config;
     public bool AutoSpawnEnabled { get; set; } = true;
+    internal bool ModuleEnabled { get; set; } = true;
     public int ActiveCount => _count;
     internal ReadOnlySpan<RogueWaveSlot> Slots => _published.AsSpan(0, _count);
     internal Vector2 Origin => _origin;
@@ -96,6 +90,14 @@ internal sealed class VoyageRogueWaveDirector : IRogueWaveController
     }
 
     public bool TrySpawnAtWorld(RogueWaveTier tier, Vector2 worldXz, Vector2 travelDirection, bool ignoreClearance,
+        out RogueWaveSlot spawned, out string reason) =>
+        TrySpawnAtChart(tier, worldXz + _origin, travelDirection, ignoreClearance, out spawned, out reason);
+
+    internal bool TrySpawnGameplayAtChart(RogueWaveTier tier, Vector2 chartCenter, Vector2 travelDirection) =>
+        ModuleEnabled && _settings.CanSpawnGameplay(_count)
+        && TrySpawnAtChart(tier, chartCenter, travelDirection, ignoreClearance: false, out _, out _);
+
+    private bool TrySpawnAtChart(RogueWaveTier tier, Vector2 chartCenter, Vector2 travelDirection, bool ignoreClearance,
         out RogueWaveSlot spawned, out string reason)
     {
         spawned = default;
@@ -105,7 +107,6 @@ internal sealed class VoyageRogueWaveDirector : IRogueWaveController
             return false;
         }
         Vector2 dir = travelDirection.LengthSquared() > 1e-4f ? travelDirection.Normalized() : Vector2.Right;
-        Vector2 chartCenter = worldXz + _origin;
         var spec = _settings.Tier(tier);
         float halfLen = spec.HalfLengthMeters.Sample(_random.NextDouble());
         if (!ignoreClearance && !_placement.IsClear(chartCenter, dir, halfLen, spec.MinimumChartDepthMeters, in _settings, out reason))
@@ -157,38 +158,27 @@ internal sealed class VoyageRogueWaveDirector : IRogueWaveController
         {
             var w = _live[i];
             if (deadCalm || w.Center.DistanceSquaredTo(observerChart) > despawnSq)
-                RetireEarly(ref w);
+                w.Lifecycle.RetireEarly();
 
             Vector2 nextCenter = w.Center + w.Direction * (w.SpeedMps * delta);
             var spec = _settings.Tier(w.Tier);
-            if (!w.Retiring && !_placement.IsSafeTravelPosition(nextCenter, w.Direction, spec.MinimumChartDepthMeters, in _settings))
-                RetireEarly(ref w);
+            if (!w.Lifecycle.IsRetiring && !_placement.IsSafeTravelPosition(nextCenter, w.Direction, spec.MinimumChartDepthMeters, in _settings))
+                w.Lifecycle.RetireEarly();
             w.Center = nextCenter;
 
-            float stepScale = w.Retiring && deadCalm ? EarlyDecayRate : 1f;
-            w.Age += delta * stepScale;
-            w.Strength = RogueWaveField.LifecycleEnvelope(w.Age, w.SpinUp, w.Travel, w.SpinDown);
-            float totalLife = w.SpinUp + w.Travel + w.SpinDown;
-            if (w.Age >= totalLife && w.Strength <= 0f) continue;
+            float stepScale = w.Lifecycle.IsRetiring && deadCalm ? EarlyDecayRate : 1f;
+            w.Lifecycle.Advance(delta * stepScale);
+            if (w.Lifecycle.IsFinished) continue;
 
-            w.Phase += delta * (1.25f + 0.08f * w.SpeedMps);
-            if (w.Phase > Mathf.Tau * 64f) w.Phase -= Mathf.Tau * 64f;
+            w.Phase = RogueWaveField.AdvancePhase(w.Phase, delta, w.SpeedMps);
             _live[write++] = w;
         }
         _count = write;
     }
 
-    private static void RetireEarly(ref LiveWave w)
-    {
-        if (w.Retiring) return;
-        w.Retiring = true;
-        float decayStart = w.SpinUp + w.Travel;
-        if (w.Age < decayStart) w.Age = MathF.Max(w.Age, decayStart);
-    }
-
     private void TryAutoSpawnCrossWave(Vector2 observerChart, Vector2 observerHeading, float stormWeight)
     {
-        if (_count >= _settings.MaxActiveSlots) return;
+        if (!_settings.CanSpawnGameplay(_count)) return;
         float chance = Mathf.Lerp(_settings.BaseSpawnChance, _settings.StormSpawnChance, stormWeight);
         if (_random.NextDouble() > chance) return;
 
@@ -237,19 +227,12 @@ internal sealed class VoyageRogueWaveDirector : IRogueWaveController
             SpeedMps = spec.SpeedMetersPerSecond.Sample(_random.NextDouble()),
             Steepness = spec.Steepness.Sample(_random.NextDouble()),
             SeedFraction = (float)(_random.NextDouble() * 0.995d),
-            BaseFoam = spec.FoamIntensity,
-            BaseSpray = spec.SprayIntensity,
-            BaseChop = spec.ChopIntensity,
             WaveBoost = spec.WaveBoost,
             HazardSeverity = spec.HazardSeverity,
             AudioRangeMeters = spec.AudioRangeMeters,
-            Age = 0.05f,
-            SpinUp = spec.SpinUpSeconds.Sample(_random.NextDouble()),
-            Travel = spec.TravelSeconds.Sample(_random.NextDouble()),
-            SpinDown = spec.SpinDownSeconds.Sample(_random.NextDouble()),
+            Lifecycle = new(spec.SpinUpSeconds.Sample(_random.NextDouble()), spec.TravelSeconds.Sample(_random.NextDouble()),
+                spec.SpinDownSeconds.Sample(_random.NextDouble()), InitialWaveStrength),
             Phase = Range(0f, Mathf.Tau),
-            Strength = 0.02f,
-            Retiring = false,
         };
         return idx;
     }
@@ -263,6 +246,7 @@ internal sealed class VoyageRogueWaveDirector : IRogueWaveController
     private RogueWaveSlot BuildSlot(in LiveWave w)
     {
         float height = w.BaseHeight * _settings.HeightMultiplier;
+        var tier = _settings.Tier(w.Tier);
         return new RogueWaveSlot(
             w.Id,
             w.Tier,
@@ -274,14 +258,14 @@ internal sealed class VoyageRogueWaveDirector : IRogueWaveController
             w.HalfThickness,
             height,
             height * w.TroughDepthRatio,
-            w.Strength,
+            w.Lifecycle.Strength,
             w.Phase,
             w.SeedFraction,
             w.Steepness,
             w.SpeedMps,
-            w.BaseFoam * _settings.FoamMultiplier,
-            w.BaseSpray * _settings.SprayMultiplier,
-            w.BaseChop * _settings.ChopMultiplier,
+            tier.FoamIntensity * _settings.FoamMultiplier,
+            tier.SprayIntensity * _settings.SprayMultiplier,
+            tier.ChopIntensity * _settings.ChopMultiplier,
             w.WaveBoost,
             w.HazardSeverity,
             w.AudioRangeMeters);

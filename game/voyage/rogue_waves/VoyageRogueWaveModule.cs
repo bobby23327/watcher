@@ -39,6 +39,7 @@ internal sealed class VoyageRogueWaveModule : IVoyageSeaModule
         {
             if (_enabled == value) return;
             _enabled = value;
+            if (_director != null) _director.ModuleEnabled = value;
             if (!value)
             {
                 _director?.ClearAll();
@@ -52,8 +53,8 @@ internal sealed class VoyageRogueWaveModule : IVoyageSeaModule
     {
         _ctx = context ?? throw new ArgumentNullException(nameof(context));
         var placement = new RogueWavePlacement(context.Chart, context.SampleChartDepth);
-        _director = new VoyageRogueWaveDirector(context.Sea, placement, _seed, _initialConfig);
-        _visuals = new VoyageRogueWaveVisuals(context.Runtime);
+        _director = new VoyageRogueWaveDirector(context.Sea, placement, _seed, _initialConfig) { ModuleEnabled = _enabled };
+        _visuals = new VoyageRogueWaveVisuals(context.Runtime, context.Sea);
         _audio = new VoyageRogueWaveAudio(context.Runtime, context.Station.Audio);
         _seaLevelAtChart = context.Sea.MeanVoyageSurfaceLevelAtChart;
         context.Sea.RogueWaveController = _director;
@@ -85,7 +86,7 @@ internal sealed class VoyageRogueWaveModule : IVoyageSeaModule
         if (!_enabled)
         {
             _audio.StopAll();
-            _visuals.Present(ReadOnlySpan<RogueWaveSlot>.Empty, frame.Origin, frame.SeaLevelY, camera.GlobalPosition,
+            _visuals.Present(ReadOnlySpan<RogueWaveSlot>.Empty, frame.Origin, camera.GlobalPosition,
                 frame.WaveClock, frame.WindVelocity, Vector3.One, Vector3.One, Vector3.Up, 1f);
             return;
         }
@@ -94,15 +95,15 @@ internal sealed class VoyageRogueWaveModule : IVoyageSeaModule
         _audio.Update(slots, frame.Origin, frame.SeaLevelY, camera.GlobalPosition, delta, _seaLevelAtChart);
         if (slots.Length == 0)
         {
-            _visuals.Present(slots, frame.Origin, frame.SeaLevelY, camera.GlobalPosition, frame.WaveClock,
-                frame.WindVelocity, Vector3.One, Vector3.One, Vector3.Up, 1f, _seaLevelAtChart);
+            _visuals.Present(slots, frame.Origin, camera.GlobalPosition, frame.WaveClock,
+                frame.WindVelocity, Vector3.One, Vector3.One, Vector3.Up, 1f);
             return;
         }
 
         var (skyFill, sunDir, sunIrradiance) = _ctx.Sea.ScatteringLight;
         float qualityScale = _ctx.QualityScale();
-        _visuals.Present(slots, frame.Origin, frame.SeaLevelY, camera.GlobalPosition, frame.WaveClock,
-            frame.WindVelocity, skyFill, sunIrradiance, sunDir, qualityScale, _seaLevelAtChart);
+        _visuals.Present(slots, frame.Origin, camera.GlobalPosition, frame.WaveClock,
+            frame.WindVelocity, skyFill, sunIrradiance, sunDir, qualityScale);
     }
 
     public void Rebase(Vector3 shift) => _audio?.Rebase(shift);

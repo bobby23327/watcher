@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Numerics;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Watcher.Domain.Voyage;
 
@@ -82,6 +83,42 @@ public sealed class LeviathanSimulationTests
         Assert.AreEqual(count, rig.Simulation.Escalation.TargetBeastCount);
         Assert.AreEqual(count, rig.Simulation.ActiveCount);
     }
+
+    [TestMethod]
+    public void FreeRoamEscalatesByActiveTimeWithoutCampaignMilestones()
+    {
+        var settings = LeviathanSettings.Default;
+        var raceHome = new LeviathanProgressionInput(true, 3, true, false, 0f, 0f);
+        var campaign = LeviathanEscalationEvaluator.Evaluate(settings, raceHome);
+        Assert.AreEqual(3, campaign.TargetBeastCount);
+        Assert.AreEqual(1f, campaign.Escalation01);
+
+        var roaming = raceHome with { IsFreeRoam = true };
+        var initial = LeviathanEscalationEvaluator.Evaluate(settings, roaming);
+        Assert.AreEqual(1, initial.TargetBeastCount);
+        Assert.AreEqual(0f, initial.Escalation01);
+        Assert.AreEqual(2, LeviathanEscalationEvaluator.Evaluate(settings,
+            roaming with { ActiveMinutesSinceLit = settings.EscalationMidMinutes }).TargetBeastCount);
+        Assert.AreEqual(campaign, LeviathanEscalationEvaluator.Evaluate(settings,
+            roaming with { ActiveMinutesSinceLit = settings.EscalationPeakMinutes }));
+    }
+
+    [TestMethod]
+    public void EngineNoiseModestlyIncreasesPatrolApproachSpeed()
+    {
+        var quiet = new Rig();
+        var loud = new Rig();
+        var start = quiet.View();
+        quiet.Tick(0.5f);
+        loud.Tick(0.5f, engineNoise: 1f);
+        float quietTravel = PatrolTravel(start, quiet.View());
+        float loudTravel = PatrolTravel(start, loud.View());
+        Assert.IsTrue(loudTravel > quietTravel * 1.05f && loudTravel <= quietTravel * 1.16f);
+        Assert.AreEqual(LeviathanActionKind.PatrolSubmerged, loud.View().Action);
+    }
+
+    private static float PatrolTravel(LeviathanAgentView from, LeviathanAgentView to) =>
+        Vector2.Distance(new(from.ChartX, from.ChartZ), new(to.ChartX, to.ChartZ));
 
     [TestMethod]
     public void PopulationAdvancesAcrossThresholdsAndRespectsDebugCountAndLock()
@@ -432,7 +469,7 @@ public sealed class LeviathanSimulationTests
     public void LightNeedsContinuousAimAndResistanceExpiresBetweenAttacks()
     {
         var rig = new Rig();
-        rig.Force(LeviathanActionKind.SurfaceSurge, x: 100f);
+        rig.Force(LeviathanActionKind.SurfaceSurge, x: 45f);
         rig.Tick(0.7f, light: true);
         rig.Tick(0.05f, light: true, beamX: -1f);
         rig.Tick(0.7f, light: true);
@@ -441,15 +478,44 @@ public sealed class LeviathanSimulationTests
         Assert.AreEqual(1, rig.Count(LeviathanEventKind.DeterredByLight));
         Assert.AreEqual(LeviathanActionKind.RetreatDive, rig.View().Action);
         rig.Tick(16f);
-        rig.Force(LeviathanActionKind.SurfaceSurge, x: 100f);
+        rig.Force(LeviathanActionKind.SurfaceSurge, x: 45f);
         rig.Tick(1.5f, light: true);
         Assert.AreEqual(1, rig.Count(LeviathanEventKind.DeterredByLight));
         Assert.AreEqual(LeviathanActionKind.SurfaceSurge, rig.View().Action);
         rig.Tick(7f);
         rig.Tick(10f);
-        rig.Force(LeviathanActionKind.SurfaceSurge, x: 100f);
+        rig.Force(LeviathanActionKind.SurfaceSurge, x: 45f);
         rig.Tick(1.4f, light: true, beamX: -1f, irradiance: 1f);
         Assert.AreEqual(2, rig.Count(LeviathanEventKind.DeterredByLight));
+    }
+
+    [DataTestMethod]
+    [DataRow(-0.33f, 26f, 65f, true)]
+    [DataRow(0.33f, 26f, 65f, false)]
+    [DataRow(-0.13f, 26f, 65f, true)]
+    [DataRow(-0.13f, 8f, 65f, false)]
+    [DataRow(-0.33f, 26f, 40f, false)]
+    public void MountedBeamUsesWorldHeightPitchAndAuthoredCone(float verticalDirection, float halfAngle,
+        float rangeMeters, bool deterrenceExpected)
+    {
+        var rig = new Rig();
+        rig.World.SurfaceLevel = 20f;
+        rig.Force(LeviathanActionKind.SurfaceSurge, x: 42f);
+        var beam = new LeviathanSearchlightBeam(new(0f, 23.5f, 0f), new(1f, verticalDirection, 0f), rangeMeters, halfAngle);
+        rig.Tick(1.36f, light: true, beam: beam);
+        Assert.AreEqual(deterrenceExpected ? 1 : 0, rig.Count(LeviathanEventKind.DeterredByLight));
+    }
+
+    [TestMethod]
+    public void MountedBeamRangeIncludesTheVerticalSeparation()
+    {
+        var rig = new Rig();
+        rig.Simulation.ApplySettings(LeviathanSettings.Default with { MinSearchlightIrradiance01 = 0.01f });
+        rig.World.SurfaceLevel = 20f;
+        rig.Force(LeviathanActionKind.SurfaceSurge, x: 62f);
+        var beam = new LeviathanSearchlightBeam(new(0f, 40f, 0f), new(62f, -30.5f, 0f), 65f, 26f);
+        rig.Tick(1.36f, light: true, beam: beam);
+        Assert.AreEqual(0, rig.Count(LeviathanEventKind.DeterredByLight));
     }
 
     [TestMethod]
@@ -715,13 +781,14 @@ public sealed class LeviathanSimulationTests
 
         public void Tick(float delta, float? environment = null, LeviathanProgressionInput? progression = null,
             bool calm = false, bool light = false, float beamX = 1f, float? irradiance = null, float boatX = 0f,
-            float engineNoise = 0f)
+            float engineNoise = 0f, LeviathanSearchlightBeam? beam = null)
         {
             _progression = progression ?? _progression;
             var input = BaseInput(_progression) with
             {
                 DeltaSeconds = delta, EnvDeltaSeconds = environment ?? delta, BoatChartX = boatX, DeadCalm = calm,
                 SearchlightPowered = light, SearchlightDirX = beamX, SearchlightIrradiance01 = irradiance, EngineNoise01 = engineNoise,
+                SearchlightBeam = beam,
             };
             Simulation.Step(input, World, EventBuffer, out int count);
             for (int i = 0; i < count; i++) History.Add(EventBuffer[i]);
@@ -756,6 +823,7 @@ public sealed class LeviathanSimulationTests
         public const float ShallowMaxX = 57f;
         public int SiteQueries { get; private set; }
         public float DepthMeters { get; set; } = 120f;
+        public float SurfaceLevel { get; set; }
         public bool ShallowStripEnabled { get; set; }
         public float BerthEdgeX { get; set; } = float.PositiveInfinity;
 
@@ -763,6 +831,8 @@ public sealed class LeviathanSimulationTests
 
         public float SampleWaterDepth(float chartX, float chartZ) =>
             ShallowStripEnabled && chartX is >= 46f and <= ShallowMaxX ? 7f : DepthMeters;
+
+        public float SampleMeanSurfaceLevel(float chartX, float chartZ) => SurfaceLevel;
 
         public bool TryPickDeepSite(float anchorX, float anchorZ, float minDist, float maxDist, float minDepth,
             float preferredBearingRad, out float outX, out float outZ)

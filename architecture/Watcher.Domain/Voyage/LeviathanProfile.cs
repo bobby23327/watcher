@@ -96,14 +96,19 @@ public static class LeviathanEscalationEvaluator
 
     private static int TargetCount(in LeviathanSettings settings, in LeviathanProgressionInput input)
     {
-        if (input.IsRaceHome || input.CoresCollected >= 2 || input.ActiveMinutesSinceLit >= settings.EscalationPeakMinutes)
+        int cores = CampaignCores(in input);
+        if (IsCampaignRaceHome(in input) || cores >= 2 || input.ActiveMinutesSinceLit >= settings.EscalationPeakMinutes)
             return LeviathanSettings.HardBeastLimit;
-        return input.CoresCollected >= 1 || input.ActiveMinutesSinceLit >= settings.EscalationMidMinutes ? 2 : 1;
+        return cores >= 1 || input.ActiveMinutesSinceLit >= settings.EscalationMidMinutes ? 2 : 1;
     }
 
     private static float Progress(in LeviathanSettings settings, in LeviathanProgressionInput input) =>
-        input.IsRaceHome ? 1f : Math.Clamp(MathF.Max(input.CoresCollected / 3f,
+        IsCampaignRaceHome(in input) ? 1f : Math.Clamp(MathF.Max(CampaignCores(in input) / 3f,
             input.ActiveMinutesSinceLit / settings.EscalationPeakMinutes), 0f, 1f);
+
+    private static int CampaignCores(in LeviathanProgressionInput input) => input.IsFreeRoam ? 0 : input.CoresCollected;
+
+    private static bool IsCampaignRaceHome(in LeviathanProgressionInput input) => !input.IsFreeRoam && input.IsRaceHome;
 }
 
 public readonly record struct LeviathanSettings
@@ -152,8 +157,8 @@ public readonly record struct LeviathanSettings
     public float UnderHullStalkSeconds { get; init; } = 5f;
     public FloatRange StalkBackDepthMeters { get; init; } = new(5.2f, 7.8f);
     public float SearchlightExposureSeconds { get; init; } = 1.35f;
-    public float SearchlightRangeMeters { get; init; } = 165f;
-    public float SearchlightHalfAngleDegrees { get; init; } = 13f;
+    public float SearchlightRangeMeters { get; init; } = 65f;
+    public float SearchlightHalfAngleDegrees { get; init; } = 26f;
     public float MinSearchlightIrradiance01 { get; init; } = 0.55f;
     public float LightResistanceSeconds { get; init; } = 22f;
     public float HornRangeMeters { get; init; } = 62f;
@@ -261,9 +266,28 @@ public interface ILeviathanWorldQuery
     /// <summary>Returns finite depth below the local waterline, in metres.</summary>
     float SampleWaterDepth(float chartX, float chartZ);
 
+    /// <summary>Returns the world height of the still-water line used by the Leviathan pose.</summary>
+    float SampleMeanSurfaceLevel(float chartX, float chartZ) => 0f;
+
     /// <summary>Uses radians measured from chart +X towards chart +Z.</summary>
     bool TryPickDeepSite(float anchorX, float anchorZ, float minDist, float maxDist, float minDepth,
         float preferredBearingRad, out float outX, out float outZ);
+}
+
+/// <summary>The spotlight origin uses chart X/Z and world Y, with its full forward direction.</summary>
+public readonly record struct LeviathanSearchlightBeam(Vector3 Origin, Vector3 Forward, float RangeMeters, float HalfAngleDegrees)
+{
+    internal void Validate()
+    {
+        LeviathanSettings.Require(IsFinite(Origin), nameof(Origin));
+        LeviathanSettings.Require(IsFinite(Forward) && Forward.LengthSquared() is > 0f and < float.PositiveInfinity,
+            nameof(Forward));
+        LeviathanSettings.Require(float.IsFinite(RangeMeters) && RangeMeters > 0f, nameof(RangeMeters));
+        LeviathanSettings.Require(HalfAngleDegrees is > 0f and <= 90f, nameof(HalfAngleDegrees));
+    }
+
+    private static bool IsFinite(Vector3 value) =>
+        float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
 }
 
 public readonly record struct LeviathanStepInput(
@@ -287,6 +311,8 @@ public readonly record struct LeviathanStepInput(
     LeviathanProgressionInput Progression,
     float? SearchlightIrradiance01 = null)
 {
+    public LeviathanSearchlightBeam? SearchlightBeam { get; init; }
+
     internal void Validate()
     {
         LeviathanSettings.Require(float.IsFinite(DeltaSeconds) && DeltaSeconds >= 0f, nameof(DeltaSeconds));
@@ -299,7 +325,8 @@ public readonly record struct LeviathanStepInput(
         LeviathanSettings.Require(float.IsFinite(BoatSpeedMps) && BoatSpeedMps >= 0f, nameof(BoatSpeedMps));
         LeviathanSettings.Require(EngineNoise01 is >= 0f and <= 1f, nameof(EngineNoise01));
         LeviathanSettings.Require(SearchlightIrradiance01 is null or (>= 0f and <= 1f), nameof(SearchlightIrradiance01));
-        LeviathanSettings.Require(!SearchlightPowered || SearchlightIrradiance01.HasValue
+        SearchlightBeam?.Validate();
+        LeviathanSettings.Require(!SearchlightPowered || SearchlightIrradiance01.HasValue || SearchlightBeam.HasValue
             || new Vector2(SearchlightDirX, SearchlightDirZ) != Vector2.Zero, nameof(SearchlightDirX));
     }
 }

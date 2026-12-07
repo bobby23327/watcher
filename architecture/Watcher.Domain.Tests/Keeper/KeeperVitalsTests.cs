@@ -140,4 +140,21 @@ public sealed class KeeperVitalsTests
         Assert.AreEqual(100f, keeper.Health);
         Assert.IsFalse(keeper.TryHeal(25f));
     }
+
+    [TestMethod]
+    public void RestoringAnInjuryResumesItsRemainingRegenerationDelay()
+    {
+        var original = new KeeperVitals();
+        original.ApplyDamage(40f);
+        original.AdvanceRegeneration(24f, 1f);
+
+        var restored = new KeeperVitals();
+        restored.Restore(original.Health, original.SecondsSinceDamage);
+        Assert.AreEqual(24f, restored.SecondsSinceDamage);
+        Assert.AreEqual(6f, restored.SecondsUntilRegeneration);
+        Assert.IsTrue(restored.AdvanceRegeneration(12f, 1f));
+        Assert.AreEqual(62.5f, restored.Health);
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() => restored.Restore(10f, float.NaN));
+        Assert.AreEqual(62.5f, restored.Health);
+    }
 }

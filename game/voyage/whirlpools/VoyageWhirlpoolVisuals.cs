@@ -8,6 +8,9 @@ internal sealed class VoyageWhirlpoolVisuals
     private const int MaxSplashInstances = 96;
     private const int MaxDebrisInstances = 64;
     private const int MaxRingInstances = WhirlpoolSettings.HardSlotLimit * 2;
+    private const int SurfaceAnchorCount = 6;
+    private const float SurfaceAnchorRadius = 0.55f;
+    private const float SurfaceGridSpan = 0.5f;
     private const float MistVisibleRangeMeters = 920f;
     private const float SplashVisibleRangeMeters = 460f;
     private const float DebrisVisibleRangeMeters = 225f;
@@ -40,10 +43,12 @@ internal sealed class VoyageWhirlpoolVisuals
     private readonly MultiMesh _ringMesh;
 
     private readonly bool _enabled;
+    private readonly Ocean _sea;
 
-    internal VoyageWhirlpoolVisuals(Node3D parent)
+    internal VoyageWhirlpoolVisuals(Node3D parent, Ocean sea)
     {
         ArgumentNullException.ThrowIfNull(parent);
+        _sea = sea ?? throw new ArgumentNullException(nameof(sea));
         _enabled = DisplayServer.GetName() != "headless";
         if (!_enabled) return;
 
@@ -73,10 +78,49 @@ internal sealed class VoyageWhirlpoolVisuals
             HideAll();
             return;
         }
-        UpdateMist(slots, origin, seaLevelY, cameraPos, waveClock, skyFill, sunColor, sunDir, qualityScale, seaLevelAtChart);
-        UpdateSplashes(slots, origin, seaLevelY, cameraPos, waveClock, skyFill, sunColor, sunDir, qualityScale, seaLevelAtChart);
-        UpdateDebris(slots, director, origin, seaLevelY, cameraPos, qualityScale, seaLevelAtChart);
+        Span<float> corrections = stackalloc float[WhirlpoolSettings.HardSlotLimit * SurfaceAnchorCount];
+        SampleSurfaceCorrections(slots, origin, new(cameraPos.X, cameraPos.Z), corrections);
+        UpdateMist(slots, origin, cameraPos, waveClock, skyFill, sunColor, sunDir, qualityScale, corrections);
+        UpdateSplashes(slots, origin, cameraPos, waveClock, skyFill, sunColor, sunDir, qualityScale, corrections);
+        UpdateDebris(slots, director, origin, cameraPos, qualityScale, corrections);
         UpdateDebugRings(slots, origin, seaLevelY, showDebugRings, seaLevelAtChart);
+    }
+
+    private void SampleSurfaceCorrections(ReadOnlySpan<WhirlpoolSlot> slots, Vector2 origin, Vector2 cameraPos,
+        Span<float> corrections)
+    {
+        Span<Vector3> anchors = stackalloc Vector3[SurfaceAnchorCount];
+        for (int i = 0; i < slots.Length; i++)
+        {
+            ref readonly var slot = ref slots[i];
+            float range = slot.MistIntensity > 0.02f ? MistVisibleRangeMeters : SplashVisibleRangeMeters;
+            Vector2 chartCenter = new(slot.ChartX, slot.ChartZ);
+            if (slot.Strength <= 0.02f || (chartCenter - origin).DistanceSquaredTo(cameraPos) > range * range) continue;
+            FillSurfaceAnchors(in slot, chartCenter, origin, anchors);
+            _sea.SampleRenderedDepths(anchors, corrections.Slice(i * SurfaceAnchorCount, SurfaceAnchorCount));
+        }
+    }
+
+    private static void FillSurfaceAnchors(in WhirlpoolSlot slot, Vector2 center, Vector2 origin, Span<Vector3> anchors)
+    {
+        Vector2 majorAxis = new(slot.EllipseCos, slot.EllipseSin);
+        Vector2 minorAxis = new Vector2(-slot.EllipseSin, slot.EllipseCos) / slot.InvAspect;
+        for (int i = 0; i < anchors.Length; i++)
+        {
+            float angle = i * (Mathf.Tau / SurfaceAnchorCount);
+            Vector2 chart = center + (Mathf.Cos(angle) * majorAxis + Mathf.Sin(angle) * minorAxis)
+                * (slot.OuterRadius * SurfaceAnchorRadius);
+            float ownHeight = WhirlpoolField.SampleSlotSurface(in slot, chart.X, chart.Y, SurfaceGridSpan).Height;
+            anchors[i] = new(chart.X - origin.X, ownHeight, chart.Y - origin.Y);
+        }
+    }
+
+    private static float SurfaceCorrection(ReadOnlySpan<float> corrections, int slotIndex, float angle)
+    {
+        float index = Mathf.PosMod(angle * (SurfaceAnchorCount / Mathf.Tau), SurfaceAnchorCount);
+        int start = Math.Min((int)index, SurfaceAnchorCount - 1);
+        int offset = slotIndex * SurfaceAnchorCount;
+        return Mathf.Lerp(corrections[offset + start], corrections[offset + (start + 1) % SurfaceAnchorCount], index - start);
     }
 
     internal void Release()
@@ -99,14 +143,13 @@ internal sealed class VoyageWhirlpoolVisuals
     private void UpdateMist(
         ReadOnlySpan<WhirlpoolSlot> slots,
         Vector2 origin,
-        float seaLevelY,
         Vector3 cameraPos,
         float waveClock,
         Vector3 skyFill,
         Vector3 sunColor,
         Vector3 sunDir,
         float qualityScale,
-        Func<Vector2, float> seaLevelAtChart)
+        ReadOnlySpan<float> corrections)
     {
         int written = 0;
         float rangeSq = MistVisibleRangeMeters * MistVisibleRangeMeters;
@@ -120,7 +163,6 @@ internal sealed class VoyageWhirlpoolVisuals
             Vector2 localCenter = new Vector2(slot.ChartX, slot.ChartZ) - origin;
             float distSq = localCenter.DistanceSquaredTo(new(cameraPos.X, cameraPos.Z));
             if (distSq > rangeSq) continue;
-            float slotSeaLevel = seaLevelAtChart != null ? seaLevelAtChart(new(slot.ChartX, slot.ChartZ)) : seaLevelY;
 
             int desired = slot.Tier switch
             {
@@ -145,7 +187,8 @@ internal sealed class VoyageWhirlpoolVisuals
                 Vector2 offset = (ell.X * axisA + (ell.Y / invAspect) * axisB) * slot.OuterRadius;
                 Vector2 chartPt = new Vector2(slot.ChartX, slot.ChartZ) + offset;
 
-                float surfY = slotSeaLevel + WhirlpoolField.SampleSlotSurface(in slot, chartPt.X, chartPt.Y, 1f).Height;
+                float surfY = SurfaceCorrection(corrections, i, angle)
+                    + WhirlpoolField.SampleSlotSurface(in slot, chartPt.X, chartPt.Y, 1f).Height;
                 float width = slot.OuterRadius * Mathf.Lerp(0.22f, 0.38f, Hash01(slot.Id + 31, k));
                 float height = Mathf.Clamp(slot.OuterRadius * 0.085f + slot.Depth * 0.30f, 2.4f, 13.0f)
                     * Mathf.Lerp(0.75f, 1.20f, hash);
@@ -171,14 +214,13 @@ internal sealed class VoyageWhirlpoolVisuals
     private void UpdateSplashes(
         ReadOnlySpan<WhirlpoolSlot> slots,
         Vector2 origin,
-        float seaLevelY,
         Vector3 cameraPos,
         float waveClock,
         Vector3 skyFill,
         Vector3 sunColor,
         Vector3 sunDir,
         float qualityScale,
-        Func<Vector2, float> seaLevelAtChart)
+        ReadOnlySpan<float> corrections)
     {
         int written = 0;
         float rangeSq = SplashVisibleRangeMeters * SplashVisibleRangeMeters;
@@ -192,7 +234,6 @@ internal sealed class VoyageWhirlpoolVisuals
             Vector2 localCenter = new Vector2(slot.ChartX, slot.ChartZ) - origin;
             float distSq = localCenter.DistanceSquaredTo(new(cameraPos.X, cameraPos.Z));
             if (distSq > rangeSq) continue;
-            float slotSeaLevel = seaLevelAtChart != null ? seaLevelAtChart(new(slot.ChartX, slot.ChartZ)) : seaLevelY;
 
             int desired = slot.Tier switch
             {
@@ -232,7 +273,7 @@ internal sealed class VoyageWhirlpoolVisuals
                 Vector2 ell = new(Mathf.Cos(angle) * rho, Mathf.Sin(angle) * rho);
                 Vector2 offset = (ell.X * axisA + (ell.Y / invAspect) * axisB) * slot.OuterRadius;
                 Vector2 chartPt = new Vector2(slot.ChartX, slot.ChartZ) + offset;
-                var surf = WhirlpoolField.SampleSlotSurface(in slot, chartPt.X, chartPt.Y, 0.5f);
+                var surf = WhirlpoolField.SampleSlotSurface(in slot, chartPt.X, chartPt.Y, SurfaceGridSpan);
                 Vector3 surfNormal = new Vector3(-surf.GradientX, 1f, -surf.GradientZ).Normalized();
 
                 Vector2 radial2 = offset.LengthSquared() > 1e-3f ? offset.Normalized() : axisA;
@@ -247,7 +288,8 @@ internal sealed class VoyageWhirlpoolVisuals
                 // Lift cleanly off the sloped funnel surface along surface normal so quads never clip into the water wall.
                 float arc = 4f * life * (1f - life);
                 float lift = arc * Mathf.Clamp(slot.Depth * 0.11f + 0.45f, 0.55f, 2.5f) * Mathf.Lerp(0.75f, 1.25f, h2);
-                Vector3 basePos = new(localCenter.X + offset.X, slotSeaLevel + surf.Height, localCenter.Y + offset.Y);
+                float surfaceY = SurfaceCorrection(corrections, i, angle) + surf.Height;
+                Vector3 basePos = new(localCenter.X + offset.X, surfaceY, localCenter.Y + offset.Y);
                 Vector3 pos = basePos + surfNormal * (height * 0.48f + lift * 0.65f);
 
                 // Basis columns: X = swirl tangent * width, Y = vertical scale (height), Z = radial outward stabilizer.
@@ -277,10 +319,9 @@ internal sealed class VoyageWhirlpoolVisuals
         ReadOnlySpan<WhirlpoolSlot> slots,
         VoyageWhirlpoolDirector director,
         Vector2 origin,
-        float seaLevelY,
         Vector3 cameraPos,
         float qualityScale,
-        Func<Vector2, float> seaLevelAtChart)
+        ReadOnlySpan<float> corrections)
     {
         int written = 0;
         float rangeSq = DebrisVisibleRangeMeters * DebrisVisibleRangeMeters;
@@ -294,7 +335,6 @@ internal sealed class VoyageWhirlpoolVisuals
             Vector2 localCenter = new Vector2(slot.ChartX, slot.ChartZ) - origin;
             float distSq = localCenter.DistanceSquaredTo(new(cameraPos.X, cameraPos.Z));
             if (distSq > rangeSq) continue;
-            float slotSeaLevel = seaLevelAtChart != null ? seaLevelAtChart(new(slot.ChartX, slot.ChartZ)) : seaLevelY;
 
             int baseCount = director.DebrisCountForSlot(i);
             int count = Math.Min(MaxDebrisInstances - written, Mathf.RoundToInt(baseCount * density));
@@ -317,7 +357,7 @@ internal sealed class VoyageWhirlpoolVisuals
                 Vector2 ell = new(Mathf.Cos(angle) * rho, Mathf.Sin(angle) * rho);
                 Vector2 offset = (ell.X * axisA + (ell.Y / invAspect) * axisB) * slot.OuterRadius;
                 Vector2 chartPt = new Vector2(slot.ChartX, slot.ChartZ) + offset;
-                var surf = WhirlpoolField.SampleSlotSurface(in slot, chartPt.X, chartPt.Y, 0.5f);
+                var surf = WhirlpoolField.SampleSlotSurface(in slot, chartPt.X, chartPt.Y, SurfaceGridSpan);
 
                 Vector3 normal = new Vector3(-surf.GradientX, 1f, -surf.GradientZ).Normalized();
                 Vector3 tangent = new Vector3(-spin * ell.Y, 0f, spin * ell.X).Normalized();
@@ -325,7 +365,8 @@ internal sealed class VoyageWhirlpoolVisuals
                 tangent = right.Cross(normal).Normalized();
                 float size = Mathf.Lerp(0.55f, 1.45f, Hash01(slot.Id + 311, k));
                 var basis = new Basis(right * size, normal * (size * 0.5f), tangent * (size * 1.45f));
-                Vector3 pos = new(localCenter.X + offset.X, slotSeaLevel + surf.Height + 0.04f, localCenter.Y + offset.Y);
+                float surfaceY = SurfaceCorrection(corrections, i, angle) + surf.Height;
+                Vector3 pos = new(localCenter.X + offset.X, surfaceY + 0.04f, localCenter.Y + offset.Y);
 
                 _debrisMesh.SetInstanceTransform(written, new Transform3D(basis, pos));
                 _debrisMesh.SetInstanceCustomData(written, new Color(h2 > 0.55f ? 1f : 0f, fade, 0f, 0f));

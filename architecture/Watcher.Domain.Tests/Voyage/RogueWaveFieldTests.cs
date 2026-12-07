@@ -51,6 +51,69 @@ public sealed class RogueWaveFieldTests
     }
 
     [TestMethod]
+    public void SettingsEnforcePublishedFoamSprayAndChopLimitsAtMaximumMultipliers()
+    {
+        var settings = RogueWaveSettings.Default with { FoamMultiplier = 2.5f, SprayMultiplier = 2.5f, ChopMultiplier = 2f };
+        var tier = settings.MonsterWall with
+        {
+            FoamIntensity = RogueWaveSlot.MaxFoamIntensity / settings.FoamMultiplier,
+            SprayIntensity = RogueWaveSlot.MaxSprayIntensity / settings.SprayMultiplier,
+            ChopIntensity = RogueWaveSlot.MaxChopIntensity / settings.ChopMultiplier,
+        };
+        settings = settings with { MonsterWall = tier };
+        settings.Validate();
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
+            (settings with { MonsterWall = tier with { FoamIntensity = 2.5f } }).Validate());
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
+            (settings with { MonsterWall = tier with { SprayIntensity = 2.5f } }).Validate());
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
+            (settings with { MonsterWall = tier with { ChopIntensity = 2f } }).Validate());
+    }
+
+    [TestMethod]
+    public void GameplaySpawnRequiresEnabledSettingsAndAuthoredRoom()
+    {
+        var settings = RogueWaveSettings.Default with { MaxActiveSlots = 1 };
+        Assert.IsTrue(settings.CanSpawnGameplay(0));
+        Assert.IsFalse(settings.CanSpawnGameplay(1));
+        Assert.IsFalse((settings with { Enabled = false }).CanSpawnGameplay(0));
+    }
+
+    [TestMethod]
+    public void FastLongLivedWaveHasNoCrestDiscontinuityAtTheFormerPhaseWrap()
+    {
+        var slot = SampleSlot(RogueWaveTier.MonsterWall) with { SpeedMps = 26f };
+        const float frameSeconds = 1f / 60f;
+        const float transverseMeters = 8f;
+        var previous = RogueWaveField.SampleCrestRibbon(in slot, transverseMeters);
+        for (int frame = 0; frame < 160 * 60; frame++)
+        {
+            float phase = RogueWaveField.AdvancePhase(slot.Phase, frameSeconds, slot.SpeedMps);
+            Assert.IsTrue(phase > slot.Phase);
+            slot = slot with { Phase = phase };
+            var current = RogueWaveField.SampleCrestRibbon(in slot, transverseMeters);
+            Assert.IsTrue(MathF.Abs(current.Bend - previous.Bend) < 0.11f);
+            Assert.IsTrue(MathF.Abs(current.Lobe - previous.Lobe) < 0.016f);
+            previous = current;
+        }
+        Assert.IsTrue(slot.Phase > RogueWaveField.Tau * 64f);
+    }
+
+    [TestMethod]
+    public void VerticalBoundCoversOverlappingMonsterWallsAndTheirAmbientBoost()
+    {
+        const float ambientWaveBound = 6f;
+        var wall = SampleSlot(RogueWaveTier.MonsterWall, headingRad: 0f) with { Phase = 0f, SeedFraction = 0f, Height = 6.1f };
+        RogueWaveSlot[] slots = [wall, wall with { Id = wall.Id + 1 }];
+        float bound = RogueWaveField.ComputeVerticalBound(slots, ambientWaveBound);
+        var crest = RogueWaveField.SampleSurface(slots, wall.ChartX, wall.ChartZ, 0.22f);
+        float boostedCrest = crest.Height + (crest.AmbientWaveGain - 1f) * ambientWaveBound;
+        Assert.IsTrue(crest.Height > RogueWaveField.ComputeVerticalBound([wall], 0f));
+        Assert.IsTrue(crest.AmbientWaveGain > 1f);
+        Assert.IsTrue(bound >= boostedCrest, $"Combined crest {boostedCrest} exceeded culling bound {bound}.");
+    }
+
+    [TestMethod]
     public void FrontFaceIsSteeperThanSurfableBackSlopeAndPrecededByTrough()
     {
         // Use zero chop/meander-aligned comparison along the centerline at heading 0 (+X).

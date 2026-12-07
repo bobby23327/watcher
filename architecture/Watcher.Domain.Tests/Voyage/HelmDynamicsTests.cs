@@ -318,6 +318,7 @@ public sealed class HelmDynamicsTests
     public void ReportWarmedStepTiming()
     {
         const int batchSize = 10_000;
+        const double SanityBudgetMillisecondsPerStep = 0.05;
         var helm = HelmDynamics.CreateDefault();
         var batches = new double[100];
         for (int i = 0; i < 100_000; i++) helm.Step(AllocationSample(i));
@@ -328,7 +329,10 @@ public sealed class HelmDynamicsTests
             batches[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds / batchSize;
         }
         Array.Sort(batches);
-        Console.WriteLine($"HelmDynamics warmed batch P99: {batches[98]:F6} ms/step");
+        double p99 = batches[98];
+        Console.WriteLine($"HelmDynamics warmed batch P99: {p99:F6} ms/step");
+        Assert.IsTrue(p99 <= SanityBudgetMillisecondsPerStep,
+            $"Warmed P99 was {p99:F6} ms/step, above the {SanityBudgetMillisecondsPerStep:F3} ms sanity budget.");
     }
 
     private static HelmInput AllocationSample(int i) => (i / 150 % 6) switch

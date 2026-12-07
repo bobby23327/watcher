@@ -41,6 +41,34 @@ public sealed class WhirlpoolFieldTests
     }
 
     [TestMethod]
+    public void SettingsEnforcePublishedFoamAndMistLimitsAtMaximumMultipliers()
+    {
+        var settings = WhirlpoolSettings.Default with { FoamMultiplier = 2f, MistIntensityMultiplier = 2f };
+        var tier = settings.ExtraLarge with
+        {
+            FoamIntensity = WhirlpoolSlot.MaxFoamIntensity / settings.FoamMultiplier,
+            MistIntensity = WhirlpoolSlot.MaxMistIntensity / settings.MistIntensityMultiplier,
+        };
+        settings = settings with { ExtraLarge = tier };
+        settings.Validate();
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
+            (settings with { ExtraLarge = tier with { FoamIntensity = 2f } }).Validate());
+        Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
+            (settings with { ExtraLarge = tier with { MistIntensity = 2f } }).Validate());
+    }
+
+    [TestMethod]
+    public void GameplaySpawnRequiresEnabledSettingsAndBothAuthoredBudgets()
+    {
+        var settings = WhirlpoolSettings.Default with { MaxActiveSlots = 2, MaxMajorActive = 1 };
+        Assert.IsTrue(settings.CanSpawnGameplay(WhirlpoolTier.Large, 1, 0));
+        Assert.IsFalse(settings.CanSpawnGameplay(WhirlpoolTier.Large, 1, 1));
+        Assert.IsTrue(settings.CanSpawnGameplay(WhirlpoolTier.Medium, 1, 1));
+        Assert.IsFalse(settings.CanSpawnGameplay(WhirlpoolTier.Medium, 2, 1));
+        Assert.IsFalse((settings with { Enabled = false }).CanSpawnGameplay(WhirlpoolTier.Small, 0, 0));
+    }
+
+    [TestMethod]
     public void FunnelCenterMatchesConfiguredDepthAndZeroOutsideRadius()
     {
         var slot = SampleSlot(WhirlpoolTier.Large);

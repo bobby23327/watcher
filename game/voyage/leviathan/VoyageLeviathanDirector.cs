@@ -47,7 +47,7 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
     private readonly SurveyBoat _boat;
     private readonly PatrolPlayer _player;
     private readonly BoatWindscreen _windscreen;
-    private readonly Func<InvestigationJournal> _journalProvider;
+    private readonly VoyageRuntime _runtime;
     private readonly LeviathanPlacement _placement;
     private readonly Func<Vector2, float> _depthAtChart;
     private readonly VoyageLeviathanAudio _audio;
@@ -90,7 +90,7 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
         _boat = context.Boat ?? throw new ArgumentNullException(nameof(context));
         _player = context.Player ?? throw new ArgumentNullException(nameof(context));
         _windscreen = context.Windscreen;
-        _journalProvider = () => context.Runtime.Investigation;
+        _runtime = context.Runtime;
         _placement = placement ?? throw new ArgumentNullException(nameof(placement));
         _depthAtChart = context.SampleChartDepth ?? throw new ArgumentNullException(nameof(context));
         _audio = audio ?? throw new ArgumentNullException(nameof(audio));
@@ -264,6 +264,9 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
         return float.IsFinite(d) ? d : 0f;
     }
 
+    float ILeviathanWorldQuery.SampleMeanSurfaceLevel(float chartX, float chartZ) =>
+        _ocean.MeanVoyageSurfaceLevelAtChart(new(chartX, chartZ));
+
     bool ILeviathanWorldQuery.TryPickDeepSite(float anchorX, float anchorZ, float minDist, float maxDist,
         float minDepth, float preferredBearingRad, out float outX, out float outZ)
     {
@@ -290,7 +293,7 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
 
     private LeviathanProgressionInput BuildProgression(float delta, float squallWeight, float windSpeedMps, bool deadCalm)
     {
-        var journal = _journalProvider();
+        var journal = _runtime.Investigation;
         bool towerAwake = journal != null && journal.Contains(FactTowerAwake);
         bool warningSent = journal != null && journal.Contains(FactWarningSent);
         int cores = CountCores(journal);
@@ -315,23 +318,25 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
     {
         Vector2 boatFwd = BoatDrive.Forward(_boat.GlobalRotation.Y);
         float boatSpeed = _boat.VelocityXZ.Length();
-        float engineNoise = _boat.Mooring == BoatMooring.Free
-            ? Mathf.Clamp(Mathf.Abs(_boat.LeverPosition) * 0.85f + (boatSpeed / 14f) * 0.25f, 0f, 1f) : 0f;
-
-        bool lightOn = _boat.DeckDevices?.Powered == true && _boat.Panel?.Searchlight != null;
-        Vector2 lightOrigin = frame.BoatChart;
-        Vector2 lightDir = boatFwd;
-        if (lightOn)
-        {
-            var xf = _boat.Panel.Searchlight.GlobalTransform;
-            lightOrigin = new Vector2(xf.Origin.X, xf.Origin.Z) + frame.Origin;
-            Vector2 fwd = new(-xf.Basis.Z.X, -xf.Basis.Z.Z);
-            if (fwd.LengthSquared() > 1e-4f) lightDir = fwd.Normalized();
-        }
+        float engineNoise = _boat.Engine.Mode == BoatEngineMode.Running
+            ? Mathf.Clamp(_boat.Engine.Rpm / BoatEngine.RatedRpm, 0f, 1f) : 0f;
+        var beam = SampleSearchlightBeam(frame.Origin);
         return new LeviathanStepInput(delta, envDelta, frame.BoatChart.X, frame.BoatChart.Y,
             boatFwd.X, boatFwd.Y, boatSpeed, engineNoise, frame.Underway,
             frame.ObserverChart.X, frame.ObserverChart.Y, deadCalm,
-            lightOrigin.X, lightOrigin.Y, lightDir.X, lightDir.Y, lightOn, progression);
+            frame.BoatChart.X, frame.BoatChart.Y, boatFwd.X, boatFwd.Y, beam.HasValue, progression)
+        {
+            SearchlightBeam = beam,
+        };
+    }
+
+    private LeviathanSearchlightBeam? SampleSearchlightBeam(Vector2 chartOffset)
+    {
+        if (_boat.DeckDevices?.Powered != true || _boat.Panel?.Searchlight is not { } light) return null;
+        Transform3D xf = light.GlobalTransform;
+        Vector3 forward = -xf.Basis.Z;
+        return new(new(xf.Origin.X + chartOffset.X, xf.Origin.Y, xf.Origin.Z + chartOffset.Y),
+            new(forward.X, forward.Y, forward.Z), light.SpotRange, light.SpotAngle);
     }
 
     private void HandleEvent(in LeviathanEvent ev, in VoyageSeaModuleFrame frame)
@@ -346,10 +351,10 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
                 ApplySplashdownShockFeedback(pos, ev.Intensity, in frame);
                 break;
             case LeviathanEventKind.TailSlapImpact:
-                SpawnTailSlapRogueWave(in ev, in frame);
+                SpawnTailSlapRogueWave(in ev, pos);
                 break;
             case LeviathanEventKind.VortexFormed:
-                SpawnBubbleNetWhirlpool(pos, in frame);
+                SpawnBubbleNetWhirlpool(pos);
                 break;
             case LeviathanEventKind.SurgeBlowMist:
                 ApplyBlowMistToWindscreen(pos, in frame);
@@ -541,20 +546,19 @@ internal sealed class VoyageLeviathanDirector : ILeviathanController, ILeviathan
         _burstCount = write;
     }
 
-    private void SpawnTailSlapRogueWave(in LeviathanEvent ev, in VoyageSeaModuleFrame frame)
+    private void SpawnTailSlapRogueWave(in LeviathanEvent ev, Vector2 chartPos)
     {
-        if (_ocean.RogueWaveController is not { } rw) return;
-        Vector2 local = new Vector2(ev.ChartX, ev.ChartZ) - frame.Origin;
-        Vector2 dir = new Vector2(ev.DirX, ev.DirZ).Normalized();
-        if (!rw.TrySpawnAtWorld(RogueWaveTier.FreakWave, local, dir, ignoreClearance: false, out _, out _))
-            rw.TrySpawnAtWorld(RogueWaveTier.CrossSwell, local, dir, ignoreClearance: false, out _, out _);
+        if (_runtime.RogueWaves is not { } rw) return;
+        Vector2 dir = new(ev.DirX, ev.DirZ);
+        if (!rw.TrySpawnGameplayAtChart(RogueWaveTier.FreakWave, chartPos, dir))
+            rw.TrySpawnGameplayAtChart(RogueWaveTier.CrossSwell, chartPos, dir);
     }
 
-    private void SpawnBubbleNetWhirlpool(Vector2 chartPos, in VoyageSeaModuleFrame frame)
+    private void SpawnBubbleNetWhirlpool(Vector2 chartPos)
     {
-        if (_ocean.WhirlpoolController is not { } wp) return;
+        if (_runtime.Whirlpools is not { } wp) return;
         var tier = Escalation01 > 0.60f ? WhirlpoolTier.Large : WhirlpoolTier.Medium;
-        wp.TrySpawnAtWorld(tier, chartPos - frame.Origin, ignoreStandoff: true, out _, out _);
+        wp.TrySpawnGameplayAtChart(tier, chartPos);
     }
 
     private void ApplySplashdownShockFeedback(Vector2 impactChart, float intensity, in VoyageSeaModuleFrame frame)

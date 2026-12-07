@@ -45,13 +45,20 @@ public sealed class RailingClearance
         var start = new Vector2(from.X, from.Z);
         var end = new Vector2(to.X, to.Z);
         var low = MathF.Min(from.Y, to.Y);
-        var high = MathF.Max(from.Y, to.Y);
         foreach (var area in _approaches)
             if (low > area.AboveElevation && IntersectsApproach(start, end, area)) return true;
         foreach (var fork in _junctions)
-            if (low <= fork.Y + _above && high >= fork.Y - _below &&
-                DistanceSquared(start, end, new Vector2(fork.X, fork.Z)) < _radius * _radius) return true;
+            if (IntersectsJunction(from, to, start, end, fork)) return true;
         return false;
+    }
+
+    private bool IntersectsJunction(Vector3 from, Vector3 to, Vector2 start, Vector2 end, Vector3 fork)
+    {
+        double enters = 0, exits = 1;
+        if (!ClipAxis(from.Y, to.Y, fork.Y - _below, fork.Y + _above, ref enters, ref exits)) return false;
+        var clippedStart = Vector2.Lerp(start, end, (float)enters);
+        var clippedEnd = Vector2.Lerp(start, end, (float)exits);
+        return DistanceSquared(clippedStart, clippedEnd, new(fork.X, fork.Z)) < _radius * _radius;
     }
 
     private static bool IntersectsApproach(Vector2 start, Vector2 end, ApproachBounds area)

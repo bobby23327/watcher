@@ -26,6 +26,9 @@ public readonly record struct WhirlpoolSlot(
     float AudioRangeMeters,
     float HazardSeverity)
 {
+    public const float MaxFoamIntensity = 3f;
+    public const float MaxMistIntensity = 3f;
+
     public float CoreRadius => OuterRadius * CoreRatio;
     public float SpinSign => SignedSwirlSpeed < 0f ? -1f : 1f;
     public float SwirlSpeed => MathF.Abs(SignedSwirlSpeed);
@@ -49,9 +52,9 @@ public readonly record struct WhirlpoolSlot(
         Require(SeedFraction is >= 0f and < 1f, nameof(SeedFraction));
         Finite(SignedSwirlSpeed, nameof(SignedSwirlSpeed));
         Require(float.IsFinite(RadialSpeed) && RadialSpeed >= 0f, nameof(RadialSpeed));
-        Require(FoamIntensity is >= 0f and <= 3f, nameof(FoamIntensity));
+        Require(FoamIntensity is >= 0f and <= MaxFoamIntensity, nameof(FoamIntensity));
         Require(WaveDamping is >= 0f and <= 0.95f, nameof(WaveDamping));
-        Require(MistIntensity is >= 0f and <= 3f, nameof(MistIntensity));
+        Require(MistIntensity is >= 0f and <= MaxMistIntensity, nameof(MistIntensity));
         Require(float.IsFinite(AudioRangeMeters) && AudioRangeMeters >= 0f, nameof(AudioRangeMeters));
         Require(HazardSeverity is >= 0f and <= 3f, nameof(HazardSeverity));
     }
@@ -97,13 +100,8 @@ public static class WhirlpoolField
 
     public static float LifecycleEnvelope(float ageSeconds, float spinUpSeconds, float sustainSeconds, float spinDownSeconds)
     {
-        if (ageSeconds <= 0f) return 0f;
-        if (ageSeconds < spinUpSeconds) return SmoothStep(0f, spinUpSeconds, ageSeconds);
         float decayStart = spinUpSeconds + sustainSeconds;
-        if (ageSeconds <= decayStart) return 1f;
-        float total = decayStart + spinDownSeconds;
-        if (ageSeconds >= total) return 0f;
-        return 1f - SmoothStep(decayStart, total, ageSeconds);
+        return HazardLifecycle.SampleEnvelope(ageSeconds, spinUpSeconds, decayStart, decayStart + spinDownSeconds);
     }
 
     public static float AngularSpeedRadPerSecond(in WhirlpoolSlot slot)

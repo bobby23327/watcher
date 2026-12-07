@@ -83,6 +83,8 @@ public readonly record struct RogueWaveSettings(
 {
     public const int HardSlotLimit = 2;
 
+    public bool CanSpawnGameplay(int activeSlots) => Enabled && activeSlots < MaxActiveSlots;
+
     public static RogueWaveSettings Default { get; } = new(
         Enabled: true,
         MaxActiveSlots: 2,
@@ -202,9 +204,17 @@ public readonly record struct RogueWaveSettings(
         Require(FoamMultiplier is >= 0f and <= 2.5f, nameof(FoamMultiplier));
         Require(SprayMultiplier is >= 0f and <= 2.5f, nameof(SprayMultiplier));
         Require(ChopMultiplier is >= 0f and <= 2f, nameof(ChopMultiplier));
-        CrossSwell.Validate();
-        FreakWave.Validate();
-        MonsterWall.Validate();
+        ValidateTier(CrossSwell);
+        ValidateTier(FreakWave);
+        ValidateTier(MonsterWall);
+    }
+
+    private void ValidateTier(RogueWaveTierSpec tier)
+    {
+        tier.Validate();
+        Require(tier.FoamIntensity * FoamMultiplier <= RogueWaveSlot.MaxFoamIntensity, nameof(FoamMultiplier));
+        Require(tier.SprayIntensity * SprayMultiplier <= RogueWaveSlot.MaxSprayIntensity, nameof(SprayMultiplier));
+        Require(tier.ChopIntensity * ChopMultiplier <= RogueWaveSlot.MaxChopIntensity, nameof(ChopMultiplier));
     }
 
     private static float Lerp(float a, float b, float t) => a + (b - a) * t;

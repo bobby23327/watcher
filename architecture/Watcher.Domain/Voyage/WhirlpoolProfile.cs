@@ -104,6 +104,7 @@ public readonly record struct WhirlpoolSettings(
     WhirlpoolTierSpec ExtraLarge)
 {
     public const int HardSlotLimit = 8;
+    public float MistIntensityMultiplier { get; init; } = 1f;
 
     public static WhirlpoolSettings Default { get; } = new(
         Enabled: true,
@@ -170,6 +171,9 @@ public readonly record struct WhirlpoolSettings(
 
     public static bool IsMajor(WhirlpoolTier tier) => tier is WhirlpoolTier.Large or WhirlpoolTier.ExtraLarge;
 
+    public bool CanSpawnGameplay(WhirlpoolTier tier, int activeSlots, int activeMajor) =>
+        Enabled && activeSlots < MaxActiveSlots && (!IsMajor(tier) || activeMajor < MaxMajorActive);
+
     public WhirlpoolTier ChooseTier(double unitRandom, float stormWeight, bool allowMajor)
     {
         float clampedStorm = Math.Clamp(stormWeight, 0f, 1f);
@@ -207,10 +211,19 @@ public readonly record struct WhirlpoolSettings(
         Require(DepthMultiplier is >= 0f and <= 2f, nameof(DepthMultiplier));
         Require(FlowMultiplier is >= 0f and <= 2f, nameof(FlowMultiplier));
         Require(FoamMultiplier is >= 0f and <= 2f, nameof(FoamMultiplier));
-        Small.Validate();
-        Medium.Validate();
-        Large.Validate();
-        ExtraLarge.Validate();
+        Require(MistIntensityMultiplier is >= 0f and <= 2f, nameof(MistIntensityMultiplier));
+        ValidateTier(Small);
+        ValidateTier(Medium);
+        ValidateTier(Large);
+        ValidateTier(ExtraLarge);
+    }
+
+    private void ValidateTier(WhirlpoolTierSpec tier)
+    {
+        tier.Validate();
+        Require(tier.FoamIntensity * FoamMultiplier <= WhirlpoolSlot.MaxFoamIntensity, nameof(FoamMultiplier));
+        Require(tier.MistIntensity * MistIntensityMultiplier <= WhirlpoolSlot.MaxMistIntensity,
+            nameof(MistIntensityMultiplier));
     }
 
     private static float Lerp(float a, float b, float t) => a + (b - a) * t;

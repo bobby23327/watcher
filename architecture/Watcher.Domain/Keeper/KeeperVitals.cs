@@ -24,6 +24,7 @@ public sealed class KeeperVitals
     public float Health { get; private set; } = FullHealth;
     public bool IsDown => Health == 0f;
     public bool CanHeal => !IsDown && Health < FullHealth;
+    public float SecondsSinceDamage => _secondsSinceDamage;
     public float SecondsUntilRegeneration => CanHeal ? Math.Max(0f, RegenerationDelaySeconds - _secondsSinceDamage) : 0f;
     public HealthChangeReason LastChangeReason { get; private set; } = HealthChangeReason.Restore;
     public KeeperTension Tension { get; } = new();
@@ -70,11 +71,14 @@ public sealed class KeeperVitals
         return points > 0f && ChangeHealth(Math.Min(FullHealth, Health + points), HealthChangeReason.Regeneration);
     }
 
-    public void Restore(float health)
+    public void Restore(float health) => Restore(health, 0f);
+
+    public void Restore(float health, float secondsSinceDamage)
     {
         if (!float.IsFinite(health) || health is < 0f or > FullHealth)
             throw new ArgumentOutOfRangeException(nameof(health));
-        _secondsSinceDamage = 0f;
+        ValidateElapsed(secondsSinceDamage, nameof(secondsSinceDamage));
+        _secondsSinceDamage = secondsSinceDamage;
         Tension.Reset();
         ChangeHealth(health, HealthChangeReason.Restore);
     }
