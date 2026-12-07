@@ -41,9 +41,10 @@ void main() {
     float dt = p.timing.x;
     float speed = length(flow);
     vec3 transverse = cross(vec3(0,1,0), flow) / max(speed,0.01);
-    for (int n=0; n<3; ++n) {
+    for (int n=0; n<int(p.timing.w); ++n) {
         vec3 here = nodes[i];
-        float gust = sin(p.eye_clock.w * min(65.0, 7.0+speed*1.8) + float(id)*1.37 - 4.5*t + float(side)*0.22);
+        float clock = mod(p.eye_clock.w + float(n+1)*dt, 4096.0);
+        float gust = sin(clock * min(65.0, 7.0+speed*1.8) + float(id)*1.37 - 4.5*t + float(side)*0.22);
         float drag = span.start.w>0.5 ? 0.014 : 0.18;
         vec3 force = vec3(0,-9.81,0) + speed*drag*(flow+0.55*transverse*speed*gust);
         if (span.start.w < 0.5 && span.profile.w < 0.5) force += 160.0 * (rest[i]-here);

@@ -12,7 +12,7 @@ uniform vec4 skirt_color : source_color = vec4(0.95, 0.60, 0.19, 1.0);
 uniform vec2 marine_air = vec2(0.0);
 uniform float daylight = 0.0;
 uniform float volumetric_reach = 0.0;
-uniform vec3 beam_shape;
+uniform vec3 beam_shape; // Pupil radius, far radius and axial length in world metres.
 uniform float offshore_handoff_end = 0.0;
 uniform sampler3D water_vapor : repeat_enable, filter_linear;
 uniform vec3 wind_phase;
@@ -51,14 +51,16 @@ varying vec3 source_direction;
 varying float distance_compensation;
 
 void vertex() {
+	float mount_scale = length(MODEL_MATRIX[1].xyz);
+	float top = 0.5 * beam_shape.z / mount_scale;
 	if (offshore_handoff_end > 0.0) {
-		float span = beam_shape.z * 0.5 - VERTEX.y;
+		float span = (top - VERTEX.y) * mount_scale;
 		float clipped = min(span, offshore_handoff_end);
 		float slope = (beam_shape.y - beam_shape.x) / beam_shape.z;
 		VERTEX.xz *= (beam_shape.x + slope*clipped) / (beam_shape.x + slope*span);
-		VERTEX.y = beam_shape.z * 0.5 - clipped;
+		VERTEX.y = top - clipped / mount_scale;
 	}
-	exit_view = (MODELVIEW_MATRIX * vec4(0.0, 0.5 * beam_shape.z, 0.0, 1.0)).xyz;
+	exit_view = (MODELVIEW_MATRIX * vec4(0.0, top, 0.0, 1.0)).xyz;
 	axis_view = normalize((MODELVIEW_MATRIX * vec4(0.0, -1.0, 0.0, 0.0)).xyz);
 	right_view = normalize((MODELVIEW_MATRIX * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
 }

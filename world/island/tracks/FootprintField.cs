@@ -166,17 +166,21 @@ internal sealed class FootprintField : IDisposable
 
     internal bool Wash(float seconds, Func<Vector2, float> seaHeight)
     {
-        bool changed = false, blending = false;
+        bool changed = false, blending = false, expired = false;
         for (int i = 0; i < Capacity; i++)
         {
             ref var mark = ref _prints[i];
             if (!mark.Tidal) continue;
-            var state = Pose(i, 1);
             float previous = mark.Relief;
-            if (previous > 0)
+            var world = _worldFromTerrain * mark.Center;
+            mark.Relief = Scour(previous, seconds, seaHeight(new Vector2(world.X, world.Z)) - world.Y);
+            var state = Pose(i, 1);
+            if (mark.Relief == 0)
             {
-                var world = _worldFromTerrain * mark.Center;
-                mark.Relief = Scour(previous, seconds, seaHeight(new Vector2(world.X, world.Z)) - world.Y);
+                mark = default;
+                state[2] = state[3] = 0;
+                expired = true;
+                continue;
             }
             if (previous == mark.Relief && state[3] == previous) continue;
             state[2] = mark.Relief;
@@ -184,7 +188,8 @@ internal sealed class FootprintField : IDisposable
             blending |= mark.Relief < previous;
             changed = true;
         }
-        if (changed) UploadPoses();
+        if (expired) RebuildIndex();
+        if (changed || expired) UploadPoses();
         return blending;
     }
 

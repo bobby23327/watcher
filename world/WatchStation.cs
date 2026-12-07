@@ -230,11 +230,24 @@ public partial class WatchStation : Node3D
             throw new InvalidOperationException("The station and its voyage streamer must share a world.");
         Clock.BindVoyageCoasts(coasts);
         Ocean.BindVoyageCoasts(coasts);
+        GetTree().NodeAdded += BindVoyageBuoy;
+        foreach (Buoy buoy in GetTree().GetNodesInGroup(Buoy.OceanReceiverGroup))
+            if (coasts.IsAncestorOf(buoy)) buoy.BindOcean(Ocean);
+        // Wave 2-C will register the streamed bridge and chains with SceneWind here.
+    }
+
+    private void BindVoyageBuoy(Node node)
+    {
+        if (node is Buoy buoy && _voyageCoasts?.IsAncestorOf(buoy) == true)
+            buoy.BindOcean(Ocean);
     }
 
     private void DetachVoyageReceivers()
     {
         if (_voyageCoasts is not { } coasts) return;
+        GetTree().NodeAdded -= BindVoyageBuoy;
+        foreach (Buoy buoy in GetTree().GetNodesInGroup(Buoy.OceanReceiverGroup))
+            if (coasts.IsAncestorOf(buoy)) buoy.UnbindOcean(Ocean);
         Ocean.UnbindVoyageCoasts(coasts);
         Clock.UnbindVoyageCoasts(coasts);
     }

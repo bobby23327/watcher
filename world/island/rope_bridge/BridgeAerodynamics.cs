@@ -4,6 +4,8 @@ using System;
 internal sealed class BridgeAerodynamics(int bays)
 {
     internal readonly record struct AnchorMotion(float Sway, float Heave, float Roll);
+    private const int FirstBearing = 1;
+    private const int FirstFreeAnchor = FirstBearing + 1;
     private const float ResponseStep = 1f / 90f;
     private const float DragTravel = 0.39f;
     private const float DragRoll = 0.060f;
@@ -30,11 +32,14 @@ internal sealed class BridgeAerodynamics(int bays)
     private readonly Vector3[] _rate = new Vector3[bays + 1];
     private readonly Vector3[] _target = new Vector3[bays + 1];
     private double _phase;
+    private bool SingleSuspendedBay => bays == BridgeMotion.MinimumBays;
+    private int LastBearing => SingleSuspendedBay ? bays : bays - 1;
 
     internal float Time { get; private set; }
     internal float Phase => (float)_phase;
     internal float SwaySpeed { get; private set; }
     internal Vector3 Airflow { get; private set; }
+    internal AnchorMotion MidpointPose => Pose(FirstFreeAnchor);
     internal AnchorMotion Pose(int anchor)
     {
         var pose = _pose[anchor];
@@ -51,11 +56,14 @@ internal sealed class BridgeAerodynamics(int bays)
         _phase += elapsed * (0.9 + Airflow.Length() * 0.68);
         var worldAcross = (frame.Basis * across).Normalized();
         float crosswind = velocity.Dot(worldAcross);
-        for (int i = 2; i < bays - 1; i++)
-            _target[i] = Excitation(wind, frame * rest[i], crosswind, (float)(i - 1) / (bays - 2));
+        for (int i = FirstFreeAnchor; i < LastBearing; i++)
+        {
+            var anchor = SingleSuspendedBay ? rest[FirstBearing].Lerp(rest[FirstFreeAnchor], 0.5f) : rest[i];
+            _target[i] = Excitation(wind, frame * anchor, crosswind, (float)(i - FirstBearing) / (LastBearing - FirstBearing));
+        }
         int steps = Mathf.CeilToInt(elapsed / ResponseStep);
         for (int i = 0; i < steps; i++) Integrate(elapsed / steps);
-        SwaySpeed = Mathf.Abs(_rate[bays / 2].X);
+        SwaySpeed = Mathf.Abs(_rate[Math.Max(FirstFreeAnchor, bays / 2)].X);
     }
 
     private Vector3 Excitation(HorizontalWind wind, Vector3 position, float crosswind, float progress)
@@ -82,13 +90,13 @@ internal sealed class BridgeAerodynamics(int bays)
 
     private void Integrate(float step)
     {
-        for (int i = 2; i < bays - 1; i++)
+        for (int i = FirstFreeAnchor; i < LastBearing; i++)
         {
             var shape = _pose[i];
             var bend = _pose[i - 1] + _pose[i + 1] - 2f * shape;
             _rate[i] += step * (Spring * (_target[i] - shape) + Link * bend - Damping * _rate[i]);
         }
-        for (int i = 2; i < bays - 1; i++)
+        for (int i = FirstFreeAnchor; i < LastBearing; i++)
             _pose[i] += _rate[i] * step;
     }
 }

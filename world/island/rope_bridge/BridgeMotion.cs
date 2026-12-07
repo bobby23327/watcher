@@ -5,7 +5,7 @@ using System.Collections.Generic;
 [Tool]
 public partial class BridgeMotion : RefCounted
 {
-    private const int MinimumBays = 3;
+    internal const int MinimumBays = 3;
     private const int IntervalsInSingleFreeBay = 2;
     private const float MaxSolverStep = 1f / 180f;
     private const float RiderMass = 70f;

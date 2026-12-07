@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 internal sealed class WindowStationRegions
@@ -35,6 +36,7 @@ internal sealed class WindowStationRegions
         internal Node3D Staged;
         internal RegionalGraphicsWarmup Warmup;
         internal VoyageSceneAssembly Assembly;
+        internal List<CollisionShape3D> StagedColliders;
         internal bool RevealAfterAssembly;
         internal Node3D Instance;
         internal ulong InstalledFrame;
@@ -306,6 +308,13 @@ internal sealed class WindowStationRegions
     private static void BeginHabitatAssembly(Area area)
     {
         var instance = area.Staged;
+        area.StagedColliders = [];
+        foreach (CollisionShape3D shape in instance.FindChildren("*", "CollisionShape3D", true, false))
+        {
+            if (shape.Disabled) continue;
+            area.StagedColliders.Add(shape);
+            shape.Disabled = true;
+        }
         var paths = new NodePath[instance.GetChildCount()];
         for (int i = 0; i < paths.Length; i++) paths[i] = instance.GetPathTo(instance.GetChild(i));
         area.Assembly = new(instance, paths, null);
@@ -324,6 +333,8 @@ internal sealed class WindowStationRegions
         var instance = area.Staged;
         area.Assembly = null;
         ReplaceMount(area, instance);
+        foreach (var shape in area.StagedColliders) shape.Disabled = false;
+        area.StagedColliders = null;
         instance.Visible = area.RevealAfterAssembly;
         Register(area, instance);
     }
@@ -444,6 +455,7 @@ internal sealed class WindowStationRegions
         area.Warmup = null;
         area.Assembly?.FreeUnattached();
         area.Assembly = null;
+        area.StagedColliders = null;
         if (area.Staged is { } staged)
         {
             if (staged.GetParent() != null) staged.QueueFree();

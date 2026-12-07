@@ -12,9 +12,8 @@ vec2 deposit_uv(vec2 site, float grain) {
     return TURN * (site + 0.61 * bend + 0.18 * grain) / 2.65;
 }
 
-vec3 beach_paint(vec2 uv, float gravel, float mud) {
+vec3 beach_paint(vec2 uv, vec2 dx, vec2 dy, float gravel, float mud) {
     const mat2 ALONG_SHORE = mat2(vec2(0.61, -0.792), vec2(0.792, 0.61));
-    vec2 dx = dFdx(uv), dy = dFdy(uv);
     vec3 fine = textureGrad(littoral_sand_fine, uv * 0.84, dx * 0.84, dy * 0.84).rgb;
     vec2 along = ALONG_SHORE * uv * 1.47 + vec2(0.37, 0.13);
     vec3 pigment = fine;
@@ -40,11 +39,10 @@ float strand_loading(vec3 p, vec4 climate, float talus, float mud) {
     return max(pools, shelf * smoothstep(0.20, 0.65, drift));
 }
 
-void paint_strand(vec2 uv, float load, inout vec3 color, inout float rough) {
-    vec2 wash_uv = vec2(uv.x + 0.36 * uv.y, uv.y - 0.16 * uv.x) * 1.56;
-    vec2 dx = dFdx(wash_uv), dy = dFdy(wash_uv);
+void paint_strand(vec2 uv, vec2 dx, vec2 dy, float load, inout vec3 color, inout float rough) {
     if (load < 0.005) return;
-    vec3 strand = textureGrad(littoral_sand_strand, wash_uv, dx, dy).rgb;
+    const mat2 WASH = mat2(vec2(1.0, -0.16), vec2(0.36, 1.0));
+    vec3 strand = textureGrad(littoral_sand_strand, WASH * uv * 1.56, WASH * dx * 1.56, WASH * dy * 1.56).rgb;
     // Isolate the painted weed and silt from the source sand to retain the receiving beach's local hue.
     float value = dot(strand, vec3(0.2126, 0.7152, 0.0722));
     float sediment = 1.0 - smoothstep(0.10, 0.28, value);
@@ -56,17 +54,22 @@ void paint_strand(vec2 uv, float load, inout vec3 color, inout float rough) {
     rough = mix(rough, 0.46, deposit);
 }
 
-void grade_sediment(vec3 p, vec3 face, float pit, float grain, inout vec3 color, inout float rough) {
+void grade_sediment_grad(vec3 p, vec3 face, float pit, float grain, vec2 uv, vec2 dx, vec2 dy,
+        inout vec3 color, inout float rough) {
     vec4 climate = coast_climate(p.xz);
     float shore = abs((climate.b - 0.5) * 2.0 * SIGNED_SHORE_RANGE_M);
     float talus = coast_deposits(p.xz).r * (1.0 - smoothstep(7.0, 20.0, shore));
     talus *= clamp(0.66 + 1.2 * (1.0 - face.y), 0.0, 1.0);
     float mud = pit * smoothstep(0.54, 0.93, face.y);
-    vec2 uv = deposit_uv(p.xz, grain);
-    vec3 paint = beach_paint(uv, talus, mud);
+    vec3 paint = beach_paint(uv, dx, dy, talus, mud);
     color = mix(color, paint, 0.72 + 0.23 * max(mud, talus));
     float wrack = wrack_cover(p, climate);
     color = mix(color, vec3(0.051, 0.041, 0.022), wrack * (0.68 + 0.32 * grain));
     rough = mix(mix(rough, 0.82, talus), 0.34, max(mud, wrack));
-    paint_strand(uv, strand_loading(p, climate, talus, mud), color, rough);
+    paint_strand(uv, dx, dy, strand_loading(p, climate, talus, mud), color, rough);
+}
+
+void grade_sediment(vec3 p, vec3 face, float pit, float grain, inout vec3 color, inout float rough) {
+    vec2 uv = deposit_uv(p.xz, grain);
+    grade_sediment_grad(p, face, pit, grain, uv, dFdx(uv), dFdy(uv), color, rough);
 }

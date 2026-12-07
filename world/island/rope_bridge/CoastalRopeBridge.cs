@@ -80,8 +80,11 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
         get => _condition;
         set
         {
+            if (_condition == value) return;
+            if (IsInsideTree() && _condition != null) _condition.Changed -= OnConditionChanged;
             _condition = value;
-            QueueRebuild();
+            if (IsInsideTree() && _condition != null) _condition.Changed += OnConditionChanged;
+            OnConditionChanged();
         }
     }
     private bool _batchDeckVisuals;
@@ -115,6 +118,13 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
     private float[] _rolls = [];
     private bool _rebuildPending = false;
     private bool _streamingAssembly;
+    private bool _conditionChangedDuringAssembly;
+    private bool SingleSuspendedBay => _bays.Length == BridgeMotion.MinimumBays;
+
+    public override void _EnterTree()
+    {
+        if (_condition != null) _condition.Changed += OnConditionChanged;
+    }
 
     public override void _Ready()
     {
@@ -125,6 +135,13 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
             SetPhysicsProcess(false);
         }
         else Rebuild();
+    }
+
+    public override void _ExitTree()
+    {
+        if (_condition != null) _condition.Changed -= OnConditionChanged;
+        _rebuildPending = false;
+        RequestReady();
     }
 
     public Error SetWeather(WatchStation.SeaState state)
@@ -143,7 +160,8 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
             throw new InvalidOperationException("The bridge deck has not been built.");
         float position = progress * _bays.Length;
         int bay = BayIndex(progress);
-        return ToGlobal(_centers[bay].Lerp(_centers[bay + 1], position - bay));
+        var centers = BayCenters(bay);
+        return ToGlobal(centers[bay].Lerp(centers[bay + 1], position - bay));
     }
 
     internal (Vector3 Position, float Speed) SampleStrain()
@@ -157,8 +175,19 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
         if (IsNodeReady() && !_rebuildPending && !_streamingAssembly)
         {
             _rebuildPending = true;
-            Callable.From(Rebuild).CallDeferred();
+            Callable.From(RebuildIfPending).CallDeferred();
         }
+    }
+
+    private void OnConditionChanged()
+    {
+        if (_streamingAssembly) _conditionChangedDuringAssembly = true;
+        else QueueRebuild();
+    }
+
+    private void RebuildIfPending()
+    {
+        if (_rebuildPending && IsInsideTree()) Rebuild();
     }
 
     private void Rebuild()
@@ -309,6 +338,11 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
         _streamingAssembly = false;
         SetPhysicsProcess(!Engine.IsEditorHint());
         SetProcess(!Engine.IsEditorHint());
+        if (_conditionChangedDuringAssembly)
+        {
+            _conditionChangedDuringAssembly = false;
+            QueueRebuild();
+        }
     }
 
     private void AddLanding(BridgeJoinery joinery, Vector3 at, Vector3 travel, string id,
@@ -417,20 +451,26 @@ public partial class CoastalRopeBridge : Node3D, IEnvironmentPlayback, IWindRece
     {
         for (int i = 0; i < _centers.Length; i++)
         {
-            var u = (float)i / _bays.Length;
-            var wind = _air.Pose(i);
+            // Both ends of the only suspended bay follow its movable midpoint between fixed landings.
+            bool followsMidpoint = SingleSuspendedBay && i is 1 or 2;
+            float u = followsMidpoint ? 0.5f : (float)i / _bays.Length;
+            var wind = followsMidpoint ? _air.MidpointPose : _air.Pose(i);
             _centers[i] = _rest[i] + _motion.Across * wind.Sway + Vector3.Up * (_motion.HeightOffset(u) + wind.Heave);
             _rolls[i] = _motion.BankAngle(u, wind.Roll);
             _banks[i] = _motion.Across.Rotated(_motion.Horizontal, _rolls[i]);
         }
     }
 
+    private Vector3[] BayCenters(int index) => SingleSuspendedBay && index != 1 ? _rest : _centers;
+
     private Transform3D BayPose(int index)
     {
-        var a = _centers[index];
-        var b = _centers[index + 1];
+        var centers = BayCenters(index);
+        var a = centers[index];
+        var b = centers[index + 1];
         var along = a.DirectionTo(b);
-        var up = along.Cross(_banks[index] + _banks[index + 1]).Normalized();
+        var across = centers == _rest ? _motion.Across : _banks[index] + _banks[index + 1];
+        var up = along.Cross(across).Normalized();
         return new Transform3D(new Basis(up.Cross(along), up, along), (a + b) * 0.5f);
     }
 }
