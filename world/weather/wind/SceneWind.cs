@@ -61,6 +61,12 @@ public partial class SceneWind : Node
         root.TreeExiting += Unbind;
     }
 
+    internal void UnbindAdditionalRoot(Node root)
+    {
+        if (root == null || !_additionalRoots.TryGetValue(root, out var binding)) return;
+        binding.Unbind();
+    }
+
     private ScopedSceneNodes ObserveRoot(Node root) => new(root, node => node is IWindReceiver,
         node => Register((IWindReceiver)node), OnRemoved);
 

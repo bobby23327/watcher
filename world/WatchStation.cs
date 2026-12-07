@@ -233,7 +233,7 @@ public partial class WatchStation : Node3D
         GetTree().NodeAdded += BindVoyageBuoy;
         foreach (Buoy buoy in GetTree().GetNodesInGroup(Buoy.OceanReceiverGroup))
             if (coasts.IsAncestorOf(buoy)) buoy.BindOcean(Ocean);
-        // Wave 2-C will register the streamed bridge and chains with SceneWind here.
+        if (coasts.IsInsideTree()) GetNodeOrNull<SceneWind>("SceneWind")?.BindAdditionalRoot(coasts);
     }
 
     private void BindVoyageBuoy(Node node)
@@ -248,6 +248,7 @@ public partial class WatchStation : Node3D
         GetTree().NodeAdded -= BindVoyageBuoy;
         foreach (Buoy buoy in GetTree().GetNodesInGroup(Buoy.OceanReceiverGroup))
             if (coasts.IsAncestorOf(buoy)) buoy.UnbindOcean(Ocean);
+        GetNodeOrNull<SceneWind>("SceneWind")?.UnbindAdditionalRoot(coasts);
         Ocean.UnbindVoyageCoasts(coasts);
         Clock.UnbindVoyageCoasts(coasts);
     }
