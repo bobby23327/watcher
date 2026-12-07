@@ -5,8 +5,8 @@ using System.Collections.Generic;
 internal sealed class BoatDeckFlood : IDisposable
 {
     private const int Columns = 15, Rows = 33, Channels = 3;
-    private const float TickSeconds = 1f / 30f;
-    private const int MaximumTicksPerFrame = 2;
+    private const double TickSeconds = 1d / 30d;
+    private const int MaximumTicksPerFrame = 4;
     internal const float EntryClearanceMeters = 0.008f;
     private const float StrongOvertoppingMeters = 0.55f;
     private const float ConnectionThreshold = 0.5f;
@@ -38,7 +38,7 @@ internal sealed class BoatDeckFlood : IDisposable
     private Image _image;
     private ImageTexture _texture;
     private Transform3D _fromWorld = Transform3D.Identity;
-    private float _elapsed = TickSeconds;
+    private double _elapsed = TickSeconds;
     private bool _wet;
 
     internal Vector4 Domain { get; }
@@ -113,16 +113,20 @@ internal sealed class BoatDeckFlood : IDisposable
         Downhill = new(-pose.Basis.X.Y, -pose.Basis.Z.Y);
         if (!nearby) { Reset(); return; }
         if (seconds == 0f) return;
-        _elapsed = Mathf.Min(_elapsed + seconds, MaximumTicksPerFrame * TickSeconds);
+        _elapsed += seconds;
         if (_elapsed < TickSeconds) return;
         bool incoming = SampleEntries(pose, sample);
-        bool publish = incoming || _wet;
-        while (_elapsed >= TickSeconds)
+        if (!incoming && !_wet)
         {
-            if (incoming || _wet) Step(pose.Basis);
+            _elapsed %= TickSeconds;
+            return;
+        }
+        for (int tick = 0; tick < MaximumTicksPerFrame && _elapsed >= TickSeconds; tick++)
+        {
+            Step(pose.Basis);
             _elapsed -= TickSeconds;
         }
-        if (publish) Publish();
+        Publish();
     }
 
     private bool SampleEntries(Transform3D pose, RenderedWaterDepthSampler sample)
@@ -147,6 +151,7 @@ internal sealed class BoatDeckFlood : IDisposable
 
     private void Step(Basis hull)
     {
+        const float StepSeconds = (float)TickSeconds;
         RouteRunoff(hull);
         _wet = false;
         for (int i = 0; i < _cells.Length; i++)
@@ -154,8 +159,8 @@ internal sealed class BoatDeckFlood : IDisposable
             if (!_onDeck[i]) continue;
             float access = AdvanceFront(i);
             float fresh = MaximumFilmMeters * Mathf.SmoothStep(ConnectionThreshold, 1f, access);
-            float film = Mathf.Clamp(Mathf.Max(fresh, _runoff[i] - DeckDrainMetersPerSecond * TickSeconds), 0f, MaximumFilmMeters);
-            float wetMark = Mathf.Max(_cells[i].Z - TickSeconds / WetMarkSeconds, Mathf.SmoothStep(0f, 0.008f, film));
+            float film = Mathf.Clamp(Mathf.Max(fresh, _runoff[i] - DeckDrainMetersPerSecond * StepSeconds), 0f, MaximumFilmMeters);
+            float wetMark = Mathf.Max(_cells[i].Z - StepSeconds / WetMarkSeconds, Mathf.SmoothStep(0f, 0.008f, film));
             _next[i] = new(access, film, wetMark);
             _wet |= access > 0f || film > 0f || wetMark > 0f;
         }

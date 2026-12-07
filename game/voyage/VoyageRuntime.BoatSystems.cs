@@ -9,6 +9,7 @@ internal sealed partial class VoyageRuntime
     private readonly Vector3[] _bilgeProbes = new Vector3[8];
     private readonly float[] _bilgeHeads = new float[8];
     private float _savedBilgeLiters;
+    private bool? _savedBilgeAutoPumpActive;
     private float _nextRimSample;
     private float _lastVoltage = 1f;
     private BoatWindscreen _windscreen;
@@ -201,11 +202,15 @@ internal sealed partial class VoyageRuntime
         NotifyPlayer(notice);
     }
 
-    private VoyageBoatEquipmentState CaptureBoatEquipment() => new(_boat.Engine.Mode == BoatEngineMode.Running,
-        (VoyageSaveWiperMode)_windscreen.Mode, _windscreen.Defrost, _boat.Panel.Powered,
-        _boat.DeckDevices.Aim.X, _boat.DeckDevices.Aim.Y,
-        _boat.UsesSpeedModifier(BoatSpeedModifiers.BilgeWater) ? _bilge.Liters : _savedBilgeLiters,
-        _boat.Engine.FuelLiters, _boat.Engine.OilTemperatureC);
+    private VoyageBoatEquipmentState CaptureBoatEquipment()
+    {
+        bool simulatesBilge = _boat.UsesSpeedModifier(BoatSpeedModifiers.BilgeWater);
+        return new(_boat.Engine.Mode == BoatEngineMode.Running,
+            (VoyageSaveWiperMode)_windscreen.Mode, _windscreen.Defrost, _boat.Panel.Powered,
+            _boat.DeckDevices.Aim.X, _boat.DeckDevices.Aim.Y, simulatesBilge ? _bilge.Liters : _savedBilgeLiters,
+            _boat.Engine.FuelLiters, _boat.Engine.OilTemperatureC, BearingTarget.Id,
+            simulatesBilge ? _bilge.AutomaticPumpActive : _savedBilgeAutoPumpActive);
+    }
 
     private void RestoreBoatEquipment(VoyageBoatEquipmentState state)
     {
@@ -216,10 +221,14 @@ internal sealed partial class VoyageRuntime
         _boat.DeckDevices.RestoreAim(new(state.SearchlightYawRadians, state.SearchlightPitchRadians));
         if (_boat.UsesSpeedModifier(BoatSpeedModifiers.BilgeWater))
         {
-            _bilge.Restore(state.BilgeLiters);
+            _bilge.Restore(state.BilgeLiters, state.BilgeAutoPumpActive);
             _boat.SetBilgeWater(state.BilgeLiters);
         }
-        else _savedBilgeLiters = state.BilgeLiters;
+        else
+        {
+            _savedBilgeLiters = state.BilgeLiters;
+            _savedBilgeAutoPumpActive = state.BilgeAutoPumpActive;
+        }
         UpdatePanelLamps();
     }
 

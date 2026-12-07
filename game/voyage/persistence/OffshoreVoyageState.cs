@@ -17,7 +17,8 @@ public sealed record OffshoreVoyageState(
     [property: JsonRequired] float PropellerFouling,
     [property: JsonRequired] OffshoreCanisterProgress CanisterProgress,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OffshoreWeatherResume? WeatherResume = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OffshoreDriftState? Drift = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OffshoreDriftState? Drift = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ulong? PendingCanisterId = null)
 {
     internal const int MaximumBoatCondition = 100;
     internal const int MaximumRepairParts = 3;

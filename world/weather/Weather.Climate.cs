@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Watcher.Domain.Weather;
 using SeaState = WatchStation.SeaState;
 
@@ -42,6 +43,7 @@ public partial class Weather
     private int _lastClimateShowerWindow = -1;
     private double _climateShowerPollRemaining;
     private bool _climateShowerWarmupPending;
+    private readonly ConditionalWeakTable<StormEvent, VoyageClimateShowerLease> _climateShowerLeases = new();
     private float _laggedSwellBearing, _laggedSwellHeight;
     private float _publishedSwellBearing, _publishedSwellHeight;
     private Vector2? _filteredLocalSeaWind;
@@ -272,7 +274,6 @@ public partial class Weather
     {
         if (_restoringFormalProgram)
         {
-            _lastMajorEndedAt = double.NegativeInfinity;
             _climateBlend.SetImmediate(0f, 0f);
             RemoveClimateShowers();
         }
@@ -387,6 +388,35 @@ public partial class Weather
         _climateShowerWarmupPending = _climateField != null;
     }
 
+    private VoyageClimateShowerState CaptureClimateShowers()
+    {
+        if (_climateField == null) return null;
+        var leases = new List<VoyageClimateShowerLease>(MaxEventStorms);
+        foreach (var storm in _stormEvents)
+            if (storm.IsClimateManaged) leases.Add(RequireClimateLease(storm));
+        return new(_lastClimateShowerWindow, _climateOffsetSeconds, leases.ToArray());
+    }
+
+    private VoyageClimateShowerLease RequireClimateLease(StormEvent storm) =>
+        _climateShowerLeases.TryGetValue(storm, out var lease) ? lease :
+            throw new InvalidOperationException("An active climate shower requires a lease.");
+
+    private void RestoreClimateShowers(VoyageClimateShowerState climate)
+    {
+        if (_climateField == null) return;
+        RemoveClimateShowers();
+        _climateShowerWarmupPending = false;
+        _climateOffsetSeconds = climate.OffsetSeconds;
+        _lastClimateShowerWindow = climate.LastWindowIndex;
+        _climateShowerPollRemaining = ClimateShowerPollSeconds;
+        foreach (var lease in climate.Leases)
+        {
+            if (_stormEvents.Count == MaxEventStorms) break;
+            LeaseClimateShower(lease, ClimatePlaybackSeconds);
+        }
+        PublishEventCells();
+    }
+
     private void RestoreClimateShowersIfPending()
     {
         if (!_climateShowerWarmupPending) return;
@@ -427,21 +457,31 @@ public partial class Weather
         var candidate = _climateField.EvaluateShowerWindow(WeatherSeed, window, IslandClock.DaySeconds,
             anchor.East, anchor.South, ClimateSolarHourAt(birth), weight, _wall, protectNorthAurora: protectAurora);
         if (candidate is not { } shower || playback - shower.BirthPlaybackSeconds >= shower.LifetimeSeconds) return false;
-        return LeaseClimateShower(shower, playback, weight);
+        float peakRain = Mathf.Lerp(_climateField.Profile.ShowerMinRainMmPerHour, shower.PeakRainMillimetresPerHour, weight);
+        return LeaseClimateShower(new(shower.WindowIndex, shower.Seed, shower.BirthPlaybackSeconds, shower.LifetimeSeconds,
+            shower.SpawnEastMetres, shower.SpawnSouthMetres, peakRain), playback);
     }
 
-    private bool LeaseClimateShower(ClimateShowerCandidate shower, double playback, float weight)
+    private bool LeaseClimateShower(VoyageClimateShowerLease lease, double playback)
     {
-        var centerKm = new Vector2((float)((shower.SpawnEastMetres - _voyageOrigin.X) * WeatherKilometresPerMetre),
-            (float)((shower.SpawnSouthMetres - _voyageOrigin.Y) * WeatherKilometresPerMetre));
-        var air = ClimateShowerSteering(centerKm, shower.BirthPlaybackSeconds);
+        var centerKm = new Vector2((float)((lease.AnchorX - _voyageOrigin.X) * WeatherKilometresPerMetre),
+            (float)((lease.AnchorZ - _voyageOrigin.Y) * WeatherKilometresPerMetre));
+        var air = ClimateShowerSteering(centerKm, lease.BirthPlaybackSeconds);
         var cloud = new CloudWind(air);
-        float peakRain = Mathf.Lerp(_climateField.Profile.ShowerMinRainMmPerHour, shower.PeakRainMillimetresPerHour, weight);
-        cloud.SetCourse(WeatherPreset.Thundershower, air, centerKm, 0f, 0f, shower.Seed, mature: false,
-            lifetime: shower.LifetimeSeconds, rainScale: peakRain / CloudWind.ShowerRainMillimetresPerHour);
-        WarmClimateShower(cloud, shower.BirthPlaybackSeconds, playback);
+        cloud.SetCourse(WeatherPreset.Thundershower, air, centerKm, 0f, 0f, lease.Seed, mature: false,
+            lifetime: lease.LifetimeSeconds, rainScale: lease.RainCapacity / CloudWind.ShowerRainMillimetresPerHour);
+        double warmFrom = lease.BirthPlaybackSeconds;
+        if (lease.DissipationStartedAt is { } fade)
+        {
+            WarmClimateShower(cloud, warmFrom, fade);
+            cloud.BeginDissipation();
+            warmFrom = fade;
+        }
+        WarmClimateShower(cloud, warmFrom, playback);
         if (cloud.RemainingSeconds <= 0d) return false;
-        _stormEvents.Add(CreateEventStorm(cloud, cloud.RemainingSeconds, shower.Seed, shower.WindowIndex));
+        var storm = CreateEventStorm(cloud, cloud.RemainingSeconds, lease.Seed, lease.WindowIndex);
+        _climateShowerLeases.Add(storm, lease);
+        _stormEvents.Add(storm);
         return true;
     }
 
@@ -472,6 +512,8 @@ public partial class Weather
             if (!storm.IsClimateManaged || storm.Cloud.IsDissipating) continue;
             storm.Cloud.BeginDissipation();
             storm.Remaining = Math.Min(storm.Remaining, storm.Cloud.RemainingSeconds);
+            var lease = RequireClimateLease(storm) with { DissipationStartedAt = ClimatePlaybackSeconds };
+            _climateShowerLeases.AddOrUpdate(storm, lease);
         }
     }
 

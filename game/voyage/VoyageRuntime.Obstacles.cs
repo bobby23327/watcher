@@ -78,8 +78,10 @@ internal sealed partial class VoyageRuntime
 
     private float SoundHullDepth(Vector2 engineXZ)
     {
-        float elevation = _chart.ObstacleIndex.ReefElevationAt(_frame.ChartPoint(engineXZ));
-        return float.IsFinite(elevation) ? Sea.SampleVoyageHeight(engineXZ) - elevation : SoundBoatDepth(engineXZ);
+        var chartPoint = _frame.ChartPoint(engineXZ);
+        float elevation = _chart.ObstacleIndex.ReefElevationAt(chartPoint);
+        return float.IsFinite(elevation) ? Sea.SampleVoyageHeight(engineXZ) - elevation :
+            ResolveBoatDepth(engineXZ, chartPoint, elevation);
     }
 
     private void StepObstacleHull(Vector3 position, bool nearby)
@@ -108,14 +110,10 @@ internal sealed partial class VoyageRuntime
         if (IsInstanceValid(_station.Audio) && _station.Audio.IsInsideTree()) _station.Audio.SetRadioInterference(0f);
     }
 
-    private bool SavedHullBlocked(Transform3D pose) =>
-        _obstacleStreaming.HasPhysicalObstacle(_frame.ChartPoint(Xz(pose.Origin))) &&
-        HullIntersectsObstacles(pose);
-
-    private bool HullIntersectsObstacles(Transform3D pose)
+    private bool SavedHullBlocked(Transform3D pose)
     {
         var space = GetWorld3D().DirectSpaceState;
-        using var query = new PhysicsShapeQueryParameters3D { CollisionMask = 1 };
+        using var query = new PhysicsShapeQueryParameters3D { CollisionMask = 1, Exclude = [_boat.GetRid()] };
         foreach (var child in _boat.GetChildren())
         {
             if (child is not CollisionShape3D { Disabled: false, Shape: { } shape } collider) continue;

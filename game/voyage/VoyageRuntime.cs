@@ -515,15 +515,30 @@ internal sealed partial class VoyageRuntime : Node3D
             _sampledBoatWind = true;
         }
         var drift = Sea.SampleVoyageDrift(engineXZ);
-        float elevation = _chart.ObstacleIndex.ReefElevationAt(_frame.ChartPoint(engineXZ));
-        float depth = float.IsFinite(elevation) ? drift.Height - elevation : SoundBoatDepth(engineXZ);
+        var chartPoint = _frame.ChartPoint(engineXZ);
+        float elevation = _chart.ObstacleIndex.ReefElevationAt(chartPoint);
+        float depth = float.IsFinite(elevation) ? drift.Height - elevation : ResolveBoatDepth(engineXZ, chartPoint, elevation);
         return new(drift.Height, depth, drift.Velocity, _boatWind);
     }
 
     private float SoundBoatDepth(Vector2 engineXZ)
     {
-        float bed = _chart.DepthAt(_frame.ChartPoint(engineXZ));
-        return float.IsFinite(bed) ? bed + Sea.TideLevel + Sea.OffshoreRiseAtWorld(engineXZ) : Sea.MeanVoyageDepthAt(engineXZ);
+        var chartPoint = _frame.ChartPoint(engineXZ);
+        return ResolveBoatDepth(engineXZ, chartPoint, _chart.ObstacleIndex.ReefElevationAt(chartPoint));
+    }
+
+    private float ResolveBoatDepth(Vector2 engineXZ, Vector2 chartPoint, float reefElevation)
+    {
+        float bed = _chart.Shelves.DepthAt(chartPoint);
+        if (!float.IsFinite(bed) && _chart.Hydrography != null) bed = _chart.Hydrography.DeepSounding(chartPoint);
+        bed = Mathf.Min(bed, -reefElevation);
+        if (float.IsPositiveInfinity(bed))
+        {
+            var coastPoint = Sea.ToCoastXZ(engineXZ);
+            var survey = Sea.TerrainSurvey;
+            bed = survey.Bounds.HasPoint(coastPoint) ? survey.DepthAt(coastPoint, 0f) : CoastalBathymetry.OffshoreDepthM;
+        }
+        return bed + Sea.TideLevel + Sea.OffshoreRiseAtWorld(engineXZ);
     }
 
     private float PlayerWaterHeight(Vector2 at)

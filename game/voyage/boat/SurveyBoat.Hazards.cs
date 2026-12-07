@@ -22,7 +22,9 @@ public partial class SurveyBoat
 {
     private const float SevereGroundingSpeedLoss = 2.5f;
     private const float MaximumUpwardHazardSpeed = 7f;
+    private const int HazardImpulseHistoryCapacity = 128;
     private readonly HashSet<ulong> _appliedHazardImpulses = new();
+    private readonly Queue<ulong> _hazardImpulseHistory = new();
     private Func<Vector2, bool> _hazardShoalAt;
     private VoyageBoatFaultStage _hazardFaultStage;
     private double _hazardFaultRemaining;
@@ -62,6 +64,9 @@ public partial class SurveyBoat
         Vector3 offset = worldPosition - GlobalPosition;
         if (!offset.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldPosition));
         if (!_appliedHazardImpulses.Add(eventId)) return false;
+        if (_hazardImpulseHistory.Count == HazardImpulseHistoryCapacity)
+            _appliedHazardImpulses.Remove(_hazardImpulseHistory.Dequeue());
+        _hazardImpulseHistory.Enqueue(eventId);
         ApplyImpulse(impulse, offset);
         if (stall && UsesSpeedModifier(BoatSpeedModifiers.EngineFaults)) StallEngine();
         return true;

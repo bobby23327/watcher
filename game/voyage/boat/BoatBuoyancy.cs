@@ -18,6 +18,10 @@ internal sealed class BoatBuoyancy
     private const float WaveLeadSeconds = 0.17f;
     private const float WaveLeadFilterSeconds = 0.13f;
     private const float MaximumWaveLeadMeters = 0.30f;
+    private const float RightingStartUpDot = 0.25f;
+    private const float RightingFullUpDot = -0.5f;
+    private const float ReserveBuoyancyLeverMeters = 2.6f;
+    private const float InvertedMinimumSine = 0.015f;
 
     private readonly Vector4[] _probes;
     private readonly BoatSurfaceSample[] _surface;
@@ -139,11 +143,24 @@ internal sealed class BoatBuoyancy
         }
         else ObserveSurface(pose, surfaceHeight, planingBlend, delta);
         var (lift, torque) = EvaluateProbes(pose, velocity.Y, spin, sharedHeight, planingPressure);
+        torque += CapsizeRightingMoment(pose.Basis, lift);
         if (measureBowWaveLoad)
             BowWaveLoad = _preview.ApproachingBowFace * Mathf.Clamp(lift / (Mass * _gravity), 0f, 1f);
         if (sharedHeight.HasValue) return (Vector3.Up * lift, torque);
         var (impactLift, impactMoment) = _bowImpact.Resolve(pose, CenterOfMass, Mass, delta);
         return (Vector3.Up * (lift + impactLift), torque + impactMoment);
+    }
+
+    private Vector3 CapsizeRightingMoment(Basis basis, float lift)
+    {
+        if (basis.Y.Y >= RightingStartUpDot || lift <= 0f) return Vector3.Zero;
+        float reserve = 1f - Mathf.SmoothStep(RightingFullUpDot, RightingStartUpDot, basis.Y.Y);
+        var rightingAxis = basis.Y.Cross(Vector3.Up);
+        float sine = rightingAxis.Length();
+        // At exact inversion, choose a roll direction for the small imbalance of the buoyant wheelhouse.
+        var direction = Mathf.IsZeroApprox(sine) ? basis.Z : rightingAxis / sine;
+        float rightingForce = Mathf.Min(lift, Mass * _gravity) * reserve;
+        return direction * (rightingForce * ReserveBuoyancyLeverMeters * Mathf.Max(sine, InvertedMinimumSine));
     }
 
     private (float Lift, Vector3 Torque) EvaluateProbes(Transform3D pose, float verticalSpeed, Vector3 spin,

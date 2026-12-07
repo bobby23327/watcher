@@ -96,10 +96,7 @@ public partial class VoyageOpeningPlan : Node
     internal static Transform3D ChartHullLanding(VoyageChart chart, VoyageBoatState state)
     {
         var safe = VoyageBoundary.Constrain(chart.Bounds, Xz(ChartPoint(state.Position)), VoyageBoundary.FallbackClearance);
-        var basis = state.Motion is { } motion
-            ? Basis.FromEuler(new(motion.Pitch, state.Yaw, motion.Roll))
-            : new Basis(Vector3.Up, state.Yaw);
-        return new(basis, new Vector3(safe.X, state.Position.Y, safe.Y));
+        return new(VoyageSnapshotValidation.RequireUprightHullBasis(state), new(safe.X, state.Position.Y, safe.Y));
     }
 
     internal static Vector3 LaunchWaterPosition(VoyageBerth start)

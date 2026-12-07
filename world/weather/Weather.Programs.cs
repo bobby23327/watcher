@@ -84,6 +84,27 @@ public partial class Weather
     public void RestoreFormalResume(OffshoreWeatherResume resume) =>
         ChangeProgram(() => RestoreFormalProgram(resume));
 
+    internal VoyageEnvironmentState CaptureVoyageWeatherAppearance(VoyageEnvironmentState environment) => environment with
+    {
+        CloudClockSeconds = _cloudClock,
+        AuroraClockSeconds = Aurora.ClockSeconds,
+        LastMajorStormEndedAt = double.IsFinite(_lastMajorEndedAt) ? _lastMajorEndedAt : null,
+        ClimateShowers = CaptureClimateShowers(),
+    };
+
+    internal void RestoreVoyageWeatherAppearance(VoyageEnvironmentState environment)
+    {
+        if (environment.CloudClockSeconds is { } cloudClock)
+        {
+            _cloudClock = cloudClock;
+            CloudShaderSource.Set(_air.Clouds, CloudClockUniform, (float)cloudClock);
+            if (_coverage.Active) _air.UpdatePouches((float)cloudClock);
+        }
+        if (environment.AuroraClockSeconds is { } auroraClock) RestoreAuroraClock(auroraClock);
+        _lastMajorEndedAt = environment.LastMajorStormEndedAt ?? double.NegativeInfinity;
+        if (environment.ClimateShowers is { } climate) RestoreClimateShowers(climate);
+    }
+
     public bool IsFormalSquallApproaching(double withinSeconds) => _director.IsFormalSquallApproaching(withinSeconds);
 
     private void RestoreAutomatic()
