@@ -35,7 +35,9 @@ internal sealed partial class VoyageRuntime
     internal bool IsSaveInFlight => _saveWrite != null;
     internal bool HasPendingPhaseCheckpoint => _pendingPhaseCheckpoint;
     internal long CheckpointSequence => _keeperCheckpoint?.PunchSequence ?? 0;
-    internal event Action SavedStateRestored;
+    internal Func<EvacuationResumeState?> CaptureEvacuationState { get; set; }
+    internal EvacuationResumeState? LastRestoredEvacuationState { get; private set; }
+    internal event Action<EvacuationResumeState?> SavedStateRestored;
     internal bool IsSavePending => IsPlacing || _player.PresentingBoatTransfer ||
         _player.IsClimbing || _player.Vitals.Health <= 0f;
 
@@ -281,8 +283,10 @@ internal sealed partial class VoyageRuntime
     private VoyageSnapshot CreateSnapshot(VoyageSupplyState supplies = null)
     {
         var offshore = CaptureOffshore();
+        var evacuation = CaptureEvacuationState?.Invoke();
         return new(CapturePlayer(), CaptureBoat(), _chart.HomeBerth.Id, CaptureEnvironment(offshore?.WeatherResume),
-            VoyageJournalState.Capture(_investigation), offshore, _player.CaptureKeeper(), supplies ?? Supplies.Capture());
+            VoyageJournalState.Capture(_investigation), offshore, _player.CaptureKeeper(), supplies ?? Supplies.Capture(),
+            evacuation?.LanternClutchEngaged, evacuation?.EmergencyBreakerClosed, evacuation?.ElapsedSeconds);
     }
 
     private VoyagePlayerState CapturePlayer()
@@ -299,7 +303,8 @@ internal sealed partial class VoyageRuntime
             deckFeet = new(local.X, local.Y, local.Z);
         }
         return new(SavePosition(position), _player.VoyageYaw, _player.VoyagePitch,
-            new(velocity.X, velocity.Y, velocity.Z), piloting, deckFeet, _player.Vitals.Health);
+            new(velocity.X, velocity.Y, velocity.Z), piloting, deckFeet, _player.Vitals.Health,
+            _player.Vitals.SecondsSinceDamage);
     }
 
     private VoyageBoatState CaptureBoat()
@@ -523,6 +528,7 @@ internal sealed partial class VoyageRuntime
         var snapshot = placement.Snapshot;
         if (placement.Intent != PlacementIntent.Recovery)
         {
+            _station.Coast?.Soundscape?.ClearPendingThunder();
             RestoreEnvironment(snapshot);
             _investigation.Restore(snapshot.Journal?.Restore() ?? []);
         }
@@ -537,18 +543,31 @@ internal sealed partial class VoyageRuntime
         RestorePlayer(snapshot.Player, feet, snapshot.Boat.Yaw);
         keeper?.Apply();
         if (placement.Intent != PlacementIntent.Recovery)
-            _player.Vitals.Restore(placement.RestoresKeeperCheckpoint
-                ? KeeperVitals.FullHealth
-                : (snapshot.Player.Health ?? KeeperVitals.FullHealth));
+        {
+            if (placement.RestoresKeeperCheckpoint) _player.Vitals.Restore(KeeperVitals.FullHealth);
+            else _player.Vitals.Restore(snapshot.Player.Health ?? KeeperVitals.FullHealth,
+                snapshot.Player.KeeperSecondsSinceDamage ?? 0f);
+        }
         if (placement.RestoresKeeperCheckpoint && snapshot.Supplies != null)
             RestoreCheckpointSupplies(snapshot.Supplies);
         if (placement.Intent != PlacementIntent.Recovery)
-            SavedStateRestored?.Invoke();
+        {
+            var evacuation = ExtractEvacuationResumeState(snapshot);
+            LastRestoredEvacuationState = evacuation;
+            SavedStateRestored?.Invoke(evacuation);
+        }
         RestoreTunedBeacon(snapshot.Boat.Equipment?.TunedBeaconId);
         if (placement.Intent != PlacementIntent.Resume && placement.Intent != PlacementIntent.EvacuationColdOpen)
             _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
         FinishPlacement(placement);
     }
+
+    private static EvacuationResumeState? ExtractEvacuationResumeState(VoyageSnapshot snapshot) =>
+        snapshot.EvacuationLanternClutchEngaged.HasValue || snapshot.EvacuationEmergencyBreakerClosed.HasValue ||
+        snapshot.EvacuationElapsedSeconds.HasValue
+            ? new(snapshot.EvacuationLanternClutchEngaged == true, snapshot.EvacuationEmergencyBreakerClosed == true,
+                snapshot.EvacuationElapsedSeconds ?? 0d)
+            : null;
 
     private void FinishPlacement(Placement placement)
     {

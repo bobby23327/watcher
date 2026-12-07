@@ -39,6 +39,7 @@ internal sealed class EvacuationInteractables : IDisposable
     private readonly VoyageStreaming _sectors;
     private readonly InvestigationJournal _journal;
     private readonly Func<EvacuationPhase> _currentPhase;
+    private readonly Func<bool> _validateDiesel;
     private readonly InstrumentAssetCache _assets = new();
     private readonly Dictionary<string, EvacuationClimateInstrument> _instruments = new(StringComparer.Ordinal);
     private readonly Dictionary<FacilityBench, Action<FacilityBench.Equipment>> _dieselHandlers = [];
@@ -61,12 +62,13 @@ internal sealed class EvacuationInteractables : IDisposable
     internal int MountedInstrumentCount => _instruments.Count;
 
     internal EvacuationInteractables(WatchStation station, VoyageStreaming sectors,
-        InvestigationJournal journal, Func<EvacuationPhase> currentPhase)
+        InvestigationJournal journal, Func<EvacuationPhase> currentPhase, Func<bool> validateDiesel = null)
     {
         _station = station ?? throw new ArgumentNullException(nameof(station));
         _sectors = sectors ?? throw new ArgumentNullException(nameof(sectors));
         _journal = journal ?? throw new ArgumentNullException(nameof(journal));
         _currentPhase = currentPhase ?? throw new ArgumentNullException(nameof(currentPhase));
+        _validateDiesel = validateDiesel;
         _watchBenches = new(station, node => node is FacilityBench { Test: FacilityBench.Equipment.Diesel },
             RegisterDiesel, UnregisterDiesel);
         _streamedRoots = new(sectors, IsClimateIslandRoot, RegisterIslandRoot, UnregisterIslandRoot);
@@ -237,6 +239,7 @@ internal sealed class EvacuationInteractables : IDisposable
     {
         var bench = (FacilityBench)node;
         if (_dieselHandlers.ContainsKey(bench) || !ScopedSceneNodes.Contains(_station, bench)) return;
+        if (_validateDiesel != null) bench.ValidateOperation = _validateDiesel;
         Action<FacilityBench.Equipment> handler = equipment =>
         {
             if (equipment == FacilityBench.Equipment.Diesel) DieselOperated?.Invoke();
@@ -249,6 +252,8 @@ internal sealed class EvacuationInteractables : IDisposable
     {
         if (node is not FacilityBench bench || !_dieselHandlers.Remove(bench, out var handler)) return;
         bench.Operated -= handler;
+        if (_validateDiesel != null && ReferenceEquals(bench.ValidateOperation, _validateDiesel))
+            bench.ValidateOperation = null;
     }
 
     private static bool IsClimateIslandRoot(Node node) =>
@@ -357,7 +362,12 @@ internal sealed class EvacuationInteractables : IDisposable
         _disposed = true;
         _station.RegionActorAdded -= OnStationRegionAdded;
         foreach (var (bench, handler) in _dieselHandlers)
-            if (GodotObject.IsInstanceValid(bench)) bench.Operated -= handler;
+            if (GodotObject.IsInstanceValid(bench))
+            {
+                bench.Operated -= handler;
+                if (_validateDiesel != null && ReferenceEquals(bench.ValidateOperation, _validateDiesel))
+                    bench.ValidateOperation = null;
+            }
         _dieselHandlers.Clear();
         foreach (var instrument in _instruments.Values)
             if (GodotObject.IsInstanceValid(instrument)) instrument.QueueFree();

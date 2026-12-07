@@ -22,6 +22,7 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
     internal ImmersionAudio Audio => _immersion;
     internal StringName AmbienceBus => _immersion.AmbienceBus;
     private StormThunder _thunder;
+    internal void ClearPendingThunder() => _thunder?.ClearPendingArrivals();
     private AudioStreamPlayer _surf;
     private AudioStreamPlayer _wind;
     private const float MaxWindPan = 0.62f;

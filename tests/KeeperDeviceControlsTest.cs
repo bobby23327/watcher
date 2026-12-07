@@ -353,13 +353,21 @@ public partial class KeeperDeviceControlsTest : WatchStartupTest
         await Ticks(35);
         try
         {
-            Require(scope.Magnification == 6f, "The scope must be raised before gripping the control.");
+            Require(scope.Magnification == 6f, "The scope must be raised before checking optical gating.");
             SendAction(Use, true);
-            await Ticks(4);
-            await Drag(28);
-            Require(scope.Magnification == 6f && readout.Text != bench.Legend, "Magnification reduced the drag through the oil-pressure detent.");
+            await Ticks(6);
+            Require(!HasBenchHand() && readout.Text == bench.Legend, "Raised optics must block starting a bench grip.");
         }
-        finally { SendAction(action, false); }
+        finally
+        {
+            SendAction(Use, false);
+            SendAction(action, false);
+        }
+        await Ticks(35);
+        SendAction(Use, true);
+        await Ticks(6);
+        await Drag(28);
+        Require(HasBenchHand() && readout.Text != bench.Legend, "Dragging through the oil-pressure detent did not operate the mechanism.");
     }
 
     private async Task Drag(int ticks)

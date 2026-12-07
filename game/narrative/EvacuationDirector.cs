@@ -119,16 +119,17 @@ internal sealed partial class EvacuationDirector : Node
         _music.Bind(station.Audio, NarrativeCatalogLoader.LoadMusic());
 
         var sectors = voyage.GetNode<VoyageStreaming>("Sectors");
-        _interactables = new EvacuationInteractables(station, sectors, journal, () => Phase);
+        _interactables = new EvacuationInteractables(station, sectors, journal, () => Phase, ValidateDieselOperation);
         _interactables.DieselOperated += OnDieselOperated;
         _station.BeaconIgnitionStruck += OnBeaconIgnitionStruck;
-        _voyage.SavedStateRestored += SyncFromSavedJournal;
+        _voyage.CaptureEvacuationState = CaptureVoyageResumeState;
+        _voyage.SavedStateRestored += OnVoyageStateRestored;
         InitializeAudioAndHints();
         InitializeObjectives();
         player.AttachEvacuation(this);
 
         if (freshRun) BeginFreshRun();
-        else if (!voyage.IsPlacing) SyncFromSavedJournal();
+        else if (!voyage.IsPlacing) RestoreResumeState(voyage.LastRestoredEvacuationState);
     }
 
     internal void OnGameplayStarted()
@@ -283,7 +284,9 @@ internal sealed partial class EvacuationDirector : Node
     internal EvacuationResumeState CaptureResumeState() =>
         new(LanternClutchEngaged, Phase == EvacuationPhase.OverloadBroadcast, _elapsedSeconds);
 
-    private void SyncFromSavedJournal() => RestoreResumeState(null);
+    private EvacuationResumeState? CaptureVoyageResumeState() => CaptureResumeState();
+
+    private void OnVoyageStateRestored(EvacuationResumeState? state) => RestoreResumeState(state);
 
     internal void RestoreResumeState(EvacuationResumeState? state)
     {
@@ -429,15 +432,18 @@ internal sealed partial class EvacuationDirector : Node
         PublishCurrentObjective(completePrevious: true);
     }
 
+    private bool ValidateDieselOperation()
+    {
+        if (Phase is not (EvacuationPhase.OffshoreEscape or EvacuationPhase.WakeLanternLever)) return true;
+        _selfTalk.PlayTsk();
+        _radio.Play("evac.act1.diesel_locked", interrupt: true);
+        RequestObjectivePulse();
+        return false;
+    }
+
     private void OnDieselOperated()
     {
-        if (Phase is EvacuationPhase.OffshoreEscape or EvacuationPhase.WakeLanternLever)
-        {
-            _selfTalk.PlayTsk();
-            _radio.Play("evac.act1.diesel_locked", interrupt: true);
-            RequestObjectivePulse();
-            return;
-        }
+        if (!ValidateDieselOperation()) return;
         if (Phase != EvacuationPhase.WakeHarbourDiesel) return;
         _station.SetTowerGridPower(1f, 0f);
         _station.SetBeaconPowered(true);
@@ -710,7 +716,8 @@ internal sealed partial class EvacuationDirector : Node
         if (IsInstanceValid(_voyage))
         {
             _voyage.ClearBeaconFilter();
-            _voyage.SavedStateRestored -= SyncFromSavedJournal;
+            _voyage.CaptureEvacuationState = null;
+            _voyage.SavedStateRestored -= OnVoyageStateRestored;
         }
         if (_interactables != null)
         {

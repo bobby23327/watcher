@@ -85,7 +85,9 @@ public sealed class WeatherDirector
             !OffshoreWeatherResume.IsProjectResource(process.ResourcePath))
             return null;
         var mode = Mode == WeatherControlMode.Automatic ? OffshoreWeatherMode.Automatic : OffshoreWeatherMode.Directed;
-        return new(process.ResourcePath, StageIndex, StageElapsedSeconds, PlacementSeed, mode);
+        var continuation = _timeline.CaptureContinuation();
+        return new(process.ResourcePath, StageIndex, StageElapsedSeconds, PlacementSeed, mode,
+            continuation.AutomaticDraws, continuation.LastAutomaticIndex);
     }
 
     internal void RestoreFormalResume(OffshoreWeatherResume resume, Action<double> warmStage)
@@ -96,7 +98,9 @@ public sealed class WeatherDirector
         var process = resume.RequireCompatibleProgram(_ => automatic != null);
         var mode = resume.Mode == OffshoreWeatherMode.Automatic ? PlaybackMode.Automatic : PlaybackMode.Directed;
         var schedule = mode == PlaybackMode.Automatic ? automatic : Compile(process);
-        _timeline.Restore(new(schedule, resume.StageIndex, mode, resume.PlacementSeed), resume.StageElapsed, warmStage);
+        WeatherTimelineContinuation? continuation = resume.AutomaticWeatherDraws is { } draws
+            ? new(draws, resume.LastAutomaticProgramIndex ?? -1) : null;
+        _timeline.Restore(new(schedule, resume.StageIndex, mode, resume.PlacementSeed), resume.StageElapsed, warmStage, continuation);
     }
 
     internal static bool IsAuthoredAutomaticProgram(string path) => AuthoredAutomaticPaths.Value.Contains(path);
