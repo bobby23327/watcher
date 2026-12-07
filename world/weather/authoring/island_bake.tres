@@ -1,7 +1,7 @@
 [gd_resource type="Resource" script_class="CoastBakeDefinition" format=3]
 
 [ext_resource type="Script" path="res://world/weather/authoring/CoastBakeDefinition.cs" id="schema"]
-[ext_resource type="PackedScene" path="res://prototypes/twin_review/erosion/window.glb" id="terrain"]
+[ext_resource type="PackedScene" path="res://world/island/window_station/window.glb" id="terrain"]
 
 [ext_resource type="Resource" path="res://world/weather/island_survey_grid.tres" id="grid"]
 [ext_resource type="Resource" path="res://world/weather/tidal_grid.tres" id="tidal_grid"]

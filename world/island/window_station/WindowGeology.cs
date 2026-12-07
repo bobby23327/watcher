@@ -3,24 +3,59 @@ using System;
 using System.Linq;
 using GDictionary = Godot.Collections.Dictionary;
 
-public partial class ReviewGeology : RefCounted
+public partial class WindowGeology : RefCounted
 {
     private const float DegenerateAreaSquared = 0.000000001f;
 
     public void Build(Node3D parent, Godot.Collections.Array<GDictionary> rocks, Material material)
+        => BuildWithCollision(parent, rocks, material, null);
+
+    internal static void BuildWithCollision(Node3D parent, Godot.Collections.Array<GDictionary> rocks,
+        Material material, PackedScene collision)
     {
-        foreach (var rock in rocks)
+        var baked = collision?.Instantiate<Node3D>();
+        try
         {
-            var mesh = rock.TryGetValue(ErodedRockMeshes.MeshKey, out var baked)
-                ? baked.As<ArrayMesh>() : BuildLoft(rock["rings"].AsGodotArray<Vector3[]>());
-            var instance = new MeshInstance3D { Name = rock["name"].AsString(), Mesh = mesh, MaterialOverride = material };
-            parent.AddChild(instance);
-            var body = new StaticBody3D();
-            instance.AddChild(body);
-            var collision = mesh.CreateTrimeshShape();
-            collision.BackfaceCollision = true;
-            body.AddChild(new CollisionShape3D { Shape = collision });
+            if (baked != null && baked.GetChildCount() != rocks.Count)
+                throw new FormatException("The WATCH collision bake must match the number of surveyed rocks.");
+            foreach (var rock in rocks)
+                AddRock(parent, rock, material, baked);
         }
+        finally { baked?.Free(); }
+    }
+
+    private static void AddRock(Node3D parent, GDictionary rock, Material material, Node3D baked)
+    {
+        string name = rock["name"].AsString();
+        var mesh = rock.TryGetValue(ErodedRockMeshes.MeshKey, out var source)
+            ? source.As<ArrayMesh>() : BuildLoft(rock["rings"].AsGodotArray<Vector3[]>());
+        var body = baked == null ? CreateBody(mesh) : DetachBody(baked, name);
+        var instance = new MeshInstance3D { Name = name, Mesh = mesh, MaterialOverride = material, Transform = body.Transform };
+        body.Transform = Transform3D.Identity;
+        instance.AddChild(body);
+        parent.AddChild(instance);
+    }
+
+    private static StaticBody3D DetachBody(Node3D baked, string name)
+    {
+        var body = baked.GetNodeOrNull<StaticBody3D>(name);
+        if (body == null || body.GetChildCount() != 1 ||
+            body.GetChild(0) is not CollisionShape3D { Shape: ConcavePolygonShape3D { BackfaceCollision: true } } collider)
+            throw new FormatException($"The WATCH collision bake has no valid body for {name}.");
+        collider.Owner = null;
+        body.Owner = null;
+        baked.RemoveChild(body);
+        body.Name = nameof(StaticBody3D);
+        return body;
+    }
+
+    private static StaticBody3D CreateBody(ArrayMesh mesh)
+    {
+        var shape = mesh.CreateTrimeshShape();
+        shape.BackfaceCollision = true;
+        var body = new StaticBody3D();
+        body.AddChild(new CollisionShape3D { Shape = shape });
+        return body;
     }
 
     private static ArrayMesh BuildLoft(Godot.Collections.Array<Vector3[]> rings)

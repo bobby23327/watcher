@@ -1,6 +1,6 @@
 extends SceneTree
 
-const ROCKS := preload("res://prototypes/twin_review/erosion/window.glb")
+const ROCKS := preload("res://world/island/window_station/window.glb")
 const TOPOLOGY := preload("res://world/island/authoring/terrain_lod_edges.gd")
 const SKYLIGHT := preload("res://world/island/window_station/terrain_skylight.res")
 const OUTPUT := "res://world/island/window_station/rock_sections.scn"

@@ -6,6 +6,20 @@ extends SceneTree
 
 const PRESET := "Windows Voyage"
 const AUDIT := "tests/playthrough_audit.json"
+const WATCH_LAYOUT := "world/island/window_station/window_layout.json"
+const DIAGNOSTICS := {
+	"voyage-replay": "tests/voyage_route_replay.tscn",
+	"offshore-swell-replay": "tests/offshore_swell_replay.tscn",
+	"--watch-opening-audit": "tests/StartupTimingProbe.gd",
+	"startup-control-timing": "tests/ReleaseStartupControlTiming.cs",
+	"shoal-islands-audit": "tests/ReleaseShoalAudit.cs",
+}
+const BAKE_INPUTS := [
+	"world/voyage/legacy_watch/proxy.tscn",
+	"world/voyage/legacy_watch/terrain/proxy_*",
+	"world/voyage/island/kittiwake_proxy.tscn",
+	"world/voyage/island/kittiwake_far.glb*",
+]
 const ROOTS := [
 	"project.godot",
 	"game/startup.tscn",
@@ -16,12 +30,7 @@ const ROOTS := [
 	"world/voyage/north_reach.tres",
 	"world/materials/runtime_shader_programs.scn",
 	"world/voyage/pipeline_preparation/voyage_shader_programs.scn",
-	"tests/voyage_route_replay.tscn",
-	"tests/offshore_swell_replay.tscn",
-	"tests/StartupTimingProbe.gd",
-	"tests/ReleaseStartupControlTiming.cs",
-	"tests/ReleaseShoalAudit.cs",
-	"tests/patrol_spike_entry.tscn",
+	"world/island/window_station/rock_collision.scn",
 ]
 const PACKED_TYPES := ["tscn", "tres", "scn", "res"]
 const TEXT_TYPES := ["tscn", "tres", "gd", "cs", "gdshader", "gdshaderinc", "glsl", "json", "godot", "import", "cfg"]
@@ -31,6 +40,8 @@ var files: Dictionary[String, bool] = {}
 var included: Dictionary[String, String] = {}
 var excluded: Dictionary[String, String] = {}
 var parents: Dictionary[String, String] = {}
+var required_in_pack: Dictionary[String, bool] = {}
+var compiled: Dictionary[String, bool] = {}
 var uid_paths: Dictionary[String, String] = {}
 var type_sources: Dictionary[String, Array] = {}
 var script_text: Dictionary[String, String] = {}
@@ -52,31 +63,47 @@ func _initialize() -> void:
 
 
 func verify() -> String:
-	var config := ConfigFile.new()
-	var status := config.load("res://export_presets.cfg")
-	if status != OK:
-		return "Cannot read export_presets.cfg: %s." % error_string(status)
-	var presets := config.get_sections()
-	var section := ""
-	for candidate in presets:
-		if config.get_value(candidate, "name", "") == PRESET:
-			if not section.is_empty():
-				return "Expected exactly one %s preset." % PRESET
-			section = candidate
-	if section.is_empty() or not config.has_section_key(section, "include_filter") \
-			or not config.has_section_key(section, "exclude_filter"):
-		return "Cannot find %s with both export filters." % PRESET
+	var compile_error := index_compile_items()
+	if not compile_error.is_empty():
+		return compile_error
 	scan_tree("")
-	var filter_error := index_filters(config.get_value(section, "include_filter"), config.get_value(section, "exclude_filter"))
+	var filter_error := index_preset()
 	if not filter_error.is_empty():
 		return filter_error
 	index_sources()
 	var roots: Array[String] = []
-	roots.assign(ROOTS)
+	roots.assign(ROOTS + DIAGNOSTICS.values())
 	var audit_error := add_audit_roots(roots)
 	if not audit_error.is_empty():
 		return audit_error
-	return verify_closure(roots)
+	var closure_error := verify_closure(roots)
+	return verify_exclusions() if closure_error.is_empty() else closure_error
+
+
+func index_preset() -> String:
+	var config := ConfigFile.new()
+	var status := config.load("res://export_presets.cfg")
+	if status != OK:
+		return "Cannot read export_presets.cfg: %s." % error_string(status)
+	var presets := Array(config.get_sections()).filter(func(section: String): return config.get_value(section, "name", "") == PRESET)
+	if presets.size() != 1:
+		return "Expected exactly one %s preset." % PRESET
+	var section: String = presets[0]
+	if config.get_value(section, "export_filter", "") != "customized":
+		return "Expected a customized export filter with explicit diagnostic exceptions."
+	return index_filters(config.get_value(section, "include_filter"),
+		config.get_value(section, "exclude_filter"), config.get_value(section, "customized_files", {}))
+
+
+func index_compile_items() -> String:
+	var args := OS.get_cmdline_user_args()
+	if args.size() != 1:
+		return "Expected the ExportRelease compile item list."
+	for path in FileAccess.get_file_as_string(args[0]).split("\n", false):
+		compiled[path] = true
+	if compiled.is_empty():
+		return "Cannot read ExportRelease compile items: %s." % args[0]
+	return ""
 
 
 func scan_tree(directory: String) -> void:
@@ -108,7 +135,7 @@ func matching_filter(path: String, patterns: PackedStringArray) -> String:
 	return ""
 
 
-func index_filters(include_filter: String, exclude_filter: String) -> String:
+func index_filters(include_filter: String, exclude_filter: String, modes: Dictionary) -> String:
 	var includes := split_filter(include_filter)
 	var excludes := split_filter(exclude_filter)
 	for pattern in excludes:
@@ -124,6 +151,29 @@ func index_filters(include_filter: String, exclude_filter: String) -> String:
 			included[path] = include_match
 			if not exclude_match.is_empty():
 				return "include_filter '%s' conflicts with exclude_filter '%s' on res://%s." % [include_match, exclude_match, path]
+		elif export_mode(path, modes) == "remove":
+			excluded[path] = "customized_files remove"
+	if included.get(WATCH_LAYOUT) != WATCH_LAYOUT:
+		return "Expected an exact include_filter entry for res://%s." % WATCH_LAYOUT
+	return ""
+
+
+func export_mode(path: String, modes: Dictionary) -> String:
+	var mode: String = modes.get("res://" + path, "")
+	var directory := path.get_base_dir()
+	while mode.is_empty() and not directory.is_empty():
+		mode = modes.get("res://" + directory + "/", "")
+		directory = directory.get_base_dir()
+	return mode if not mode.is_empty() else modes.get("res://", "")
+
+
+func verify_exclusions() -> String:
+	var required := PackedStringArray(["prototypes/*", "game/gym/*", "game/*/authoring/*", "world/authoring/*"] + BAKE_INPUTS)
+	for path in files:
+		var required_exclusion := not matching_filter(path, required).is_empty() \
+			or ((path.begins_with("tests/") or path.matchn("world/*/authoring/*")) and not required_in_pack.has(path))
+		if required_exclusion and not excluded.has(path):
+			return "Expected res://%s to be excluded from %s." % [path, PRESET]
 	return ""
 
 
@@ -136,10 +186,15 @@ func add_audit_roots(roots: Array[String]) -> String:
 		if entry.get("phase") != "release":
 			continue
 		release_count += 1
+		var reachable := false
 		for argument: String in entry["arguments"]:
+			reachable = reachable or DIAGNOSTICS.has(argument)
 			var value := argument.get_slice("=", 1) if argument.begins_with("--") else argument
 			if value.begins_with("res://") or value.begins_with("uid://"):
 				roots.append(resource_path(value, AUDIT))
+				reachable = true
+		if not reachable:
+			return "Release audit %s has no recognized entry point." % entry["id"]
 	if release_count == 0:
 		return "No Release cases found in %s." % AUDIT
 	print("%s Release audit cases from %s." % [release_count, AUDIT])
@@ -150,7 +205,7 @@ func index_sources() -> void:
 	for path in files:
 		var extension := path.get_extension().to_lower()
 		var full_path := "res://" + path
-		if extension == "cs" or extension == "gd":
+		if (extension == "cs" and compiled.has(path)) or extension == "gd":
 			var source := FileAccess.get_file_as_string(full_path)
 			script_text[path] = source
 			var declaration := cs_type if extension == "cs" else gd_type
@@ -204,10 +259,12 @@ func collect_text_links(path: String, dependencies: Dictionary) -> void:
 			if files.has(target):
 				dependencies[target] = true
 	if extension == "cs" or extension == "gd":
-		# A managed type can load resources from a helper or another partial declaration.
+		# Managed helper sources live in the assembly. Follow them for resource literals.
 		for token in identifier.search_all(source):
-			for support in type_sources.get(token.get_string(), []):
-				dependencies[support] = true
+			var name := token.get_string()
+			for support: String in type_sources.get(name, []):
+				var needs_script := support.ends_with(".gd") or (extension == "gd" and support.get_file() == name + ".cs")
+				dependencies[support] = dependencies.get(support, false) or needs_script
 
 
 func verify_closure(roots: Array[String]) -> String:
@@ -215,29 +272,42 @@ func verify_closure(roots: Array[String]) -> String:
 		if not files.has(path):
 			return "Missing Release entry resource: res://%s." % path
 		parents[path] = ""
+		required_in_pack[path] = true
 	var queue: Array[String] = []
 	queue.assign(parents.keys())
 	var cursor := 0
 	while cursor < queue.size():
 		var path := queue[cursor]
 		cursor += 1
-		if excluded.has(path):
-			return "exclude_filter '%s' removes a Release dependency:\n%s" % [excluded[path], reference_chain(path)]
+		if path.ends_with(".cs") and not compiled.has(path):
+			return "ExportRelease does not compile a Release script:\n%s" % reference_chain(path)
 		var dependencies := {}
-		var extension := path.get_extension().to_lower()
-		var imported := files.has(path + ".import")
-		if extension in PACKED_TYPES or imported:
-			var error := collect_engine_links(path, dependencies)
-			if not error.is_empty():
-				return error + "\n" + reference_chain(path)
-		if extension in TEXT_TYPES:
-			collect_text_links(path, dependencies)
-		if imported:
-			collect_text_links(path + ".import", dependencies)
+		var error := collect_links(path, dependencies)
+		if not error.is_empty():
+			return error + "\n" + reference_chain(path)
 		for dependency: String in dependencies:
+			if dependencies[dependency]:
+				required_in_pack[dependency] = true
 			if not parents.has(dependency):
 				parents[dependency] = path
 				queue.append(dependency)
+	for path in required_in_pack:
+		if excluded.has(path):
+			return "'%s' removes a Release dependency:\n%s" % [excluded[path], reference_chain(path)]
+	return ""
+
+
+func collect_links(path: String, dependencies: Dictionary) -> String:
+	var extension := path.get_extension().to_lower()
+	var imported := files.has(path + ".import")
+	if extension in PACKED_TYPES or imported:
+		var error := collect_engine_links(path, dependencies)
+		if not error.is_empty():
+			return error
+	if extension in TEXT_TYPES:
+		collect_text_links(path, dependencies)
+	if imported:
+		collect_text_links(path + ".import", dependencies)
 	return ""
 
 
@@ -268,18 +338,24 @@ func print_statistics() -> void:
 		total_files += count
 		total_bytes += bytes
 		print("  .%s: %s files, %s source bytes" % [extension, count, bytes])
-	print("Total: %s measured resources, %s source bytes (%s files matched exclude_filter)." \
+	print("Total: %s measured resources, %s source bytes (%s excluded files)." \
 		% [total_files, total_bytes, excluded.size()])
 '@
 
 $probePath = Join-Path ([IO.Path]::GetTempPath()) ('watcher-export-excludes-{0}.gd' -f [guid]::NewGuid())
+$compilePath = [IO.Path]::ChangeExtension($probePath, '.txt')
 [IO.File]::WriteAllText($probePath, $probe, [Text.UTF8Encoding]::new($false))
 
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 try {
-    & .\tools\godot.ps1 --headless --script $probePath
+    $items = & dotnet msbuild watcher.csproj -nologo -p:Configuration=ExportRelease -getItem:Compile
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot evaluate ExportRelease compile items.' }
+    $sources = (($items -join "`n") | ConvertFrom-Json).Items.Compile | ForEach-Object { $_.Identity.Replace('\', '/') }
+    [IO.File]::WriteAllText($compilePath, ($sources -join "`n"), [Text.UTF8Encoding]::new($false))
+    & .\tools\godot.ps1 --headless --script $probePath '--' $compilePath
     exit $LASTEXITCODE
 } finally {
     Pop-Location
     [IO.File]::Delete($probePath)
+    [IO.File]::Delete($compilePath)
 }

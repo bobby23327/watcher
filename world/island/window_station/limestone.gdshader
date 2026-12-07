@@ -6,4 +6,4 @@ shader_type spatial;
 #define PAINTED_FORM_LIGHT
 #include "res://world/weather/solar_land_light.gdshaderinc"
 #include "res://world/lighting/skylight/terrain_skylight.gdshaderinc"
-#include "res://prototypes/twin_review/erosion/limestone_surface.gdshaderinc"
+#include "res://world/island/window_station/limestone_surface.gdshaderinc"

@@ -7,4 +7,45 @@
     <Compile Remove="architecture/**/*.cs" />
     <ProjectReference Include="architecture/Watcher.Domain/Watcher.Domain.csproj" />
   </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'ExportRelease'">
+    <Compile Remove="game/gym/**/*.cs;prototypes/**/*.cs;**/authoring/**/*.cs;tests/**/*.cs;world/**/Bake*.cs" />
+    <Compile Remove="game/storm_interaction/StormInteractionTest.cs;
+                     world/island/window_habitat/WindowHabitatTest.cs;
+                     world/voyage/obstacles/reefs/ReefGeometryTest.cs;
+                     world/weather/window_coast/VerifyWindowWaves.cs" />
+    <!-- Live geometry and route types still used by WATCH and LEGACY. -->
+    <Compile Include="world/island/authoring/BasaltJoints.cs;
+                      world/island/authoring/BedrockBearing.cs;
+                      world/island/authoring/CoastalLayout.cs;
+                      world/island/authoring/CoastalSteps.cs;
+                      world/island/authoring/ColumnDressing.cs;
+                      world/island/authoring/Geology.cs;
+                      world/island/authoring/IslandRegions.cs;
+                      world/island/authoring/IslandRouteCatalog.cs;
+                      world/island/authoring/Linework.cs;
+                      world/island/authoring/MasonryFooting.cs;
+                      world/island/authoring/MeshBuilder.cs;
+                      world/island/authoring/RegionGround.cs;
+                      world/island/authoring/RegionSiteSurvey.cs;
+                      world/island/authoring/RouteProfile.cs;
+                      world/island/authoring/SatelliteLandform.cs;
+                      world/island/authoring/ServiceGates.cs;
+                      world/island/authoring/SiteLayout.cs;
+                      world/island/authoring/StationSill.cs;
+                      world/island/authoring/TowerCourt.cs;
+                      world/island/authoring/Walkway.cs;
+                      world/voyage/pipeline_preparation/authoring/VoyagePipelineMesh.cs" />
+    <Compile Include="tests/ReleaseShoalAudit.cs;
+                      tests/ReleaseStartupControlTiming*.cs;
+                      tests/VoyageRouteReplay*.cs;
+                      tests/OffshoreSwellReplay*.cs;
+                      tests/VoyageReplayAudit*.cs;
+                      tests/AsyncSceneTest.cs;
+                      tests/HelmRenderProbe.cs;
+                      tests/IslandHlodAudit*.cs;
+                      tests/SdrReferenceCapture.cs;
+                      tests/StartupInputProbe.cs;
+                      tests/VoyagePatrol.cs;
+                      tests/ViewportGpuTimestamps.cs" />
+  </ItemGroup>
 </Project>

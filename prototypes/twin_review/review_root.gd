@@ -1,7 +1,7 @@
 extends Node3D
 
-const LayoutReader = preload("res://prototypes/twin_review/ReviewLayout.cs")
-const RockBuilder = preload("res://prototypes/twin_review/ReviewGeology.cs")
+const LayoutReader = preload("res://world/island/window_station/ReviewLayout.cs")
+const RockBuilder = preload("res://world/island/window_station/WindowGeology.cs")
 const Structures = preload("res://prototypes/twin_review/structure_builder.gd")
 const Patrol = preload("res://prototypes/twin_review/play/patrol.tscn")
 const LOW_TIDE := -0.9

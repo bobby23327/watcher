@@ -1,7 +1,7 @@
 extends RefCounted
 
-const Fabric = preload("res://prototypes/twin_review/structure_fabric.gd")
-const RockCut = preload("res://prototypes/twin_review/structure_rock_cut.gd")
+const Fabric = preload("res://world/island/window_station/structure_fabric.gd")
+const RockCut = preload("res://world/island/window_station/structure_rock_cut.gd")
 const MAIN_WIDTH := 2.65
 const CAVE_WIDTH := 1.7
 const SUMMIT_WIDTH := 1.9

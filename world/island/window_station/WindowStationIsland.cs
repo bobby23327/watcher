@@ -10,11 +10,13 @@ public partial class WindowStationIsland : StationIsland
     private const float RockLodBias = 0.05f;
     private const string WetReceiver = "coastal_wet_receiver";
     private const string PorchPavingName = "PorchApproach";
+    private PackedScene _rockCollision;
     [Export] public TerrainLayout TerrainLayout { get; set; }
     [Export] public ShaderMaterial CliffStone { get; set; }
     [Export] public GroundSurface Ground { get; set; }
     [Export] public GroundSurface Timber { get; set; }
     [Export] public GDScript Structures { get; set; }
+    [Export(PropertyHint.File, "*.scn")] public string RockCollisionFile { get; set; } = "";
     [Export] public PackedScene RockShadows { get; set; }
     [Export] public PackedScene RockSections { get; set; }
     public GDictionary Layout { get; private set; }
@@ -92,8 +94,9 @@ public partial class WindowStationIsland : StationIsland
     private void BuildGeology()
     {
         var geology = GetNode<Node3D>("Geology");
-        using var rocks = new ReviewGeology();
-        rocks.Build(geology, Layout["rocks"].AsGodotArray<GDictionary>(), CliffStone);
+        // Hold the bake so concurrent islands can reuse its collision shape resources.
+        _rockCollision = LoadRockCollision();
+        WindowGeology.BuildWithCollision(geology, Layout["rocks"].AsGodotArray<GDictionary>(), CliffStone, _rockCollision);
         foreach (MeshInstance3D cliff in geology.GetChildren())
         {
             cliff.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
@@ -106,6 +109,13 @@ public partial class WindowStationIsland : StationIsland
             body.SetMeta("ground_surface", Ground);
         }
         AddChild(RockShadows.Instantiate<Node3D>());
+    }
+
+    private PackedScene LoadRockCollision()
+    {
+        if (string.IsNullOrEmpty(RockCollisionFile) || !ResourceLoader.Exists(RockCollisionFile)) return null;
+        return GD.Load<PackedScene>(RockCollisionFile)
+            ?? throw new InvalidOperationException($"Cannot load the WATCH collision bake {RockCollisionFile}.");
     }
 
     private void BindWalkingSurfaces(Node3D site)
