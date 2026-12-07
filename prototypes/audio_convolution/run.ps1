@@ -101,7 +101,12 @@ function Invoke-LoopbackProbe([string] $Exe, [string[]] $Arguments, [string] $Ou
             throw 'The exported probe failed during WASAPI loopback.'
         }
     } finally {
-        $probe.Dispose()
+        try {
+            if (!$probe.HasExited) {
+                $probe.Kill()
+                $probe.WaitForExit()
+            }
+        } finally { $probe.Dispose() }
     }
 }
 

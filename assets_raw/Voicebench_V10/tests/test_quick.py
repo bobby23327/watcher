@@ -3,10 +3,14 @@ import json
 import os
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
-from voicebench import audio, providers, quick_project, quick_sheet
+from voicebench import audio, providers, quick, quick_project, quick_sheet
+from voicebench.data_lock import DataDirectoryBusyError, acquire_data_lock
 
 
 SHEET = ('text_key,cue_idx,cast_batch,speaker_zh,en_script_directed,zh_CN_script,target_wav_en,target_wav_zh,transmission_id\n'
@@ -107,6 +111,70 @@ class QuickRecordingTest(unittest.TestCase):
         generate.assert_called_once()
         self.assertEqual(self.project.results()['jobs']['en/cue_a']['message'], '音色无权使用')
         self.assertEqual(self.project.audio_path('en/cue_a').read_bytes(), WAV)
+
+    def test_stop_during_staging_preserves_the_existing_wav(self):
+        cue_id = 'en/cue_a'
+        with patch('voicebench.providers.live', return_value=(WAV, {})):
+            self.project.start([cue_id], 'test-key')
+            self.wait_for_batch()
+        old_path = self.project.audio_path(cue_id)
+        replacement = audio.encode(24000, 1, array.array('h', [500] * 200))
+        stage_file = quick_project.stage_file
+
+        @contextmanager
+        def stop_before_replace(path, data):
+            with stage_file(path, data) as temporary:
+                self.project.stop_batch()
+                yield temporary
+
+        with (
+            patch('voicebench.providers.live', return_value=(replacement, {})),
+            patch('voicebench.quick_project.stage_file', side_effect=stop_before_replace),
+        ):
+            self.project.start([cue_id], '')
+            self.wait_for_batch()
+        self.assertEqual(old_path.read_bytes(), WAV)
+        self.assertEqual(list(old_path.parent.iterdir()), [old_path])
+
+    def test_main_joins_recording_before_releasing_data_lock(self):
+        recording = Event()
+        finish = Event()
+
+        def record(_, __):
+            recording.set()
+            if not finish.wait(5):
+                raise TimeoutError('Test did not release the recording.')
+            return WAV, {}
+
+        def interrupt():
+            self.project.start(['en/cue_a'], 'test-key')
+            self.assertTrue(recording.wait(5))
+            raise KeyboardInterrupt
+
+        arguments = ['voicebench.quick', '--data', str(self.root), '--no-open']
+        with (
+            patch('sys.argv', arguments),
+            patch.object(quick, 'Project', return_value=self.project),
+            patch.object(quick, 'BoundedServer') as make_server,
+            patch('voicebench.providers.live', side_effect=record),
+            ThreadPoolExecutor(max_workers=1) as pool,
+        ):
+            server = make_server.return_value.__enter__.return_value
+            server.server_port = 8766
+            server.serve_forever.side_effect = interrupt
+            run = pool.submit(quick.main)
+            try:
+                self.assertTrue(self.project.stop.wait(5))
+                self.assertFalse(run.done())
+                with self.assertRaises(DataDirectoryBusyError):
+                    acquire_data_lock(self.project.config)
+            finally:
+                finish.set()
+            run.result(timeout=5)
+        self.assertFalse(self.project.results()['active'])
+        self.assertEqual(self.project.results()['files'], {})
+        with acquire_data_lock(self.project.config):
+            self.assertFalse(list(self.project.output.rglob('*.wav')))
 
     def wait_for_batch(self):
         with self.project.lock:

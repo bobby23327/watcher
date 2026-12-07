@@ -123,7 +123,7 @@ func save(lab: Node, mode: String) -> bool:
 	var pose: Vector3 = lab.ViewPosition
 	file.store_string(JSON.stringify({"mode":mode, "camera":[pose.x,pose.y,pose.z], "extent":[root.size.x,root.size.y],
 		"msaa":root.msaa_3d, "frames":rows, "device":RenderingServer.get_video_adapter_name(),
-		"start_unix":capture_start, "end_unix":capture_end}))
+		"start_unix":capture_start, "end_unix":capture_end, "process_id":OS.get_process_id()}))
 	file.close()
 	print("Wading profile ", mode, " frames=", rows.size(), " camera=", pose)
 	return true

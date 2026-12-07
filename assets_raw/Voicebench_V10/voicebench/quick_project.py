@@ -1,6 +1,7 @@
 """File-backed recording project and immediate GPT-Live batches."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Event, Lock, Thread
@@ -15,16 +16,22 @@ DEFAULT_MODEL = providers.LIVE_MODELS[0]
 MAX_NOTES = 4000
 
 
-def write_file(path, data):
+@contextmanager
+def stage_file(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     file = NamedTemporaryFile(dir=path.parent, delete=False)
     temporary = Path(file.name)
     try:
         with file:
             file.write(data)
-        os.replace(temporary, path)
+        yield temporary
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def write_file(path, data):
+    with stage_file(path, data) as temporary:
+        os.replace(temporary, path)
 
 
 def notes(value):
@@ -75,6 +82,7 @@ class Project:
         self.key = credentials.get('OPENAI_API_KEY')
         self.jobs = {}
         self.batch = None
+        self.closing = False
         self.set_sheet(quick_sheet.read(sheet.read_bytes()) if sheet.is_file() else {})
 
     def set_sheet(self, cues):
@@ -150,6 +158,8 @@ class Project:
 
     def start(self, ids, key):
         with self.lock:
+            if self.closing:
+                raise ValueError('录音台正在关闭')
             if self.batch:
                 raise ValueError('正在生成这一批台词')
             if not isinstance(ids, list) or not ids or any(not isinstance(i, str) or i not in self.cues for i in ids):
@@ -171,6 +181,14 @@ class Project:
             if self.batch:
                 self.stop.set()
 
+    def shutdown(self):
+        with self.lock:
+            self.closing = True
+            self.stop.set()
+            batch = self.batch
+        if batch is not None:
+            batch.join()
+
     def record_batch(self, work, key):
         try:
             with ThreadPoolExecutor(max_workers=providers.LIMITS['live']) as pool:
@@ -191,12 +209,14 @@ class Project:
         try:
             data, _ = providers.live(spec, key)
             audio.wav_pcm(data)
-            write_file(self.output / cue['file'], data)
+            path = self.output / cue['file']
+            with stage_file(path, data) as temporary, self.lock:
+                if self.stop.is_set():
+                    return
+                os.replace(temporary, path)
+                self.files[cue_id] = str(time.time_ns())
+                self.jobs[cue_id] = {'status': 'done'}
         except (providers.Failure, ValueError, OSError) as error:
-            self.stop.set()
             with self.lock:
+                self.stop.set()
                 self.jobs[cue_id] = {'status': 'error', 'message': str(error)}
-            return
-        with self.lock:
-            self.files[cue_id] = str(time.time_ns())
-            self.jobs[cue_id] = {'status': 'done'}

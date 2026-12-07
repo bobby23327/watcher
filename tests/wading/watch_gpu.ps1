@@ -1,4 +1,4 @@
-param($RootPrefix, $State, $Samples, $Stop, [bool] $IncludeHost = $false)
+param($State, $Samples, $Stop, [bool] $IncludeHost = $false)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../playthrough_host_counters.ps1')
 . (Join-Path $PSScriptRoot '../../tools/patrol_capture_schema.ps1')
@@ -12,11 +12,10 @@ function Read-GpuSnapshot {
     $gpu = Get-GpuProcessTotals $engines
     $snapshot = @{}
     foreach ($process in $processes) {
-        $godot = $process.ProcessName -like 'Godot*'
+        # The Windows console launcher waits for the editor process and does no rendering itself.
+        $godot = $process.ProcessName -like 'Godot*' -and $process.ProcessName -notlike '*_console'
+        if (!$IncludeHost -and !$godot) { continue }
         if (!$godot -and !$gpu.ContainsKey($process.Id)) { continue }
-        if (!$IncludeHost -and $process.Path -and $process.Path.StartsWith($RootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-            continue
-        }
         $snapshot[$process.Id] = @{ name = $process.ProcessName; godot = $godot;
             gpu = [long]$gpu[$process.Id]; cpu = if ($godot) { $process.CPU } else { 0.0 } }
     }
@@ -53,15 +52,8 @@ do {
     $current = Read-GpuSnapshot
     $end = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $activity = @(Get-GpuIntervalActivity $previous $current)
-    $sample = [ordered]@{ start_ms = $previousEnd; end_ms = $end }
-    if ($IncludeHost) {
-        $sample.activity = $activity
-    } else {
-        $sample.gpu_ms = ($activity | Measure-Object -Property gpu_ms -Sum).Sum + 0.0
-        $sample.cpu_ms = ($activity | Measure-Object -Property cpu_ms -Sum).Sum + 0.0
-        $sample.busy = Test-PatrolForeignGodotActivity $sample.gpu_ms $sample.cpu_ms ($true -in $activity.new_process)
-        $State.Busy = $sample.busy
-    }
+    $sample = [ordered]@{ start_ms = $previousEnd; end_ms = $end; activity = $activity }
+    if (!$IncludeHost) { $State.Busy = (ConvertTo-PatrolActivityRow $sample '' 0).busy }
     $Samples.Enqueue([pscustomobject]$sample)
     $State.Ready = $true
     $previous = $current

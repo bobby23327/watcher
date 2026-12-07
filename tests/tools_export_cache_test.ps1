@@ -4,6 +4,7 @@ $tools = Join-Path (Split-Path -Parent $PSScriptRoot) 'tools'
 $seedScript = Join-Path $tools 'seed_export_cache.ps1'
 $cleanupScript = Join-Path $tools 'cleanup_stale_godot.ps1'
 . (Join-Path $tools 'godot_runtime.ps1')
+. (Join-Path $PSScriptRoot 'tools_shader_cache_fixture.ps1')
 
 $fixtureEncoding = [Text.UTF8Encoding]::new($false)
 $packageName = 'Godot_v4.7.2-stable_mono_win64'
@@ -50,6 +51,7 @@ custom_template/release=""
 
 [preset.17]
 name="Windows Voyage"
+custom_features="watcher_native_startup"
 [preset.17.options]
 custom_template/release="res://$templatePath"
 "@
@@ -111,6 +113,11 @@ function Test-TemplateDiscovery($Fixture) {
     Assert-Equal ([IO.File]::ReadAllText($targetTemplate)) 'MSVC template' 'Explicit export project receives the template'
     $mainTemplate = Join-Path $Fixture.Main $templatePath
     [IO.File]::Delete($targetTemplate)
+    Write-FixtureFile $targetTemplate 'old cross-volume template'
+    [IO.File]::SetLastWriteTimeUtc($targetTemplate, [IO.File]::GetLastWriteTimeUtc($mainTemplate))
+    $null = Get-LocalGodotLaunch $Fixture.Target $exportArguments
+    Assert-Equal ([IO.File]::ReadAllText($targetTemplate)) 'MSVC template' 'Detached stale template is refreshed by SHA-256'
+    [IO.File]::Delete($targetTemplate)
     [IO.File]::Delete($mainTemplate)
     Assert-Fails { Get-LocalGodotLaunch $Fixture.Target $exportArguments } ([IO.FileNotFoundException]) 'build_status_template.ps1 -Target Release'
     Write-FixtureFile $mainTemplate 'MSVC template'
@@ -142,19 +149,9 @@ function Test-EditorEnvironment($Fixture) {
     $env:WATCHER_SHADER_BAKER_CACHE = $null
 }
 
-function Write-FixtureShader([string] $Path, [ValidateSet('Valid', 'Truncated', 'WrongApi', 'TrailingData')][string] $Format) {
+function Write-FixtureShader([string] $Path, [string] $Format) {
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path))
-    $file = [IO.File]::Create($Path)
-    $writer = [IO.BinaryWriter]::new($file)
-    $apiMagic = 0x43443344
-    if ($Format -eq 'WrongApi') { $apiMagic = 0x4B4C5556 }
-    try {
-        foreach ($value in 0x43534447, 4, 2, 0, 16, 0x43535247, 2, $apiMagic) { $writer.Write([uint32]$value) }
-        if ($Format -ne 'Truncated') { $writer.Write([uint32]1234) }
-        if ($Format -eq 'TrailingData') { $writer.Write([byte]0) }
-    } finally {
-        $writer.Dispose()
-    }
+    [IO.File]::WriteAllBytes($Path, (New-ShaderContainer @(0, 1) $Format))
 }
 
 function Get-FixtureMd5([string] $Path) {
@@ -200,7 +197,11 @@ function Initialize-ExportFixtures($Fixture) {
     })
     Write-FixtureFile (Join-Path $Fixture.Target 'game/added.tscn') 'new resource'
     Write-FixtureFile (Join-Path $Fixture.SourceExport 'file_cache') (($index -join "`n") + "`n")
-    Write-FixtureFile (Join-Path $Fixture.SourceExport 'shader_baker/Windows/d3d12/file_cache') "$shaderPath|1`n"
+    $keepDigest = ($index[0] -split '::')[1]
+    $emptyDigest = ($index[-1] -split '::')[1]
+    $bakerIndex = "watcher-shader-groups-v3`nres://game/keep.tscn`t$keepDigest`t$shaderPath`t01`n" +
+        "res://game/no-output.tres`t$emptyDigest`t`t`n"
+    Write-FixtureFile (Join-Path $Fixture.SourceExport 'shader_baker/Windows/d3d12/file_cache') $bakerIndex
     Write-FixtureShader (Join-Path $Fixture.SourceExport $bakerPath) 'Valid'
     Write-FixtureShader (Join-Path $Fixture.Main ".godot/shader_cache/$shaderPath") 'Valid'
 }
@@ -228,7 +229,7 @@ function Test-SeedExportCache($Fixture) {
     Assert-Equal ($lines[1] -match "^res://game/no-output.tres::[0-9a-f]{32}::$($newResourceTime.ToUnixTimeSeconds())::$") $true 'Empty saved path is preserved'
     $sourceBakerIndex = Join-Path $Fixture.SourceExport 'shader_baker/Windows/d3d12/file_cache'
     $targetBakerIndex = Join-Path $Fixture.TargetExport 'shader_baker/Windows/d3d12/file_cache'
-    Assert-Equal ([IO.File]::ReadAllText($targetBakerIndex).Trim()) "$shaderPath|1" 'Target shader baker index was copied'
+    Assert-Equal ([IO.File]::ReadAllText($targetBakerIndex, $fixtureEncoding)) ([IO.File]::ReadAllText($sourceBakerIndex, $fixtureEncoding)) 'Target shader input membership was copied'
     Assert-FixtureHardLink $sourceBakerIndex $targetBakerIndex $false
     $before = [IO.File]::ReadAllText($sourceIndex)
     [IO.File]::AppendAllText($targetIndex, 'local mutation')
@@ -239,7 +240,7 @@ function Test-SeedExportCache($Fixture) {
 
 function Test-SeedRejections($Fixture) {
     $damaged = Join-Path $Fixture.SourceExport 'shader_baker/Windows/d3d12/damaged.d3d12.cache'
-    foreach ($format in 'Truncated', 'WrongApi', 'TrailingData') {
+    foreach ($format in 'Truncated', 'WrongApi', 'TrailingData', 'SetCount', 'BindingCount', 'SpecializationCount', 'BitOffset', 'Stage', 'CodeSize', 'Footer') {
         Write-FixtureShader $damaged $format
         Assert-Fails { & $seedScript -TargetProjectDirectory $Fixture.Target } ([IO.InvalidDataException]) 'ShaderRD'
         [IO.File]::Delete($damaged)
@@ -253,6 +254,19 @@ function Test-SeedRejections($Fixture) {
     Write-FixtureFile $registration $Fixture.OverrideEditor
     Assert-Fails { & $seedScript -TargetProjectDirectory $Fixture.Target -Force } ([IO.InvalidDataException]) 'different Godot editors'
     [IO.File]::Delete($registration)
+}
+
+function Test-CatalogGeneratorInputs($Fixture) {
+    $sources = 'world/materials/model_paint/ModelPaintShaderSource.cs',
+        'world/materials/model_paint/ModelPaintStandard.cs',
+        'world/materials/authoring/BakeRuntimeShaderPrograms.cs',
+        'world/voyage/pipeline_preparation/authoring/BakeVoyagePipelineCatalog.cs'
+    foreach ($path in $sources) {
+        $plan = & (Join-Path $tools 'invalidate_export_shader_cache.ps1') -ProjectDirectory $Fixture.Target -ShaderPaths $path -RebuildCatalogs -DryRun
+        Assert-Equal $plan.CatalogBakers.Count 2 "Generator '$path' schedules both catalog bakers"
+        Assert-Equal ($plan.AffectedResources -ccontains 'res://world/materials/runtime_shader_programs.scn') $true 'Runtime catalog is invalidated'
+        Assert-Equal ($plan.AffectedResources -ccontains 'res://world/voyage/pipeline_preparation/voyage_shader_programs.scn') $true 'Voyage catalog is invalidated'
+    }
 }
 
 function Test-SeedPublishModes($Fixture) {
@@ -337,6 +351,10 @@ function Test-CleanupDryRun($Fixture) {
 
 # These fixtures exercise launcher preparation without requiring an installed SDK or running an editor.
 function Assert-DotNet8 {}
+Assert-Fails { Assert-WatcherNativeTemplate (Join-Path $env:SystemRoot 'System32/where.exe') } ([IO.InvalidDataException]) 'missing native export'
+function Assert-WatcherNativeTemplate([string] $Path) {
+    Assert-Equal ([IO.File]::ReadAllText($Path, $fixtureEncoding)) 'MSVC template' 'Only the registered fixture passes native validation'
+}
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('watcher-tools-test-' + [Guid]::NewGuid().ToString('N').Substring(0, 12))
 $environmentNames = @(
@@ -382,6 +400,7 @@ try {
     Test-SeedExportCache $fixture
     Test-SeedRejections $fixture
     Test-SeedPublishModes $fixture
+    Test-CatalogGeneratorInputs $fixture
     Test-CleanupDryRun $fixture
     'Watcher export cache tooling tests passed.'
 } finally {

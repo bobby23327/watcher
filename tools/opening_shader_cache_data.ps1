@@ -1,3 +1,5 @@
+. (Join-Path $PSScriptRoot 'shader_cache_container.ps1')
+
 $openingPackName = 'watcher.pck'
 $openingExecutableName = 'watcher.exe'
 $openingAssemblyPath = 'data_watcher_windows_x86_64/watcher.dll'
@@ -12,10 +14,6 @@ $openingSchemaVersion = 1
 $shaderContainerMagic = 0x43534447
 $shaderContainerVersion = 4
 $shaderContainerHeaderSize = 12
-$shaderVariantHeaderSize = 12
-$shaderVariantMagic = 0x43535247
-$shaderVariantVersion = 2
-$shaderVariantD3D12 = 0x43443344
 $uint32Size = 4
 
 function Get-OpeningFileHash([string] $Path) {
@@ -129,10 +127,7 @@ function Read-OpeningVariant([byte[]] $Bytes, [int] $SizeOffset, [string] $Sourc
     if ($length -gt $Bytes.Length - $offset) {
         throw [IO.InvalidDataException]::new("Truncated ShaderRD variant data in '$Source'.")
     }
-    if ($length -ne 0 -and ($length -lt $shaderVariantHeaderSize -or
-        [BitConverter]::ToUInt32($Bytes, $offset) -ne $shaderVariantMagic -or
-        [BitConverter]::ToUInt32($Bytes, $offset + 4) -ne $shaderVariantVersion -or
-        [BitConverter]::ToUInt32($Bytes, $offset + 8) -ne $shaderVariantD3D12)) {
+    if ($length -ne 0 -and -not [WatcherTools.ShaderCacheContainer]::IsD3D12Variant($Bytes, $offset, [int] $length)) {
         throw [IO.InvalidDataException]::new("Incompatible D3D12 ShaderRD bytecode in '$Source'.")
     }
     @{ Offset = $offset; Length = [int] $length }

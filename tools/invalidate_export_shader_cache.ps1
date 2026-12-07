@@ -10,6 +10,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'shader_export_inputs.ps1')
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
 $compiled = [Text.RegularExpressions.RegexOptions]::Compiled
 $shaderExtension = '\.(gdshader|gdshaderinc|glsl)$'
@@ -38,7 +39,7 @@ function Get-GitShaderPaths {
         Invoke-ShaderGit ($diff + @('--cached', '--'))
         Invoke-ShaderGit @('ls-files', '--others', '--exclude-standard')
     )
-    $paths | Where-Object { $_ -match $shaderExtension -and $_ -notmatch '^(?:\.godot|docs)/' }
+    $paths | Where-Object { (Test-ShaderGeneratorPath $_) -or ($_ -match $shaderExtension -and $_ -notmatch '^(?:\.godot|docs)/') }
 }
 
 function ConvertTo-ShaderResourcePath([string] $Path, [string] $Directory) {
@@ -118,6 +119,7 @@ function Expand-ShaderDependents([string[]] $Paths, $Graph, $Affected, [string[]
             $dependents = @($dependents | Where-Object { $_ }) + $runtimeCatalog
         }
         if ($path -cin $VoyageShaders) { $dependents = @($dependents | Where-Object { $_ }) + $voyageCatalog }
+        if (Test-ShaderGeneratorPath $path) { $dependents = @($dependents | Where-Object { $_ }) + $runtimeCatalog + $voyageCatalog }
         foreach ($dependent in $dependents) {
             if ($Affected.Contains($dependent)) { continue }
             if ($DryRun) { Write-Host "$path -> $dependent" }
@@ -230,8 +232,11 @@ $project = (Get-Item -LiteralPath $ProjectDirectory).FullName
 $projectPrefix = $project.TrimEnd([char[]] '/\') + [IO.Path]::DirectorySeparatorChar
 $inputPaths = if ($PSBoundParameters.ContainsKey('ShaderPaths')) { $ShaderPaths } else { Get-GitShaderPaths }
 $changed = @(Get-OrdinalUniquePaths @(foreach ($path in $inputPaths) {
-    if ($path -notmatch $shaderExtension) { throw "Expected a .gdshader, .gdshaderinc or .glsl path: '$path'." }
-    ConvertTo-ShaderResourcePath $path $project
+    $resource = ConvertTo-ShaderResourcePath $path $project
+    if ($resource -notmatch $shaderExtension -and -not (Test-ShaderGeneratorPath $resource)) {
+        throw "Expected a shader or shader generator path: '$path'."
+    }
+    $resource
 }))
 $compute = @($changed | Where-Object { $_ -match '\.glsl$' })
 $sources = @($changed | Where-Object { $_ -notmatch '\.glsl$' })
@@ -250,6 +255,7 @@ $edits = @(foreach ($directory in Get-ExportCacheDirectories) { Update-ExportCac
     AffectedShaders = @(Get-OrdinalUniquePaths @($affected | Where-Object { $_ -match '\.gdshader$' }))
     AffectedResources = @(Get-OrdinalUniquePaths $affected)
     ComputeShaders = $compute
+    CatalogBakers = $bakers
     InvalidatedResources = @(Get-OrdinalUniquePaths @($edits | ForEach-Object { $_.Removed }))
     PreservedResources = @(Get-OrdinalUniquePaths @($edits | ForEach-Object { $_.Kept }))
     DeletedExportFiles = @(Get-OrdinalUniquePaths @($edits | ForEach-Object { $_.Files }))

@@ -98,8 +98,7 @@ function Invoke-ObservedPatrol([string] $Project, [string] $Capture, [string[]] 
     try {
         if ($ObserveGpu) {
             $state = [hashtable]::Synchronized(@{ Ready = $false; Busy = $true })
-            $prefix = $Project + [IO.Path]::DirectorySeparatorChar
-            $monitor = Start-ThreadJob -FilePath $observer -ArgumentList $prefix,$state,$Samples,$stop,($EnforceBudget.IsPresent)
+            $monitor = Start-ThreadJob -FilePath $observer -ArgumentList $state,$Samples,$stop,($EnforceBudget.IsPresent)
             Wait-PatrolObserver $monitor $state
         }
         & (Join-Path $PSScriptRoot 'godot.ps1') @Options "--output=$Capture" *> "$Capture.log"
@@ -112,7 +111,12 @@ function Invoke-ObservedPatrol([string] $Project, [string] $Capture, [string[]] 
             if ($null -ne $monitor) {
                 $stop.Set()
                 $monitor | Receive-Job -Wait -AutoRemoveJob | Out-Null
-                if (!$EnforceBudget) { $Samples.ToArray() | Export-Csv -LiteralPath "$Capture.activity.csv" -NoTypeInformation }
+                $auditFile = Join-Path $Capture 'audit.json'
+                if (!$EnforceBudget -and [IO.File]::Exists($auditFile)) {
+                    $data = Get-Content -LiteralPath $auditFile -Encoding UTF8 -Raw | ConvertFrom-Json
+                    $Samples.ToArray() | ForEach-Object { ConvertTo-PatrolActivityRow $_ $Label $data.process_id } |
+                        Export-Csv -LiteralPath "$Capture.activity.csv" -NoTypeInformation
+                }
             }
         } finally { $stop.Dispose() }
     }

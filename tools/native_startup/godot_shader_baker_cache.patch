@@ -1,12 +1,26 @@
 diff --git a/editor/export/editor_export_platform.cpp b/editor/export/editor_export_platform.cpp
-index 2b93fa1..bcc3d9c 100644
+index 2b93fa1d517b6877ba2d60f6f88ce49ec4327ae6..387671e64ae2459b62aeaf3a5d66349e721655aa 100644
 --- a/editor/export/editor_export_platform.cpp
 +++ b/editor/export/editor_export_platform.cpp
-@@ -50,0 +51 @@
+@@ -48,12 +48,14 @@
+ #include "core/object/class_db.h"
+ #include "core/os/os.h"
+ #include "core/os/shared_object.h"
 +#include "core/string/string_builder.h"
-@@ -56,0 +58 @@
+ #include "core/string/translation.h"
+ #include "core/version.h"
+ #include "editor/editor_node.h"
+ #include "editor/editor_string_names.h"
+ #include "editor/export/editor_export.h"
+ #include "editor/export/editor_export_plugin.h"
 +#include "editor/export/shader_baker_export_plugin.h"
-@@ -1013,3 +1015,56 @@ bool EditorExportPlatform::_export_customize_scene_resources(Node *p_root, Node
+ #include "editor/file_system/editor_file_system.h"
+ #include "editor/file_system/editor_paths.h"
+ #include "editor/script/script_editor_plugin.h"
+@@ -1010,61 +1012,228 @@ bool EditorExportPlatform::_export_customize_scene_resources(Node *p_root, Node
+ 	return changed;
+ }
+ 
 -String EditorExportPlatform::_export_customize(const String &p_path, LocalVector<Ref<EditorExportPlugin>> &customize_resources_plugins, LocalVector<Ref<EditorExportPlugin>> &customize_scenes_plugins, HashMap<String, FileExportCache> &export_cache, const String &export_base_path, bool p_force_save) {
 -	if (!p_force_save && customize_resources_plugins.is_empty() && customize_scenes_plugins.is_empty()) {
 -		return p_path; // do none
@@ -66,10 +80,8 @@ index 2b93fa1..bcc3d9c 100644
 +			return String();
 +		}
 +		return (path.is_relative_path() ? p_shader.get_base_dir().path_join(path) : path).simplify_path();
-@@ -1018,3 +1073,24 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
--	// Check if a cache exists
--	if (export_cache.has(p_path)) {
--		FileExportCache &fec = export_cache[p_path];
++	}
++
 +	static String _read_shader(const String &p_path, Vector<String> &r_dependencies) {
 +		Error err;
 +		const PackedByteArray bytes = FileAccess::get_file_as_bytes(p_path, &err);
@@ -93,10 +105,11 @@ index 2b93fa1..bcc3d9c 100644
 +		err = CryptoCore::md5(bytes.ptr(), bytes.size(), md5);
 +		ERR_FAIL_COND_V_MSG(err != OK, "invalid digest", "Unable to hash shader dependency " + p_path);
 +		return String::hex_encode_buffer(md5, sizeof(md5));
-+	}
-@@ -1022,2 +1098,7 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
--		if (fec.saved_path.is_empty() || FileAccess::exists(fec.saved_path)) {
--			// Destination file exists (was not erased) or not needed
+ 	}
+ 
+-	// Check if a cache exists
+-	if (export_cache.has(p_path)) {
+-		FileExportCache &fec = export_cache[p_path];
 +	static Vector<String> _index_dependencies(const String &p_path, DependencyFile &r_file, Vector<String> &r_shaders) {
 +		if (p_path.has_extension("gdshader") || p_path.has_extension("gdshaderinc")) {
 +			Vector<String> includes;
@@ -104,17 +117,19 @@ index 2b93fa1..bcc3d9c 100644
 +			r_shaders.push_back(p_path);
 +			return includes;
 +		}
-@@ -1025,5 +1106,22 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
+ 
+-		if (fec.saved_path.is_empty() || FileAccess::exists(fec.saved_path)) {
+-			// Destination file exists (was not erased) or not needed
++		int file_index;
++		const EditorFileSystemDirectory *directory = EditorFileSystem::get_singleton()->find_file(p_path, &file_index);
++		return directory != nullptr ? directory->get_file_deps(file_index) : Vector<String>();
++	}
+ 
 -			uint64_t mod_time = FileAccess::get_modified_time(p_path);
 -			if (fec.source_modified_time == mod_time) {
 -				// Cached (modified time matches).
 -				fec.used = true;
 -				return fec.saved_path.is_empty() ? p_path : fec.saved_path;
-+		int file_index;
-+		const EditorFileSystemDirectory *directory = EditorFileSystem::get_singleton()->find_file(p_path, &file_index);
-+		return directory != nullptr ? directory->get_file_deps(file_index) : Vector<String>();
-+	}
-+
 +	static void _propagate_shader(const String &p_shader, const HashMap<String, DependencyFile> &p_files, HashMap<String, StringBuilder> &r_hash_inputs) {
 +		const String entry = itos(p_shader.length()) + ":" + p_shader + ":" + p_files[p_shader].shader_md5 + "\n";
 +		LocalVector<String> pending;
@@ -126,16 +141,16 @@ index 2b93fa1..bcc3d9c 100644
 +			const DependencyFile &file = p_files[path];
 +			if (file.exported_resource) {
 +				r_hash_inputs[path].append(entry);
-+			}
+ 			}
 +			for (const String &dependent : file.dependents) {
 +				if (!visited.has(dependent)) {
 +					visited.insert(dependent);
 +					pending.push_back(dependent);
 +				}
-@@ -1030,0 +1129,2 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
++			}
 +		}
 +	}
-@@ -1032,4 +1132,9 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
+ 
 -			String md5 = FileAccess::get_md5(p_path);
 -			if (FileAccess::exists(p_path + ".import")) {
 -				// Also consider the import file in the string
@@ -149,7 +164,7 @@ index 2b93fa1..bcc3d9c 100644
 +			if (path.has_extension("tscn") || path.has_extension("scn") || path.has_extension("tres") || path.has_extension("res") || path.has_extension("gdshader")) {
 +				files[path].exported_resource = true;
 +				pending.push_back(path);
-@@ -1037,5 +1142,10 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
+ 			}
 -			if (fec.source_md5 == md5) {
 -				// Cached (md5 matches).
 -				fec.source_modified_time = mod_time;
@@ -165,7 +180,8 @@ index 2b93fa1..bcc3d9c 100644
 +					pending.push_back(dependency);
 +				}
 +				files[dependency].dependents.push_back(path);
-@@ -1043,0 +1154,11 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
+ 			}
+ 		}
 +
 +		shaders.sort();
 +		HashMap<String, StringBuilder> hash_inputs;
@@ -177,7 +193,8 @@ index 2b93fa1..bcc3d9c 100644
 +		}
 +		print_verbose(vformat("Shader export dependencies: files=%d shaders=%d resources=%d elapsed_us=%d",
 +				files.size(), shaders.size(), fingerprints.size(), OS::get_singleton()->get_ticks_usec() - started));
-@@ -1046,3 +1167,5 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
+ 	}
+ 
 -	FileExportCache fec;
 -	fec.used = true;
 -	fec.source_modified_time = FileAccess::get_modified_time(p_path);
@@ -186,59 +203,91 @@ index 2b93fa1..bcc3d9c 100644
 +		return fingerprint != nullptr ? *fingerprint : String();
 +	}
 +};
-@@ -1049,0 +1173 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
+ 
 +static String export_source_md5(const String &p_path, const String &p_shader_fingerprint) {
-@@ -1051,3 +1175,3 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
+ 	String md5 = FileAccess::get_md5(p_path);
 -	if (FileAccess::exists(p_path + ".import")) {
 -		// Also consider the import file in the string
 -		md5 += FileAccess::get_md5(p_path + ".import");
++	if (md5.is_empty()) {
++		return String();
++	}
 +	const String import_path = p_path + ".import";
 +	if (FileAccess::exists(import_path)) {
-+		md5 += FileAccess::get_md5(import_path);
-@@ -1054,0 +1179,2 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
++		const String import_md5 = FileAccess::get_md5(import_path);
++		if (import_md5.is_empty()) {
++			return String();
++		}
++		md5 += import_md5;
++	}
 +	return md5 + p_shader_fingerprint;
 +}
-@@ -1056 +1182,30 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
--	fec.source_md5 = md5;
-+String EditorExportPlatform::_export_customize(const String &p_path, LocalVector<Ref<EditorExportPlugin>> &customize_resources_plugins, LocalVector<Ref<EditorExportPlugin>> &customize_scenes_plugins, HashMap<String, FileExportCache> &export_cache, const String &export_base_path, const ShaderDependencyCache &p_shader_dependencies, bool p_force_save) {
++
++String EditorExportPlatform::_export_customize(const String &p_path, LocalVector<Ref<EditorExportPlugin>> &customize_resources_plugins, LocalVector<Ref<EditorExportPlugin>> &customize_scenes_plugins, HashMap<String, FileExportCache> &export_cache, const String &export_base_path, const ShaderDependencyCache &p_shader_dependencies, ShaderBakerExportPlugin *p_baker, bool p_force_save) {
 +	if (!p_force_save && customize_resources_plugins.is_empty() && customize_scenes_plugins.is_empty()) {
 +		return p_path; // do none
 +	}
 +
 +	const String shader_fingerprint = p_shader_dependencies.get_fingerprint(p_path);
++	const String md5 = export_source_md5(p_path, shader_fingerprint);
 +	const uint64_t mod_time = FileAccess::get_modified_time(p_path);
-+	String md5;
-+	bool shader_dependencies_changed = false;
 +	FileExportCache *cached = export_cache.getptr(p_path);
-+	if (cached != nullptr) {
-+		shader_dependencies_changed = shader_fingerprint.is_empty() ? cached->source_md5.find_char('|') != -1 : !cached->source_md5.ends_with(shader_fingerprint);
-+		if (cached->saved_path.is_empty() || FileAccess::exists(cached->saved_path)) {
-+			if (cached->source_modified_time == mod_time && !shader_dependencies_changed) {
-+				cached->used = true;
-+				return cached->saved_path.is_empty() ? p_path : cached->saved_path;
-+			}
-+			md5 = export_source_md5(p_path, shader_fingerprint);
-+			if (cached->source_md5 == md5) {
-+				cached->source_modified_time = mod_time;
-+				cached->used = true;
-+				return cached->saved_path.is_empty() ? p_path : cached->saved_path;
++	if (cached != nullptr && !md5.is_empty() && cached->source_md5 == md5 &&
++			(cached->saved_path.is_empty() || FileAccess::exists(cached->saved_path)) &&
++			(p_baker == nullptr || p_baker->_reuse_export_input(p_path, md5))) {
++		cached->source_modified_time = mod_time;
++		cached->used = true;
++		return cached->saved_path.is_empty() ? p_path : cached->saved_path;
++	}
++	const bool shader_dependencies_changed = cached != nullptr &&
++			(shader_fingerprint.is_empty() ? cached->source_md5.find_char('|') != -1 : !cached->source_md5.ends_with(shader_fingerprint));
++
++	struct ShaderInputScope {
++		ShaderBakerExportPlugin *baker;
++		~ShaderInputScope() {
++			if (baker != nullptr) {
++				baker->active_export_input = String();
 +			}
 +		}
-+	}
-+
++	} input_scope{ p_baker };
++	if (p_baker != nullptr && !md5.is_empty()) {
++		p_baker->active_export_input = p_path;
++		p_baker->export_inputs[p_path].source_md5 = md5;
+ 	}
+ 
 +	FileExportCache fec;
-+	fec.used = true;
++	fec.used = !md5.is_empty();
 +	fec.source_modified_time = mod_time;
-+	fec.source_md5 = md5.is_empty() ? export_source_md5(p_path, shader_fingerprint) : md5;
-@@ -1061,0 +1217 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
+ 	fec.source_md5 = md5;
+ 
+ 	// Check if it should convert
+ 
+ 	String type = ResourceLoader::get_resource_type(p_path);
+ 
 +	const ResourceFormatLoader::CacheMode cache_mode = shader_dependencies_changed ? ResourceFormatLoader::CACHE_MODE_IGNORE_DEEP : ResourceFormatLoader::CACHE_MODE_IGNORE;
-@@ -1067 +1223 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
+ 	bool modified = false;
+ 
+ 	String save_path;
+ 
+ 	if (type == "PackedScene") { // Its a scene.
 -		Ref<PackedScene> ps = ResourceLoader::load(p_path, "PackedScene", ResourceFormatLoader::CACHE_MODE_IGNORE);
 +		Ref<PackedScene> ps = ResourceLoader::load(p_path, "PackedScene", cache_mode);
-@@ -1101 +1257 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
+ 		ERR_FAIL_COND_V(ps.is_null(), p_path);
+ 		Node *node = ps->instantiate(PackedScene::GEN_EDIT_STATE_INSTANCE); // Make sure the child scene root gets the correct inheritance chain.
+ 		ERR_FAIL_NULL_V(node, p_path);
+@@ -1098,7 +1267,7 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
+ 
+ 		node->queue_free();
+ 	} else {
 -		Ref<Resource> res = ResourceLoader::load(p_path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
 +		Ref<Resource> res = ResourceLoader::load(p_path, "", cache_mode);
-@@ -1453,0 +1610,10 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 		ERR_FAIL_COND_V(res.is_null(), p_path);
+ 
+ 		if (!customize_resources_plugins.is_empty()) {
+@@ -1451,12 +1620,25 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 	uint32_t custom_resources_hash = HASH_MURMUR3_SEED;
+ 	uint32_t custom_scene_hash = HASH_MURMUR3_SEED;
+ 
 +	struct BakeScope {
 +		ShaderBakerExportPlugin *plugin = nullptr;
 +		~BakeScope() {
@@ -249,36 +298,74 @@ index 2b93fa1..bcc3d9c 100644
 +		}
 +	} bake_scope;
 +
-@@ -1459,0 +1626,3 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 	LocalVector<Ref<EditorExportPlugin>> customize_resources_plugins;
+ 	LocalVector<Ref<EditorExportPlugin>> customize_scenes_plugins;
+ 
+ 	for (int i = 0; i < export_plugins.size(); i++) {
+ 		if (export_plugins.write[i]->_begin_customize_resources(Ref<EditorExportPlatform>(this), features_psa)) {
+ 			customize_resources_plugins.push_back(export_plugins[i]);
 +			if (ShaderBakerExportPlugin *baker = Object::cast_to<ShaderBakerExportPlugin>(export_plugins[i].ptr())) {
 +				bake_scope.plugin = baker;
 +			}
-@@ -1482,0 +1652,6 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 
+ 			custom_resources_hash = hash_murmur3_one_64(export_plugins[i]->get_name().hash64(), custom_resources_hash);
+ 			uint64_t hash = export_plugins[i]->_get_customization_configuration_hash();
+@@ -1480,11 +1662,21 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 	HashMap<String, FileExportCache> export_cache;
+ 	String export_base_path = ProjectSettings::get_singleton()->get_project_data_path().path_join("exported/") + itos(custom_resources_hash);
+ 
 +	for (int i = 0; i < export_plugins.size(); i++) {
 +		export_plugins.write[i]->set_export_base_path(export_base_path);
 +	}
 +
 +	const bool reuse_export_cache = bake_scope.plugin == nullptr || bake_scope.plugin->_prepare_baking();
 +	ShaderDependencyCache shader_dependencies;
-@@ -1487 +1662,5 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 	bool convert_text_to_binary = get_project_setting(p_preset, "editor/export/convert_text_resources_to_binary");
+ 
+ 	if (convert_text_to_binary || !customize_resources_plugins.is_empty() || !customize_scenes_plugins.is_empty()) {
+ 		// See if we have something to open
 -		Ref<FileAccess> f = FileAccess::open(export_base_path.path_join("file_cache"), FileAccess::READ);
 +		shader_dependencies.scan(paths);
 +		Ref<FileAccess> f;
 +		if (reuse_export_cache) {
 +			f = FileAccess::open(export_base_path.path_join("file_cache"), FileAccess::READ);
 +		}
-@@ -1511,4 +1689,0 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 		if (f.is_valid()) {
+ 			String l = f->get_line();
+ 			while (l != String()) {
+@@ -1508,10 +1700,6 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 		}
+ 	}
+ 
 -	for (int i = 0; i < export_plugins.size(); i++) {
 -		export_plugins.write[i]->set_export_base_path(export_base_path);
 -	}
 -
-@@ -1600 +1775 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 	//store everything in the export medium
+ 	int total = paths.size();
+ 	// idx is incremented at the beginning of the paths loop to easily allow
+@@ -1597,7 +1785,7 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 			}
+ 
+ 			// Before doing this, try to see if it can be customized.
 -			String export_path = _export_customize(path, customize_resources_plugins, customize_scenes_plugins, export_cache, export_base_path, false);
-+			String export_path = _export_customize(path, customize_resources_plugins, customize_scenes_plugins, export_cache, export_base_path, shader_dependencies, false);
-@@ -1715 +1890 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
++			String export_path = _export_customize(path, customize_resources_plugins, customize_scenes_plugins, export_cache, export_base_path, shader_dependencies, bake_scope.plugin, false);
+ 
+ 			if (export_path != path) {
+ 				// It was actually customized.
+@@ -1712,7 +1900,7 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 			} else {
+ 				// Customization only happens if plugins did not take care of it before.
+ 				bool force_binary = convert_text_to_binary && (path.has_extension("tres") || path.has_extension("tscn"));
 -				export_path = _export_customize(path, customize_resources_plugins, customize_scenes_plugins, export_cache, export_base_path, force_binary);
-+				export_path = _export_customize(path, customize_resources_plugins, customize_scenes_plugins, export_cache, export_base_path, shader_dependencies, force_binary);
-@@ -1733,16 +1907,0 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
++				export_path = _export_customize(path, customize_resources_plugins, customize_scenes_plugins, export_cache, export_base_path, shader_dependencies, bake_scope.plugin, force_binary);
+ 
+ 				if (export_path != path) {
+ 					// Add a remap entry.
+@@ -1730,22 +1918,6 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 	}
+ 
+ 	if (convert_text_to_binary || !customize_resources_plugins.is_empty() || !customize_scenes_plugins.is_empty()) {
 -		// End scene customization
 -
 -		String fcache = export_base_path.path_join("file_cache");
@@ -295,7 +382,13 @@ index 2b93fa1..bcc3d9c 100644
 -			ERR_PRINT("Error opening export file cache: " + fcache);
 -		}
 -
-@@ -1755,0 +1915,20 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 		for (Ref<EditorExportPlugin> &plugin : customize_resources_plugins) {
+ 			plugin->_end_customize_resources();
+ 		}
+@@ -1753,6 +1925,26 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
+ 		for (Ref<EditorExportPlugin> &plugin : customize_scenes_plugins) {
+ 			plugin->_end_customize_scenes();
+ 		}
 +
 +		if (bake_scope.plugin != nullptr && bake_scope.plugin->bake_error != OK) {
 +			return bake_scope.plugin->bake_error;
@@ -316,27 +409,244 @@ index 2b93fa1..bcc3d9c 100644
 +				ERR_PRINT("Error opening export file cache: " + fcache);
 +			}
 +		}
+ 	}
+ 
+ 	// Add any files that might've been defined during the final steps of the export plugins.
 diff --git a/editor/export/editor_export_platform.h b/editor/export/editor_export_platform.h
-index 636e740..6bd7f79 100644
+index 636e7401238f07a3ab7dd070d5909ac9e43666cb..dde6d36ca7e36d5ae107a6c3bca7b4b1a776c29f 100644
 --- a/editor/export/editor_export_platform.h
 +++ b/editor/export/editor_export_platform.h
-@@ -156,0 +157,2 @@ private:
+@@ -48,6 +48,8 @@ typedef void *zipFile;
+ 
+ const String ENV_SCRIPT_ENCRYPTION_KEY = "GODOT_SCRIPT_ENCRYPTION_KEY";
+ 
++class ShaderBakerExportPlugin;
++
+ class EditorExportPlatform : public RefCounted {
+ 	GDCLASS(EditorExportPlatform, RefCounted);
+ 
+@@ -154,6 +156,8 @@ private:
+ 
+ 	static FilteredCache _get_filtered_cache(const HashSet<String> &p_paths);
+ 
 +	class ShaderDependencyCache;
 +
-@@ -170 +172 @@ private:
+ 	struct FileExportCache {
+ 		uint64_t source_modified_time = 0;
+ 		String source_md5;
+@@ -167,7 +171,7 @@ private:
+ 	bool _export_customize_scene_resources(Node *p_root, Node *p_node, LocalVector<Ref<EditorExportPlugin>> &customize_resources_plugins);
+ 	bool _is_editable_ancestor(Node *p_root, Node *p_node);
+ 
 -	String _export_customize(const String &p_path, LocalVector<Ref<EditorExportPlugin>> &customize_resources_plugins, LocalVector<Ref<EditorExportPlugin>> &customize_scenes_plugins, HashMap<String, FileExportCache> &export_cache, const String &export_base_path, bool p_force_save);
-+	String _export_customize(const String &p_path, LocalVector<Ref<EditorExportPlugin>> &customize_resources_plugins, LocalVector<Ref<EditorExportPlugin>> &customize_scenes_plugins, HashMap<String, FileExportCache> &export_cache, const String &export_base_path, const ShaderDependencyCache &p_shader_dependencies, bool p_force_save);
++	String _export_customize(const String &p_path, LocalVector<Ref<EditorExportPlugin>> &customize_resources_plugins, LocalVector<Ref<EditorExportPlugin>> &customize_scenes_plugins, HashMap<String, FileExportCache> &export_cache, const String &export_base_path, const ShaderDependencyCache &p_shader_dependencies, ShaderBakerExportPlugin *p_baker, bool p_force_save);
+ 
+ protected:
+ 	struct ExportNotifier {
+diff --git a/editor/export/shader_baker_cache_validation.h b/editor/export/shader_baker_cache_validation.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..ee04898c26be9b58ebde991e456b12e39c6ca33c
+--- /dev/null
++++ b/editor/export/shader_baker_cache_validation.h
+@@ -0,0 +1,172 @@
++/**************************************************************************/
++/*  shader_baker_cache_validation.h                                      */
++/**************************************************************************/
++/*                         This file is part of:                          */
++/*                             GODOT ENGINE                               */
++/*                        https://godotengine.org                         */
++/**************************************************************************/
++/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
++/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
++/*                                                                        */
++/* Permission is hereby granted, free of charge, to any person obtaining  */
++/* a copy of this software and associated documentation files (the        */
++/* "Software"), to deal in the Software without restriction, including    */
++/* without limitation the rights to use, copy, modify, merge, publish,    */
++/* distribute, sublicense, and/or sell copies of the Software, and to     */
++/* permit persons to whom the Software is furnished to do so, subject to  */
++/* the following conditions:                                              */
++/*                                                                        */
++/* The above copyright notice and this permission notice shall be         */
++/* included in all copies or substantial portions of the Software.        */
++/*                                                                        */
++/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
++/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
++/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
++/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
++/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
++/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
++/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
++/**************************************************************************/
++
++#pragma once
++
++#include "core/io/marshalls.h"
++
++namespace ShaderBakerCacheValidation {
++// RenderingShaderContainer v2 / RenderingShaderContainerD3D12 v1 (Godot 4.7.2).
++constexpr uint32_t D3D12_FORMAT = 0x43443344;
++constexpr uint32_t D3D12_VERSION = 1;
++constexpr uint32_t HEADER_AND_REFLECTION_SIZE = 96;
++constexpr uint32_t BINDING_SET_SIZE = 16;
++constexpr uint32_t BINDING_SIZE = 44;
++constexpr uint32_t SPECIALIZATION_SIZE = 40;
++constexpr uint32_t SHADER_HEADER_SIZE = 16;
++constexpr uint32_t FOOTER_SIZE = 8;
++constexpr uint32_t MAX_UNIFORM_SETS = 16;
++constexpr uint32_t MAX_SHADER_CODE_BYTES = 64 * 1024 * 1024;
++constexpr uint32_t SPECIALIZATION_PATCH_BITS = 40;
++constexpr uint32_t STAGE_IDS[] = { 0, 1, 4 }; // Vertex, fragment, compute.
++
++struct Reader {
++	const uint8_t *bytes;
++	uint64_t size;
++	uint64_t cursor;
++
++	uint64_t remaining() const { return size - cursor; }
++
++	bool skip(uint64_t p_length) {
++		if (p_length > remaining()) {
++			return false;
++		}
++		cursor += p_length;
++		return true;
++	}
++
++	uint32_t read(uint64_t p_offset) const { return decode_uint32(bytes + p_offset); }
++	uint32_t peek() const { return read(cursor); }
++};
++
++inline uint64_t aligned_size(uint32_t p_size) {
++	return (uint64_t(p_size) + 3) & ~uint64_t(3);
++}
++
++inline bool skip_bindings(Reader &r_reader, uint32_t p_sets) {
++	for (uint32_t i = 0; i < p_sets; i++) {
++		if (r_reader.remaining() < sizeof(uint32_t) || !r_reader.skip(sizeof(uint32_t) + uint64_t(r_reader.peek()) * BINDING_SIZE)) {
++			return false;
++		}
++	}
++	return true;
++}
++
++inline int stage_index(uint32_t p_stage) {
++	for (uint32_t i = 0; i < sizeof(STAGE_IDS) / sizeof(STAGE_IDS[0]); i++) {
++		if (STAGE_IDS[i] == p_stage) {
++			return i;
++		}
++	}
++	return -1;
++}
++
++inline uint32_t read_stages(Reader &r_reader, uint32_t p_stages) {
++	uint32_t mask = 0;
++	for (uint32_t i = 0; i < p_stages; i++) {
++		if (r_reader.remaining() < sizeof(uint32_t)) {
++			return 0;
++		}
++		const uint32_t stage = r_reader.peek();
++		if (stage_index(stage) < 0 || (mask & (1U << stage))) {
++			return 0;
++		}
++		mask |= 1U << stage;
++		r_reader.skip(sizeof(uint32_t));
++	}
++	return mask;
++}
++
++inline bool read_shader_code(Reader &r_reader, uint32_t p_stages, uint32_t p_reflected, uint32_t (&r_sizes)[3]) {
++	for (uint32_t i = 0; i < p_stages; i++) {
++		if (r_reader.remaining() < SHADER_HEADER_SIZE) {
++			return false;
++		}
++		const uint32_t stage = r_reader.peek();
++		const uint32_t compressed = r_reader.read(r_reader.cursor + 4);
++		const uint32_t flags = r_reader.read(r_reader.cursor + 8);
++		const uint32_t size = r_reader.read(r_reader.cursor + 12);
++		const int index = stage_index(stage);
++		if (index < 0 || !(p_reflected & (1U << stage)) || r_sizes[index] != 0 || compressed == 0 || size > MAX_SHADER_CODE_BYTES ||
++				flags > 1 || (flags == 0 ? compressed != size : compressed >= size) ||
++				!r_reader.skip(SHADER_HEADER_SIZE + aligned_size(compressed))) {
++			return false;
++		}
++		r_sizes[index] = size;
++	}
++	return true;
++}
++
++inline bool check_specializations(const Reader &p_reader, uint32_t p_count, uint64_t p_cursor, const uint32_t (&p_sizes)[3]) {
++	for (uint32_t i = 0; i < p_count; i++, p_cursor += SPECIALIZATION_SIZE) {
++		if (p_reader.read(p_cursor) > 2) {
++			return false;
++		}
++		for (uint32_t j = 0; j < 3; j++) {
++			const uint64_t bit = decode_uint64(p_reader.bytes + p_cursor + 16 + j * sizeof(uint64_t));
++			const uint64_t bits = uint64_t(p_sizes[j]) * 8;
++			if (bit != 0 && (bit > bits || bits - bit < SPECIALIZATION_PATCH_BITS)) {
++				return false;
++			}
++		}
++	}
++	return true;
++}
++
++inline bool validate_d3d12(const uint8_t *p_bytes, uint32_t p_size) {
++	Reader reader{ p_bytes, p_size, HEADER_AND_REFLECTION_SIZE };
++	if (p_size < HEADER_AND_REFLECTION_SIZE || reader.read(8) != D3D12_FORMAT || reader.read(12) != D3D12_VERSION) {
++		return false;
++	}
++	const uint32_t shader_count = reader.read(16);
++	const uint32_t specializations = reader.read(32);
++	const uint32_t pipeline = reader.read(36);
++	const uint32_t sets = reader.read(60);
++	const uint32_t stages = reader.read(72);
++	const uint32_t name_size = reader.read(76);
++	if (sets > MAX_UNIFORM_SETS || stages == 0 || stages > 3 || shader_count != stages || pipeline > 1 ||
++			!reader.skip(sets * BINDING_SET_SIZE + aligned_size(name_size)) || !skip_bindings(reader, sets)) {
++		return false;
++	}
++	const uint64_t specialization_offset = reader.cursor;
++	if (!reader.skip(uint64_t(specializations) * SPECIALIZATION_SIZE)) {
++		return false;
++	}
++	constexpr uint32_t COMPUTE_STAGE_MASK = 1U << 4;
++	const uint32_t reflected = read_stages(reader, stages);
++	uint32_t code_sizes[3] = {};
++	if (reflected == 0 || (pipeline == 1 ? reflected != COMPUTE_STAGE_MASK : (reflected & COMPUTE_STAGE_MASK) != 0) ||
++			!read_shader_code(reader, stages, reflected, code_sizes) ||
++			!check_specializations(reader, specializations, specialization_offset, code_sizes)) {
++		return false;
++	}
++	return reader.remaining() >= FOOTER_SIZE && reader.peek() > 0 && reader.peek() == reader.remaining() - FOOTER_SIZE;
++}
++} // namespace ShaderBakerCacheValidation
 diff --git a/editor/export/shader_baker_export_plugin.cpp b/editor/export/shader_baker_export_plugin.cpp
-index 0f51b22..5fd27c3 100644
+index 0f51b22c176613a6d8a4d31247e954fd01b73513..12295058dc6a2cd46d953fa5950c321a20ba7e85 100644
 --- a/editor/export/shader_baker_export_plugin.cpp
 +++ b/editor/export/shader_baker_export_plugin.cpp
-@@ -35,0 +36,3 @@
+@@ -30,18 +30,111 @@
+ 
+ #include "shader_baker_export_plugin.h"
+ 
++#include "shader_baker_cache_validation.h"
++
+ #include "core/config/engine.h"
+ #include "core/config/project_settings.h"
+ #include "core/io/dir_access.h"
 +#include "core/io/file_access.h"
 +#include "core/io/marshalls.h"
 +#include "core/os/os.h"
-@@ -41,0 +45 @@
+ #include "core/string/string_builder.h"
+ #include "core/version.h"
+ #include "editor/editor_node.h"
+ #include "scene/3d/label_3d.h"
+ #include "scene/3d/sprite_3d.h"
+ #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 +#include "servers/rendering/renderer_rd/shader_rd.h"
-@@ -44,0 +49,88 @@
+ #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
+ #include "servers/rendering/rendering_shader_container.h"
+ 
 +#ifdef WINDOWS_ENABLED
 +#include <windows.h>
 +#endif
@@ -344,8 +654,7 @@ index 0f51b22..5fd27c3 100644
 +namespace {
 +// ShaderRD's on-disk GDSC format in the pinned engine revision.
 +constexpr uint32_t SHADER_CACHE_VERSION = 4;
-+constexpr uint32_t D3D12_CONTAINER_FORMAT = 0x43443344; // D3DC
-+constexpr uint32_t D3D12_CONTAINER_VERSION = 1;
++constexpr const char *SHADER_CACHE_INDEX_VERSION = "watcher-shader-groups-v3";
 +constexpr int CONTAINER_HEADER_SIZE = 5 * sizeof(uint32_t);
 +
 +#ifdef WINDOWS_ENABLED
@@ -425,7 +734,13 @@ index 0f51b22..5fd27c3 100644
 +}
 +} // namespace
 +
-@@ -84,5 +176,5 @@ bool ShaderBakerExportPlugin::_initialize_cache_directory() {
+ // Ensure that AlphaCut is the same between the two classes so we can share the code to detect transparency.
+ static_assert(ENUM_MEMBERS_EQUAL(SpriteBase3D::ALPHA_CUT_DISABLED, Label3D::ALPHA_CUT_DISABLED));
+ static_assert(ENUM_MEMBERS_EQUAL(SpriteBase3D::ALPHA_CUT_DISCARD, Label3D::ALPHA_CUT_DISCARD));
+@@ -81,13 +174,12 @@ void ShaderBakerExportPlugin::_cleanup_container_format() {
+ }
+ 
+ bool ShaderBakerExportPlugin::_initialize_cache_directory() {
 -	shader_cache_export_path = get_export_base_path().path_join("shader_baker").path_join(shader_cache_platform_name).path_join(shader_container_driver);
 -
 -	if (!DirAccess::dir_exists_absolute(shader_cache_export_path)) {
@@ -436,19 +751,29 @@ index 0f51b22..5fd27c3 100644
 +	if (!DirAccess::dir_exists_absolute(shader_cache_export_path) && DirAccess::make_dir_recursive_absolute(shader_cache_export_path) != OK) {
 +		WARN_PRINT("Cannot create local ShaderBaker cache directory: " + shader_cache_export_path);
 +		return false;
-@@ -90 +181,0 @@ bool ShaderBakerExportPlugin::_initialize_cache_directory() {
+ 	}
 -
-@@ -98,5 +188,0 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 	return true;
+ }
+ 
+@@ -95,31 +187,37 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 	if (!_is_active(p_features)) {
+ 		return false;
+ 	}
 -
 -	if (!_initialize_container_format(p_platform, get_export_preset())) {
 -		return false;
 -	}
 -
-@@ -106,0 +193,3 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 	if (Engine::get_singleton()->is_generate_spirv_debug_info_enabled()) {
+ 		WARN_PRINT("Shader baker can't generate a compatible shader when run with --generate-spirv-debug-info. Restart the editor without this argument if you want to bake shaders.");
+ 		return false;
+ 	}
 +	if (!_initialize_container_format(p_platform, get_export_preset())) {
 +		return false;
 +	}
-@@ -109 +198,9 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 
+ 	shader_cache_platform_name = p_platform->get_os_name();
 -	shader_cache_renderer_name = RendererSceneRenderRD::get_singleton()->get_name();
 +	const String shared_root = shared_shader_cache_root();
 +	if (!shared_root.is_empty()) {
@@ -459,17 +784,18 @@ index 0f51b22..5fd27c3 100644
 +		}
 +	}
 +	shader_cache_user_dir = ShaderRD::get_shader_cache_user_dir();
-@@ -111,0 +209,4 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 	tasks_processed = 0;
+ 	tasks_total = 0;
 +	groups_compiled = 0;
 +	bake_error = OK;
 +	shader_cache_index_saved = false;
 +	bake_failed = false;
-@@ -112,0 +214,4 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 	tasks_cancelled = false;
 +	bake_start_msec = OS::get_singleton()->get_ticks_msec();
 +	_configure_baking();
 +	return true;
 +}
-@@ -114,9 +219 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 
 -	StringBuilder to_hash;
 -	to_hash.append("[GodotVersionNumber]");
 -	to_hash.append(GODOT_VERSION_NUMBER);
@@ -480,11 +806,17 @@ index 0f51b22..5fd27c3 100644
 -	customization_configuration_hash = to_hash.as_string().hash64();
 -
 +void ShaderBakerExportPlugin::_configure_baking() {
-@@ -141 +238,26 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 	BitField<RenderingShaderLibrary::FeatureBits> renderer_features = {};
+ #ifndef XR_DISABLED
+ 	bool xr_enabled = GLOBAL_GET("xr/shaders/enabled");
+@@ -138,22 +236,45 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 	renderer_features.set_flag(RenderingShaderLibrary::FEATURE_FP16_BIT);
+ 	renderer_features.set_flag(RenderingShaderLibrary::FEATURE_FP32_BIT);
+ 
 -	RendererSceneRenderRD::get_singleton()->enable_features(renderer_features);
 +	RendererSceneRenderRD *renderer = RendererSceneRenderRD::get_singleton();
 +	StringBuilder to_hash;
-+	to_hash.append("[ShaderBakerCacheV2][GodotVersionNumber]" GODOT_VERSION_NUMBER "[GodotVersionStatus]" GODOT_VERSION_STATUS);
++	to_hash.append("[ShaderBakerCacheV3][GodotVersionNumber]" GODOT_VERSION_NUMBER "[GodotVersionStatus]" GODOT_VERSION_STATUS);
 +	to_hash.append("[GodotVersionHash]");
 +	to_hash.append(GODOT_VERSION_HASH);
 +#ifdef _MSC_VER
@@ -508,35 +840,50 @@ index 0f51b22..5fd27c3 100644
 +	_bake_embedded_materials();
 +	return has_index;
 +}
-@@ -143 +265 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 
 -	// Included all shaders created by renderers and effects.
 +void ShaderBakerExportPlugin::_bake_embedded_shaders() {
-@@ -145,2 +267 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 	ShaderRD::shaders_embedded_set_lock();
 -	const ShaderRD::ShaderVersionPairSet &pair_set = ShaderRD::shaders_embedded_set_get();
 -	for (Pair<ShaderRD *, RID> pair : pair_set) {
 +	for (const Pair<ShaderRD *, RID> &pair : ShaderRD::shaders_embedded_set_get()) {
-@@ -149 +269,0 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 		_customize_shader_version(pair.first, pair.second);
+ 	}
 -
-@@ -150,0 +271 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 	ShaderRD::shaders_embedded_set_unlock();
 +}
-@@ -152 +273 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 
 -	// Include all shaders created by embedded materials.
 +void ShaderBakerExportPlugin::_bake_embedded_materials() {
-@@ -155,2 +276 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
+ 	material_storage->shader_embedded_set_lock();
 -	const HashSet<RID> &rid_set = material_storage->shader_embedded_set_get();
 -	for (RID rid : rid_set) {
 +	for (RID rid : material_storage->shader_embedded_set_get()) {
-@@ -165 +284,0 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 		RendererRD::MaterialStorage::ShaderData *shader_data = material_storage->shader_get_data(rid);
+ 		if (shader_data != nullptr) {
+ 			Pair<ShaderRD *, RID> shader_version_pair = shader_data->get_native_shader_and_version();
+@@ -162,10 +283,7 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 			}
+ 		}
+ 	}
 -
-@@ -167,2 +285,0 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
+ 	material_storage->shader_embedded_set_unlock();
 -
 -	return true;
-@@ -184,2 +301,2 @@ bool ShaderBakerExportPlugin::_begin_customize_scenes(const Ref<EditorExportPlat
+ }
+ 
+ bool ShaderBakerExportPlugin::_begin_customize_scenes(const Ref<EditorExportPlatform> &p_platform, const Vector<String> &p_features) {
+@@ -181,97 +299,243 @@ bool ShaderBakerExportPlugin::_begin_customize_scenes(const Ref<EditorExportPlat
+ 	return true;
+ }
+ 
 -void ShaderBakerExportPlugin::_end_customize_resources() {
 -	if (!_initialize_cache_directory()) {
 +void ShaderBakerExportPlugin::_wait_for_baking() {
 +	if (tasks_total == 0) {
-@@ -188,7 +305,3 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
+ 		return;
+ 	}
 -
 -	// Run a progress bar that waits for all shader baking tasks to finish.
 -	bool progress_active = true;
@@ -547,20 +894,22 @@ index 0f51b22..5fd27c3 100644
 +	EditorProgress progress("baking_shaders", TTR("Baking shaders"), tasks_total, true);
 +	while (!tasks_cancelled) {
 +		uint32_t completed;
-@@ -198,4 +311 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
+ 		{
+ 			MutexLock lock(tasks_mutex);
+ 			if (tasks_processed >= tasks_total) {
 -				progress_active = false;
 -			} else {
 -				tasks_condition.wait(lock);
 -				tasks_for_progress = tasks_processed;
 +				break;
-@@ -202,0 +313,2 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
+ 			}
 +			tasks_condition.wait(lock);
 +			completed = tasks_processed;
-@@ -203,0 +316,3 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
+ 		}
 +		tasks_cancelled = progress.step("Baking...", completed);
 +	}
 +}
-@@ -205,4 +320,4 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
+ 
 -		if (progress_active && editor_progress.step("Baking...", tasks_for_progress)) {
 -			// User skipped the shader baker, we just don't pack the shaders in the project.
 -			tasks_cancelled = true;
@@ -569,10 +918,11 @@ index 0f51b22..5fd27c3 100644
 +	if (baker_pool != nullptr) {
 +		for (WorkerThreadPool::TaskID task : baker_tasks) {
 +			baker_pool->wait_for_task_completion(task);
-@@ -210,0 +326,2 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
+ 		}
+ 	}
 +	baker_tasks.clear();
 +}
-@@ -212,6 +329,13 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
+ 
 -	String shader_cache_user_dir = ShaderRD::get_shader_cache_user_dir();
 -	for (const ShaderGroupItem &group_item : shader_group_items) {
 -		// Wait for all shader compilation tasks of the group to be finished.
@@ -592,7 +942,7 @@ index 0f51b22..5fd27c3 100644
 +			OS::get_singleton()->get_ticks_msec() - bake_start_msec));
 +	_reset_baking();
 +}
-@@ -219,6 +343,11 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
+ 
 -		if (!tasks_cancelled) {
 -			WorkResult work_result;
 -			{
@@ -602,6 +952,11 @@ index 0f51b22..5fd27c3 100644
 +void ShaderBakerExportPlugin::_reset_baking() {
 +	shader_paths_processed.clear();
 +	cached_shader_paths.clear();
++	previous_shader_paths.clear();
++	previous_export_inputs.clear();
++	export_inputs.clear();
++	validated_shader_paths.clear();
++	active_export_input = String();
 +	shader_work_results.clear();
 +	unflushed_groups.clear();
 +	shader_cache_export_path = String();
@@ -610,9 +965,7 @@ index 0f51b22..5fd27c3 100644
 +	baker_pool = nullptr;
 +	_cleanup_container_format();
 +}
-@@ -226,2 +355,7 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
--			PackedByteArray cache_file_bytes = ShaderRD::save_shader_cache_bytes(group_item.variants, work_result.variant_data);
--			add_file(shader_cache_user_dir.path_join(group_item.cache_path), cache_file_bytes, false);
++
 +void ShaderBakerExportPlugin::_cancel_baking() {
 +	if (shader_container_format != nullptr) {
 +		tasks_cancelled = true;
@@ -620,20 +973,17 @@ index 0f51b22..5fd27c3 100644
 +		_reset_baking();
 +	}
 +}
-@@ -229,4 +363,3 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
+ 
+-			PackedByteArray cache_file_bytes = ShaderRD::save_shader_cache_bytes(group_item.variants, work_result.variant_data);
+-			add_file(shader_cache_user_dir.path_join(group_item.cache_path), cache_file_bytes, false);
++bool ShaderBakerExportPlugin::_validate_cached_shader_group(const PackedByteArray &p_bytes, const ShaderRD *p_shader, const LocalVector<int> &p_group_variants) const {
++	return _validate_cached_shader_group(p_bytes, required_shader_variants(p_shader, p_group_variants));
++}
+ 
 -			String cache_file_path = shader_cache_export_path.path_join(group_item.cache_path);
 -			if (!DirAccess::exists(cache_file_path)) {
 -				DirAccess::make_dir_recursive_absolute(cache_file_path.get_base_dir());
 -			}
-+bool ShaderBakerExportPlugin::_validate_cached_shader_group(const PackedByteArray &p_bytes, const ShaderRD *p_shader, const LocalVector<int> &p_group_variants) const {
-+	return _validate_cached_shader_group(p_bytes, required_shader_variants(p_shader, p_group_variants));
-+}
-@@ -234,5 +367,7 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
--			Ref<FileAccess> cache_file_access = FileAccess::open(cache_file_path, FileAccess::WRITE);
--			if (cache_file_access.is_valid()) {
--				cache_file_access->store_buffer(cache_file_bytes);
--			}
--		}
 +bool ShaderBakerExportPlugin::_validate_cached_shader_group(const PackedByteArray &p_bytes, const String &p_required_variants) const {
 +	const int64_t header_size = 3 * sizeof(uint32_t);
 +	const int64_t size = p_bytes.size();
@@ -641,63 +991,51 @@ index 0f51b22..5fd27c3 100644
 +	if (size < header_size || memcmp(bytes, "GDSC", 4) != 0 || decode_uint32(bytes + 4) != SHADER_CACHE_VERSION ||
 +			decode_uint32(bytes + 8) != uint32_t(p_required_variants.length())) {
 +		return false;
-@@ -241,5 +376,4 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
++	}
+ 
+-			Ref<FileAccess> cache_file_access = FileAccess::open(cache_file_path, FileAccess::WRITE);
+-			if (cache_file_access.is_valid()) {
+-				cache_file_access->store_buffer(cache_file_bytes);
+-			}
++	int64_t cursor = header_size;
++	for (int i = 0; i < p_required_variants.length(); i++) {
++		if (size - cursor < int64_t(sizeof(uint32_t))) {
++			return false;
++		}
++		const uint32_t variant_size = decode_uint32(bytes + cursor);
++		cursor += sizeof(uint32_t);
++		if (variant_size > size - cursor || (variant_size == 0 && p_required_variants[i] == '1')) {
++			return false;
+ 		}
++		if (variant_size && !_validate_shader_container(bytes + cursor, variant_size)) {
++			return false;
++		}
++		cursor += variant_size;
+ 	}
++	return cursor == size;
++}
+ 
 -	if (!tasks_cancelled) {
 -		String file_cache_path = shader_cache_export_path.path_join("file_cache");
 -		Ref<FileAccess> cache_list_access = FileAccess::open(file_cache_path, FileAccess::READ_WRITE);
 -		if (cache_list_access.is_null()) {
 -			cache_list_access = FileAccess::open(file_cache_path, FileAccess::WRITE);
-+	int64_t cursor = header_size;
-+	for (int i = 0; i < p_required_variants.length(); i++) {
-+		if (size - cursor < int64_t(sizeof(uint32_t))) {
-+			return false;
-@@ -246,0 +381,12 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
-+		const uint32_t variant_size = decode_uint32(bytes + cursor);
-+		cursor += sizeof(uint32_t);
-+		if (variant_size > size - cursor || (variant_size == 0 && p_required_variants[i] == '1')) {
-+			return false;
-+		}
-+		if (variant_size && !_validate_shader_container(bytes + cursor, variant_size)) {
-+			return false;
-+		}
-+		cursor += variant_size;
-+	}
-+	return cursor == size;
-+}
-@@ -248,13 +394,8 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
--		if (cache_list_access.is_valid()) {
--			String cache_list_line;
--			while (cache_list_line = cache_list_access->get_line(), !cache_list_line.is_empty()) {
--				// Only add if it wasn't already added.
--				if (!shader_paths_processed.has(cache_list_line)) {
--					PackedByteArray cache_file_bytes = FileAccess::get_file_as_bytes(shader_cache_export_path.path_join(cache_list_line));
--					if (!cache_file_bytes.is_empty()) {
--						add_file(shader_cache_user_dir.path_join(cache_list_line), cache_file_bytes, false);
--					}
--				}
--
--				shader_paths_processed.erase(cache_list_line);
--			}
 +bool ShaderBakerExportPlugin::_validate_shader_container(const uint8_t *p_bytes, uint32_t p_size) const {
 +	if (p_size < CONTAINER_HEADER_SIZE || decode_uint32(p_bytes) != RenderingShaderContainer::CONTAINER_MAGIC_NUMBER ||
 +			decode_uint32(p_bytes + 4) != RenderingShaderContainer::CONTAINER_VERSION || decode_uint32(p_bytes + 16) == 0) {
 +		return false;
 +	}
 +	return shader_container_driver != "d3d12" ||
-+			(decode_uint32(p_bytes + 8) == D3D12_CONTAINER_FORMAT && decode_uint32(p_bytes + 12) == D3D12_CONTAINER_VERSION);
++			ShaderBakerCacheValidation::validate_d3d12(p_bytes, p_size);
 +}
-@@ -262,3 +403,6 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
--			for (const String &shader_path : shader_paths_processed) {
--				cache_list_access->store_line(shader_path);
--			}
++
 +void ShaderBakerExportPlugin::_store_local_shader_group(const String &p_path, const PackedByteArray &p_bytes) {
 +	if (!write_shader_cache_file(shader_cache_export_path.path_join(p_path), p_bytes)) {
 +		MutexLock lock(shader_work_results_mutex);
 +		unflushed_groups.insert(p_path, p_bytes);
 +	}
 +}
-@@ -266 +410,14 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
--			cache_list_access->close();
++
 +template <typename Validate>
 +PackedByteArray ShaderBakerExportPlugin::_find_cached_shader_group(const String &p_path, Validate p_validate, bool p_backfill) {
 +	const String *roots[] = { &shader_cache_export_path, &shader_cache_shared_path, &shader_cache_user_dir };
@@ -712,54 +1050,125 @@ index 0f51b22..5fd27c3 100644
 +		}
 +		if (p_backfill && root != &shader_cache_export_path) {
 +			_store_local_shader_group(p_path, bytes);
-@@ -267,0 +425,5 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
++		}
 +		if (p_backfill && root != &shader_cache_shared_path && !shader_cache_shared_path.is_empty() &&
 +				!FileAccess::exists(shader_cache_shared_path.path_join(p_path))) {
 +			write_shader_cache_file(shader_cache_shared_path.path_join(p_path), bytes);
-+		}
+ 		}
 +		return bytes;
-@@ -268,0 +431,2 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
++	}
 +	return PackedByteArray();
 +}
-@@ -270,3 +434,5 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
+ 
+-		if (cache_list_access.is_valid()) {
+-			String cache_list_line;
+-			while (cache_list_line = cache_list_access->get_line(), !cache_list_line.is_empty()) {
+-				// Only add if it wasn't already added.
+-				if (!shader_paths_processed.has(cache_list_line)) {
+-					PackedByteArray cache_file_bytes = FileAccess::get_file_as_bytes(shader_cache_export_path.path_join(cache_list_line));
+-					if (!cache_file_bytes.is_empty()) {
+-						add_file(shader_cache_user_dir.path_join(cache_list_line), cache_file_bytes, false);
+-					}
+-				}
++bool ShaderBakerExportPlugin::_load_shader_cache_index() {
++	Ref<FileAccess> file = FileAccess::open(shader_cache_export_path.path_join("file_cache"), FileAccess::READ);
++	if (file.is_null() || file->get_line() != SHADER_CACHE_INDEX_VERSION) {
++		return false;
++	}
++	while (file->get_position() < file->get_length()) {
++		if (!_read_shader_cache_index_entry(file->get_line())) {
++			WARN_PRINT("Invalid ShaderBaker export input index.");
++			return false;
++		}
++	}
++	return true;
++}
+ 
+-				shader_paths_processed.erase(cache_list_line);
+-			}
++bool ShaderBakerExportPlugin::_read_shader_cache_index_entry(const String &p_line) {
++	const Vector<String> fields = p_line.split("\t");
++	if (fields.size() != 4 || !fields[0].begins_with("res://") || fields[1].is_empty()) {
++		return false;
++	}
++	ExportInput &input = previous_export_inputs[fields[0]];
++	if (!input.source_md5.is_empty() && input.source_md5 != fields[1]) {
++		return false;
++	}
++	input.source_md5 = fields[1];
++	const String &group = fields[2];
++	const String &mask = fields[3];
++	if (group.is_empty()) {
++		return mask.is_empty();
++	}
++	const String *previous_mask = previous_shader_paths.getptr(group);
++	if (!group.is_relative_path() || group.simplify_path() != group || group.begins_with("../") ||
++			group.contains("\\") || group.contains(":") || !group.ends_with("." + shader_container_driver + ".cache") ||
++			!mask.contains("1") || !mask.replace("0", "").replace("1", "").is_empty() ||
++			(previous_mask != nullptr && *previous_mask != mask)) {
++		return false;
++	}
++	previous_shader_paths.insert(group, mask);
++	input.groups.insert(group);
++	return true;
++}
+ 
+-			for (const String &shader_path : shader_paths_processed) {
+-				cache_list_access->store_line(shader_path);
++bool ShaderBakerExportPlugin::_reuse_export_input(const String &p_path, const String &p_source_md5) {
++	const ExportInput *input = previous_export_inputs.getptr(p_path);
++	if (input == nullptr || input->source_md5 != p_source_md5) {
++		return false;
++	}
++	for (const String &group : input->groups) {
++		const String &mask = previous_shader_paths[group];
++		const String *live_mask = cached_shader_paths.getptr(group);
++		if (live_mask != nullptr && *live_mask != mask) {
++			return false;
++		}
++		if (live_mask == nullptr && !validated_shader_paths.has(group)) {
++			if (_find_cached_shader_group(group, [&](const PackedByteArray &p_bytes) {
++						return _validate_cached_shader_group(p_bytes, mask);
++					}, true).is_empty()) {
++				print_verbose("ShaderBaker: rebaking " + p_path + " for missing or invalid group " + group);
++				return false;
+ 			}
+-
+-			cache_list_access->close();
++			validated_shader_paths.insert(group);
++		}
++	}
++	for (const String &group : input->groups) {
++		if (!cached_shader_paths.has(group)) {
++			cached_shader_paths.insert(group, previous_shader_paths[group]);
++			shader_paths_processed.insert(group);
+ 		}
+ 	}
++	export_inputs.insert(p_path, *input);
++	return true;
++}
+ 
 -	shader_paths_processed.clear();
 -	shader_work_results.clear();
 -	shader_group_items.clear();
-+bool ShaderBakerExportPlugin::_load_shader_cache_index() {
-+	Ref<FileAccess> file = FileAccess::open(shader_cache_export_path.path_join("file_cache"), FileAccess::READ);
-+	if (file.is_null()) {
-+		return false;
++bool ShaderBakerExportPlugin::_write_shader_cache_index() {
++	StringBuilder index;
++	index.append(String(SHADER_CACHE_INDEX_VERSION) + "\n");
++	for (const KeyValue<String, ExportInput> &entry : export_inputs) {
++		const String prefix = entry.key + "\t" + entry.value.source_md5 + "\t";
++		if (entry.value.groups.is_empty()) {
++			index.append(prefix + "\t\n");
++		}
++		for (const String &group : entry.value.groups) {
++			index.append(prefix + group + "\t" + cached_shader_paths[group] + "\n");
++		}
 +	}
-@@ -274 +440,39 @@ void ShaderBakerExportPlugin::_end_customize_resources() {
--	_cleanup_container_format();
-+	HashMap<String, String> recorded_paths;
-+	while (file->get_position() < file->get_length()) {
-+		const String line = file->get_line().strip_edges();
-+		if (line.is_empty()) {
-+			continue;
-+		}
-+		const String path = line.get_slicec('|', 0);
-+		const String mask = line.get_slicec('|', 1);
-+		if (line.get_slice_count("|") != 2 || !path.is_relative_path() || path.simplify_path() != path || path.begins_with("../") ||
-+				!path.ends_with("." + shader_container_driver + ".cache") || mask.is_empty() || !mask.replace("0", "").replace("1", "").is_empty()) {
-+			WARN_PRINT("Invalid ShaderBaker cache index entry: " + line);
-+			return false;
-+		}
-+		if (_find_cached_shader_group(path, [&](const PackedByteArray &p_bytes) {
-+				return _validate_cached_shader_group(p_bytes, mask);
-+			}, false).is_empty()) {
-+			print_verbose("ShaderBaker: rebaking resources for missing or incomplete cache group " + path);
-+			return false;
-+		}
-+		recorded_paths.insert(path, mask);
-+	}
-+	cached_shader_paths = std::move(recorded_paths);
-+	return true;
++	return write_shader_cache_file(shader_cache_export_path.path_join("file_cache"), index.as_string().to_utf8_buffer());
 +}
-+
+ 
+-	_cleanup_container_format();
 +Error ShaderBakerExportPlugin::_pack_shader_groups() {
 +	ERR_FAIL_COND_V_MSG(bake_failed, ERR_COMPILATION_FAILED, "ShaderBaker failed to compile all required shader variants.");
-+	StringBuilder index;
 +	for (const KeyValue<String, String> &group : cached_shader_paths) {
 +		const PackedByteArray *fallback = unflushed_groups.getptr(group.key);
 +		PackedByteArray bytes = fallback != nullptr ? *fallback : _find_cached_shader_group(group.key, [&](const PackedByteArray &p_bytes) {
@@ -767,11 +1176,16 @@ index 0f51b22..5fd27c3 100644
 +		}, true);
 +		ERR_FAIL_COND_V_MSG(!_validate_cached_shader_group(bytes, group.value), ERR_FILE_CORRUPT, "ShaderBaker cache group is incomplete: " + group.key);
 +		add_file(shader_cache_user_dir.path_join(group.key), bytes, false);
-+		index.append(group.key + "|" + group.value + "\n");
 +	}
-+	shader_cache_index_saved = write_shader_cache_file(shader_cache_export_path.path_join("file_cache"), index.as_string().to_utf8_buffer());
++	shader_cache_index_saved = _write_shader_cache_index();
 +	return OK;
-@@ -374,9 +578,3 @@ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID
+ }
+ 
+ Ref<Resource> ShaderBakerExportPlugin::_customize_resource(const Ref<Resource> &p_resource, const String &p_path) {
+@@ -371,85 +635,123 @@ uint64_t ShaderBakerExportPlugin::_get_customization_configuration_hash() const
+ }
+ 
+ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID p_version) {
 -	const int64_t variant_count = p_shader->get_variant_count();
 -	const int64_t group_count = p_shader->get_group_count();
 -	LocalVector<ShaderGroupItem> group_items;
@@ -784,10 +1198,10 @@ index 0f51b22..5fd27c3 100644
 +	for (int group = 0; group < p_shader->get_group_count(); group++) {
 +		if (p_shader->is_group_enabled(group)) {
 +			_customize_shader_group(p_shader, p_version, group);
-@@ -383,0 +582,2 @@ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID
+ 		}
 +	}
 +}
-@@ -385,3 +585,16 @@ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID
+ 
 -		String cache_path = p_shader->version_get_cache_file_relative_path(p_version, i, shader_container_driver);
 -		if (shader_paths_processed.has(cache_path)) {
 -			continue;
@@ -803,14 +1217,17 @@ index 0f51b22..5fd27c3 100644
 +		bake_failed = true;
 +		ERR_FAIL_MSG("ShaderBaker could not construct a cache key for " + p_shader->get_name());
 +	}
++	if (!active_export_input.is_empty()) {
++		export_inputs[active_export_input].groups.insert(path);
++	}
 +	if (shader_paths_processed.has(path)) {
 +		if (cached_shader_paths[path] != required) {
 +			bake_failed = true;
 +			ERR_FAIL_MSG("ShaderBaker found conflicting variant requirements for " + path);
-@@ -388,0 +602,2 @@ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID
+ 		}
 +		return;
 +	}
-@@ -390,10 +605,6 @@ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID
+ 
 -		shader_paths_processed.insert(cache_path);
 -		groups_to_compile.insert(i);
 -
@@ -827,10 +1244,10 @@ index 0f51b22..5fd27c3 100644
 +			return _validate_cached_shader_group(p_bytes, p_shader, variants);
 +		}, true).is_empty()) {
 +		return;
-@@ -400,0 +612,2 @@ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID
+ 	}
 +	_queue_shader_group(p_shader, p_version, path, variants, enabled_count);
 +}
-@@ -402,3 +615,15 @@ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID
+ 
 -	for (int64_t i = 0; i < variant_count; i++) {
 -		int group = p_shader->get_variant_to_group(i);
 -		if (!p_shader->is_variant_enabled(i) || !groups_to_compile.has(group)) {
@@ -849,7 +1266,9 @@ index 0f51b22..5fd27c3 100644
 +	tasks_total += p_enabled_count;
 +	for (int variant : p_variants) {
 +		if (!p_shader->is_variant_enabled(variant)) {
-@@ -408,6 +633,9 @@ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID
+ 			continue;
+ 		}
+ 
 -		WorkItem work_item;
 -		work_item.cache_path = group_items[group].cache_path;
 -		work_item.shader_name = p_shader->get_name();
@@ -865,7 +1284,7 @@ index 0f51b22..5fd27c3 100644
 +		baker_tasks.push_back(baker_pool->add_template_task(this, &ShaderBakerExportPlugin::_process_work_item, item, true, "ShaderBaker"));
 +	}
 +}
-@@ -415,3 +643,12 @@ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID
+ 
 -		WorkerThreadPool::TaskID task_id = WorkerThreadPool::get_singleton()->add_template_task(this, &ShaderBakerExportPlugin::_process_work_item, work_item);
 -		group_items[group].variant_tasks.push_back(task_id);
 -		tasks_total++;
@@ -881,7 +1300,8 @@ index 0f51b22..5fd27c3 100644
 +		}
 +		finished = std::move(result);
 +		shader_work_results.erase(p_work_item.cache_path);
-@@ -420,2 +657,12 @@ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID
+ 	}
+ 
 -	for (uint32_t i : groups_to_compile) {
 -		shader_group_items.push_back(group_items[i]);
 +	if (tasks_cancelled) {
@@ -896,16 +1316,19 @@ index 0f51b22..5fd27c3 100644
 +	_store_local_shader_group(p_work_item.cache_path, bytes);
 +	if (!shader_cache_shared_path.is_empty()) {
 +		write_shader_cache_file(shader_cache_shared_path.path_join(p_work_item.cache_path), bytes);
-@@ -425,0 +673 @@ void ShaderBakerExportPlugin::_process_work_item(WorkItem p_work_item) {
+ 	}
+ }
+ 
+ void ShaderBakerExportPlugin::_process_work_item(WorkItem p_work_item) {
 +	PackedByteArray bytes;
-@@ -427 +674,0 @@ void ShaderBakerExportPlugin::_process_work_item(WorkItem p_work_item) {
+ 	if (!tasks_cancelled) {
 -		// Only process the item if the tasks haven't been cancelled by the user yet.
-@@ -429,3 +676 @@ void ShaderBakerExportPlugin::_process_work_item(WorkItem p_work_item) {
+ 		Vector<RD::ShaderStageSPIRVData> spirv_data = ShaderRD::compile_stages(p_work_item.stage_sources, p_work_item.dynamic_buffers);
 -		if (unlikely(spirv_data.is_empty())) {
 -			ERR_PRINT("Unable to retrieve SPIR-V data for shader.");
 -		} else {
 +		if (!spirv_data.is_empty()) {
-@@ -433,11 +678,2 @@ void ShaderBakerExportPlugin::_process_work_item(WorkItem p_work_item) {
+ 			Ref<RenderingShaderContainer> shader_container = shader_container_format->create_container();
 -
 -			// Compile shader binary from SPIR-V.
 -			bool code_compiled = shader_container->set_code_from_spirv(p_work_item.shader_name, spirv_data);
@@ -919,49 +1342,88 @@ index 0f51b22..5fd27c3 100644
 -				}
 +			if (shader_container->set_code_from_spirv(p_work_item.shader_name, spirv_data)) {
 +				bytes = shader_container->to_bytes();
-@@ -445,0 +682,3 @@ void ShaderBakerExportPlugin::_process_work_item(WorkItem p_work_item) {
+ 			}
+ 		}
 +		if (bytes.is_empty()) {
 +			ERR_PRINT(vformat("ShaderBaker failed to compile variant %d for %s.", p_work_item.variant, p_work_item.cache_path));
 +		}
-@@ -446,0 +686 @@ void ShaderBakerExportPlugin::_process_work_item(WorkItem p_work_item) {
+ 	}
 +	_complete_variant(p_work_item, std::move(bytes));
-@@ -452 +691,0 @@ void ShaderBakerExportPlugin::_process_work_item(WorkItem p_work_item) {
+ 
+ 	{
+ 		MutexLock lock(tasks_mutex);
+ 		tasks_processed++;
+ 	}
 -
-@@ -461 +700 @@ ShaderBakerExportPlugin::~ShaderBakerExportPlugin() {
+ 	tasks_condition.notify_one();
+ }
+ 
+@@ -458,7 +760,7 @@ ShaderBakerExportPlugin::ShaderBakerExportPlugin() {
+ }
+ 
+ ShaderBakerExportPlugin::~ShaderBakerExportPlugin() {
 -	// Do nothing.
 +	_cancel_baking();
+ }
+ 
+ void ShaderBakerExportPlugin::add_platform(Ref<ShaderBakerExportPluginPlatform> p_platform) {
 diff --git a/editor/export/shader_baker_export_plugin.h b/editor/export/shader_baker_export_plugin.h
-index a663756..8f48019 100644
+index a663756699298b184571892202b1b19c3b88485c..fb95ab22143c1e53d9b62b8071457ddfdfb48cfa 100644
 --- a/editor/export/shader_baker_export_plugin.h
 +++ b/editor/export/shader_baker_export_plugin.h
-@@ -36 +35,0 @@
+@@ -33,7 +33,6 @@
+ #include "core/object/object.h"
+ #include "core/object/worker_thread_pool.h"
+ #include "core/os/condition_variable.h"
 -#include "core/templates/rb_set.h"
-@@ -53,0 +53,2 @@ class ShaderBakerExportPlugin : public EditorExportPlugin {
+ #include "editor/export/editor_export_plugin.h"
+ 
+ class ShaderRD;
+@@ -51,6 +50,8 @@ public:
+ class ShaderBakerExportPlugin : public EditorExportPlugin {
+ 	GDSOFTCLASS(ShaderBakerExportPlugin, EditorExportPlugin);
+ 
 +	friend class EditorExportPlatform;
 +
-@@ -64,6 +64,0 @@ protected:
+ protected:
+ 	struct WorkItem {
+ 		String cache_path;
+@@ -61,30 +62,45 @@ protected:
+ 	};
+ 
+ 	struct WorkResult {
 -		// Since this result is per group, this vector will have gaps in the data it covers as the indices must stay relative to all variants.
--		Vector<PackedByteArray> variant_data;
--	};
--
--	struct ShaderGroupItem {
--		String cache_path;
-@@ -71 +66,3 @@ protected:
--		LocalVector<WorkerThreadPool::TaskID> variant_tasks;
-+		Vector<PackedByteArray> variant_data;
++		LocalVector<int> variants;
+ 		Vector<PackedByteArray> variant_data;
 +		uint32_t remaining_variants = 0;
 +		bool failed = false;
-@@ -75 +71,0 @@ protected:
+ 	};
+ 
+-	struct ShaderGroupItem {
+-		String cache_path;
+-		LocalVector<int> variants;
+-		LocalVector<WorkerThreadPool::TaskID> variant_tasks;
++	struct ExportInput {
++		String source_md5;
++		HashSet<String> groups;
+ 	};
+ 
+ 	String shader_cache_platform_name;
 -	String shader_cache_renderer_name;
-@@ -77 +73,4 @@ protected:
+ 	String shader_cache_export_path;
 -	RBSet<String> shader_paths_processed;
 +	String shader_cache_shared_path;
 +	String shader_cache_user_dir;
 +	HashSet<String> shader_paths_processed;
 +	HashMap<String, String> cached_shader_paths;
-@@ -78,0 +78 @@ protected:
++	HashMap<String, String> previous_shader_paths;
++	HashMap<String, ExportInput> previous_export_inputs;
++	HashMap<String, ExportInput> export_inputs;
++	HashSet<String> validated_shader_paths;
++	String active_export_input;
+ 	HashMap<String, WorkResult> shader_work_results;
 +	HashMap<String, PackedByteArray> unflushed_groups;
-@@ -80 +80,7 @@ protected:
+ 	Mutex shader_work_results_mutex;
 -	LocalVector<ShaderGroupItem> shader_group_items;
 +	LocalVector<WorkerThreadPool::TaskID> baker_tasks;
 +	WorkerThreadPool *baker_pool = nullptr;
@@ -970,16 +1432,30 @@ index a663756..8f48019 100644
 +	Error bake_error = OK;
 +	bool shader_cache_index_saved = false;
 +	std::atomic<bool> bake_failed{ false };
-@@ -87 +93 @@ protected:
+ 	RenderingShaderContainerFormat *shader_container_format = nullptr;
+ 	String shader_container_driver;
+ 	Vector<Ref<ShaderBakerExportPluginPlatform>> platforms;
+ 	uint64_t customization_configuration_hash = 0;
+ 	uint32_t tasks_processed = 0;
+ 	uint32_t tasks_total = 0;
 -	std::atomic<bool> tasks_cancelled;
 +	std::atomic<bool> tasks_cancelled{ false };
-@@ -104,0 +111,21 @@ protected:
+ 	BinaryMutex tasks_mutex;
+ 	ConditionVariable tasks_condition;
+ 
+@@ -102,6 +118,30 @@ protected:
+ 	virtual void _customize_shader_version(ShaderRD *p_shader, RID p_version);
+ 	void _process_work_item(WorkItem p_work_item);
+ 
 +private:
 +	void _configure_baking();
 +	bool _prepare_baking();
 +	void _bake_embedded_shaders();
 +	void _bake_embedded_materials();
 +	bool _load_shader_cache_index();
++	bool _read_shader_cache_index_entry(const String &p_line);
++	bool _reuse_export_input(const String &p_path, const String &p_source_md5);
++	bool _write_shader_cache_index();
 +	Error _pack_shader_groups();
 +	void _wait_for_baking();
 +	void _join_baker_tasks();
@@ -995,3 +1471,6 @@ index a663756..8f48019 100644
 +	PackedByteArray _find_cached_shader_group(const String &p_path, Validate p_validate, bool p_backfill);
 +	void _store_local_shader_group(const String &p_path, const PackedByteArray &p_bytes);
 +
+ public:
+ 	ShaderBakerExportPlugin();
+ 	virtual ~ShaderBakerExportPlugin() override;
