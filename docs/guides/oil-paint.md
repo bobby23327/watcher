@@ -20,7 +20,7 @@
 未开启模板测试的标准材质在退出彩绘时，通过两个共用着色代码的模板比较键恢复原生着色器。场景流送可以沿用原剔除方向的原生缓存。 [运行时恢复](../../world/materials/model_paint/ModelPaintBinding.cs)
 
 - **纹理烘焙**：`BakeImpasto` 用固定种子生成 512² 可平铺的 `impasto.png`。R、G 储存两方向颜料坡度，B 储存堆积高度权重，A 储存相邻笔触冷暖权重。烘焙起伏尺度 3.2 mm，材质默认每 1.6 m 平铺一次。着色器按表面朝向在三坐标平面采样加权，把坡度变换为受光法线扰动，并用颜料权重形成冷暖并置；部分材质按笔触高度调节粗糙度、腐蚀或盐层。[纹理烘焙](../../world/materials/BakeImpasto.cs) · [三平面采样](../../world/materials/impasto.gdshaderinc)
-- 塔墙以 5.4 m、玄武岩以 13.6 m 平铺粗笔触，WATCH 石灰岩结合沿倾斜沉积层的非周期色块和 18 m、3.8 m 两档矿物色图。导入的混凝土、金属、胡桃木和织物按模型局部尺度取色。船体和舵轮用自身坐标，守塔人的皮革用模型记录的手套静止姿态坐标。纹理通过 mipmap 在远处逐步合并。[石灰岩](../../prototypes/twin_review/erosion/limestone_surface.gdshaderinc) · [颜料母版](../../world/materials/painted_finish.gdshader) · [船艇笔触](../../game/voyage/boat/launch_brush.gdshaderinc) · [衣物与手套](../../game/keeper/keeper_finish.gdshader)
+- 塔墙以 5.4 m、玄武岩以 13.6 m 平铺粗笔触，WATCH 石灰岩结合沿倾斜沉积层的非周期色块和 18 m、3.8 m 两档矿物色图。导入的混凝土、金属、胡桃木和织物按模型局部尺度取色。船体和舵轮用自身坐标，守塔人的皮革用模型记录的手套静止姿态坐标。纹理通过 mipmap 在远处逐步合并。[石灰岩](../../world/island/window_station/limestone_surface.gdshaderinc) · [颜料母版](../../world/materials/painted_finish.gdshader) · [船艇笔触](../../game/voyage/boat/launch_brush.gdshaderinc) · [衣物与手套](../../game/keeper/keeper_finish.gdshader)
 - 实体材质在引入 `solar_land_light` 前声明 `PAINTED_FORM_LIGHT`，在 fragment 内、调用 `land_sky_fill` 前赋值 `painted_form_strength`（0–1）。该权重控制直射漫反射的明暗分组和日间天光的冷色。金属与湿面继续按各自的粗糙度计算高光和清漆反射，石拱的天空可见度进一步限制洞内照度。正式巡视内的陆地、船和玩家共用所属站点的云影投影。[材质受光](../../world/materials/painted_form.gdshaderinc) · [光源和云影](../../world/weather/solar_land_light.gdshaderinc) · [实机验收](../tasks/painted-coastal-forms.md)
 
 ## 透明绘制后的油画合成

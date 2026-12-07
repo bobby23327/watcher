@@ -51,14 +51,15 @@ public partial class SceneWind : Node
             throw new InvalidOperationException("Bind wind after the scene wind and streamed root enter the same tree.");
         if (ScopedSceneNodes.Contains(GetParent(), root) || _additionalRoots.ContainsKey(root)) return;
         var nodes = ObserveRoot(root);
-        void Unbind()
+        Action unbind = null;
+        unbind = () =>
         {
-            root.TreeExiting -= Unbind;
-            _additionalRoots.Remove(root);
+            if (!_additionalRoots.Remove(root)) return;
+            if (GodotObject.IsInstanceValid(root)) root.TreeExiting -= unbind;
             nodes.Dispose();
-        }
-        _additionalRoots.Add(root, (nodes, Unbind));
-        root.TreeExiting += Unbind;
+        };
+        _additionalRoots.Add(root, (nodes, unbind));
+        root.TreeExiting += unbind;
     }
 
     internal void UnbindAdditionalRoot(Node root)
@@ -137,7 +138,7 @@ public partial class SceneWind : Node
         _nodes = null;
         foreach (var (root, scope) in _additionalRoots)
         {
-            root.TreeExiting -= scope.Unbind;
+            if (GodotObject.IsInstanceValid(root)) root.TreeExiting -= scope.Unbind;
             scope.Nodes.Dispose();
         }
         _additionalRoots.Clear();
