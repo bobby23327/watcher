@@ -12,7 +12,9 @@ public sealed record OffshoreWeatherResume(
     [property: JsonRequired] int StageIndex,
     [property: JsonRequired] double StageElapsed,
     [property: JsonRequired] int PlacementSeed,
-    [property: JsonRequired] OffshoreWeatherMode Mode)
+    [property: JsonRequired] OffshoreWeatherMode Mode,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? AutomaticWeatherDraws = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? LastAutomaticProgramIndex = null)
 {
     internal static bool IsProjectResource(string? path) =>
         path != null && path.StartsWith("res://", StringComparison.Ordinal) &&
@@ -24,10 +26,15 @@ public sealed record OffshoreWeatherResume(
         if (!IsProjectResource(ProgramPath) || !Enum.IsDefined(Mode) || StageIndex < 0 ||
             !double.IsFinite(StageElapsed) || StageElapsed < 0)
             throw new InvalidDataException("The saved formal weather process, mode or stage time is invalid.");
+        if (AutomaticWeatherDraws is < 0 || LastAutomaticProgramIndex is < -1)
+            throw new InvalidDataException("The saved automatic weather continuation is invalid.");
     }
 
-    internal WeatherProcess RequireProgram()
+    internal WeatherProcess RequireCompatibleProgram(Func<string, bool> isAutomaticProgram)
     {
+        Validate();
+        if (Mode == OffshoreWeatherMode.Automatic && !isAutomaticProgram(ProgramPath))
+            throw new InvalidDataException($"Saved automatic weather process '{ProgramPath}' is outside the catalog.");
         if (!ResourceLoader.Exists(ProgramPath) || ResourceLoader.Load(ProgramPath) is not WeatherProcess process ||
             process is WeatherPreview)
             throw new InvalidDataException($"Saved formal weather process '{ProgramPath}' is unavailable.");

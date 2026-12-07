@@ -118,8 +118,12 @@ public sealed partial class VoyageStorage
 
     public void Save(VoyageSnapshot snapshot) => Save(snapshot, checkpoint: null, punch: false);
 
-    internal Task<VoyageKeeperCheckpoint> WriteAsync(VoyageSnapshot snapshot, VoyageKeeperCheckpoint checkpoint, bool punch) =>
-        Task.Run(() => Save(snapshot, checkpoint, punch)!);
+    internal Task<VoyageKeeperCheckpoint> WriteAsync(VoyageSnapshot snapshot, VoyageKeeperCheckpoint checkpoint, bool punch)
+    {
+        // The save caller can wait synchronously for the worker, so resolve the authored scene before handing off.
+        WeatherDirector.PrepareAuthoredAutomaticCatalog();
+        return Task.Run(() => Save(snapshot, checkpoint, punch)!);
+    }
 
     internal void DeleteFiles()
     {
@@ -127,8 +131,8 @@ public sealed partial class VoyageStorage
         EnterFileGate(gate);
         try
         {
-            if (File.Exists(_primaryPath)) File.Delete(_primaryPath);
-            if (File.Exists(BackupPath)) File.Delete(BackupPath);
+            File.Delete(BackupPath);
+            File.Delete(_primaryPath);
         }
         finally { gate.ReleaseMutex(); }
     }
@@ -635,6 +639,8 @@ public sealed partial class VoyageStorage
         }
         if (motion || swell || envelope.EnvironmentSchema != null)
             throw new InvalidDataException("The hull motion and offshore swell require a protected snapshot schema.");
+        if (schema == CloudWallSchemaVersion && envelope.Snapshot.Environment.CloudWall == null)
+            throw new InvalidDataException("The cloud-wall snapshot schema requires a cloud wall.");
         bool formingRecord = envelope.Snapshot.Environment.CloudWall is { FormationSeconds: > 0 };
         if (formingRecord != (envelope.SchemaVersion is CloudWallFormationSchemaVersion or OceanHillFormationSchemaVersion))
             throw new InvalidDataException("The cloud-wall formation duration does not match the snapshot schema.");

@@ -37,7 +37,10 @@ public partial class SurveyBoat : RigidBody3D
     private const float DeckContactSearchMeters = 6f;
     private const float BaseDraftWithClearance = 0.6f;
     private const float SoundingStrideMeters = 0.08f;
+    internal const int MaxSoundingSteps = 16;
     private const int ClearanceSearchSteps = 5;
+    private const float MaximumAnchorCorrectionSpeed = 4f;
+    private const float MaximumAnchorCorrectionAcceleration = 30f;
     private const string SoundingPointsMeta = "sounding_points";
     internal const float ShallowShelterDepth = 4f;
     internal const float ShelteredAnchorSwing = 0.65f;
@@ -326,7 +329,7 @@ public partial class SurveyBoat : RigidBody3D
         float delta, out bool grounded)
     {
         grounded = false;
-        travel = LimitAnchorTravel(Xz(pose.Origin), travel);
+        travel = LimitAnchorTravel(Xz(pose.Origin), travel, delta);
         if (travel.IsZeroApprox() && Mathf.IsZeroApprox(turn)) return (travel, turn);
         // Soundings rotate about the mass center, which stays steady as the bow pitches.
         Vector2 center = Xz(pose * _buoyancy.CenterOfMass);
@@ -334,12 +337,14 @@ public partial class SurveyBoat : RigidBody3D
         return (travel * safe, turn * safe);
     }
 
-    private Vector2 LimitAnchorTravel(Vector2 start, Vector2 travel)
+    private Vector2 LimitAnchorTravel(Vector2 start, Vector2 travel, float delta)
     {
         if (Mooring != BoatMooring.Anchored) return travel;
-        var fromAnchor = start - AnchorXZ;
-        var reach = fromAnchor + travel;
-        return reach.LengthSquared() > AnchorLength * AnchorLength ? reach.LimitLength(AnchorLength) - fromAnchor : travel;
+        var reach = start - AnchorXZ + travel;
+        if (reach.LengthSquared() <= AnchorLength * AnchorLength) return travel;
+        // The sweep converts correction distance to force using mass / dt². Bound line tension as well as travel.
+        float correctionLimit = Mathf.Min(MaximumAnchorCorrectionSpeed, MaximumAnchorCorrectionAcceleration * delta) * delta;
+        return travel + (reach.LimitLength(AnchorLength) - reach).LimitLength(correctionLimit);
     }
 
     private float YawResponse(Basis basis, float retention, float delta)
@@ -371,7 +376,7 @@ public partial class SurveyBoat : RigidBody3D
         float limit = Mathf.Min(DraftWithClearance, ShallowestDepth(center, BoatDrive.Forward(yaw)));
         float radius = _hullSoundingRadius + Xz(_buoyancy.CenterOfMass).Length();
         float sweptDistance = travel.Length() + Mathf.Abs(turn) * radius;
-        int steps = Mathf.CeilToInt(sweptDistance / SoundingStrideMeters);
+        int steps = Mathf.CeilToInt(Mathf.Clamp(sweptDistance / SoundingStrideMeters, 1f, MaxSoundingSteps));
         float safe = 0f;
         for (int step = 1; step <= steps; step++)
         {

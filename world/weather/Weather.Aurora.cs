@@ -4,7 +4,7 @@ public partial class Weather
 {
     private static readonly StringName AuroraParamsUniform = "aurora_params";
     private static readonly StringName AuroraAmbientUniform = "aurora_ambient";
-    private readonly AuroraState _aurora = new();
+    private AuroraState _aurora = new();
     private Vector4 _publishedAuroraParams;
     private Vector3 _publishedAuroraAmbient;
     private bool _auroraUniformsBound;
@@ -27,6 +27,15 @@ public partial class Weather
     }
 
     private void AdvanceAurora(double seconds) => _aurora.Advance(seconds);
+
+    private void RestoreAuroraClock(float seconds)
+    {
+        var phase = new AuroraState();
+        if (AuroraMode == AuroraMode.Manual) phase.SetManual(AuroraManualIntensity, AuroraManualSubstorm);
+        phase.Advance(seconds);
+        _aurora = phase;
+        RefreshAuroraNow();
+    }
 
     private void PublishAurora(Vector3 sun, ShaderMaterial water)
     {

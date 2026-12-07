@@ -15,6 +15,7 @@ internal sealed class BoatBilge
     internal float Liters => (float)_liters;
     internal float FlowLitersPerSecond { get; private set; }
     internal bool PumpRunning => FlowLitersPerSecond > 0f;
+    internal bool AutomaticPumpActive => _automatic;
     internal bool Manual { get; set; }
 
     internal bool Advance(float delta, ReadOnlySpan<float> rimHeads, bool powered)
@@ -28,11 +29,12 @@ internal sealed class BoatBilge
         return !wasRunning && PumpRunning;
     }
 
-    internal void Restore(float liters)
+    internal void Restore(float liters, bool? automaticPumpActive = null)
     {
         if (!float.IsFinite(liters) || liters is < 0f or > CapacityLiters) throw new ArgumentOutOfRangeException(nameof(liters));
         _liters = liters;
-        _automatic = _liters >= AutomaticStartLiters;
+        _automatic = _liters >= AutomaticStartLiters ||
+            (_liters > AutomaticStopLiters && automaticPumpActive == true);
         FlowLitersPerSecond = 0f;
         Manual = false;
     }

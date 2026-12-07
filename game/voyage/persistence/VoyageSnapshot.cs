@@ -32,7 +32,8 @@ public sealed record VoyagePlayerState(
     [property: JsonRequired] VoyageSaveVelocity Velocity,
     [property: JsonRequired] bool Driving,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageDeckFeet? DeckFeet = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] float? Health = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] float? Health = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] float? KeeperSecondsSinceDamage = null);
 
 public sealed record VoyageBoatState(
     [property: JsonRequired] VoyageSavePosition Position,
@@ -87,7 +88,9 @@ public sealed record VoyageBoatEquipmentState(
     [property: JsonRequired] float SearchlightPitchRadians,
     [property: JsonRequired] float BilgeLiters,
     [property: JsonRequired] float FuelLiters,
-    [property: JsonRequired] float OilTemperatureC)
+    [property: JsonRequired] float OilTemperatureC,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TunedBeaconId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? BilgeAutoPumpActive = null)
 {
     internal const float FuelCapacityLiters = 120f;
 
@@ -109,7 +112,11 @@ public sealed record VoyageEnvironmentState(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageCloudWallState? CloudWall = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageHillState? OceanHills = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OffshoreWeatherResume? WeatherResume = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MagneticStoryOverride[]? MagneticOverrides = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MagneticStoryOverride[]? MagneticOverrides = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? CloudClockSeconds = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] float? AuroraClockSeconds = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? LastMajorStormEndedAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageClimateShowerState? ClimateShowers = null);
 
 public sealed record VoyageCloudWallState(
     [property: JsonRequired] float FromDegrees,
@@ -118,6 +125,21 @@ public sealed record VoyageCloudWallState(
     [property: JsonRequired] int Seed,
     [property: JsonRequired] double AgeSeconds,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] double FormationSeconds = 0d);
+
+public sealed record VoyageClimateShowerState(
+    [property: JsonRequired] int LastWindowIndex,
+    [property: JsonRequired] double OffsetSeconds,
+    [property: JsonRequired] VoyageClimateShowerLease[] Leases);
+
+public sealed record VoyageClimateShowerLease(
+    [property: JsonRequired] int WindowIndex,
+    [property: JsonRequired] int Seed,
+    [property: JsonRequired] double BirthPlaybackSeconds,
+    [property: JsonRequired] double LifetimeSeconds,
+    [property: JsonRequired] double AnchorX,
+    [property: JsonRequired] double AnchorZ,
+    [property: JsonRequired] float RainCapacity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? DissipationStartedAt = null);
 
 public sealed record VoyageStoryTimeState(
     [property: JsonRequired] double MinuteOfDay,
@@ -131,7 +153,10 @@ public sealed record VoyageSnapshot(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageJournalState? Journal = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OffshoreVoyageState? Offshore = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] KeeperVoyageState? Keeper = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageSupplyState? Supplies = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VoyageSupplyState? Supplies = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? EvacuationLanternClutchEngaged = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? EvacuationEmergencyBreakerClosed = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? EvacuationElapsedSeconds = null)
 {
     internal OffshoreWeatherResume? FormalWeatherResume => Environment.WeatherResume ?? Offshore?.WeatherResume;
 }

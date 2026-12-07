@@ -328,10 +328,10 @@ internal sealed partial class VoyageRuntime
         var continuation = clock.CaptureStoryContinuation();
         var story = continuation is { } time
             ? new VoyageStoryTimeState(time.Hour * IslandClock.MinutesPerHour, time.LunarPhase) : null;
-        var weather = offshoreWeather ?? _station.Ocean.CaptureFormalResume();
-        return new(clock.Hour * IslandClock.MinutesPerHour, (int)_station.Ocean.Preset,
-            clock.PlaybackSeconds, Sea.VoyageWaveTime, story, _station.Ocean.CaptureCloudWall(),
-            Sea.CaptureVoyageHills(), weather, _station.MagneticField.CapturePersistentStoryOverrides());
+        var weather = _station.Ocean;
+        return weather.CaptureVoyageWeatherAppearance(new(clock.Hour * IslandClock.MinutesPerHour, (int)weather.Preset,
+            clock.PlaybackSeconds, Sea.VoyageWaveTime, story, weather.CaptureCloudWall(), Sea.CaptureVoyageHills(),
+            offshoreWeather ?? weather.CaptureFormalResume(), _station.MagneticField.CapturePersistentStoryOverrides()));
     }
 
     internal void RecoverToBerth()
@@ -367,7 +367,12 @@ internal sealed partial class VoyageRuntime
         if (!_station.CanApproach(target)) return UiText.Label("UI_VOYAGE_LOADING_LANDING");
         string reason = GeometryBlockReason(_frame.ChartPoint(Xz(target)));
         if (!string.IsNullOrWhiteSpace(reason)) return reason;
-        reason = _obstacleStreaming.BlockedReason(PlacementHullPoint(snapshot), requireVisual: false);
+        var hull = FindBoatLanding(snapshot.Boat).Origin;
+        if (!_station.CanApproach(hull)) return UiText.Label("UI_VOYAGE_LOADING_LANDING");
+        var hullPoint = _frame.ChartPoint(Xz(hull));
+        reason = _stream.BlockedReason(hullPoint);
+        if (!string.IsNullOrWhiteSpace(reason)) return reason;
+        reason = _obstacleStreaming.BlockedReason(hullPoint, requireVisual: false);
         return string.IsNullOrWhiteSpace(reason) ? UiText.Label("UI_VOYAGE_BERTH_BLOCKED") : reason;
     }
 
@@ -422,7 +427,11 @@ internal sealed partial class VoyageRuntime
         };
         return snapshot with
         {
-            Player = WatchCoastMigration.OnDock(start) with { Health = snapshot.Player.Health },
+            Player = WatchCoastMigration.OnDock(start) with
+            {
+                Health = snapshot.Player.Health,
+                KeeperSecondsSinceDamage = snapshot.Player.KeeperSecondsSinceDamage,
+            },
             Boat = boat,
         };
     }
@@ -445,9 +454,11 @@ internal sealed partial class VoyageRuntime
         var focus = _frame.ChartPoint(Xz(target));
         RebaseNear(target);
         var feet = _frame.LocalPosition(chartTarget);
-        var hull = PlacementHullPoint(_pending.Snapshot);
-        StreamVoyageGeometry(focus, hull, WantsHorizon(focus, feet.Y));
-        if (_station.CanApproach(feet) && RequiredVoyageGeometry(focus) && _obstacleStreaming.RequiredReady(hull, requireVisual: false))
+        var hull = FindBoatLanding(_pending.Snapshot.Boat).Origin;
+        var hullPoint = _frame.ChartPoint(Xz(hull));
+        StreamVoyageGeometry(focus, hullPoint, WantsHorizon(focus, feet.Y));
+        if (_station.CanApproach(feet) && _station.CanApproach(hull) && RequiredVoyageGeometry(focus) &&
+            _stream.RequiredReady(hullPoint) && _obstacleStreaming.RequiredReady(hullPoint, requireVisual: false))
         {
             CompletePlacement();
             return true;
@@ -458,9 +469,6 @@ internal sealed partial class VoyageRuntime
 
     private Vector3 PlacementFocus(VoyageSnapshot snapshot) =>
         VoyageOpeningPlan.LandingFocus(snapshot.Player, FindBoatLanding(snapshot.Boat), Local(snapshot.Player.Position));
-
-    private Vector2 PlacementHullPoint(VoyageSnapshot snapshot) =>
-        _frame.ChartPoint(Xz(FindBoatLanding(snapshot.Boat).Origin));
 
     private void CompletePlacement()
     {
@@ -536,6 +544,7 @@ internal sealed partial class VoyageRuntime
             RestoreCheckpointSupplies(snapshot.Supplies);
         if (placement.Intent != PlacementIntent.Recovery)
             SavedStateRestored?.Invoke();
+        RestoreTunedBeacon(snapshot.Boat.Equipment?.TunedBeaconId);
         if (placement.Intent != PlacementIntent.Resume && placement.Intent != PlacementIntent.EvacuationColdOpen)
             _offshoreOpening?.Arrive(Xz(snapshot.Player.Position));
         FinishPlacement(placement);
@@ -567,7 +576,7 @@ internal sealed partial class VoyageRuntime
         switch (placement.Intent)
         {
             case PlacementIntent.Resume:
-                GD.PushWarning("The saved player position is obstructed. Resuming the same voyage at its safe berth.");
+                GD.PushWarning("The saved player or hull position is obstructed. Resuming the same voyage at its safe berth.");
                 PlaceAtSafeBerth(placement);
                 break;
             case PlacementIntent.KeeperCheckpoint:
@@ -599,6 +608,7 @@ internal sealed partial class VoyageRuntime
         _obstacleEffects.SeekWaveTime();
         Sea.RestoreVoyageHills(environment.OceanHills);
         _station.Ocean.RestoreCloudWall(environment.CloudWall);
+        _station.Ocean.RestoreVoyageWeatherAppearance(environment);
         _station.MagneticField.RestorePersistentStoryOverrides(environment.MagneticOverrides);
     }
 

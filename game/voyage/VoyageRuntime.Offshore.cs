@@ -181,7 +181,8 @@ internal sealed partial class VoyageRuntime
         if (_flotsam == null && _storedOffshore == null) return null;
         var weather = _station.Ocean.CaptureFormalResume();
         return _flotsam == null ? _storedOffshore with { WeatherResume = weather } :
-            _flotsam.Capture(_boat.HullCondition, _repairParts, _boat.PropellerFouling, _canisterProgress, weather);
+            _flotsam.Capture(_boat.HullCondition, _repairParts, _boat.PropellerFouling, _canisterProgress, weather) with
+            { PendingCanisterId = _pendingCanister == 0 ? null : _pendingCanister };
     }
 
     private void RestoreOffshore(OffshoreVoyageState state)
@@ -196,6 +197,7 @@ internal sealed partial class VoyageRuntime
         Sea.SetSeaSurfaceModulation(default, 0f);
         _lastOffshoreEnvironmentSeconds = _station.Clock.PlaybackSeconds;
         ResetOffshorePresentation();
+        if (state?.PendingCanisterId is { } id) RestoreHoistedCanister(id);
     }
 
     internal void ForceOffshoreEncounter(SeaPhenomenonKind kind, Vector2 at, float night = 0f)

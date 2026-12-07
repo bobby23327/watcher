@@ -36,6 +36,7 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
             CreateFixtures();
             CheckSnapshotFormats();
             CheckStorageFiles();
+            CheckWaveOneRecovery();
             GD.Print("Voyage storage passed snapshot formats, candidate selection, incompatible archives, version guards, interrupted writes, and concurrent rotation.");
             Quit();
         }
@@ -217,7 +218,9 @@ public partial class VoyageStorageRecoveryTest : AsyncSceneTest
         {
             state["boat"]["mooring"] = nameof(VoyageSaveMooring.Anchored);
             state["boat"]["anchorLength"] = 25f;
+            state["boat"]["position"]["x"] = _chart.Bounds.End.X - 1f;
             state["boat"]["anchorX"] = _chart.Bounds.End.X;
+            state["boat"]["anchorZ"] = _primary.Boat.Position.Z;
         }, "anchor position");
         CheckInvalidContent(state =>
         {

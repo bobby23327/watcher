@@ -154,6 +154,14 @@ internal sealed partial class VoyageRuntime
 
     internal void TuneBeaconToHome() => _tunedBeacon = _chart.BeaconFrom("");
 
+    private void RestoreTunedBeacon(string id)
+    {
+        if (id == null) return;
+        if (!_chart.TryGetBeacon(id, out var beacon))
+            throw new InvalidOperationException($"The restored bearing target '{id}' does not belong to the chart.");
+        if (IsBeaconAllowed(beacon)) _tunedBeacon = beacon;
+    }
+
     internal void SetBeaconFilter(IReadOnlyCollection<string> coastIds, Func<string, bool> isCompleted = null)
     {
         ArgumentNullException.ThrowIfNull(coastIds);

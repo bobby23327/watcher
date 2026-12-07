@@ -56,11 +56,23 @@ public sealed partial record KeeperVoyageState
                 HolsterSide: holster, ParkedOrder: nextOrder));
             return;
         }
-        // Pigeonhole guarantee: if all 8 body slots are full without a compass, at least one hooked item is salvage.
-        int salvageIndex = items.FindIndex(i => i.Location == KeeperItemLocation.Hook && i.Id.IsSalvage());
-        var freedHook = items[salvageIndex].Hook!.Value;
-        items[salvageIndex] = new KeeperSavedItem(items[salvageIndex].Id, KeeperItemLocation.Box);
-        items.Add(new KeeperSavedItem(KeeperItemId.Compass, KeeperItemLocation.Hook, Hook: freedHook));
+        ReplaceCarriedSalvageWithCompass(items);
+    }
+
+    private static void ReplaceCarriedSalvageWithCompass(List<KeeperSavedItem> items)
+    {
+        // A full inventory must carry salvage, but the four hooks may all hold starting equipment.
+        int index = items.FindIndex(i => i.Hook.HasValue && i.Id.IsSalvage());
+        if (index < 0) index = items.FindIndex(i => i.Hand.HasValue && i.Location != KeeperItemLocation.Parked && i.Id.IsSalvage());
+        if (index < 0) index = items.FindIndex(i => i.Location == KeeperItemLocation.Parked && i.Id.IsSalvage());
+        if (index < 0) throw new InvalidDataException("A full pre-compass inventory requires a carried salvage item.");
+
+        var salvage = items[index];
+        var compassLocation = salvage.Location is KeeperItemLocation.Hook or KeeperItemLocation.Parked
+            ? salvage.Location : KeeperItemLocation.Held;
+        items[index] = new KeeperSavedItem(salvage.Id, KeeperItemLocation.Box);
+        items.Add(new KeeperSavedItem(KeeperItemId.Compass, compassLocation,
+            salvage.Hand, salvage.HolsterSide, salvage.Hook, salvage.ParkedOrder));
     }
 
     internal void Validate()
