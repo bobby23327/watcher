@@ -15,11 +15,17 @@ internal partial class UnderwaterOpticsEffect : CompositorEffect
     private readonly Dictionary<(Rid Target, uint View), ViewBinding> _viewBindings = new();
     private WaterFrame _frame;
     private RenderingDevice _device;
-    private Rid _shader, _pipeline, _nearest, _parameters;
+    private Pipeline _single, _multisampled;
+    private Rid _nearest, _parameters;
 
     internal readonly record struct WaterFrame(Rid Environment, CoastalWaterOptics.Medium Medium, float EyeDepth,
         Vector3 ToSun, float SunEnergy, float WaveSeconds = 0f, Vector2 VoyageOriginOffset = default);
-    private readonly record struct ViewBinding(Rid Color, Rid Depth, Rid UniformSet);
+    private readonly record struct Pipeline(Rid Shader, Rid Compute);
+    private readonly record struct Attachments(Rid Color, Rid Depth, Rid Samples)
+    {
+        internal bool Multisampled => Samples.IsValid;
+    }
+    private readonly record struct ViewBinding(Attachments Images, Rid UniformSet);
 
     internal static bool Supported => RenderingServer.GetRenderingDevice() != null
         && RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
@@ -28,7 +34,6 @@ internal partial class UnderwaterOpticsEffect : CompositorEffect
     {
         EffectCallbackType = EffectCallbackTypeEnum.PostTransparent;
         AccessResolvedColor = true;
-        AccessResolvedDepth = true;
     }
 
     internal void Publish(WaterFrame frame)
@@ -45,55 +50,63 @@ internal partial class UnderwaterOpticsEffect : CompositorEffect
         using var scene = data.GetRenderSceneData();
         var size = buffers.GetInternalSize();
         if (size.X <= 0 || size.Y <= 0) return;
-        EnsurePipeline();
+        bool msaa = buffers.GetTextureSamples() != RenderingDevice.TextureSamples.Samples1;
+        var pipeline = GetPipeline(msaa);
         var groups = (size + Vector2I.One * (TileSide - 1)) / TileSide;
         for (uint view = 0; view < buffers.GetViewCount(); view++)
-            DrawView(buffers, scene, groups, view, frame);
+            DrawView(buffers, scene, groups, view, frame, pipeline, msaa);
     }
 
-    private void DrawView(RenderSceneBuffersRD buffers, RenderSceneData scene, Vector2I groups, uint view, WaterFrame frame)
+    private void DrawView(RenderSceneBuffersRD buffers, RenderSceneData scene, Vector2I groups, uint view,
+        WaterFrame frame, Pipeline pipeline, bool msaa)
     {
-        var set = BindView(buffers, view);
+        var images = new Attachments(buffers.GetColorLayer(view, false), buffers.GetDepthLayer(view, msaa),
+            msaa ? Require(buffers.GetColorLayer(view, true), "multisampled scene color") : default);
+        var set = BindView((buffers.GetRenderTarget(), view), images, pipeline.Shader);
         Span<Vector4> constants = stackalloc Vector4[FrameVectors];
         PackConstants(constants, scene, view, frame);
         if (_device.BufferUpdate(_parameters, 0, FrameBytes, MemoryMarshal.AsBytes(constants)) != Error.Ok)
             throw new InvalidOperationException("Cannot upload underwater optics parameters.");
         long commands = _device.ComputeListBegin();
-        _device.ComputeListBindComputePipeline(commands, _pipeline);
+        _device.ComputeListBindComputePipeline(commands, pipeline.Compute);
         _device.ComputeListBindUniformSet(commands, set, 0);
         _device.ComputeListDispatch(commands, (uint)groups.X, (uint)groups.Y, 1);
         _device.ComputeListEnd();
     }
 
-    private Rid BindView(RenderSceneBuffersRD buffers, uint view)
+    private Rid BindView((Rid Target, uint View) key, Attachments images, Rid shader)
     {
-        var key = (buffers.GetRenderTarget(), view);
-        var color = buffers.GetColorLayer(view, false);
-        var depth = buffers.GetDepthLayer(view, false);
         if (_viewBindings.TryGetValue(key, out var binding))
         {
             bool valid = _device.UniformSetIsValid(binding.UniformSet);
-            if (valid && binding.Color == color && binding.Depth == depth) return binding.UniformSet;
+            if (valid && binding.Images == images) return binding.UniformSet;
             if (valid) _device.FreeRid(binding.UniformSet);
         }
 
-        var set = CreateViewBinding(color, depth);
-        _viewBindings[key] = new(color, depth, set);
+        var set = CreateViewBinding(images, shader);
+        _viewBindings[key] = new(images, set);
         return set;
     }
 
-    private Rid CreateViewBinding(Rid color, Rid depth)
+    private Rid CreateViewBinding(Attachments images, Rid shader)
     {
         using var target = new RDUniform { Binding = 0, UniformType = RenderingDevice.UniformType.Image };
-        using var source = new RDUniform { Binding = 1, UniformType = RenderingDevice.UniformType.SamplerWithTexture };
+        using var source = new RDUniform { Binding = 1, UniformType = images.Multisampled
+            ? RenderingDevice.UniformType.Texture : RenderingDevice.UniformType.SamplerWithTexture };
         using var parameters = new RDUniform { Binding = 2, UniformType = RenderingDevice.UniformType.UniformBuffer };
-        target.AddId(color);
-        source.AddId(_nearest);
-        source.AddId(depth);
+        using var samples = new RDUniform { Binding = 3, UniformType = RenderingDevice.UniformType.Texture };
+        target.AddId(images.Color);
+        if (!images.Multisampled) source.AddId(_nearest);
+        source.AddId(images.Depth);
         parameters.AddId(_parameters);
         Godot.Collections.Array<RDUniform> uniforms = [target, source, parameters];
+        if (images.Multisampled)
+        {
+            samples.AddId(images.Samples);
+            uniforms.Add(samples);
+        }
         using var storage = (Godot.Collections.Array)uniforms;
-        return Require(_device.UniformSetCreate(uniforms, _shader, 0), "view bindings");
+        return Require(_device.UniformSetCreate(uniforms, shader, 0), "view bindings");
     }
 
     private static void PackConstants(Span<Vector4> constants, RenderSceneData scene, uint view, WaterFrame frame)
@@ -118,15 +131,22 @@ internal partial class UnderwaterOpticsEffect : CompositorEffect
 
     private static Vector4 Pack(Vector3 v, float w) => new(v.X, v.Y, v.Z, w);
 
-    private void EnsurePipeline()
+    private Pipeline GetPipeline(bool msaa)
     {
-        if (_pipeline.IsValid) return;
-        _device = RenderingServer.GetRenderingDevice();
-        using var spirv = _program.GetSpirV();
+        ref var pipeline = ref (msaa ? ref _multisampled : ref _single);
+        if (pipeline.Compute.IsValid) return pipeline;
+        EnsureDevice();
+        using var spirv = _program.GetSpirV(msaa ? "msaa" : "single");
         string error = spirv.GetStageCompileError(RenderingDevice.ShaderStage.Compute);
         if (error.Length != 0) throw new InvalidOperationException(error);
-        _shader = Require(_device.ShaderCreateFromSpirV(spirv), "shader");
-        _pipeline = Require(_device.ComputePipelineCreate(_shader), "pipeline");
+        var shader = Require(_device.ShaderCreateFromSpirV(spirv), "shader");
+        return pipeline = new(shader, Require(_device.ComputePipelineCreate(shader), "pipeline"));
+    }
+
+    private void EnsureDevice()
+    {
+        if (_device != null) return;
+        _device = RenderingServer.GetRenderingDevice() ?? throw new InvalidOperationException("Underwater optics requires Forward+.");
         _parameters = Require(_device.UniformBufferCreate(FrameBytes), "parameter buffer");
         using var sampler = new RDSamplerState { MinFilter = RenderingDevice.SamplerFilter.Nearest,
             MagFilter = RenderingDevice.SamplerFilter.Nearest };
@@ -146,8 +166,16 @@ internal partial class UnderwaterOpticsEffect : CompositorEffect
         _viewBindings.Clear();
         if (_nearest.IsValid) _device.FreeRid(_nearest);
         if (_parameters.IsValid) _device.FreeRid(_parameters);
-        if (_shader.IsValid) _device.FreeRid(_shader);
-        _nearest = _shader = _pipeline = _parameters = default;
+        FreePipeline(ref _single);
+        FreePipeline(ref _multisampled);
+        _nearest = _parameters = default;
         _device = null;
+    }
+
+    private void FreePipeline(ref Pipeline pipeline)
+    {
+        if (pipeline.Compute.IsValid) _device.FreeRid(pipeline.Compute);
+        if (pipeline.Shader.IsValid) _device.FreeRid(pipeline.Shader);
+        pipeline = default;
     }
 }

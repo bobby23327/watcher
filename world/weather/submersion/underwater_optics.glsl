@@ -1,9 +1,22 @@
+#[versions]
+single = "";
+msaa = "#define MULTISAMPLED";
+
 #[compute]
 #version 450
+VERSION_DEFINES
+#ifdef MULTISAMPLED
+#extension GL_EXT_samplerless_texture_functions : require
+#endif
 
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(rgba16f, set = 0, binding = 0) uniform image2D scene_color;
+#ifdef MULTISAMPLED
+layout(set = 0, binding = 1) uniform texture2DMS scene_depth;
+layout(set = 0, binding = 3) uniform texture2DMS scene_samples;
+#else
 layout(set = 0, binding = 1) uniform sampler2D scene_depth;
+#endif
 layout(std140, set = 0, binding = 2) uniform Optics {
 	mat4 view_from_clip;
 	vec4 up_and_downwelling;
@@ -77,12 +90,7 @@ vec3 water_radiance(vec3 scene, vec3 start, vec3 ray, float vertical, float eye_
 	return scene * end_light + scatter * near_weight * (vec3(sky_phase) + direct * vec3(0.48, 1.22, 1.0));
 }
 
-void main() {
-	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-	ivec2 size = imageSize(scene_color);
-	if (any(greaterThanEqual(pixel, size))) return;
-	float depth = texelFetch(scene_depth, pixel, 0).r;
-	vec2 ndc = (vec2(pixel) + 0.5) * (2.0 / vec2(size)) - 1.0;
+vec4 apply_optics(vec4 scene, vec2 ndc, float depth) {
 	vec4 hit = water.view_from_clip * vec4(ndc, depth, 1.0);
 	vec3 point = hit.xyz / hit.w;
 	vec3 up = water.up_and_downwelling.xyz;
@@ -102,7 +110,31 @@ void main() {
 		path_m -= entry_m;
 	}
 	if (vertical > 0.0) path_m = min(path_m, eye_depth / vertical);
-	vec4 scene = imageLoad(scene_color, pixel);
 	float contrast = depth == 0.0 ? 0.0 : 1.0 - smoothstep(HORIZON_FADE_START * limit_m, limit_m, distance_m);
-	imageStore(scene_color, pixel, vec4(water_radiance(scene.rgb * contrast, start, ray, vertical, eye_depth, path_m), scene.a));
+	return vec4(water_radiance(scene.rgb * contrast, start, ray, vertical, eye_depth, path_m), scene.a);
+}
+
+void main() {
+	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 size = imageSize(scene_color);
+	if (any(greaterThanEqual(pixel, size))) return;
+	vec2 ndc = (vec2(pixel) + 0.5) * (2.0 / vec2(size)) - 1.0;
+	float depth = texelFetch(scene_depth, pixel, 0).r;
+#ifdef MULTISAMPLED
+	int count = textureSamples(scene_depth);
+	bool same_depth = true;
+	for (int i = 1; i < count; i++) {
+		same_depth = same_depth && depth == texelFetch(scene_depth, pixel, i).r;
+	}
+	// With one optical path, attenuation is linear in the resolved scene color.
+	if (!same_depth) {
+		vec4 result = vec4(0.0);
+		for (int i = 0; i < count; i++) {
+			result += apply_optics(texelFetch(scene_samples, pixel, i), ndc, texelFetch(scene_depth, pixel, i).r);
+		}
+		imageStore(scene_color, pixel, result / float(count));
+		return;
+	}
+#endif
+	imageStore(scene_color, pixel, apply_optics(imageLoad(scene_color, pixel), ndc, depth));
 }

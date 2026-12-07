@@ -33,6 +33,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
         public GullFlightCycle Motion;
         public Activity Mode;
         public GullPerch Perch;
+        public Basis SupportBasis;
         public ApproachKind Approach;
         public TakeoffKind Takeoff;
         public readonly Vector3 GroundVelocity => AirVelocity + Wind;
@@ -178,7 +179,13 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
     public override void _PhysicsProcess(double delta)
     {
         var camera = GetViewport().GetCamera3D();
-        if (_spawned && _environmentRate == 0) { DrawFlock(camera, 0); return; }
+        if (_spawned && _environmentRate == 0)
+        {
+            foreach (ref var bird in _birds.AsSpan())
+                if (OnSupport(bird.Mode) && bird.Perch.Available) FollowSupport(ref bird);
+            DrawFlock(camera, 0);
+            return;
+        }
         if (_spawned && _allOffshore && DepartureWeight >= 0.99f) return;
         var space = GetWorld3D().DirectSpaceState;
         _habitat?.RefreshClearanceFrame();
@@ -255,7 +262,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
         RespondToPerchDisturbance(space, ref bird, dt);
         var previousGround = bird.GroundVelocity;
         bird.Wind = bird.Wind.MoveToward(bird.WindTarget, WindResponse * dt);
-        if (OnSupport(bird.Mode)) bird.Position = Seat(bird.Perch, bird.Size);
+        if (OnSupport(bird.Mode)) FollowSupport(ref bird);
         if (bird.Mode == Activity.Settling && bird.Motion.Finished) bird.Mode = Activity.Perched;
         UpdateSocial(space, ref bird, index, observer, dt);
         if (bird.Mode == Activity.PushOff)
@@ -277,6 +284,16 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
     {
         if (Mathf.Abs(heading.Y) > 0.995f) heading = (heading + Vector3.Back * 0.12f).Normalized();
         return Basis.LookingAt(heading, Vector3.Up, true);
+    }
+
+    private static void FollowSupport(ref Bird bird)
+    {
+        bird.Position = Seat(bird.Perch, bird.Size);
+        if (!bird.Perch.Tilts) return;
+        var basis = bird.Perch.Surface.GlobalBasis.Orthonormalized();
+        if (basis == bird.SupportBasis) return;
+        bird.Heading = basis * (bird.SupportBasis.Transposed() * bird.Heading);
+        bird.SupportBasis = basis;
     }
 
     internal float WingTravelFraction(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 motion)
@@ -376,7 +393,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
     private void PresentBird(GullModel model, in Bird bird, Transform3D inverse, in GullView view, float delta)
     {
         float fade = 1 - Mathf.SmoothStep(OffshoreRadius - 20, OffshoreRadius, Flat(bird.Position - Home).Length());
-        var basis = OnSupport(bird.Mode) && bird.Perch.Tilts
+        var basis = OnSupport(bird.Mode) && bird.Perch.Tilts && bird.Perch.Available
             ? Basis.LookingAt(bird.Heading.Slide(bird.Perch.Up).Normalized(), bird.Perch.Up, true)
             : Facing(bird.Heading) * new Basis(Vector3.Back, bird.Bank);
         var placement = inverse * new Transform3D(basis.Scaled(Vector3.One * (bird.Size * fade)), bird.Position);

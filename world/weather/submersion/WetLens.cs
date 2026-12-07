@@ -24,7 +24,7 @@ public partial class WetLens : CanvasLayer
     private float _plungeAge, _plungeDuration, _pattern;
     private LensForces _forces = new(Vector2.Down, Vector2.Zero, 0, 16f / 9f);
     private Basis _lastBasis;
-    private bool _hasPose, _freshPlunge, _pendingSplash;
+    private bool _hasPose, _freshPlunge;
     private float _rate = 1;
     internal void SetDrivingRain(float rain) => _history.DrivingRain = rain;
     internal void SetReducedMotion(bool reduced) =>
@@ -32,9 +32,7 @@ public partial class WetLens : CanvasLayer
 
     internal void Splash(Vector2 centre, float strength)
     {
-        if (strength <= 0f) return;
-        _history.Splash(centre, strength);
-        _pendingSplash = true;
+        if (strength > 0f) _history.Splash(centre, strength);
     }
 
     public override void _Ready()
@@ -63,7 +61,7 @@ public partial class WetLens : CanvasLayer
     public void ClearFilm()
     {
         _history.Clear();
-        _observed = _hasPose = _line = _pendingSplash = false;
+        _observed = _hasPose = _line = false;
         _plungeAge = _plungeDuration = 0;
         _glass.SetShaderParameter(WetHistoryParameter, false);
         _glass.SetShaderParameter(ShowWaterlineParameter, false);
@@ -76,7 +74,7 @@ public partial class WetLens : CanvasLayer
         _rate = Mathf.Min(2, (float)weather.Clock.RateMultiplier);
         bool contact = LensHistory.Min(depths) < MeniscusMarginMeters && (LensHistory.Max(depths) >= -MeniscusMarginMeters ||
             (_observed && LensHistory.Max(_depths) >= 0));
-        if (_pendingSplash || _history.Active || _history.DrivingRain > 0 || _plungeDuration > 0 || contact)
+        if (_history.HasSplash || _history.Active || _history.DrivingRain > 0 || _plungeDuration > 0 || contact)
             SampleForces(camera, weather, seconds);
         else _hasPose = false;
         SetWaterline(depths, seconds);
@@ -109,7 +107,6 @@ public partial class WetLens : CanvasLayer
         _observed = true;
         if (_history.Step(before, depths, elapsed, seconds > 0, _forces))
             _glass.SetShaderParameter(WetMapParameter, _history.Texture);
-        if (seconds > 0) _pendingSplash = false;
         if (active != _history.Active) _glass.SetShaderParameter(WetHistoryParameter, _history.Active);
         bool line = LensHistory.Min(depths) <= MeniscusMarginMeters && LensHistory.Max(depths) >= -MeniscusMarginMeters;
         if ((changed || active != _history.Active) && (line || _history.Active))

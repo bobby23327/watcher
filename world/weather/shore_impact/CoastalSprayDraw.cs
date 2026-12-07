@@ -53,6 +53,7 @@ internal sealed class CoastalSprayDraw : IDisposable
     private CoastalSprayEnvelope _envelope;
     private Vector4 _nativeObserver;
     private RockWaterlineField _rock;
+    internal bool DrawsEllipsoidMist => !_froxelMist && _activity > 0 && _crests.HasRocks;
 
     public CoastalSprayDraw(Surf owner, Texture2Drd history)
     {
@@ -299,6 +300,7 @@ internal sealed class CoastalSprayDraw : IDisposable
         if (!_owner.IsVisibleInTree())
         {
             _crests.Suspend();
+            _droplets.PrepareView(default, 0, _owner.Layers);
             return;
         }
         var observer = _owner.GetViewport().GetCamera3D();

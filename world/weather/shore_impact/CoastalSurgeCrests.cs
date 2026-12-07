@@ -19,13 +19,14 @@ internal sealed class CoastalSurgeCrests : IDisposable
     private bool _hasRocks;
     internal Texture2D Selection => _selection.Texture;
     internal bool Visible => _draw.Visible;
+    internal bool HasRocks => _hasRocks;
 
     internal CoastalSurgeCrests(Surf owner, ShaderMaterial material, Texture2Drd history, bool compact)
     {
         _selection = new CoastalCrestSelection(history);
         material.SetShaderParameter("crest_selection", _selection.Texture);
         material.SetShaderParameter("use_crest_selection", true);
-        _draw = new MultiMeshInstance3D { Name = "SurgeCrests", Layers = owner.Layers, MaterialOverride = material,
+        _draw = new MultiMeshInstance3D { Name = "SurgeCrests", Layers = owner.Layers, MaterialOverride = material, Visible = false,
             Multimesh = CreateBatch(owner.CustomAabb, compact),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, CustomAabb = owner.CustomAabb };
         owner.AddChild(_draw);
@@ -80,6 +81,7 @@ internal sealed class CoastalSurgeCrests : IDisposable
 
     internal void Rebuild(CoastalImpactCell[] cells)
     {
+        Suspend();
         _hasRocks = Array.Exists(cells, c => c.Kind == CoastalImpactKind.Rock);
         _selection.Rebuild(cells);
     }
@@ -87,18 +89,19 @@ internal sealed class CoastalSurgeCrests : IDisposable
     internal void Advance(float clock, float activity, Vector3 eye, float tide, uint layers, double displaySeconds)
     {
         if (_draw.Layers != layers) _draw.Layers = layers;
-        bool visible = activity > 0 && _hasRocks;
-        if (_draw.Visible != visible) _draw.Visible = visible;
-        if (!visible) { Suspend(); return; }
+        if (activity <= 0 || !_hasRocks) { Suspend(); return; }
+        Span<int> potential = stackalloc int[CoastalCrestSelection.Capacity];
+        int count = _selection.CopyPotentialSlots(new(eye.X, eye.Z), potential);
+        // Fading slots use the same view buckets and range cutoff as new strikes.
+        if (count == 0) { Suspend(); return; }
+        if (!_draw.Visible) _draw.Show();
         _selection.Select(eye, clock, tide, displaySeconds);
-        UpdateDrawSlots(new(eye.X, eye.Z));
+        UpdateDrawSlots(potential[..count]);
     }
 
-    private void UpdateDrawSlots(Vector2 eye)
+    private void UpdateDrawSlots(ReadOnlySpan<int> potential)
     {
-        Span<int> potential = stackalloc int[CoastalCrestSelection.Capacity];
-        int count = _selection.CopyPotentialSlots(eye, potential);
-        potential = potential[..count];
+        int count = potential.Length;
         if (potential.SequenceEqual(_drawSlots.AsSpan(0, _slotCount))) return;
         potential.CopyTo(_drawSlots);
         _slotCount = count;
@@ -113,7 +116,11 @@ internal sealed class CoastalSurgeCrests : IDisposable
         }
     }
 
-    internal void Suspend() => _selection.Suspend();
+    internal void Suspend()
+    {
+        if (_draw.Visible) _draw.Hide();
+        _selection.Suspend();
+    }
 
     public void Dispose()
     {

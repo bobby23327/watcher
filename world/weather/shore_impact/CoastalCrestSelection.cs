@@ -37,8 +37,9 @@ internal sealed class CoastalCrestSelection : IDisposable
                 RenderingDevice.TextureUsageBits.CanCopyFromBit };
         using var view = new RDTextureView();
         _image = _device.TextureCreate(format, view);
-        if (!_image.IsValid || _device.TextureClear(_image, Colors.Transparent, 0, 1, 0, 1) != Error.Ok)
+        if (!_image.IsValid)
             throw new InvalidOperationException("Cannot initialize coastal water body selection.");
+        ClearSelection();
         Texture.TextureRdRid = _image;
     }
 
@@ -126,7 +127,18 @@ internal sealed class CoastalCrestSelection : IDisposable
         RenderingServer.CallOnRenderThread(Callable.From(() => Dispatch(frame)));
     }
 
-    internal void Suspend() => _lastView = null;
+    internal void Suspend()
+    {
+        if (!_lastView.HasValue) return;
+        _lastView = null;
+        RenderingServer.CallOnRenderThread(Callable.From(ClearSelection));
+    }
+
+    private void ClearSelection()
+    {
+        if (_device.TextureClear(_image, default, 0, 1, 0, 1) != Error.Ok)
+            throw new InvalidOperationException("Cannot clear coastal water body selection.");
+    }
 
     private void Dispatch(Frame frame)
     {

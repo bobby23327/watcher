@@ -9,6 +9,7 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
     private static readonly StringName InverseMapSpanUniform = "inverse_map_span";
     private static readonly StringName LitterSourceCountUniform = "litter_source_count";
     private static readonly StringName LitterSourcesUniform = "litter_sources";
+    private static readonly StringName LitterWindUniform = "litter_wind";
     private static readonly StringName ObstacleHeightsUniform = "obstacle_heights";
     private static readonly StringName RibbonFlowHeightsUniform = "ribbon_flow_heights";
     private static readonly StringName RibbonWindCellUniform = "ribbon_wind_cell";
@@ -50,15 +51,16 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
     private GpuParticles3D _litter;
     private const int MaximumLitterSources = 32;
     private Node _sourceRoot;
-    private int _liveSources;
     private Node3D[] _sources = [];
-    private Vector3[] _sourcePositions = [];
+    private readonly Vector3[] _sourcePositions = new Vector3[MaximumLitterSources];
+    private readonly Vector4[] _sourceWind = new Vector4[MaximumLitterSources];
     private ImageTexture _clearance;
     private float _inverseMapSpan;
     private Vector3? _towerPosition;
     private Node3D _tower;
     private Vector2 _wind;
-    private Vector2 _litterWind;
+    private Weather _litterWeather;
+    private Vector2 _uniformLitterWind;
     private readonly Vector2[] _windGrid = new Vector2[WindGridSide * WindGridSide];
     private (Transform3D Lens, Vector2 Slope)? _lastLens;
     private Vector2? _windGridOrigin;
@@ -82,6 +84,7 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
         _strokes = new WindRibbonLayer(GetNode<GpuParticles3D>("Ribbons"), RibbonNearMeters, RibbonFarMeters);
         _haze = new WindRibbonLayer(GetNode<GpuParticles3D>("WindHaze"), HazeNearMeters, HazeFarMeters);
         _litter = GetNode<GpuParticles3D>("GrassAndFeathers");
+        SetEmissionRatio(_litter, 0);
     }
 
     void ISerializationListener.OnBeforeSerialize() { }
@@ -174,37 +177,55 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
         TowerHeight = height;
         _sourceRoot = sourceRoot;
         _tower = obstacle;
-        _sources = (Node3D[])litterSources.Clone();
-        _sourcePositions = new Vector3[MaximumLitterSources];
-        RefreshSourcePositions(true);
+        bool sourcesChanged = !_sources.AsSpan().SequenceEqual(litterSources);
+        if (sourcesChanged)
+        {
+            _sources = (Node3D[])litterSources.Clone();
+            Motion(_litter).SetShaderParameter(LitterSourceCountUniform, _sources.Length);
+        }
+        RefreshLitter(sampleWind: true, positionsChanged: sourcesChanged);
+        if (sourcesChanged && _litter.Emitting) _litter.Restart();
         UpdateTower(true);
-        SetWind(_wind);
     }
 
     private bool IsActiveSource(Node3D source) =>
         IsInstanceValid(source) && source.IsInsideTree() && !source.IsQueuedForDeletion() &&
         (_sourceRoot == null || _sourceRoot.IsAncestorOf(source));
 
-    private void RefreshSourcePositions(bool force)
+    private void RefreshLitter(bool sampleWind, bool positionsChanged = false)
     {
         var center = Vector3.Zero;
-        int count = 0;
-        foreach (var source in _sources)
+        int live = 0;
+        float peak = 0;
+        bool windChanged = false;
+        for (int i = 0; i < _sources.Length; i++)
         {
-            if (!IsActiveSource(source)) continue;
-            var point = source.GlobalPosition;
-            force |= _sourcePositions[count] != point;
-            _sourcePositions[count++] = point;
-            center += point;
+            var source = _sources[i];
+            bool active = IsActiveSource(source);
+            var position = active ? source.GlobalPosition : default;
+            bool moved = _sourcePositions[i] != position || active != (_sourceWind[i].W > 0);
+            if (sampleWind || moved) windChanged |= SampleLitterSource(i, position, active);
+            _sourcePositions[i] = position;
+            positionsChanged |= moved;
+            if (active) { center += position; live++; }
+            peak = Mathf.Max(peak, _sourceWind[i].Z);
         }
-        bool countChanged = _liveSources != count;
-        if (!force && !countChanged) return;
-        _liveSources = count;
+        if (!positionsChanged && !windChanged) return;
         var material = Motion(_litter);
-        material.SetShaderParameter(LitterSourceCountUniform, count);
-        material.SetShaderParameter(LitterSourcesUniform, _sourcePositions);
-        if (count > 0) _litter.GlobalPosition = center / count;
-        if (countChanged) Configure(_litter, count > 0 ? _litterWind : Vector2.Zero, 0, LitterFullWind);
+        if (windChanged) material.SetShaderParameter(LitterWindUniform, _sourceWind);
+        if (positionsChanged) material.SetShaderParameter(LitterSourcesUniform, _sourcePositions);
+        if (positionsChanged && live > 0) _litter.GlobalPosition = center / live;
+        SetEmissionRatio(_litter, peak);
+    }
+
+    private bool SampleLitterSource(int index, Vector3 position, bool active)
+    {
+        var wind = active ? _litterWeather?.WindAt(position).Velocity ?? _uniformLitterWind : Vector2.Zero;
+        float emission = Mathf.SmoothStep(0, LitterFullWind, wind.Length());
+        var forcing = new Vector4(wind.X, wind.Y, emission, active ? 1f : 0f);
+        if (_sourceWind[index] == forcing) return false;
+        _sourceWind[index] = forcing;
+        return true;
     }
 
     private void UpdateTower(bool force = false)
@@ -226,8 +247,9 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
     {
         SetRibbonWind(velocity, velocity.Length());
         DisableWindGrid();
-        Configure(_litter, _liveSources > 0 ? velocity : Vector2.Zero, 0, LitterFullWind);
-        _litterWind = velocity;
+        _litterWeather = null;
+        _uniformLitterWind = velocity;
+        RefreshLitter(sampleWind: true);
     }
 
     internal void SampleWind(Weather weather, Vector3 viewerPosition, Vector2 viewerWind)
@@ -241,10 +263,9 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
             if (_wind != viewerWind || _windGridOrigin.HasValue) SetRibbonWind(viewerWind, viewerWind.Length());
             DisableWindGrid();
         }
-        var litter = _liveSources > 0 && weather.HasWindInfluences
-            ? weather.WindAt(_litter.GlobalPosition).Velocity : viewerWind;
-        if (_litterWind != litter) Configure(_litter, _liveSources == 0 ? Vector2.Zero : litter, 0, LitterFullWind);
-        _litterWind = litter;
+        _litterWeather = weather.HasWindInfluences ? weather : null;
+        _uniformLitterWind = viewerWind;
+        RefreshLitter(sampleWind: true);
     }
 
     private void SampleWindGrid(Weather weather, Vector3 position, Vector2 viewerWind)
@@ -306,15 +327,11 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
         SetEmission(_haze.Particles, peakSpeed, HazeStartWind, HazeFullWind);
     }
 
-    private static void Configure(GpuParticles3D pool, Vector2 velocity, float startWind, float fullWind)
-    {
-        Motion(pool).SetShaderParameter(AirVelocityUniform, velocity);
-        SetEmission(pool, velocity.Length(), startWind, fullWind);
-    }
+    private static void SetEmission(GpuParticles3D pool, float speed, float startWind, float fullWind) =>
+        SetEmissionRatio(pool, Mathf.SmoothStep(startWind, fullWind, speed));
 
-    private static void SetEmission(GpuParticles3D pool, float speed, float startWind, float fullWind)
+    private static void SetEmissionRatio(GpuParticles3D pool, float ratio)
     {
-        float ratio = Mathf.SmoothStep(startWind, fullWind, speed);
         if (pool.AmountRatio != ratio) pool.AmountRatio = ratio;
         bool emitting = ratio > MinimumEmission;
         if (pool.Emitting != emitting) pool.Emitting = emitting;
@@ -326,7 +343,7 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
     public override void _Process(double delta)
     {
         if (_tower != null) UpdateTower();
-        if (_sources.Length > 0) RefreshSourcePositions(false);
+        if (_sources.Length > 0) RefreshLitter(sampleWind: false);
         if (_strokes.Particles.Emitting) _surface?.Sync();
         if (GetViewport().GetCamera3D() is not Camera3D eye) return;
         var lens = eye.GetCameraTransform();
