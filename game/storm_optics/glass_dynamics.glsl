@@ -24,7 +24,7 @@ const float TAU = 6.28318530718;
 layout(set = 0, binding = 2, std430) buffer SpatialIndex {
     uint bead_heads[1536], strip_heads[1536], bead_next[1536], strip_next[4096];
     uint target[1536], gained_volume[1536], consumed[1536], incoming_pulse[4096];
-    uint strip_cursor, active_count, previous_count;
+    uint strip_cursor, active_count, previous_count, visible_impact_until;
 };
 layout(set = 0, binding = 3, std430) buffer FilmSources { int deposits[]; };
 layout(push_constant, std430) uniform Step {
@@ -54,7 +54,7 @@ void reset_state(uint id) {
     if (id < BEADS) for (int row = 0; row <= IMPACT_ROW; row++) set_bead(id, row, vec4(0));
     for (int row = 0; row < 3; row++) set_strip(id, row, vec4(0));
     if (id < uint(FILM.x * FILM.y)) for (uint c = 0u; c < 4u; c++) deposits[id * 4u + c] = 0;
-    if (id == 0u) { strip_cursor = 0u; active_count = 0u; previous_count = 0u; }
+    if (id == 0u) { strip_cursor = 0u; active_count = 0u; previous_count = 0u; visible_impact_until = 0u; }
 }
 
 void clear_bins(uint id) {
@@ -97,7 +97,9 @@ vec2 record_impact(uint id, vec2 uv, float radius, uint seed) {
     footprint += LARGE_IMPACT_EXTRA_RADIUS * smoothstep(0.5, 1.0, spread);
     float duration = mix(IMPACT_DURATION_RANGE.x, IMPACT_DURATION_RANGE.y, retention);
     float strength = size_factor * (2.0 - size_factor);
-    set_bead(id, IMPACT_ROW, vec4(uv, strength, step_data.time + duration));
+    float ends_at = step_data.time + duration;
+    set_bead(id, IMPACT_ROW, vec4(uv, strength, ends_at));
+    if (strength > 0.001) atomicMax(visible_impact_until, floatBitsToUint(ends_at));
     return vec2(footprint, duration);
 }
 

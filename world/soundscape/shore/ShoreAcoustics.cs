@@ -181,10 +181,9 @@ internal sealed partial class ShoreAcoustics : Node3D, IEnvironmentPlayback
         ref var playback = ref ImpactCue(hit);
         var cue = playback.Cue;
         var point = ToGlobal(hit.Point);
-        if (eye.DistanceTo(point) > cue.RangeMeters) return;
+        if (eye.DistanceTo(point) > cue.RangeMeters || !Play(slot.Impact, ref playback, hit.Strength, point, hit.Cell)) return;
         (slot.Assigned, slot.Cell, slot.Next, slot.Strength) = (true, hit.Cell, _time + ClusterCooldown, hit.Strength);
         slot.BackwashAt = hit.Material == CoastalImpactKind.Rock ? _time + 0.43 : 0;
-        Play(slot.Impact, ref playback, hit.Strength, point, hit.Cell);
         if (hit.Strength >= 0.60f && cue.CaptionKey.Length > 0) _audio.CaptionKey(cue.CaptionKey, point);
     }
 
@@ -203,7 +202,7 @@ internal sealed partial class ShoreAcoustics : Node3D, IEnvironmentPlayback
         Play(slot.Backwash, ref _wash, slot.Strength, slot.Impact.GlobalPosition, slot.Cell);
     }
 
-    private void Play(AudioStreamPlayer3D voice, ref CuePlayback playback, float strength, Vector3 point, Vector2I cell, float pitch = 1f)
+    private bool Play(AudioStreamPlayer3D voice, ref CuePlayback playback, float strength, Vector3 point, Vector2I cell, float pitch = 1f)
     {
         var cue = playback.Cue;
         voice.Stream = playback.NextClip();
@@ -211,7 +210,7 @@ internal sealed partial class ShoreAcoustics : Node3D, IEnvironmentPlayback
         voice.VolumeDb = cue.Level(strength);
         voice.MaxDistance = cue.RangeMeters;
         voice.PitchScale = VaryPitch(pitch, cell);
-        _audio.Voices.Play(voice, AcousticVoiceClass.World);
+        return _audio.Voices.Play(voice, AcousticVoiceClass.World);
     }
 
     private float VaryPitch(float pitch, Vector2I cell)

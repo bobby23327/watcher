@@ -236,6 +236,7 @@ public partial class Main
         _openingCover = null;
         Station.FinishOpening();
         BeginOpeningEyeWake();
+        _mouseCaptureSuspended = IsWindowFocusSuspended();
         SetSession(_mouseCaptureSuspended ? Session.WindowUnfocused : Session.Patrol);
         _evacuation?.OnGameplayStarted();
         StartupNativeStatus.Finish();

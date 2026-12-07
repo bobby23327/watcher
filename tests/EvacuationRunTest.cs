@@ -82,7 +82,10 @@ public partial class EvacuationRunTest : WatchStartupTest
             "WATCH lighthouse and tower grid must start dormant.");
         Require(Game.Voyage.OpeningDebrisActive, "Opening debris corridor must be active at launch.");
         Require(Evac.Phase == EvacuationPhase.OffshoreEscape, $"Unexpected opening phase {Evac.Phase}.");
-        Require(Evac.Radio.IsPlaying, "Opening alert evac.alert.wall_inbound did not start on gameplay release.");
+        Require(Evac.Radio.ActiveTransmissionId == "evac.alert.wall_inbound",
+            $"Expected opening alert evac.alert.wall_inbound, got '{Evac.Radio.ActiveTransmissionId}'.");
+        Require(Evac.Radio.GetNode<AudioStreamPlayer>("LocalSpeech").Stream != null,
+            "The opening alert did not load its recorded speech stream.");
         Require(Evac.Music.TargetStage == EvacuationMusicStage.Stage1DarkHarbour,
             $"Expected Stage1DarkHarbour at cold open, got {Evac.Music.TargetStage}.");
         Require(Objectives.CurrentObjectiveId == "return_harbour" && Objectives.Visible,
@@ -116,6 +119,7 @@ public partial class EvacuationRunTest : WatchStartupTest
             $"Expected PullLanternLever focus, got {Player.InteractionFocus.Kind}.");
         await Tap("patrol_interact");
         await WaitFor(() => Evac.Phase == EvacuationPhase.WakeHarbourDiesel, "Pulling lantern clutch lever did not advance to Act 1b.");
+        CheckClutchResume();
 
         // Now start harbour diesel -> staggered tower wake climax!
         await WaitTicksForDieselCooldown();
@@ -153,6 +157,18 @@ public partial class EvacuationRunTest : WatchStartupTest
             $"Expected Stage2MidnightVoyage after tower wake, got {Evac.Music.TargetStage}.");
         if (_capture && RenderingServer.GetRenderingDevice() != null) await CaptureTowerWakeFrame("evac-wake-3-full.png", diesel.GlobalPosition);
         GD.Print("Act 1 verified: debris disposed, lever-before-diesel order enforced, staggered WATCH lighthouse wake completed.");
+    }
+
+    private void CheckClutchResume()
+    {
+        var checkpoint = Evac.CaptureResumeState();
+        Require(checkpoint.LanternClutchEngaged && !checkpoint.EmergencyBreakerClosed && checkpoint.ElapsedSeconds > 0d,
+            "The pre-diesel checkpoint must contain the engaged clutch and shift clock.");
+        Evac.RestoreResumeState(checkpoint with { LanternClutchEngaged = false });
+        Require(Evac.Phase == EvacuationPhase.WakeLanternLever, "Restoring an open clutch left the diesel unlocked.");
+        Evac.RestoreResumeState(checkpoint);
+        Require(Evac.Phase == EvacuationPhase.WakeHarbourDiesel && !Station.BeaconPowered && Evac.CaptureResumeState() == checkpoint,
+            "Restoring the engaged clutch did not restore the diesel objective and shift clock.");
     }
 
     private async Task CheckAct2CoresAndInterference()
@@ -270,6 +286,7 @@ public partial class EvacuationRunTest : WatchStartupTest
             "Pulling Floor 1 emergency breaker did not enable overload backup power.");
         Require(Station.TowerGridPower.BasePower is > 0.25f and < 0.50f && Station.TowerGridPower.OverloadJitter >= 0.70f,
             $"Expected flickering overload grid power, got {Station.TowerGridPower}.");
+        CheckBreakerResume();
 
         // Floor 2 Telegraph 8-second continuous hold.
         await WaitFor(() => Evac.Interactables.Telegraph != null, "Telegraph did not load.");
@@ -304,6 +321,19 @@ public partial class EvacuationRunTest : WatchStartupTest
         GD.Print("Act 4 verified: blackout -> Floor 1 breaker -> Floor 2 8s telegraph hold -> silent darkness.");
     }
 
+    private void CheckBreakerResume()
+    {
+        var checkpoint = Evac.CaptureResumeState();
+        Require(checkpoint.EmergencyBreakerClosed, "The overload checkpoint lost the emergency breaker state.");
+        Evac.RestoreResumeState(checkpoint with { EmergencyBreakerClosed = false });
+        Require(Evac.Phase == EvacuationPhase.BlackoutBypass && Station.TowerGridPower.BasePower == 0f,
+            "Restoring an open breaker left the emergency grid powered.");
+        Evac.RestoreResumeState(checkpoint);
+        Require(Evac.Phase == EvacuationPhase.OverloadBroadcast && Station.TowerGridPower.BasePower > 0f &&
+            !Station.BeaconPowered && Evac.CaptureResumeState() == checkpoint,
+            "Restoring the closed breaker did not restore overload power and the shift clock.");
+    }
+
     private async Task CheckEpilogueTransitions()
     {
         var epilogue = Game.EpilogueOverlay;
@@ -321,7 +351,8 @@ public partial class EvacuationRunTest : WatchStartupTest
             $"Objective tracker must stay hidden and idle during Epilogue (phase={Objectives.CurrentPhase}, vis={Objectives.Visible}, proc={Objectives.IsProcessing()}).");
         if (_capture && RenderingServer.GetRenderingDevice() != null) await CaptureViewport("evac-04-epilogue.png");
 
-        openLogbook.EmitSignal(BaseButton.SignalName.Pressed);
+        Require(Root.GuiGetFocusOwner() == openLogbook, "The epilogue did not give keyboard focus to Logbook.");
+        TapKey(Key.Enter);
         await Ticks(2);
         Require(epilogue.CurrentPhase == ShiftEpilogueOverlay.Phase.Hidden, "Epilogue did not hide for logbook.");
         SendKey(Key.Escape, true);
@@ -330,7 +361,13 @@ public partial class EvacuationRunTest : WatchStartupTest
         Require(epilogue.CurrentPhase == ShiftEpilogueOverlay.Phase.ShowingEpilogue,
             "Closing logbook did not return to ShowingEpilogue.");
 
-        freeRoam.EmitSignal(BaseButton.SignalName.Pressed);
+        TapKey(Key.Tab);
+        Require(Root.GuiGetFocusOwner() == freeRoam, "Tab did not advance keyboard focus to Continue.");
+        TapKey(Key.Down);
+        Require(Root.GuiGetFocusOwner()?.Name == "RestartShift", "Down did not advance keyboard focus to Restart.");
+        TapKey(Key.Up);
+        Require(Root.GuiGetFocusOwner() == freeRoam, "Up did not move keyboard focus back to Continue.");
+        TapKey(Key.Space);
         await Ticks(3);
         Require(Evac.Phase == EvacuationPhase.FreeRoam && Station.BeaconPowered && !Station.Ocean.CloudWallActive &&
             Station.Ocean.BaselineEscalation == null && Station.Ocean.ControlMode == WeatherControlMode.Automatic,
@@ -570,8 +607,14 @@ public partial class EvacuationRunTest : WatchStartupTest
 
     private void SendKey(Key key, bool pressed)
     {
-        using var input = new InputEventKey { PhysicalKeycode = key, Pressed = pressed };
+        using var input = new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = pressed };
         Input.ParseInputEvent(input);
         Input.FlushBufferedEvents();
+    }
+
+    private void TapKey(Key key)
+    {
+        SendKey(key, true);
+        SendKey(key, false);
     }
 }

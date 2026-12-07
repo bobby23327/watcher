@@ -2,6 +2,9 @@ using Godot;
 
 public partial class Main : IslandVisit
 {
+    private static readonly StringName[] EpilogueNavigationActions =
+        ["ui_focus_next", "ui_focus_prev", "ui_up", "ui_down", "ui_left", "ui_right", "ui_accept"];
+
     public enum Session
     {
         Patrol,
@@ -66,7 +69,7 @@ public partial class Main : IslandVisit
         assets?.QueueFree();
         if (OpeningComplete)
         {
-            SetSession(Session.Patrol);
+            SetSession(_mouseCaptureSuspended ? Session.WindowUnfocused : Session.Patrol);
             _evacuation?.OnGameplayStarted();
         }
         else BeginOpening();
@@ -95,11 +98,15 @@ public partial class Main : IslandVisit
     private void BindWindow()
     {
         _window = GetWindow();
+        _mouseCaptureSuspended = IsWindowFocusSuspended();
         if (EnableVoyage) BindVoyageExitWindow();
         if (!SuspendOnFocusLoss) return;
         _window.FocusExited += SuspendForFocusLoss;
         _window.FocusEntered += ResumeOnFocus;
     }
+
+    private bool IsWindowFocusSuspended() =>
+        SuspendOnFocusLoss && DisplayServer.GetName() != "headless" && !_window.HasFocus();
 
     private void PrepareVoyage(VoyageOpeningPlan.Departure departure, ResourcePreloader assets)
     {
@@ -362,7 +369,8 @@ public partial class Main : IslandVisit
 
     private bool HandleSessionKey(Key key, InputEventKey keyboard = null)
     {
-        if (_session == Session.KeeperDefeat || _session == Session.Epilogue) return true;
+        if (_session == Session.KeeperDefeat) return true;
+        if (_session == Session.Epilogue) return !IsEpilogueNavigationKey(key, keyboard);
         if (_session == Session.CapturingPause)
         {
             if (key != Key.Escape) return false;
@@ -387,4 +395,16 @@ public partial class Main : IslandVisit
         SetSession(_session == Session.PauseMenu ? Session.Patrol : Session.PauseMenu);
         return true;
     }
+
+    private static bool IsEpilogueNavigationKey(Key physicalKey, InputEventKey keyboard)
+    {
+        if (keyboard == null) return false;
+        if (IsNavigationKey(physicalKey) || IsNavigationKey(keyboard.Keycode)) return true;
+        foreach (var action in EpilogueNavigationActions)
+            if (keyboard.IsAction(action)) return true;
+        return false;
+    }
+
+    private static bool IsNavigationKey(Key key) =>
+        key is Key.Tab or Key.Up or Key.Down or Key.Left or Key.Right or Key.Enter or Key.KpEnter or Key.Space;
 }

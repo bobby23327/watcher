@@ -155,10 +155,12 @@ public partial class StormThunder : Node3D, IEnvironmentPlayback
         voice.Crack.VolumeLinear = edge * Mathf.DbToLinear(rollDb - crackLoss + wall * 0.55f - 9f * _mix.WaterMix);
     }
 
+    internal void ClearPendingArrivals() => _waves.Clear();
+
     public override void _ExitTree()
     {
         if (_weather != null) _weather.LightningDischarged -= OnDischarge;
-        _waves.Clear();
+        ClearPendingArrivals();
         SetProcess(false);
         foreach (var voice in _voices)
         {

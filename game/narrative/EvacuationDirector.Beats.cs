@@ -185,11 +185,11 @@ internal sealed partial class EvacuationDirector
                 _radio.Play("evac.act2.skua_mid", interrupt: false);
             }
         }
-        _act2IdleElapsed += dt;
-        if (_act2IdleElapsed >= RadioRepeatTimeoutSeconds)
+        _act2IdleElapsed = Mathf.Min(RadioRepeatTimeoutSeconds, _act2IdleElapsed + dt);
+        if (_act2IdleElapsed >= RadioRepeatTimeoutSeconds && !IsDialogueBusy && !_station.Audio.StationReceptionActive)
         {
             _act2IdleElapsed = 0f;
-            if (!IsDialogueBusy) _radio.Play("evac.sys.radio_check_repeat", interrupt: false);
+            _radio.Play("evac.sys.radio_check_repeat", interrupt: false);
         }
     }
 

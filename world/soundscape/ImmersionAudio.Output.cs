@@ -82,7 +82,6 @@ public partial class ImmersionAudio
         Adjust(LocalBus, feel.Effects);
         Adjust(WorldEffectsBus, feel.Effects);
         Adjust(ThunderBus, feel.Effects);
-        Adjust(KeeperEffortBus, feel.Effects);
         Adjust(RadioBus, feel.Dialogue);
         Adjust(KeeperVoiceBus, feel.Dialogue);
         Adjust(MusicBus, feel.Music);

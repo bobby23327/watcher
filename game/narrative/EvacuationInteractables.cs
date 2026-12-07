@@ -51,7 +51,7 @@ internal sealed class EvacuationInteractables : IDisposable
     private OmniLight3D _breakerFaultLight;
     private OmniLight3D _telegraphFaultLight;
     private Label3D _telegraphReadout;
-    private bool _disposed;
+    private bool _disposed, _leverEngaged;
     private float _pulseSeconds;
 
     internal event Action DieselOperated;
@@ -95,6 +95,7 @@ internal sealed class EvacuationInteractables : IDisposable
 
     internal void SetLeverEngaged(bool engaged)
     {
+        _leverEngaged = engaged;
         if (LanternLever is { } lever) lever.SetDemand(engaged ? 1f : 0f);
     }
 
@@ -190,7 +191,11 @@ internal sealed class EvacuationInteractables : IDisposable
         if (!IsLive(_lanternLever))
         {
             _lanternLever = FindStationFixture<HandControl>("lantern_clutch_lever");
-            if (IsLive(_lanternLever)) _leverGuideLight = EnsureIndicatorLight(_lanternLever, "EvacLeverGuide", Vector3.Up * 0.16f, GuideAmber, 2.2f);
+            if (IsLive(_lanternLever))
+            {
+                _leverGuideLight = EnsureIndicatorLight(_lanternLever, "EvacLeverGuide", Vector3.Up * 0.16f, GuideAmber, 2.2f);
+                _lanternLever.SetDemand(_leverEngaged ? 1f : 0f);
+            }
         }
         if (!IsLive(_emergencyCutoff))
         {

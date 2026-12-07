@@ -41,7 +41,8 @@ public partial class Main
 
     private void RequestVoyageExit(Button opener)
     {
-        if (Player.Vitals.IsDown || _session == Session.KeeperDefeat)
+        // The covered opening has no new player progress to save and placement needs live physics.
+        if (!OpeningComplete || _session is Session.Opening or Session.KeeperDefeat || Player.Vitals.IsDown)
         {
             GetTree().Quit();
             return;

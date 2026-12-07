@@ -39,9 +39,11 @@ internal sealed partial class StoryRadioChannel : Node
     private double _seconds, _outputLatency;
     private float _powerSag, _interference;
     private float? _pauseSpeechPosition;
-    private bool _paused, _streamsPaused, _started, _publishedBusy;
+    private bool _paused, _streamsPaused, _receiverListening, _started, _publishedBusy;
 
+    private bool PlaybackPaused => _paused || _receiverListening;
     internal bool IsPlaying => _active != null;
+    internal string? ActiveTransmissionId => _active?.Request.Definition.Id;
     internal bool HasPending => _pending.Count > 0;
     internal bool IsBusy => _active != null || _pending.Count > 0;
     internal float SignalIntegrity { get; private set; }
@@ -126,6 +128,15 @@ internal sealed partial class StoryRadioChannel : Node
         StartNext();
     }
 
+    internal void SetReceiverListening(bool listening)
+    {
+        if (_receiverListening == listening) return;
+        if (listening && !_paused) CapturePauseSpeechPosition();
+        _receiverListening = listening;
+        ApplyPause();
+        StartNext();
+    }
+
     internal void CommitDeferredStreamPause()
     {
         if (!_paused || _streamsPaused) return;
@@ -156,11 +167,11 @@ internal sealed partial class StoryRadioChannel : Node
         UpdateMix();
     }
 
-    public override void _Ready() => SetProcess(IsPlaying && !_paused);
+    public override void _Ready() => SetProcess(IsPlaying && !PlaybackPaused);
 
     public override void _Process(double delta)
     {
-        if (_active is not { } playback || _paused) return;
+        if (_active is not { } playback || PlaybackPaused) return;
         if (playback.Voice == null)
         {
             _seconds += delta;
@@ -199,7 +210,7 @@ internal sealed partial class StoryRadioChannel : Node
         UpdateMix();
         if (!ReferenceEquals(_active, playback)) return;
         ApplyPause();
-        Present(_paused ? null : playback.CaptionAt(_seconds));
+        Present(PlaybackPaused ? null : playback.CaptionAt(_seconds));
     }
 
     private static SubtitleCueDefinition? FindSingleCue(VoiceTrackDefinition track, string? textKey)
@@ -221,19 +232,23 @@ internal sealed partial class StoryRadioChannel : Node
     {
         if (_active is not { } playback) return;
         ApplyStreamPauseState();
-        if (!_paused && !_started) BeginAudio(playback);
-        else if (!_paused && _started) RestorePausedSpeechPosition(playback);
-        if (_mix != null) _mix.DialogueActive = !_paused;
-        SetProcess(!_paused);
+        if (!PlaybackPaused)
+        {
+            if (!_started) BeginAudio(playback);
+            else RestorePausedSpeechPosition(playback);
+        }
+        if (_mix != null) _mix.DialogueActive = !PlaybackPaused;
+        SetProcess(!PlaybackPaused);
     }
 
     private void ApplyStreamPauseState()
     {
         if (_active is not { } playback) return;
+        bool pauseStreams = _streamsPaused || _receiverListening;
         if (playback.Request.WorldSource.HasValue)
-            _world.Speech.StreamPaused = _world.Carrier.StreamPaused = _streamsPaused;
+            _world.Speech.StreamPaused = _world.Carrier.StreamPaused = pauseStreams;
         else
-            _speech.StreamPaused = _carrier.StreamPaused = _streamsPaused;
+            _speech.StreamPaused = _carrier.StreamPaused = pauseStreams;
     }
 
     private void RestorePausedSpeechPosition(Playback playback)
@@ -278,7 +293,7 @@ internal sealed partial class StoryRadioChannel : Node
 
     private void CompletePlayback()
     {
-        if (_paused || _active is not { } playback) return;
+        if (PlaybackPaused || _active is not { } playback) return;
         ReleasePlayback();
         Present(null);
         UpdateMix();
@@ -289,7 +304,7 @@ internal sealed partial class StoryRadioChannel : Node
 
     private void StartNext()
     {
-        if (!_paused && !IsPlaying && _pending.TryDequeue(out var request)) StartPlayback(request);
+        if (!PlaybackPaused && !IsPlaying && _pending.TryDequeue(out var request)) StartPlayback(request);
     }
 
     private void SyncBusy()
@@ -381,6 +396,7 @@ internal sealed partial class StoryRadioChannel : Node
         _carrier = null!;
         _paused = false;
         _streamsPaused = false;
+        _receiverListening = false;
         _pauseSpeechPosition = null;
         _publishedBusy = false;
         _powerSag = _interference = 0f;

@@ -150,14 +150,13 @@ public partial class SettingsPanel
     {
         using var actual = new ConfigFile();
         _display.Capture(actual);
-        using var saved = SettingsStorage.Load(ConfigPath);
+        using var saved = ReadOptionsForSave();
         DisplaySettingsPage.CopyWindowOptions(actual, saved);
-        SettingsStorage.Save(ConfigPath, saved, _recoveredConfig);
+        SaveOptions(saved);
         DisplaySettingsPage.CopyWindowOptions(actual, _baseline);
         DisplaySettingsPage.CopyWindowOptions(actual, _draft);
         DisplaySettingsPage.CopyWindowOptions(actual, _applied);
         _display.Edit(_draft);
-        _recoveredConfig = false;
     }
 
     private void RevertDisplayTrial()
