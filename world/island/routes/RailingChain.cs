@@ -19,27 +19,29 @@ public partial class RailingChain : StaticBody3D, IWindReceiver, IEnvironmentPla
     private int _spanIndex;
     private Vector3 _start;
     private Vector3 _end;
+    private Vector3 _midpoint;
+    private Vector3 _bend;
 
     internal void Assemble(Vector3 a, Vector3 b, ChainVisualBatch batch, int spanIndex)
     {
         (_start, _end) = (a, b);
+        _midpoint = (a + b) * 0.5f;
         _span = new FlexibleSpan(this, Travel, FrequencyHz, Damping);
         _span.SetAnchors(a, b);
         (_batch, _spanIndex) = (batch, spanIndex);
         for (int i = 0; i < Segments; i++)
-        {
             _contacts[i] = SpanContact.CreateDrivenCapsule(_span, GuardRadius);
-            AddChild(_contacts[i]);
-        }
+        // Jolt can register each capsule with its final geometry and pose on parenting.
         Refit();
+        foreach (var contact in _contacts) AddChild(contact);
     }
 
     public override void _PhysicsProcess(double delta)
     {
         float windDelta = (float)delta * EnvironmentRate;
         _windSeconds += windDelta;
-        var drift = _wind.GustDisplacement(ToGlobal((_start + _end) * 0.5f), _windSeconds, GaleTravel)
-            * _wind.SwayStrength();
+        var drift = _wind.Speed == 0f || windDelta == 0f ? Vector3.Zero :
+            _wind.GustDisplacement(ToGlobal(_midpoint), _windSeconds, GaleTravel) * _wind.SwayStrength();
         if (_span.Advance((float)delta, windDelta, drift))
             Refit();
     }
@@ -51,6 +53,8 @@ public partial class RailingChain : StaticBody3D, IWindReceiver, IEnvironmentPla
         var sweep = _span.Deflection(0.5f);
         float sag = Mathf.Sqrt(Linework.ChainSag * Linework.ChainSag - sweep.LengthSquared());
         var bend = sweep + Vector3.Down * sag;
+        if (_bend == bend) return;
+        _bend = bend;
         _batch.SetBend(_spanIndex, bend);
         var a = Point(0f, bend);
         for (int i = 0; i < Segments; i++)
