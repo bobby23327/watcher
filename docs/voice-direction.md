@@ -2,6 +2,8 @@
 
 录音棚使用 [逐句录音表](voice-recording-sheet.csv) 按演员批次、通联 ID 和 Cue # 检索。英文为演出文本，中文字幕用于校对意思和上屏时长。下列英文情景和导演批注可直接交演员。所有新录项最终按一个通联交一条英文干声音轨，自语音轨中的两句为独立变体。
 
+本手册的 23 条英文棚录音轨均为 `planned`。现役音轨包括旧七号台试音，以及撤离篇 12 条英文和 12 条简中合成语音。男主 30 项人声效已接触发器，93 个 WAV 变体仍待录。[通联目录](../game/narrative/data/transmissions.json) · [男主人声效表](keeper-vocal-sfx-sheet.csv) · [人声效配置](../game/narrative/data/keeper_vocal_sfx.json)
+
 ## 录音与交付
 
 | 项目 | 交付规格 |
@@ -591,7 +593,7 @@ Meridian 是北境海事局和地球物理署在 1960 年代末布设的虚构�
 
 - **现役试音**　`station-07.radio-check` 保留既有 `in_use` 录音及 0.23–3.86 s 的单句时间码。英文为 “Testing, one, two, three, four.”，中文字幕为“试音，一、二、三、四。”。其授权和原始署名沿用 [现役录音来源](../game/narrative/voice/SOURCES.txt)。
 - **可选自语**　四组按 90 秒冷却，各自轮转。`voyage-boundary.03`、`magnetic-anomaly.03`、`dead-calm.02`、`cloudwall.02`、`cloudwall.injured` 目前只有文本，`transmissionId` 供归组。将来录音接入时按选中的 `textKey` 寻找同键 cue，无匹配时显示该变体的字幕。
-- **事实来源**　通联条目的 `factOnComplete` 标记对应调查来源，前置和场景取证由工位核对。终章事实 `watch.cloudwall-resolution` 由灯室确认写入，终局来讯只承担叙事。现阶段 2–12 号事实复用 `station_no_7.webp`；专题油画到位后在事实目录替换各自的 `artPath`。
+- **事实来源**　现行值班簿目录有 6 项。七号台试音 `station-07.callsign` 和灯塔点亮 `evac.tower-awake` 共用 `station_no_7.webp`。三项中继核心记录 `evac.core-legacy`、`evac.core-kittiwake`、`evac.core-spit` 各有插画。撤离终局发出警报后记入 `evac.warning-sent`，来源为 WATCH 04 电报台，使用独立插画。[调查事实](../game/narrative/data/narrative_catalog.json) · [撤离终局](../game/narrative/EvacuationDirector.cs)
 - **入库**　选版审听后将 Cue 时间同步至游戏表。完成 Godot 导入、字幕键与文件时长校验后，将已到位音轨改为 `in_use`，按 [音频需求和署名登记](audio-requirements.csv) 核对素材记录。计划中的唱片和氛围条目同样待实物到位后入库。
 
 [本地化文本](../game/narrative/data/story_text.csv) · [通联及时间轴](../game/narrative/data/transmissions.json) · [调查事实](../game/narrative/data/narrative_catalog.json) · [音乐条目](../game/narrative/data/music_catalog.json)
