@@ -14,7 +14,8 @@ internal sealed class VoyageObstacleWaterField : IDisposable
     private const int ObserverStrideCells = 32;
     private const int ChannelCount = 4;
     private const int CellMask = Side - 1;
-    private byte[] _pixels = new byte[Side * Side * ChannelCount * sizeof(ushort)];
+    private const int PixelBytes = Side * Side * ChannelCount * sizeof(ushort);
+    private byte[] _pixels;
     private byte[] _spare;
     private readonly VoyageObstacleWaterGeometry[] _geometry;
     private readonly Func<VoyageObstacle, Vector2, float> _reefBedElevation;
@@ -49,6 +50,8 @@ internal sealed class VoyageObstacleWaterField : IDisposable
         _reefBedElevation = reefBedElevation;
         _stamps = new Rect2I[_geometry.Length];
         _updates = updates;
+        _pixels = new byte[PixelBytes];
+        _spare = new byte[PixelBytes];
     }
 
     internal bool Update(Vector2 eye, in VoyageObstacleWaterForcing forcing)
@@ -93,31 +96,25 @@ internal sealed class VoyageObstacleWaterField : IDisposable
 
     private bool StartPaint(Frame frame)
     {
-        var buffer = _spare ?? new byte[_pixels.Length];
-        _spare = null;
+        var buffer = _spare;
         Array.Clear(buffer);
         PaintReefs(frame, buffer);
         if (_updates == VoyageObstacleWaterUpdates.Immediate) return Publish(frame, PaintStructures(frame, buffer));
-        if (!PrepareSections(frame))
+        if (!HasSectionStamps(frame))
         {
             ReleaseLanes();
             return Publish(frame, buffer);
         }
-        // The worker owns the scratch buffer and lane caches. Godot resources stay on the scene thread.
+        // Section profiles have no scene-tree dependencies. The worker owns the spare pixels until publication.
         _pending = new(frame, Task.Run(() => PaintStructures(frame, buffer)));
         return false;
     }
 
-    private bool PrepareSections(Frame frame)
+    private bool HasSectionStamps(Frame frame)
     {
-        bool present = false;
         for (int i = 0; i < _geometry.Length; i++)
-        {
-            if (!frame.Stamps[i].HasArea() || !_geometry[i].BlocksWaves) continue;
-            _ = _geometry[i].Waterline.Section;
-            present = true;
-        }
-        return present;
+            if (frame.Stamps[i].HasArea() && _geometry[i].BlocksWaves) return true;
+        return false;
     }
 
     private bool PublishCompleted(Rect2I window)
@@ -125,9 +122,7 @@ internal sealed class VoyageObstacleWaterField : IDisposable
         if (_pending is not { Pixels.IsCompleted: true } job) return false;
         _pending = null;
         byte[] pixels = job.Pixels.GetAwaiter().GetResult();
-        if (job.Frame.Window.Intersects(window)) return Publish(job.Frame, pixels);
-        _spare = pixels;
-        return false;
+        return job.Frame.Window.Intersects(window) && Publish(job.Frame, pixels);
     }
 
     private bool Publish(Frame frame, byte[] pixels)

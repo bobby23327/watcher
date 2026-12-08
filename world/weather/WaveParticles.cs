@@ -34,6 +34,10 @@ public partial class WaveParticles : Node
     internal bool CanDisplaceSurface => _gain > 0;
     internal float PublishedHeightBound => _gain * _solver.Field.PublishedHeightBound;
     private readonly WaveParticlesSolver _solver = new();
+    private readonly Action _prepareSnapshot;
+    private readonly record struct SnapshotInput(Vector2 Weather, WaveParticlesSolver.Population Population,
+        Vector2 Heading, float WindGain, int Steps, float Rise, WaveBarrierSegments Barriers, float Tide);
+    private SnapshotInput _snapshotInput;
     internal ulong ShoreSamplingVersion { get; private set; }
     private WaveBarrierSegments _barriers = WaveBarrierSegments.Empty;
     private Task _pendingSnapshot;
@@ -51,6 +55,8 @@ public partial class WaveParticles : Node
     private Vector2? _airVelocity;
     private float _offshoreRiseMeters;
     private Vector2 _times = new Vector2(0.0f, -WaveParticlesSolver.StepSeconds);
+
+    public WaveParticles() => _prepareSnapshot = PrepareQueuedSnapshot;
 
     internal void Setup(Vector2 windDirection, CoastalBathymetry bed, float offshoreRiseMeters)
     {
@@ -164,10 +170,15 @@ public partial class WaveParticles : Node
         // Integrate the skipped wave ticks in one worker and upload only the final snapshot.
         int steps = (int)Math.Clamp(Math.Ceiling(seconds / WaveParticlesSolver.StepSeconds), 1, MaxStepsPerSnapshot);
         _queuedStep = steps * WaveParticlesSolver.StepSeconds;
-        float rise = _offshoreRiseMeters;
-        var barriers = _barriers;
-        _pendingSnapshot = Task.Run(() => _solver.PrepareSteps(weather, population, heading, windGain, steps, rise, barriers, tideLevel));
+        _snapshotInput = new(weather, population, heading, windGain, steps, _offshoreRiseMeters, _barriers, tideLevel);
+        _pendingSnapshot = Task.Run(_prepareSnapshot);
         _nextPopulation = WaveParticlesSolver.Population.Continue;
+    }
+
+    private void PrepareQueuedSnapshot()
+    {
+        var (weather, population, heading, gain, steps, rise, barriers, tide) = _snapshotInput;
+        _solver.PrepareSteps(weather, population, heading, gain, steps, rise, barriers, tide);
     }
 
     internal void SeekVoyageClock(double clock)

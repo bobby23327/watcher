@@ -2,6 +2,8 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
+using System.Threading;
 using System.Threading.Tasks;
 using SampleLanes = System.Numerics.Vector4;
 
@@ -140,32 +142,64 @@ public partial class FftSea : Node
     private int _nextSlot;
     private float _windVarianceM2;
     private bool _liveWind;
-    private sealed class Tile(FftSea owner, FftSeaSpectrum spectrum, float contribution, Vector2 orbit, bool measureSlopes,
-        Memory<Vector4> samples)
+    private sealed class Tile
     {
-        private readonly Vector4 _componentGain = contribution * new Vector4(orbit.X, 1f, orbit.Y, 1f);
-        private readonly FftSeaSpectrum.SnapshotBuffer _buffer = new(samples);
+        private readonly FftSea _owner;
+        private readonly FftSeaSpectrum _spectrum;
+        private readonly bool _measureSlopes;
+        private readonly Vector4 _componentGain;
+        private readonly FftSeaSpectrum.SnapshotBuffer _buffer;
+        private readonly SeaWorkerSlot _worker;
+        private readonly record struct Forcing(double Seconds, float Storm, bool UseSeeds, float SwellFraction);
+        private Forcing _forcing;
+        private Task _observedCalculation;
         public Vector4 DisplacementBounds { get; private set; }
-        public Task Calculation { get; private set; } = Task.CompletedTask;
-        public Vector4[] Seeds { get; } = new Vector4[spectrum.ModeCount];
+        // The failure fixture can observe or substitute a forecast before publication.
+        public Task Calculation
+        {
+            get => _observedCalculation ?? _worker.ObserveCompletion();
+            private set => _observedCalculation = value;
+        }
+        public Vector4[] Seeds { get; }
         public Vector3 SlopeMoment { get; private set; }
+
+        public Tile(FftSea owner, FftSeaSpectrum spectrum, float contribution, Vector2 orbit, bool measureSlopes,
+            Memory<Vector4> samples)
+        {
+            _owner = owner;
+            _spectrum = spectrum;
+            _measureSlopes = measureSlopes;
+            _componentGain = contribution * new Vector4(orbit.X, 1f, orbit.Y, 1f);
+            _buffer = new(samples);
+            Seeds = new Vector4[spectrum.ModeCount];
+            _worker = new(Calculate);
+        }
 
         public void Schedule(double seconds, float storm, bool useSeeds, float swellFraction = 0f)
         {
             // Contributions are fixed for the lifetime of the grid. Disabled tiles start and remain empty.
             if (_componentGain.Y == 0f) return;
-            Calculation = Task.Run(() => Calculate(seconds, storm, useSeeds, swellFraction));
+            _observedCalculation = null;
+            _forcing = new(seconds, storm, useSeeds, swellFraction);
+            _worker.Start();
+        }
+
+        public void Join()
+        {
+            _worker.Join();
+            _observedCalculation?.GetAwaiter().GetResult();
         }
 
         public Memory<Vector4> Samples => _buffer.Samples;
 
-        private void Calculate(double seconds, float storm, bool useSeeds, float swellFraction)
+        private void Calculate()
         {
-            long started = owner.BeginSnapshotStage();
-            spectrum.WriteSnapshot(seconds, storm, useSeeds ? Seeds : null, _buffer, swellFraction);
-            if (measureSlopes) SlopeMoment = OpticalSlopeMoment(Samples.Span);
+            var (seconds, storm, useSeeds, swellFraction) = _forcing;
+            long started = _owner.BeginSnapshotStage();
+            _spectrum.WriteSnapshot(seconds, storm, useSeeds ? Seeds : null, _buffer, swellFraction);
+            if (_measureSlopes) SlopeMoment = OpticalSlopeMoment(Samples.Span);
             ApplyGainAndMeasureBounds();
-            owner.EndSnapshotStage(SnapshotStage.Worker, started);
+            _owner.EndSnapshotStage(SnapshotStage.Worker, started);
         }
 
         private void ApplyGainAndMeasureBounds()
@@ -233,7 +267,7 @@ public partial class FftSea : Node
 
         public void Join()
         {
-            foreach (var tile in Tiles) tile.Calculation.GetAwaiter().GetResult();
+            foreach (var tile in Tiles) tile.Join();
         }
     }
 
@@ -627,24 +661,22 @@ public partial class FftSea : Node
 
     private void DrainSlots()
     {
-        var pending = new List<Task>();
+        ExceptionDispatchInfo failure = null;
+        // A failed band still leaves other bands owning their buffers until they finish.
         foreach (var slot in _slots)
         {
             if (slot == null) continue;
-            foreach (var tile in slot.Tiles) pending.Add(tile.Calculation);
-        }
-        // Setup and teardown must also drain a partially scheduled frame if another tile failed.
-        var drain = Task.WhenAll(pending);
-        try { drain.GetAwaiter().GetResult(); }
-        finally
-        {
-            if (!drain.IsCompletedSuccessfully)
+            foreach (var tile in slot.Tiles)
             {
-                ShoreSamplingVersion++;
-                _hasPublishedPair = false;
-                Array.Clear(_slots);
+                try { tile.Join(); }
+                catch (Exception error) { failure ??= ExceptionDispatchInfo.Capture(error); }
             }
         }
+        if (failure == null) return;
+        ShoreSamplingVersion++;
+        _hasPublishedPair = false;
+        Array.Clear(_slots);
+        failure.Throw();
     }
 
     private void RequirePublishedPair()
@@ -837,5 +869,112 @@ public partial class FftSea : Node
     private float Resolved(float span, float wavelength)
     {
         return 1.0f - Mathf.SmoothStep(ResolvedStep.X, ResolvedStep.Y, span * Mathf.Tau / wavelength);
+    }
+}
+
+internal sealed class SeaWorkerSlot(Action work) : IThreadPoolWorkItem
+{
+    private readonly object _gate = new();
+    private volatile bool _completed = true;
+    private bool _scheduled;
+    private ExceptionDispatchInfo _failure;
+    private TaskCompletionSource _observation;
+
+    internal void Start()
+    {
+        if (!_completed) throw new InvalidOperationException("The sea worker still owns this slot.");
+        _failure = null;
+        _observation = null;
+        _scheduled = true;
+        _completed = false;
+        if (ThreadPool.UnsafeQueueUserWorkItem(this, preferLocal: false)) return;
+        _completed = true;
+        throw new InvalidOperationException("Could not queue the sea worker.");
+    }
+
+    internal void Join()
+    {
+        if (!_completed)
+        {
+            lock (_gate)
+                while (!_completed) Monitor.Wait(_gate);
+        }
+        _failure?.Throw();
+    }
+
+    internal Task ObserveCompletion()
+    {
+        lock (_gate)
+        {
+            if (!_scheduled) return Task.CompletedTask;
+            if (_observation != null) return _observation.Task;
+            _observation = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (_completed) CompleteObservation();
+            return _observation.Task;
+        }
+    }
+
+    void IThreadPoolWorkItem.Execute()
+    {
+        ExceptionDispatchInfo failure = null;
+        try { work(); }
+        catch (Exception error) { failure = ExceptionDispatchInfo.Capture(error); }
+        lock (_gate)
+        {
+            _failure = failure;
+            CompleteObservation();
+            _completed = true;
+            Monitor.PulseAll(_gate);
+        }
+    }
+
+    private void CompleteObservation()
+    {
+        if (_failure == null) _observation?.SetResult();
+        else _observation?.SetException(_failure.SourceException);
+    }
+}
+
+internal sealed class SeaWorkerLanes
+{
+    private readonly Action<int> _work;
+    private readonly SeaWorkerSlot[] _slots;
+
+    internal SeaWorkerLanes(int maximumLanes, Action<int> work)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumLanes, 1);
+        ArgumentNullException.ThrowIfNull(work);
+        _work = work;
+        _slots = new SeaWorkerSlot[maximumLanes - 1];
+        for (int index = 0; index < _slots.Length; index++)
+        {
+            int lane = index + 1;
+            _slots[index] = new(() => work(lane));
+        }
+    }
+
+    internal void Run(int lanes)
+    {
+        if ((uint)(lanes - 1) > _slots.Length) throw new ArgumentOutOfRangeException(nameof(lanes));
+        if (lanes == 1)
+        {
+            _work(0);
+            return;
+        }
+        int started = 0;
+        List<Exception> failures = null;
+        try
+        {
+            for (; started < lanes - 1; started++) _slots[started].Start();
+            _work(0);
+        }
+        catch (Exception error) { (failures ??= []).Add(error); }
+
+        for (int index = 0; index < started; index++)
+        {
+            try { _slots[index].Join(); }
+            catch (Exception error) { (failures ??= []).Add(error); }
+        }
+        if (failures != null) throw new AggregateException(failures);
     }
 }

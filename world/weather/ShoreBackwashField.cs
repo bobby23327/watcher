@@ -2,7 +2,6 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 
 internal sealed class ShoreBackwashField : IDisposable
 {
@@ -17,6 +16,8 @@ internal sealed class ShoreBackwashField : IDisposable
     private const float DryMarginM = 0.008f;
     private const int SitesPerWorker = 160, MaxWorkers = 3;
     private readonly record struct Site(Vector2 Point, int Pixel, float Bed, float Influence, float Slope);
+    private readonly record struct Observation(int First, int Count, int Lanes, bool Inflow,
+        Func<int, bool> Connected, Func<int, Vector2, float> Incoming);
 
     private readonly Rect2 _domain;
     private readonly Vector2I _size;
@@ -26,6 +27,8 @@ internal sealed class ShoreBackwashField : IDisposable
     private readonly byte[] _pixels;
     private readonly Image _upload;
     private readonly ImageTexture _texture;
+    private readonly SeaWorkerLanes _lanes;
+    private Observation _observation;
     private float _lastSample = float.NaN, _lastClock = float.NaN;
     private bool _hasWater;
     private int _observed;
@@ -45,6 +48,7 @@ internal sealed class ShoreBackwashField : IDisposable
         var inverse = Vector2.One / _domain.Size;
         Grid = new(inverse.X, inverse.Y, -_domain.Position.X * inverse.X, -_domain.Position.Y * inverse.Y);
         _sites = FindShore(bed);
+        _lanes = new(MaxWorkers, ObserveLane);
         _depth = new float[_sites.Length];
         _incidentColumn = new float[_sites.Length];
         _pixels = new byte[checked(_size.X * _size.Y * 4 * sizeof(ushort))];
@@ -110,12 +114,16 @@ internal sealed class ShoreBackwashField : IDisposable
     {
         int first = _observed, count = through - first;
         int workers = Math.Clamp(count / SitesPerWorker, 1, Math.Min(MaxWorkers, System.Environment.ProcessorCount));
-        if (workers == 1)
-            ObserveRange(first, through, inflow, connected, incoming);
-        else
-            // Workers read only the published sea snapshots. They finish before those snapshots can advance.
-            Parallel.For(0, workers, lane => ObserveRange(first + count * lane / workers,
-                first + count * (lane + 1) / workers, inflow, connected, incoming));
+        _observation = new(first, count, workers, inflow, connected, incoming);
+        // Observation must join before the sea can advance the published endpoints.
+        try { _lanes.Run(workers); }
+        finally { _observation = default; }
+    }
+
+    private void ObserveLane(int lane)
+    {
+        var (first, count, lanes, inflow, connected, incoming) = _observation;
+        ObserveRange(first + count * lane / lanes, first + count * (lane + 1) / lanes, inflow, connected, incoming);
     }
 
     private void ObserveRange(int from, int through, bool inflow, Func<int, bool> connected, Func<int, Vector2, float> incoming)

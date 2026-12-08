@@ -37,6 +37,8 @@ public partial class CrestFronts : MultiMeshInstance3D
     private CrestFrontField _field;
     private readonly CrestSegment[] _activeSegments = new CrestSegment[CrestFrontTracker.Capacity];
     private readonly CrestSegment[] _rollingTips = new CrestSegment[CrestFrontTracker.Capacity];
+    private float[] _lipInstances;
+    private int _lipStride;
     private ShaderMaterial _lip;
     internal ShaderMaterial SkyReflectionMaterial => _lip;
     private ShaderMaterial _beachLip;
@@ -116,12 +118,24 @@ public partial class CrestFronts : MultiMeshInstance3D
         Array.Clear(_beachRevisions);
         _lipWaveRevision = _beachWaveRevision = 0;
         _frontMaskPublished = false;
-        Multimesh.InstanceCount = CrestFrontTracker.Capacity;
-        Multimesh.VisibleInstanceCount = 0;
+        PrepareLipInstances();
         using var windDetail = water.GetShaderParameter(WindSeaDetailParameter);
         _lip.SetShaderParameter(WindSeaDetailParameter, windDetail);
         OceanShaderParameters.For(water).Set(FieldParameter, _field.Texture);
         OceanShaderParameters.For(water).Set(DomainParameter, Vector4.Zero);
+    }
+
+    private void PrepareLipInstances()
+    {
+        var mesh = Multimesh;
+        if (mesh is not { TransformFormat: MultiMesh.TransformFormatEnum.Transform3D, UseCustomData: true, Mesh: not null })
+            throw new InvalidOperationException("Crest lips require 3D transforms, custom data and a section mesh.");
+        mesh.InstanceCount = CrestFrontTracker.Capacity;
+        mesh.VisibleInstanceCount = 0;
+        _lipStride = ShoreCrestEnds.TransformFloats + ShoreCrestEnds.ColorFloats * (mesh.UseColors ? 2 : 1);
+        var previous = mesh.Buffer;
+        int size = CrestFrontTracker.Capacity * _lipStride;
+        _lipInstances = previous.Length == size ? previous : new float[size];
     }
 
     private bool UsePublishedSurfaceAt(Vector2 source)
@@ -249,20 +263,26 @@ public partial class CrestFronts : MultiMeshInstance3D
             return;
         }
         _field.Begin(eye, nearest);
+        DrawLips(count);
+        int beachCount = DrawBeachRollers && _localWaves != null ? _localWaves.DrawBreakers(_beachRibbons, _field, eye, coverage) : 0;
+        _beachRibbons.VisibleInstanceCount = beachCount;
+        OceanShaderParameters.For(water).Set(DomainParameter, _field.Publish(coverage));
+        _frontMaskPublished = true;
+        if (count > 0 || beachCount > 0) SyncLip(water, count > 0, beachCount > 0);
+    }
+
+    private void DrawLips(int count)
+    {
         for (int i = 0; i < count; i++)
         {
             var segment = _activeSegments[i];
             var tip = _rollingTips[i];
             _field.Stamp(segment with { Strength = segment.Strength * SpentSpillSupply });
             _field.Stamp(tip);
-            SetInstance(i, tip);
+            PackLip(i, tip);
         }
+        if (count > 0) Multimesh.Buffer = _lipInstances;
         Multimesh.VisibleInstanceCount = count;
-        int beachCount = DrawBeachRollers && _localWaves != null ? _localWaves.DrawBreakers(_beachRibbons, _field, eye, coverage) : 0;
-        _beachRibbons.VisibleInstanceCount = beachCount;
-        OceanShaderParameters.For(water).Set(DomainParameter, _field.Publish(coverage));
-        _frontMaskPublished = true;
-        if (count > 0 || beachCount > 0) SyncLip(water, count > 0, beachCount > 0);
     }
 
     private void ClearMask(ShaderMaterial water)
@@ -294,14 +314,16 @@ public partial class CrestFronts : MultiMeshInstance3D
         return count;
     }
 
-    private void SetInstance(int index, CrestSegment segment)
+    private void PackLip(int index, CrestSegment segment)
     {
         var along = new Vector3(segment.Tangent.X, 0.0f, segment.Tangent.Y) * segment.HalfLength;
         var across = new Vector3(segment.Normal.X, 0.0f, segment.Normal.Y) * segment.Width;
         float level = _tracker.MeanHeightAt(segment.Center) + (_ocean?.SampleHillField(segment.Center).X ?? 0f);
         var root = new Vector3(segment.Center.X, level, segment.Center.Y);
-        Multimesh.SetInstanceTransform(index, new Transform3D(new Basis(along, Vector3.Up, across), root));
-        Multimesh.SetInstanceCustomData(index, new Color(segment.Strength, segment.Bend, segment.Seed, segment.Progress));
+        int at = index * _lipStride;
+        ShoreCrestEnds.PackTransform(_lipInstances.AsSpan(at), new(new Basis(along, Vector3.Up, across), root));
+        ShoreCrestEnds.PackColor(_lipInstances.AsSpan(at + _lipStride - ShoreCrestEnds.ColorFloats),
+            new(segment.Strength, segment.Bend, segment.Seed, segment.Progress));
     }
 
     private void SyncLip(ShaderMaterial water, bool lip, bool beach)

@@ -8,13 +8,15 @@ internal sealed class ShoreCrestEnds
     internal readonly record struct Crossing(int First, int Second, int Wave);
     private const float EndSearchRadiusM = 1f;
     private const int Open = -1;
-    private const int Stride = 20, ColorOffset = 12, CustomOffset = 16;
-    private readonly Dictionary<Crossing, int> _unpaired = new();
+    internal const int TransformFloats = 12, ColorFloats = 4;
+    private const int Stride = TransformFloats + 2 * ColorFloats;
+    private const int InitialStrips = 128;
+    private readonly Dictionary<Crossing, int> _unpaired = new(2 * InitialStrips);
     private readonly record struct Strip(Transform3D Frame, Color Headings, Color Section);
-    private readonly List<Strip> _strips = new();
-    private float[] _buffer = [];
-    private readonly List<int> _neighbours = new();
-    private readonly List<float> _distances = new();
+    private readonly List<Strip> _strips = new(InitialStrips);
+    private float[] _buffer = new float[InitialStrips * Stride];
+    private readonly List<int> _neighbours = new(2 * InitialStrips);
+    private readonly List<float> _distances = new(2 * InitialStrips);
 
     internal void Begin()
     {
@@ -50,12 +52,13 @@ internal sealed class ShoreCrestEnds
     internal void Publish(MultiMesh mesh)
     {
         if (_strips.Count == 0) return;
-        if (_strips.Count > mesh.InstanceCount || _buffer.Length != mesh.InstanceCount * Stride)
+        int capacity = _buffer.Length / Stride;
+        if (_strips.Count > capacity || mesh.InstanceCount > capacity)
         {
-            int capacity = Math.Max(_strips.Count, _buffer.Length / Stride * 2);
-            mesh.InstanceCount = capacity;
+            capacity = Math.Max(mesh.InstanceCount, Math.Max(_strips.Count, capacity * 2));
             _buffer = new float[capacity * Stride];
         }
+        if (mesh.InstanceCount != capacity) mesh.InstanceCount = capacity;
         foreach (int end in _unpaired.Values) Follow(end);
         for (int i = 0; i < _strips.Count; i++) PackStrip(i);
         mesh.Buffer = _buffer;
@@ -67,25 +70,30 @@ internal sealed class ShoreCrestEnds
         var frame = strip.Frame;
         // The procedural section uses the horizontal axes. The up axis carries both free-end distances in metres.
         frame.Basis.Y = new(_distances[2 * index], 1f, _distances[2 * index + 1]);
-        int at = index * Stride;
+        var target = _buffer.AsSpan(index * Stride, Stride);
+        PackTransform(target, frame);
+        PackColor(target[TransformFloats..], strip.Headings);
+        PackColor(target[(TransformFloats + ColorFloats)..], strip.Section);
+    }
+
+    internal static void PackTransform(Span<float> target, Transform3D frame)
+    {
         var basis = frame.Basis;
         for (int row = 0; row < 3; row++)
         {
-            _buffer[at + 4 * row] = basis.X[row];
-            _buffer[at + 4 * row + 1] = basis.Y[row];
-            _buffer[at + 4 * row + 2] = basis.Z[row];
-            _buffer[at + 4 * row + 3] = frame.Origin[row];
+            target[4 * row] = basis.X[row];
+            target[4 * row + 1] = basis.Y[row];
+            target[4 * row + 2] = basis.Z[row];
+            target[4 * row + 3] = frame.Origin[row];
         }
-        PackColor(at + ColorOffset, strip.Headings);
-        PackColor(at + CustomOffset, strip.Section);
     }
 
-    private void PackColor(int at, Color value)
+    internal static void PackColor(Span<float> target, Color value)
     {
-        _buffer[at] = value.R;
-        _buffer[at + 1] = value.G;
-        _buffer[at + 2] = value.B;
-        _buffer[at + 3] = value.A;
+        target[0] = value.R;
+        target[1] = value.G;
+        target[2] = value.B;
+        target[3] = value.A;
     }
 
     private void Follow(int end)

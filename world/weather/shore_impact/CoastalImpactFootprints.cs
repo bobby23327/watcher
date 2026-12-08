@@ -11,8 +11,12 @@ internal sealed class CoastalImpactFootprints
     private const float CenterEncodingRangeM = 8;
     private const float MaxRingWidthM = 3.5f;
     private const int Channels = 4;
+    private const int RasterBytes = Side * Side * Channels;
     private const float LandingSearchMeters = 8f;
     private const float SeawardLandingCenterMeters = 2.5f;
+    private readonly byte[] _lookup = new byte[RasterBytes];
+    private readonly byte[] _landings = new byte[RasterBytes];
+    private readonly Vector2[] _landingDistances = new Vector2[Side * Side];
     internal ImageTexture Texture { get; }
     internal ImageTexture LandingSources { get; }
 
@@ -25,24 +29,27 @@ internal sealed class CoastalImpactFootprints
 
     internal void Rebuild(CoastalImpactCell[] cells)
     {
-        using var lookup = Bake(cells);
+        ArgumentNullException.ThrowIfNull(cells);
+        Array.Clear(_lookup);
+        foreach (var cell in cells) Stamp(_lookup, cell);
+        using var lookup = Image.CreateFromData(Side, Side, false, Image.Format.Rgba8, _lookup);
         Texture.Update(lookup);
-        using var landings = BakeLandingSources(cells);
+        StampLandingSources(cells, _landings, _landingDistances);
+        using var landings = Image.CreateFromData(Side, Side, false, Image.Format.Rgba8, _landings);
         LandingSources.Update(landings);
     }
 
     internal static Image Bake(CoastalImpactCell[] cells)
     {
         ArgumentNullException.ThrowIfNull(cells);
-        var bytes = new byte[Side * Side * Channels];
+        var bytes = new byte[RasterBytes];
         foreach (var cell in cells) Stamp(bytes, cell);
         return Image.CreateFromData(Side, Side, false, Image.Format.Rgba8, bytes);
     }
 
-    private static Image BakeLandingSources(CoastalImpactCell[] cells)
+    private static void StampLandingSources(CoastalImpactCell[] cells, byte[] bytes, Vector2[] distances)
     {
-        var bytes = new byte[Side * Side * Channels];
-        var distances = new Vector2[Side * Side];
+        Array.Clear(bytes);
         Array.Fill(distances, Vector2.Inf);
         foreach (var cell in cells)
         {
@@ -50,7 +57,6 @@ internal sealed class CoastalImpactFootprints
             var position = cell.Position + Vector2.One * (Side / 2f);
             StampLandingSources(bytes, distances, (Vector2I)position.Floor(), position + cell.Outward * SeawardLandingCenterMeters);
         }
-        return Image.CreateFromData(Side, Side, false, Image.Format.Rgba8, bytes);
     }
 
     private static void StampLandingSources(byte[] bytes, Vector2[] distances, Vector2I source, Vector2 center)

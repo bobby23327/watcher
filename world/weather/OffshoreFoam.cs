@@ -59,12 +59,20 @@ public partial class OffshoreFoam : Node
     private void EnsureEnabledTargets()
     {
         if (UsesFar) _far ??= CreateWaveLevel("FarWave", CellMeters, "offshore_foam_domain", "offshore_foam_history");
-        if (UsesNear) _near ??= CreateWaveLevel("NearWave", NearCellMeters, "offshore_foam_near_domain", "offshore_foam_near_history");
-        if (_coverage != OffshoreFoamCoverage.Disabled && _contactsEnabled && _capture == null)
+        if (UsesNear)
+        {
+            _near ??= CreateWaveLevel("NearWave", NearCellMeters, "offshore_foam_near_domain", "offshore_foam_near_history");
+            _bandTargets ??= CreateBandTargets();
+        }
+        if (_coverage == OffshoreFoamCoverage.Disabled || !_contactsEnabled) return;
+        if (_capture == null)
         {
             _capture = new WaterContactCapture { Name = "ContactCapture" };
             AddChild(_capture);
         }
+        // Shader loading and viewport creation belong to setup, before a contact first enters the published history.
+        _capture.PrepareTargets();
+        _contactTargets ??= CreateContactTargets();
     }
 
     private WaveLevel CreateWaveLevel(string name, float cellMeters, StringName domain, StringName history)

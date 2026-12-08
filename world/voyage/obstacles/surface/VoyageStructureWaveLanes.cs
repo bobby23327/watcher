@@ -1,6 +1,6 @@
 using Godot;
 using System;
-using System.Collections.Generic;
+using System.Buffers;
 
 internal sealed class VoyageStructureWaveLanes
 {
@@ -45,21 +45,36 @@ internal sealed class VoyageStructureWaveLanes
 
     private Vector2[] BuildResponse(IWaterlineSection section, Vector2 along, bool shore)
     {
-        // Tide or heading changes rebuild the response. The rolling chart atlas may sample it many times in between.
-        var direct = new LanePoint[_size.X * _size.Y];
-        var runs = new List<Run>();
-        for (int lane = 0; lane < _size.Y; lane++)
+        int length = checked(_size.X * _size.Y);
+        var direct = ArrayPool<LanePoint>.Shared.Rent(length);
+        var runs = ArrayPool<Run>.Shared.Rent(Samples(along.Y - along.X));
+        try
         {
-            Survey(section, along, _first.Y + lane * SurveySpacing, runs);
-            if (runs.Count == 0) continue;
-            int row = lane * _size.X;
-            for (int sample = 0; sample < _size.X; sample++)
-                direct[row + sample] = OnLane(runs, _first.X + sample * SurveySpacing, shore);
+            var points = direct.AsSpan(0, length);
+            points.Clear();
+            SurveyLanes(section, along, shore, points, runs);
+            return FeatherAcross(points);
         }
-        return FeatherAcross(direct);
+        finally
+        {
+            ArrayPool<LanePoint>.Shared.Return(direct);
+            ArrayPool<Run>.Shared.Return(runs);
+        }
     }
 
-    private Vector2[] FeatherAcross(LanePoint[] direct)
+    private void SurveyLanes(IWaterlineSection section, Vector2 along, bool shore, Span<LanePoint> direct, Span<Run> runs)
+    {
+        for (int lane = 0; lane < _size.Y; lane++)
+        {
+            int count = Survey(section, along, _first.Y + lane * SurveySpacing, runs);
+            if (count == 0) continue;
+            int row = lane * _size.X;
+            for (int sample = 0; sample < _size.X; sample++)
+                direct[row + sample] = OnLane(runs[..count], _first.X + sample * SurveySpacing, shore);
+        }
+    }
+
+    private Vector2[] FeatherAcross(ReadOnlySpan<LanePoint> direct)
     {
         var response = new Vector2[direct.Length];
         int offset = _size.X * LateralFeatherLanes;
@@ -83,9 +98,9 @@ internal sealed class VoyageStructureWaveLanes
         return new(center - extent, center + extent);
     }
 
-    private void Survey(IWaterlineSection section, Vector2 range, float across, List<Run> runs)
+    private int Survey(IWaterlineSection section, Vector2 range, float across, Span<Run> runs)
     {
-        runs.Clear();
+        int count = 0;
         Vector2 offset = _across * across;
         float previous = section.SignedAt(offset + Heading * range.X, Elevation);
         float entry = range.X;
@@ -96,16 +111,15 @@ internal sealed class VoyageStructureWaveLanes
             {
                 float edge = along - SurveySpacing * (1f - fraction);
                 if (distance <= 0f) entry = edge;
-                else AddRun(runs, entry, edge);
+                else
+                {
+                    float strength = Mathf.SmoothStep(ThinSectionMeters, FullSectionMeters, edge - entry);
+                    if (strength > 0f) runs[count++] = new(entry, edge, strength);
+                }
             }
             previous = distance;
         }
-    }
-
-    private static void AddRun(List<Run> runs, float entry, float exit)
-    {
-        float strength = Mathf.SmoothStep(ThinSectionMeters, FullSectionMeters, exit - entry);
-        if (strength > 0f) runs.Add(new(entry, exit, strength));
+        return count;
     }
 
     internal Vector2 Sample(Vector2 local)
@@ -119,7 +133,7 @@ internal sealed class VoyageStructureWaveLanes
         return a.Lerp(b, coordinates.Y - y);
     }
 
-    private static LanePoint OnLane(List<Run> runs, float along, bool shore)
+    private static LanePoint OnLane(ReadOnlySpan<Run> runs, float along, bool shore)
     {
         float wake = 0f, downstreamWake = 0f, reflection = 0f;
         foreach (var run in runs)

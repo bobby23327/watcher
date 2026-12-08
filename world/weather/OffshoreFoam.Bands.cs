@@ -10,7 +10,6 @@ public partial class OffshoreFoam
 
     private void AdvanceBandFilms(Vector4 domain)
     {
-        _bandTargets ??= CreateBandTargets();
         var pass = _bandTargets.Begin();
         _bands.Bind(pass, OldBandDomain, Previous);
         pass.Set(BandDomain, domain);

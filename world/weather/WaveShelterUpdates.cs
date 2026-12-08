@@ -17,6 +17,7 @@ internal sealed class WaveShelterUpdates
     internal SwellShelterField CrossingField => _crossingActive ? _crossing : null;
     private Vector2 _crossingHeading;
     private WaveBarrierGeometry _geometry;
+    private WaveBarrierWaterlineSampler _geometrySampler;
     private Vector2 _heading;
     private float _untilSurvey = SurveyIntervalSeconds;
     private Boundary _boundary;
@@ -57,7 +58,8 @@ internal sealed class WaveShelterUpdates
     {
         if (_geometry != null) throw new InvalidOperationException("The island's wave barriers are already bound.");
         _geometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
-        _boundary = Boundary.Slice(rise, tide, _particles.Bed, geometry.CaptureWaterlineSampler()(rise, tide));
+        _geometrySampler = geometry.CaptureWaterlineSampler();
+        _boundary = Boundary.Slice(rise, tide, _particles.Bed, _geometrySampler(rise, tide));
         _field.Initialize(_boundary.Edges, _heading, rise);
         RequestCrossingPropagation();
         _particles.SetBarrierWaterline(_boundary.Reflectors);
@@ -109,8 +111,9 @@ internal sealed class WaveShelterUpdates
         if (turned) RequestPropagation();
         if (_slice != null) return;
         bool geometryChanged = _geometry?.Refresh() == true;
+        if (geometryChanged) _geometrySampler = _geometry.CaptureWaterlineSampler();
         if (_hasImpactCoast && !geometryChanged && !_boundary.WaterlineMoved(rise, tide)) return;
-        var sample = _geometry?.CaptureWaterlineSampler();
+        var sample = _geometrySampler;
         var bed = _particles.Bed;
         var previous = _hasImpactCoast ? _boundary : null;
         _slice = Task.Run(() => Boundary.Slice(rise, tide, bed, sample?.Invoke(rise, tide) ?? new([], []), previous));
@@ -152,6 +155,7 @@ internal sealed class WaveShelterUpdates
         {
             _geometry?.Shutdown();
             _geometry = null;
+            _geometrySampler = null;
             _slice = null;
             _hasImpactCoast = false;
             _field.FinishPrediction();

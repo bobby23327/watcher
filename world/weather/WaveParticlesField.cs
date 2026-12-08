@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 [Tool]
 public partial class WaveParticlesField : RefCounted
@@ -13,15 +14,28 @@ public partial class WaveParticlesField : RefCounted
     public const int ProfileIntervals = 48;
     public const float ProfileHalfIntervals = ProfileIntervals * 0.5f;
     public const int ProfilePadding = 1;
+    private const int ProfileSamples = ProfileIntervals + 1 + 2 * ProfilePadding;
+    private const int RasterLanes = 3, RowsPerLane = 256;
     public ImageTexture Texture;
-    private float[] _previous = [];
-    private float[] _next = [];
-    private float[] _staging = [];
-    private float[] _wetMask = [];
-    private float[] _profile = [];
+    private float[] _previous;
+    private float[] _next;
+    private float[] _staging;
+    private readonly float[] _wetMask;
+    private readonly Vector2I[] _wetColumns = new Vector2I[GridSize];
+    private readonly SeaWorkerLanes _raster;
+    private readonly List<Stamp> _stamps = new(WaveParticlesSolver.StormCount);
+    private Vector3[] _angles = new Vector3[WaveParticlesSolver.StormCount * ProfileSamples];
+    private int _rowWork, _laneCount, _firstWetRow = GridSize, _wetRowEnd;
+    private readonly record struct RasterRow(int Row, int Start, int End, float Weight, float Offset, float Profile);
+    private readonly record struct Stamp(Vector2 Center, Vector2 Heading, Vector3 Ellipse, float Scale,
+        int FirstRow, int EndRow, Vector3 Weights, float Amplitude)
+    {
+        internal float Step => Scale * Heading.X;
+    }
     private byte[] _uploadPixels;
     private Image _uploadImage;
     private readonly ShoreBreakerTrain _shoreBreakers = new();
+    private readonly ShoreCrestEnds _crestEnds = new();
     private readonly record struct BreakerFrame(double Seconds, float Tide, float Forcing, Vector2 Heading);
     private BreakerFrame _earlierBreak, _laterBreak, _preparedBreak;
     private ShoreBreakerChart _publishedChart;
@@ -35,20 +49,31 @@ public partial class WaveParticlesField : RefCounted
         _next = new float[_previous.Length];
         _staging = new float[_previous.Length];
         _wetMask = new float[_previous.Length];
-        _profile = new float[ProfileIntervals + 1 + 2 * ProfilePadding];
+        _raster = new(RasterLanes, RasterizeLane);
     }
 
     public void SurveyWetCells(CoastalBathymetry bed, float offshoreRiseMeters = 0)
     {
+        _firstWetRow = GridSize;
+        _wetRowEnd = 0;
         for (int row = 0; row < GridSize; row++)
         {
+            int first = GridSize, last = -1;
             for (int column = 0; column < GridSize; column++)
             {
                 var p = CellCenter(column, row);
                 var edge = HalfDomainM - Mathf.Max(Mathf.Abs(p.X), Mathf.Abs(p.Y));
                 var wet = Mathf.SmoothStep(0.0f, FullPacketDepthM, bed.DepthAt(p, offshoreRiseMeters));
-                _wetMask[row * GridSize + column] = wet * Mathf.SmoothStep(CellMeters, EdgeFadeM, edge);
+                float mask = wet * Mathf.SmoothStep(CellMeters, EdgeFadeM, edge);
+                _wetMask[row * GridSize + column] = mask;
+                if (mask == 0f) continue;
+                first = Math.Min(first, column);
+                last = column;
             }
+            _wetColumns[row] = new(first, last + 1);
+            if (last < 0) continue;
+            _firstWetRow = Math.Min(_firstWetRow, row);
+            _wetRowEnd = row + 1;
         }
     }
 
@@ -69,7 +94,7 @@ public partial class WaveParticlesField : RefCounted
         _publishedChart.Draw(ribbons, foam, eye, Mathf.Lerp(_earlierBreak.Seconds, _laterBreak.Seconds, fraction),
             Mathf.Lerp(_earlierBreak.Tide, _laterBreak.Tide, fraction),
             Mathf.Lerp(_earlierBreak.Forcing, _laterBreak.Forcing, fraction) * gain,
-            _earlierBreak.Heading.Lerp(_laterBreak.Heading, fraction));
+            _earlierBreak.Heading.Lerp(_laterBreak.Heading, fraction), _crestEnds);
 
     internal void MeasureStagingEnvelope()
     {
@@ -105,41 +130,67 @@ public partial class WaveParticlesField : RefCounted
 
     public void Rasterize(Godot.Collections.Array<WaveParticlesRay> rays)
     {
-        _stagingMeasured = false;
-        Array.Clear(_staging);
+        ArgumentNullException.ThrowIfNull(rays);
         int count = rays.Count;
-        for (int index = 0; index < count; index++)
-            RasterizeRay(rays[index]);
+        BeginRaster(count);
+        for (int index = 0; index < count; index++) AddStamp(rays[index]);
+        RasterizeStamps();
     }
 
     internal void RasterizePackets(WaveParticlesRay[] rays)
     {
+        BeginRaster(rays.Length);
+        foreach (var ray in rays) AddStamp(ray);
+        RasterizeStamps();
+    }
+
+    private void BeginRaster(int count)
+    {
         _stagingMeasured = false;
         Array.Clear(_staging);
-        foreach (var ray in rays)
-            RasterizeRay(ray);
+        _stamps.Clear();
+        _rowWork = 0;
+        if (_angles.Length / ProfileSamples < count)
+            _angles = new Vector3[checked(count * ProfileSamples)];
     }
 
-    private void RasterizeRay(WaveParticlesRay ray)
+    private void RasterizeStamps()
     {
-        if (!(ray.Age < ray.Lifetime && ray.Amplitude > 0.0f)) return;
-        ReconstructProfile(ray);
-        Accumulate(ray);
+        _laneCount = Math.Clamp(_rowWork / RowsPerLane, 1, Math.Min(RasterLanes, System.Environment.ProcessorCount));
+        _raster.Run(_laneCount);
     }
 
-    private void ReconstructProfile(WaveParticlesRay ray)
+    private void RasterizeLane(int lane)
+    {
+        int first = GridSize * lane / _laneCount, end = GridSize * (lane + 1) / _laneCount;
+        Span<float> profile = stackalloc float[ProfileSamples];
+        for (int i = 0; i < _stamps.Count; i++)
+        {
+            var stamp = _stamps[i];
+            var angles = _angles.AsSpan(i * ProfileSamples, ProfileSamples);
+            ulong sampled = 0;
+            for (int row = Math.Max(first, stamp.FirstRow), last = Math.Min(end, stamp.EndRow); row < last; row++)
+            {
+                if (TryPlanRow(row, stamp, out var raster))
+                    AccumulateRow(raster, stamp, angles, profile, ref sampled);
+            }
+        }
+    }
+
+    private static Vector3 PrepareProfile(WaveParticlesRay ray, Span<Vector3> angles)
     {
         var waveNumbers = ray.WaveNumbers;
         var footprint = waveNumbers * (0.5f * CellMeters);
         var weights = WaveParticlesRay.SpectralWeights * CellAverage(footprint * ray.Heading.X) * CellAverage(footprint * ray.Heading.Y);
         var phaseStep = waveNumbers * (ray.AlongRadius / ProfileHalfIntervals);
         var angle = -waveNumbers * ray.AlongRadius - ray.Phases - ProfilePadding * phaseStep;
-        for (int index = 0; index < _profile.Length; index++)
+        // Repeated addition preserves the phase of each table entry when a lane first needs its cosine.
+        for (int index = 0; index < angles.Length; index++)
         {
-            var modes = new Vector3(Mathf.Cos(angle.X), Mathf.Cos(angle.Y), Mathf.Cos(angle.Z));
-            _profile[index] = ray.Amplitude * weights.Dot(modes);
+            angles[index] = angle;
             angle += phaseStep;
         }
+        return weights;
     }
 
     private static Vector3 CellAverage(Vector3 halfPhase)
@@ -149,45 +200,87 @@ public partial class WaveParticlesField : RefCounted
         return Vector3.One - x2 / 6.0f + x2 * x2 / 120.0f - x2 * x2 * x2 / 5040.0f;
     }
 
-    private void Accumulate(WaveParticlesRay ray)
+    private void AddStamp(WaveParticlesRay ray)
     {
-        var along = Mathf.Pow(CellMeters / ray.AlongRadius, 2);
-        var across = Mathf.Pow(CellMeters / ray.CrestRadius, 2);
-        var normal = ray.Heading;
-        var ellipse = new Vector3(along * normal.X * normal.X + across * normal.Y * normal.Y, (along - across) * normal.X * normal.Y, along * normal.Y * normal.Y + across * normal.X * normal.X);
+        if (!(ray.Age < ray.Lifetime && ray.Amplitude > 0.0f)) return;
+        var ellipse = Footprint(ray, out float halfHeight);
         var center = ray.Center / CellMeters + Vector2.One * (GridSize * 0.5f - 0.5f);
-        var halfHeight = Mathf.Sqrt(ellipse.X / (along * across));
-        var start = Mathf.Max(0, Mathf.CeilToInt(center.Y - halfHeight));
-        var end = Mathf.Min(GridSize - 1, Mathf.FloorToInt(center.Y + halfHeight));
-        for (int row = start; row < end + 1; row++)
-        {
-            AccumulateRow(ray, row, center, ellipse);
-        }
+        int first = Math.Max(_firstWetRow, Mathf.CeilToInt(center.Y - halfHeight));
+        int end = Math.Min(_wetRowEnd - 1, Mathf.FloorToInt(center.Y + halfHeight)) + 1;
+        if (first >= end) return;
+        float scale = CellMeters * ProfileHalfIntervals / ray.AlongRadius;
+        var weights = PrepareProfile(ray, _angles.AsSpan(_stamps.Count * ProfileSamples, ProfileSamples));
+        _stamps.Add(new(center, ray.Heading, ellipse, scale, first, end, weights, ray.Amplitude));
+        _rowWork += end - first;
     }
 
-    private void AccumulateRow(WaveParticlesRay ray, int row, Vector2 center, Vector3 ellipse)
+    private static Vector3 Footprint(WaveParticlesRay ray, out float halfHeight)
     {
+        float along = Mathf.Pow(CellMeters / ray.AlongRadius, 2), across = Mathf.Pow(CellMeters / ray.CrestRadius, 2);
+        var normal = ray.Heading;
+        var ellipse = new Vector3(along * normal.X * normal.X + across * normal.Y * normal.Y,
+            (along - across) * normal.X * normal.Y, along * normal.Y * normal.Y + across * normal.X * normal.X);
+        halfHeight = Mathf.Sqrt(ellipse.X / (along * across));
+        return ellipse;
+    }
+
+    private bool TryPlanRow(int row, in Stamp wave, out RasterRow stamp)
+    {
+        stamp = default;
+        var wet = _wetColumns[row];
+        if (wet.X >= wet.Y) return false;
+        var (center, normal, ellipse, scale, _, _, _, _) = wave;
         var dy = row - center.Y;
         var axis = -ellipse.Y * dy / ellipse.X;
         var crossSection = Mathf.Max(0.0f, 1.0f - (ellipse.Z - ellipse.Y * ellipse.Y / ellipse.X) * dy * dy);
         var halfChord = Mathf.Sqrt(crossSection / ellipse.X);
-        var start = Mathf.Max(0, Mathf.CeilToInt(center.X + axis - halfChord));
-        var end = Mathf.Min(GridSize - 1, Mathf.FloorToInt(center.X + axis + halfChord));
-        var scale = CellMeters * ProfileHalfIntervals / ray.AlongRadius;
-        var projected = (start - center.X) * ray.Heading.X + dy * ray.Heading.Y;
-        var profileX = ProfileHalfIntervals + ProfilePadding + projected * scale;
-        var profileStep = scale * ray.Heading.X;
-        var offset = start - center.X - axis;
-        var @base = row * GridSize;
-        for (int column = start; column < end + 1; column++)
+        int start = Math.Max(0, Mathf.CeilToInt(center.X + axis - halfChord));
+        int end = Math.Min(wet.Y - 1, Mathf.FloorToInt(center.X + axis + halfChord));
+        if (Math.Max(start, wet.X) > end) return false;
+        float projected = (start - center.X) * normal.X + dy * normal.Y;
+        float profile = ProfileHalfIntervals + ProfilePadding + projected * scale;
+        float offset = start - center.X - axis;
+        for (; start < wet.X; start++)
         {
-            var radiusWeight = crossSection - ellipse.X * offset * offset;
-            var index = @base + column;
-            var left = (int)profileX;
-            var height = Mathf.Lerp(_profile[left], _profile[left + 1], profileX - left);
-            _staging[index] += _wetMask[index] * radiusWeight * radiusWeight * height;
-            profileX += profileStep;
+            profile += wave.Step;
             offset += 1.0f;
+        }
+        stamp = new(row, start, end + 1, crossSection, offset, profile);
+        return true;
+    }
+
+    private void AccumulateRow(RasterRow row, in Stamp wave, ReadOnlySpan<Vector3> angles, Span<float> profile, ref ulong sampled)
+    {
+        float offset = row.Offset, profileX = row.Profile;
+        float step = wave.Step, curvature = wave.Ellipse.X;
+        int baseIndex = row.Row * GridSize;
+        for (int index = baseIndex + row.Start, end = baseIndex + row.End; index < end; index++)
+        {
+            if (_wetMask[index] != 0f)
+            {
+                float radiusWeight = row.Weight - curvature * offset * offset;
+                int left = (int)profileX;
+                ulong entries = 3UL << left;
+                if ((sampled & entries) != entries) LoadProfilePair(left, wave, angles, profile, ref sampled);
+                float height = Mathf.Lerp(profile[left], profile[left + 1], profileX - left);
+                _staging[index] += _wetMask[index] * radiusWeight * radiusWeight * height;
+            }
+            profileX += step;
+            offset += 1.0f;
+        }
+    }
+
+    private static void LoadProfilePair(int left, in Stamp wave, ReadOnlySpan<Vector3> angles, Span<float> profile,
+        ref ulong sampled)
+    {
+        for (int index = left; index <= left + 1; index++)
+        {
+            ulong entry = 1UL << index;
+            if ((sampled & entry) != 0) continue;
+            var angle = angles[index];
+            var modes = new Vector3(Mathf.Cos(angle.X), Mathf.Cos(angle.Y), Mathf.Cos(angle.Z));
+            profile[index] = wave.Amplitude * wave.Weights.Dot(modes);
+            sampled |= entry;
         }
     }
 
