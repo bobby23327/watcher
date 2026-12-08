@@ -9,7 +9,9 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
 {
     private const string StartupPath = "res://game/startup.tscn";
     private const string PatrolPath = "res://game/main.tscn";
+    private const ulong AudioDrainMs = 220;
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan PatrolDrainTimeout = TimeSpan.FromSeconds(15);
     protected string SavePath = $"user://watch-patrol-review-{Guid.NewGuid():N}.json";
     protected void SetCustomSavePath(string path) => SavePath = path;
     protected Main Game { get; private set; }
@@ -90,23 +92,40 @@ public abstract partial class WatchStartupTest : AsyncSceneTest
 
     protected async Task ClosePatrol(bool keepSave = false)
     {
-        if (GodotObject.IsInstanceValid(Game))
-        {
-            StopPatrolAudio(Game);
-            Game.QueueFree();
-            await ToSignal(Game, Node.SignalName.TreeExited);
-            Game = null;
-            await ToSignal(this, SignalName.ProcessFrame);
-            // The audio mixer releases compressed playback on elapsed wall time, even at fixed physics FPS.
-            await Task.Delay(TimeSpan.FromMilliseconds(220));
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            await ToSignal(this, SignalName.ProcessFrame);
-        }
+        var game = IsInstanceValid(Game) ? Game : CurrentScene as Main;
+        if (IsInstanceValid(game)) await RetirePatrol(game);
         if (keepSave) return;
         var path = ProjectSettings.GlobalizePath(SavePath);
         File.Delete(path);
         File.Delete(path + ".bak");
+    }
+
+    private async Task RetirePatrol(Main game)
+    {
+        // Draw-signal continuations run inside the renderer's frame callback.
+        await ToSignal(this, SignalName.ProcessFrame);
+        bool graphical = RenderingServer.GetRenderingDevice() != null;
+        StopPatrolAudio(game);
+        if (graphical) RenderingServer.ForceSync();
+        game.QueueFree();
+        Game = null;
+        await ToSignal(this, SignalName.ProcessFrame);
+        await DrainPatrol();
+        GC.Collect();
+        await Task.Run(GC.WaitForPendingFinalizers).WaitAsync(PatrolDrainTimeout);
+        if (graphical) RenderingServer.ForceSync();
+    }
+
+    private async Task DrainPatrol()
+    {
+        ulong audioComplete = Time.GetTicksMsec() + AudioDrainMs;
+        var timer = Stopwatch.StartNew();
+        while (Time.GetTicksMsec() < audioComplete || VoyageSceneSlot.PendingReadDrains > 0)
+        {
+            if (timer.Elapsed > PatrolDrainTimeout)
+                throw new TimeoutException($"Startup teardown still has {VoyageSceneSlot.PendingReadDrains} pending voyage reads.");
+            await ToSignal(this, SignalName.ProcessFrame);
+        }
     }
 
     private static void StopPatrolAudio(Main game)

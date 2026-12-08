@@ -79,7 +79,7 @@ func board_launch(player: Node3D, boat: RigidBody3D, voyage: Node) -> bool:
 	await physics_frame
 	await physics_frame
 	voyage.set_physics_process(false)
-	player.SetControlled(true)
+	player.SetControlled(true, false)
 	player.set_process_unhandled_input(false)
 	lens = player.Lens
 	lens.make_current()

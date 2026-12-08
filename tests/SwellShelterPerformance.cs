@@ -12,37 +12,48 @@ public partial class SwellShelterPerformance : AsyncSceneTest
     private const float RiseSwingM = 14;
     private const float MicrosecondsPerMillisecond = 1000;
     private static readonly Vector2I WindowSize = new(1280, 720);
+    private static readonly Vector3 BreakwaterEye = new(-60f, 24f, -46f);
+    private static readonly Vector3 BreakwaterTarget = new(-112f, 16f, -93f);
+    private static readonly Transform3D BreakwaterPose = new(Basis.LookingAt(BreakwaterTarget - BreakwaterEye), BreakwaterEye);
     private Main _game;
     private Ocean _sea;
-    private Transform3D _referencePose;
+    private Camera3D _observer;
 
     protected override async Task RunTest()
     {
         if (RenderingServer.GetRenderingDevice() == null)
             throw new InvalidOperationException("Wave shelter profiling requires a graphics device.");
-        SetUpPatrol();
-        GD.Print($"Shelter timing: {RenderingServer.GetVideoAdapterName()}, {Root.Size}, 3D scale {Root.Scaling3DScale}, MSAA {Root.Msaa3D}.");
-        await Measure(Load.Static);
-        await Measure(Load.ChangingWaterline);
-        await ReleasePatrol();
+        try
+        {
+            SetUpPatrol();
+            GD.Print($"Shelter timing: {RenderingServer.GetVideoAdapterName()}, {Root.Size}, 3D scale {Root.Scaling3DScale}, MSAA {Root.Msaa3D}.");
+            await Measure(Load.Static);
+            await Measure(Load.ChangingWaterline);
+        }
+        finally { await ReleasePatrol(); }
         Quit();
     }
 
     private async Task ReleasePatrol()
     {
-        Root.FocusEntered -= RestoreObserver;
-        Root.FocusExited -= RestoreObserver;
+        if (!IsInstanceValid(_game)) return;
+        await ToSignal(this, SignalName.ProcessFrame);
+        RenderingServer.ViewportSetMeasureRenderTime(Root.GetViewportRid(), false);
         foreach (AudioStreamPlayer3D voice in _game.FindChildren("*", "AudioStreamPlayer3D", true, false)) voice.Stop();
         foreach (AudioStreamPlayer voice in _game.FindChildren("*", "AudioStreamPlayer", true, false)) voice.Stop();
         _game.QueueFree();
-        await ToSignal(_game, Node.SignalName.TreeExited);
+        await ToSignal(this, SignalName.ProcessFrame);
         ulong deadline = Time.GetTicksMsec() + OceanParticlesBenchmark.AudioDrainMs;
         while (Time.GetTicksMsec() < deadline) await ToSignal(this, SignalName.ProcessFrame);
     }
 
     private void SetUpPatrol()
     {
-        _game = GD.Load<PackedScene>("res://game/main.tscn").Instantiate<Main>();
+        using var packed = GD.Load<PackedScene>("res://game/main.tscn")
+            ?? throw new InvalidOperationException("Wave shelter profiling requires the main patrol scene.");
+        _game = packed.Instantiate<Main>();
+        _game.SuspendOnFocusLoss = false;
+        _game.EnableVoyage = false;
         Root.AddChild(_game);
         Root.Mode = Window.ModeEnum.Windowed;
         Root.Size = WindowSize;
@@ -53,22 +64,26 @@ public partial class SwellShelterPerformance : AsyncSceneTest
         var station = _game.Station;
         station.Ocean.SelectPreset(WeatherPreset.SeaBreeze);
         _sea = station.GetNode<Ocean>("Weather/Sea");
+        _game.Player.SetControlled(false, false);
+        _game.Player.DisableMode = CollisionObject3D.DisableModeEnum.KeepActive;
         _game.Player.ProcessMode = Node.ProcessModeEnum.Disabled;
-        var camera = _game.Player.Lens;
-        camera.LookAtFromPosition(new Vector3(-60, 24, -46), new Vector3(-112, 16, -93));
-        _referencePose = camera.GlobalTransform;
-        Root.FocusEntered += RestoreObserver;
-        Root.FocusExited += RestoreObserver;
-        RestoreObserver();
+        AttachObserver(_game.Player.Lens);
         RenderingServer.ViewportSetMeasureRenderTime(Root.GetViewportRid(), true);
     }
 
-    private void RestoreObserver()
+    private void AttachObserver(Camera3D lens)
     {
-        // The patrol restores its first-person pose when the window regains focus.
-        _game.Player.SetControlled(false);
-        _game.Player.Lens.GlobalTransform = _referencePose;
-        _game.Player.Lens.MakeCurrent();
+        // The player rig applies storm and movement offsets even when its input is disabled.
+        _observer = new Camera3D
+        {
+            Projection = lens.Projection, Fov = lens.Fov, Size = lens.Size, Near = lens.Near, Far = lens.Far,
+            FrustumOffset = lens.FrustumOffset, KeepAspect = lens.KeepAspect, CullMask = lens.CullMask,
+            Attributes = lens.Attributes, Environment = lens.Environment, Compositor = lens.Compositor,
+            TopLevel = true, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off
+        };
+        _game.AddChild(_observer);
+        _observer.GlobalTransform = BreakwaterPose;
+        _observer.MakeCurrent();
     }
 
     private async Task Measure(Load load)
@@ -85,8 +100,8 @@ public partial class SwellShelterPerformance : AsyncSceneTest
             double setter = (Time.GetTicksUsec() - inputStart) / MicrosecondsPerMillisecond;
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             ulong now = Time.GetTicksUsec();
-            if (Root.GetCamera3D() != _game.Player.Lens || !_game.Player.Lens.GlobalTransform.IsEqualApprox(_referencePose))
-                throw new InvalidOperationException("The benchmark camera left the breakwater view.");
+            if (Root.GetCamera3D() != _observer || !_observer.GetCameraTransform().IsEqualApprox(BreakwaterPose))
+                throw new InvalidOperationException($"The benchmark camera left the breakwater view: {_observer.GetCameraTransform()}.");
             if (i >= 0) timings.Record((now - previous) / MicrosecondsPerMillisecond, setter,
                 RenderingServer.ViewportGetMeasuredRenderTimeGpu(Root.GetViewportRid()), _sea.ShelterPublicationCount - prior);
             previous = now;

@@ -17,6 +17,7 @@ const WALK_DISTANCE := 0.015
 const INPUT_TIMEOUT_MS := 3000
 const HARBOUR_OBSERVATION_MS := 15000
 const SUMMIT_STREAM_TIMEOUT_MS := 120000
+const AUDIO_DRAIN_SECONDS := 0.6
 # This camera makes the same ground patch comparable to the archived puddle runs.
 const PORCH_GROUND_FOCUS := Vector3(-5.4, 0.0106, 5.4)
 const PORCH_GROUND_EYE_OFFSET := Vector3(0, 1.6, 2.5)
@@ -43,6 +44,9 @@ var native_samples := PackedStringArray()
 var native_rid: RID
 var native_previous_usec := 0
 var native_phase := "loading"
+var traced_lens: Camera3D
+var original_compositor: Compositor
+var closing := false
 
 class RenderMarker extends CompositorEffect:
 	var boundary: String
@@ -89,14 +93,13 @@ func measure() -> void:
 		fail("Cannot open %s." % entry)
 		return
 	await wait_for_patrol_draw()
-	if not report_patrol_draw():
+	if closing or not report_patrol_draw():
 		return
 	if not await measure_playable_views(arguments):
 		return
 	if native_rid.is_valid() and not write_native_capture():
 		return
-	await release_patrol()
-	tree.quit()
+	await finish(0)
 
 func begin_native_capture() -> void:
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
@@ -297,9 +300,9 @@ func measure_first_view(camera: Camera3D, label: String, eye: Vector3, target: V
 		" new_draw=", Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW) - draw)
 
 func wait_for_patrol_draw() -> void:
-	while true:
+	while not closing:
 		await RenderingServer.frame_post_draw
-		if current_scene == null:
+		if closing or current_scene == null:
 			continue
 		if is_patrol_current():
 			return
@@ -329,7 +332,9 @@ func install_render_markers(lens: Camera3D) -> void:
 	if lens == null or lens.compositor == null:
 		fail("Startup render-stage timing requires the player's compositor.")
 		return
-	var effects := trace_post_sky_effects(lens.compositor.compositor_effects)
+	traced_lens = lens
+	original_compositor = lens.compositor
+	var effects := trace_post_sky_effects(original_compositor.compositor_effects)
 	for stage: CompositorEffect.EffectCallbackType in RENDER_STAGES:
 		effects.push_front(RenderMarker.new(stage, "begin"))
 		effects.push_back(RenderMarker.new(stage, "end"))
@@ -366,16 +371,48 @@ func patrol_render() -> void:
 func is_patrol_current() -> bool:
 	return current_scene != null and current_scene.scene_file_path == PATROL and current_scene.OpeningComplete
 
-func release_patrol() -> void:
+func finish(exit_code: int) -> void:
+	if closing:
+		return
+	closing = true
+	# Change the compositor and release the scene after the draw signal has returned.
 	await tree.process_frame
+	disconnect_probe_signals()
+	if is_instance_valid(traced_lens):
+		traced_lens.compositor = original_compositor
+	traced_lens = null
+	original_compositor = null
+	if is_instance_valid(current_scene):
+		await release_patrol(current_scene)
+	print("Startup teardown_complete_ms=", Time.get_ticks_msec(), " exit_code=", exit_code)
+	tree.quit(exit_code)
+
+func disconnect_probe_signals() -> void:
+	if tree.scene_changed.is_connected(scene_ready):
+		tree.scene_changed.disconnect(scene_ready)
+	if tree.process_frame.is_connected(patrol_process):
+		tree.process_frame.disconnect(patrol_process)
+	if RenderingServer.frame_pre_draw.is_connected(patrol_render):
+		RenderingServer.frame_pre_draw.disconnect(patrol_render)
+	if RenderingServer.frame_pre_draw.is_connected(begin_player_draw):
+		RenderingServer.frame_pre_draw.disconnect(begin_player_draw)
+	if RenderingServer.frame_post_draw.is_connected(record_draw):
+		RenderingServer.frame_post_draw.disconnect(record_draw)
+	if RenderingServer.frame_post_draw.is_connected(capture_native_draw):
+		RenderingServer.frame_post_draw.disconnect(capture_native_draw)
+	if native_rid.is_valid():
+		RenderingServer.viewport_set_measure_render_time(native_rid, false)
+
+func release_patrol(game: Node) -> void:
 	for type in ["AudioStreamPlayer", "AudioStreamPlayer3D"]:
-		for voice in current_scene.find_children("*", type, true, false):
+		for voice in game.find_children("*", type, true, false):
 			voice.stop()
-	var game := current_scene
+	RenderingServer.force_sync()
 	game.queue_free()
-	await game.tree_exited
-	await tree.create_timer(0.6, true, false, true).timeout
+	await tree.process_frame
+	await tree.create_timer(AUDIO_DRAIN_SECONDS, true, false, true).timeout
+	RenderingServer.force_sync()
 
 func fail(message: String) -> void:
 	push_error(message)
-	tree.quit(1)
+	finish.call_deferred(1)

@@ -88,7 +88,7 @@ func spawn_at_sea(player: Node3D, shore: Vector2) -> void:
 	anchor.global_position -= Vector3.UP * PATROL_EYE_HEIGHT_M
 	player.process_mode = Node.PROCESS_MODE_INHERIT
 	player.SpawnAt(anchor)
-	player.SetControlled(true)
+	player.SetControlled(true, false)
 	player.set_process_unhandled_input(false)
 	anchor.queue_free()
 	station.get_node("Submersion").CameraRelocated(eye)

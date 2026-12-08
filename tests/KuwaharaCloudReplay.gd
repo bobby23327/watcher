@@ -83,7 +83,7 @@ func start_patrol() -> Node3D:
 	if not player.is_on_floor():
 		fail("The shore camera must settle on the patrol route.")
 		return null
-	player.SetControlled(false)
+	player.SetControlled(false, false)
 	player.process_mode = Node.PROCESS_MODE_DISABLED
 	_centre = _eye.global_transform
 	return patrol if verify_view() and attach_timing_markers() else null
@@ -93,7 +93,7 @@ func spawn_at_shore(patrol: Node3D, player: Node3D) -> void:
 	patrol.add_child(marker)
 	marker.look_at_from_position(CAPTURE_FEET, CAPTURE_AIM)
 	player.SpawnAt(marker)
-	player.SetControlled(true)
+	player.SetControlled(true, false)
 	player.set_process_unhandled_input(false)
 	marker.queue_free()
 	_eye = player.Lens
