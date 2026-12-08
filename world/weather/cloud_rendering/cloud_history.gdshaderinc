@@ -85,8 +85,7 @@ uint encode_geometry(vec3 geometry) {
 	return (index << 3) | uint(geometry.z);
 }
 
-vec3 read_geometry(ivec2 pixel) {
-	uint code = texelFetch(history_geometry, pixel, 0).r;
+vec3 decode_geometry(uint code) {
 	if (code >= PENDING_HISTORY_START) {
 		return vec3(SKY_DEPTH_KM, SKY_DEPTH_KM, PENDING_HISTORY_AGE + float(code - PENDING_HISTORY_START));
 	}
@@ -108,6 +107,10 @@ vec3 read_geometry(ivec2 pixel) {
 	uint opaque = index / DEPTH_CODES;
 	uint front = index - opaque * DEPTH_CODES;
 	return vec3(unpackHalf2x16(front | (opaque << 16)), float(code & 7u));
+}
+
+vec3 read_geometry(ivec2 pixel) {
+	return decode_geometry(texelFetch(history_geometry, pixel, 0).r);
 }
 
 float read_shafts(ivec2 pixel) {

@@ -16,6 +16,7 @@ const float MARINE_HAZE_TOP_KM = 0.15;
 const float MARINE_HAZE_VISIBILITY_KM = 18.0;
 const vec2 POUCH_SKIN_STEPS_KM = vec2(0.042, 0.085);
 const vec2 POUCH_DETAIL_RANGE_KM = vec2(5.0, 25.0);
+const vec2 POUCH_LIGHT_TRANSITION_KM = vec2(2.75, 3.15);
 const float SUN_RADIUS_RAD = 0.00465;
 const float MOON_RADIUS_RAD = 0.00452;
 const float NEAR_CLOUD_LIGHT_KM = 0.15;
@@ -90,20 +91,8 @@ vec2 distant_cloud_light_density(vec3 p, vec3 source, vec2 drift, float bank) {
 			ordinary_cloud_density(overhead, drift, FAR_CLOUD_LIGHT_LOD, bank));
 }
 
-vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, float bank, vec2 footprint_lod, vec3 direct, vec3 ambient, vec3 phase) {
-	float cover = mammatus_front(p.xz);
-	float night_cover = cover * (1.0 - sky_daylight());
-	if (night_cover > 0.0) {
-		// Suppress night sky fill and moonlight bounce under dense mammatus while preserving deep ink-blue pouch relief.
-		ambient *= mix(vec3(1.0), MAMMATUS_NIGHT_AMBIENT_TINT, night_cover);
-		direct *= mix(vec3(1.0), MAMMATUS_NIGHT_DIRECT_TINT, night_cover);
-	}
-	float pendants = cover * (1.0 - smoothstep(2.75, 3.15, p.y + MAMMATUS_DESCENT_KM));
-	vec3 pendant_light = vec3(0.0);
-	if (pendants > 0.0) {
-		pendant_light = shade_pendants(p, source, direct, ambient, phase, density);
-		if (pendants >= 0.995) { return pendant_light; }
-	}
+vec3 scatter_cloud_deck(vec3 p, vec3 source, vec2 drift, float density, float bank,
+		vec2 footprint_lod, vec3 direct, vec3 ambient, vec3 phase) {
 	vec3 shoulder = p + source * NEAR_CLOUD_LIGHT_KM;
 	float shoulder_raw = cloud_density(shoulder, drift, footprint_lod.x, bank);
 	// Approximate edge erosion on the near light probe to save a 3D erosion lookup per lit sample.
@@ -123,7 +112,24 @@ vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, float bank, v
 	// Dense low bellies see mostly sea bounce. Thin flanks and high crowns also see the upper sky.
 	float opening = exp(-2.8 * (density + distant.x));
 	float sky_fill = 0.30 + 0.87 * height + 0.54 * opening;
-	vec3 lit = ambient * sky_fill + direct * incident;
+	return ambient * sky_fill + direct * incident;
+}
+
+vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, float bank, float cover,
+		vec2 footprint_lod, vec3 direct, vec3 ambient, vec3 phase) {
+	float night_cover = cover * (1.0 - sky_daylight());
+	if (night_cover > 0.0) {
+		// Suppress night sky fill and moonlight bounce under dense mammatus while preserving deep ink-blue pouch relief.
+		ambient *= mix(vec3(1.0), MAMMATUS_NIGHT_AMBIENT_TINT, night_cover);
+		direct *= mix(vec3(1.0), MAMMATUS_NIGHT_DIRECT_TINT, night_cover);
+	}
+	float pendants = cover * (1.0 - smoothstep(POUCH_LIGHT_TRANSITION_KM.x, POUCH_LIGHT_TRANSITION_KM.y, p.y + MAMMATUS_DESCENT_KM));
+	vec3 pendant_light = vec3(0.0);
+	if (pendants > 0.0) {
+		pendant_light = shade_pendants(p, source, direct, ambient, phase, density);
+		if (pendants >= 0.995) { return pendant_light; }
+	}
+	vec3 lit = scatter_cloud_deck(p, source, drift, density, bank, footprint_lod, direct, ambient, phase);
 	if (pendants > 0.0) { lit = mix(lit, pendant_light, pendants); }
 	return lit;
 }
@@ -219,25 +225,25 @@ float marine_haze_visibility(vec3 eye_km, vec3 ray, float distance_km) {
 	return 1.0 - smoothstep(0.0, MARINE_HAZE_VISIBILITY_KM, path_km);
 }
 
-vec2 cloud_footprint_lod(vec3 view_ray, float distance_km, float step_km) {
+vec2 cloud_footprint_lod(vec2 factors, float distance_km, float step_km) {
 #ifdef CLOUD_COMPUTE
 	// Keep near fine steps at Mip 0 while matching stretched horizon steps to Nyquist along the ray.
 	float footprint_km = max(distance_km * cloud_pixel_rad, step_km * 0.40);
 #else
 	float footprint_km = step_km * 0.5;
 #endif
-	float erosion_texels = footprint_km * float(textureSize(billows, 0).x) * length(view_ray * EROSION_FREQUENCY_PER_KM);
+	float erosion_texels = footprint_km * factors.x * factors.y;
 	float erosion_lod = log2(max(erosion_texels, 1.0));
 	return vec2(max(erosion_lod - 2.0, 0.0), erosion_lod);
 }
 
-float sample_eroded_density(vec3 p, vec2 drift, float bank, vec2 footprint_lod) {
-	return erode_cloud_edge(p, drift, cloud_density(p, drift, footprint_lod.x, bank), footprint_lod.y);
+float sample_eroded_density(vec3 p, vec2 drift, float bank, vec2 footprint_lod, float cover, CloudWindShear shear, float height) {
+	return erode_cloud_edge(p, drift, cloud_density(p, drift, footprint_lod.x, bank, cover, shear, height), footprint_lod.y);
 }
 
 vec4 shade_cloud_sample(vec3 p, vec3 world_km, vec3 view_ray, float distance_km, float step_km,
 		float density, vec2 footprint_lod, float haze_per_km, CloudLighting light,
-		float bank, float transmittance) {
+		float bank, float cover, float transmittance) {
 	vec2 drift = cloud_drift_km();
 	float entrained = cloud_wall_entrainment(world_km);
 	float daylight = cloud_wall_daylight(world_km.xz);
@@ -248,7 +254,7 @@ vec4 shade_cloud_sample(vec3 p, vec3 world_km, vec3 view_ray, float distance_km,
 	float projected_beam = wall_projected_beam_transmission(world_km, light.source);
 	vec3 beam = light.direct * (projected_beam * mix(1.0, entrained_beam, entrained));
 	vec3 ambient = light.ambient * mix(vec3(1.0), entrained_fill, entrained);
-	vec3 lit = scatter_cloud(p, light.source, drift, density, bank, footprint_lod, beam, ambient, light.phase) * daylight;
+	vec3 lit = scatter_cloud(p, light.source, drift, density, bank, cover, footprint_lod, beam, ambient, light.phase) * daylight;
 	float opacity = 1.0 - exp(-density * EXTINCTION_PER_KM * step_km);
 	bool painted_haze = !physical_atmosphere() && maritime_visibility_profile.w <= 0.0;
 	float haze = painted_haze ? exp(-distance_km * haze_per_km) : 1.0;
@@ -258,14 +264,13 @@ vec4 shade_cloud_sample(vec3 p, vec3 world_km, vec3 view_ray, float distance_km,
 	return opacity * vec4(lit, 1.0);
 }
 
-float pendant_step_km(vec3 p, float distance_km, vec3 ray, float deck_step_km) {
+float pendant_step_km(vec3 p, float distance_km, float approach, float deck_step_km) {
 	float cover = mammatus_front(p.xz);
 	float far_view = smoothstep(POUCH_DETAIL_RANGE_KM.x, POUCH_DETAIL_RANGE_KM.y, distance_km);
 	float step_km = mix(deck_step_km, mix(POUCH_SKIN_STEPS_KM.x, POUCH_SKIN_STEPS_KM.y, far_view), cover);
 	if (cover >= 1.0) {
 		// Allow for turbulent skin and lateral changes in floor height along grazing rays.
 		float clear_km = mammatus_floor(p.xz) - p.y - POUCH_SKIN_KM - dot(POUCH_RELIEF_KM, vec2(0.5));
-		float approach = max(ray.y, 0.0) + 3.5 * length(ray.xz) + 0.15;
 		step_km = max(step_km, min(0.8, clear_km / approach));
 	}
 	return step_km;
@@ -283,7 +288,19 @@ float cloud_deck_sample_km(float start_km, float end_km, float offset) {
 	return mix(start_km, end_km, offset);
 }
 
-vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, CloudLighting light) {
+struct CloudBandLayout {
+	float span;
+	float intervals;
+	int steps;
+	float stretch;
+	float deck_step_km;
+	vec2 drift;
+	vec2 footprint_factors;
+	float pendant_approach;
+	float offset;
+};
+
+CloudBandLayout cloud_band_layout(CloudBand band, vec3 ray, float offset) {
 #ifndef CLOUD_COMPUTE
 	// Without temporal accumulation, the projected footprint at grazing incidence needs less jitter than at the zenith.
 	float far_weight = smoothstep(DECK_JITTER_FADE_KM.x, DECK_JITTER_FADE_KM.y, band.distances.x);
@@ -295,59 +312,97 @@ vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, Cloud
 	float intervals = clamp(span / band.target_step_km, band.step_limits.x, band.step_limits.y);
 	int steps = int(ceil(intervals));
 	float stretch = max(0.0, 1.0 - band.target_step_km * intervals / span);
-	float along = band.distances.x;
 	float deck_step_km = max(band.target_step_km, span / band.step_limits.y);
 	vec2 drift = cloud_drift_km();
+	vec2 footprint_factors = vec2(float(textureSize(billows, 0).x), length(ray * EROSION_FREQUENCY_PER_KM));
+	float pendant_approach = band.pendants ? max(ray.y, 0.0) + 3.5 * length(ray.xz) + 0.15 : 0.0;
+	return CloudBandLayout(span, intervals, steps, stretch, deck_step_km, drift, footprint_factors, pendant_approach, offset);
+}
+
+void cloud_band_step(vec3 eye_km, vec3 ray, CloudBand band, CloudBandLayout march, float opacity,
+		int index, int last_rewind, inout float along, out int stride, out float distance_km, out float step_km) {
+	stride = 1;
+	if (band.pendants) {
+		vec3 edge = cloud_sample_position(eye_km, ray, along, march.drift);
+		step_km = min(band.distances.y - along, pendant_step_km(edge, along, march.pendant_approach, march.deck_step_km));
+		distance_km = along + 0.5 * step_km;
+		along += step_km;
+		return;
+	}
+	if (opacity >= DEEP_CORE_OPACITY_LIMIT) {
+		stride = 3;
+	} else if (opacity >= band.skin_opacity_limit) {
+		stride = 2;
+	} else if (opacity <= 0.002 && index > max(0, last_rewind + 1)
+			&& march.stretch * float(index) <= COARSE_EMPTY_STRETCH_LIMIT * march.intervals) {
+		// Stretched horizon steps must be short enough to avoid leaping over thin clouds.
+		stride = 2;
+	}
+	float start_km = band.distances.x + cloud_step_distance(index, march.intervals, march.span, march.stretch);
+	float end_km = band.distances.x + cloud_step_distance(min(index + stride, march.steps), march.intervals, march.span, march.stretch);
+	step_km = end_km - start_km;
+	distance_km = cloud_deck_sample_km(start_km, end_km, march.offset);
+}
+
+struct CloudDeckProbe {
+	float cover;
+	float bank;
+	CloudWindShear shear;
+	float height;
+};
+
+CloudDeckProbe cloud_deck_probe(vec3 p, bool pendants) {
+	float cover = mammatus_front(p.xz);
+	bool pure_pendants = pendants && p.y + MAMMATUS_DESCENT_KM < POUCH_LIGHT_TRANSITION_KM.x && cover >= 1.0;
+	CloudWindShear shear = CloudWindShear(p.xz, 0.0, 0.0);
+	float height = 0.0;
+	// The jittered bank lookup shares the wind shear at the density probe.
+	float bank = pure_pendants ? 1.0 : sample_bank(p, shear, height);
+	return CloudDeckProbe(cover, bank, shear, height);
+}
+
+bool rewind_cloud_band(CloudBand band, float opacity, int stride, inout int index, inout int last_rewind) {
+	if (!band.pendants && stride > 1 && opacity < band.skin_opacity_limit && index > last_rewind) {
+		last_rewind = index;
+		index = max(0, index - 1);
+		return true;
+	}
+	return false;
+}
+
+void composite_deck_sample(inout vec4 layer, vec3 p, vec3 eye_km, vec3 ray, float distance_km, float step_km,
+		float density, vec2 footprint_lod, float haze_per_km, CloudLighting light, CloudDeckProbe probe) {
+	vec3 outer_discharge = begin_discharge_layer();
+	vec4 sample_light = shade_cloud_sample(p, eye_km + ray * distance_km, ray, distance_km, step_km,
+			density, footprint_lod, haze_per_km, light, probe.bank, probe.cover, 1.0 - layer.a);
+	end_discharge_layer(outer_discharge, 1.0 - layer.a);
+	layer += (1.0 - layer.a) * sample_light;
+}
+
+vec4 march_cloud_band(vec3 eye_km, vec3 ray, CloudBand band, float offset, CloudLighting light) {
+	CloudBandLayout march = cloud_band_layout(band, ray, offset);
+	float along = band.distances.x;
 	vec4 layer = vec4(0.0);
 	int last_rewind = -1;
 	// Keep one density and one lighting call site in this loop to avoid DXC register spilling.
-	for (int i = 0; band.pendants ? along < band.distances.y : i < steps; ) {
+	for (int i = 0; band.pendants ? along < band.distances.y : i < march.steps; ) {
 		float distance_km, step_km;
-		int stride = 1;
-		if (band.pendants) {
-			vec3 edge = cloud_sample_position(eye_km, ray, along, drift);
-			step_km = min(band.distances.y - along, pendant_step_km(edge, along, ray, deck_step_km));
-			distance_km = along + 0.5 * step_km;
-			along += step_km;
-		} else {
-			if (layer.a >= DEEP_CORE_OPACITY_LIMIT) {
-				stride = 3;
-			} else if (layer.a >= band.skin_opacity_limit) {
-				stride = 2;
-			} else if (layer.a <= 0.002 && i > max(0, last_rewind + 1)
-					&& stretch * float(i) <= COARSE_EMPTY_STRETCH_LIMIT * intervals) {
-				// Skip empty air at stride 2 only while fine steps stay short; stretched horizon steps must not leap over thin clouds.
-				stride = 2;
-			}
-			float start_km = band.distances.x + cloud_step_distance(i, intervals, span, stretch);
-			float end_km = band.distances.x + cloud_step_distance(min(i + stride, steps), intervals, span, stretch);
-			step_km = end_km - start_km;
-			distance_km = cloud_deck_sample_km(start_km, end_km, offset);
-		}
-		vec3 p = cloud_sample_position(eye_km, ray, distance_km, drift);
-		// Evaluate bank at the jittered sample position so moisture boundaries stay shift-invariant.
-		bool pure_pendants = band.pendants && p.y + MAMMATUS_DESCENT_KM < 2.75 && mammatus_front(p.xz) >= 1.0;
-		float bank = pure_pendants ? 1.0 : sample_bank(p);
-		if (!band.pendants && bank <= band.min_bank) {
-			i += (stride > 1 && bank <= CLEAR_BANK_SKIP_THRESHOLD) ? 4 : stride;
+		int stride;
+		cloud_band_step(eye_km, ray, band, march, layer.a, i, last_rewind, along, stride, distance_km, step_km);
+		vec3 p = cloud_sample_position(eye_km, ray, distance_km, march.drift);
+		CloudDeckProbe probe = cloud_deck_probe(p, band.pendants);
+		if (!band.pendants && probe.bank <= band.min_bank) {
+			i += (stride > 1 && probe.bank <= CLEAR_BANK_SKIP_THRESHOLD) ? 4 : stride;
 			continue;
 		}
-		vec2 footprint_lod = cloud_footprint_lod(ray, distance_km, step_km);
-		float density = sample_eroded_density(p, drift, bank, footprint_lod);
+		vec2 footprint_lod = cloud_footprint_lod(march.footprint_factors, distance_km, step_km);
+		float density = sample_eroded_density(p, march.drift, probe.bank, footprint_lod, probe.cover, probe.shear, probe.height);
 		if (density <= 0.0) {
 			if (!band.pendants) { i += stride; }
 			continue;
 		}
-		if (!band.pendants && stride > 1 && layer.a < band.skin_opacity_limit && i > last_rewind) {
-			last_rewind = i;
-			i = max(0, i - 1);
-			continue;
-		}
-		vec3 outer_discharge = begin_discharge_layer();
-		vec4 sample_light = shade_cloud_sample(p, eye_km + ray * distance_km, ray, distance_km, step_km,
-				density, footprint_lod, band.haze_per_km, light, bank, 1.0 - layer.a);
-		end_discharge_layer(outer_discharge, 1.0 - layer.a);
-		layer += (1.0 - layer.a) * sample_light;
+		if (rewind_cloud_band(band, layer.a, stride, i, last_rewind)) { continue; }
+		composite_deck_sample(layer, p, eye_km, ray, distance_km, step_km, density, footprint_lod, band.haze_per_km, light, probe);
 		if (layer.a > 0.992) { break; }
 		if (!band.pendants) { i += stride; }
 	}

@@ -109,14 +109,27 @@ vec3 cloud_sample_position(vec3 eye_km, vec3 ray, float distance_km, vec2 drift_
 	return vec3(chart.x - drift_km.x, height, chart.y - drift_km.y);
 }
 
-vec3 wind_sheared_shape(vec3 point, float height) {
+struct CloudWindShear {
+	vec2 xz;
+	float radius;
+	float roll;
+};
+
+CloudWindShear cloud_wind_shear(vec3 point, float height) {
 	// Bounded displacements turn the lobes over without continually stretching the noise.
 	float roll = dot(point.xz, BANK_CROSS) * 1.64 + point.y * 1.31 - TAU * cloud_clock / ROLL_PERIOD_SECONDS;
 	float cell = sin(dot(point.xz, BANK_AXIS) * 0.96 + point.y * 0.61);
 	float radius = ROLL_RADIUS_KM * (0.52 + 0.48 * cell) * (1.0 + 0.48 * squall);
 	point.xz -= cell_axis * CLOUD_TOP_LEAN_KM * height + BANK_CROSS * radius * cos(roll);
-	point.y -= radius * sin(roll);
-	return point;
+	return CloudWindShear(point.xz, radius, roll);
+}
+
+vec3 wind_sheared_shape(float altitude, CloudWindShear shear) {
+	return vec3(shear.xz.x, altitude - shear.radius * sin(shear.roll), shear.xz.y);
+}
+
+vec3 wind_sheared_shape(vec3 point, float height) {
+	return wind_sheared_shape(point.y, cloud_wind_shear(point, height));
 }
 
 float scud_density(vec3 point, vec2 bounds, vec2 drift_km, float shape_lod, float parent_bank) {
