@@ -12,7 +12,7 @@ internal sealed class TidePoolSurveyMaps
     private static readonly StringName UTidalTerrainParameter = "u_TidalTerrain";
     private const int BarrierChannels = 2;
     private readonly ImageTexture _barriers, _terrain;
-    private readonly byte[] _barrierPixels, _terrainPixels;
+    private readonly Image _barrierImage, _terrainImage;
     private readonly float[] _basinSills;
     internal Rect2 Bounds { get; }
     internal Vector2I Size { get; }
@@ -26,19 +26,17 @@ internal sealed class TidePoolSurveyMaps
         grid.Validate();
         Size = grid.Size;
         Bounds = grid.Bounds;
-        var barriers = RequireMap(definition.TidalBarriers, Image.Format.Rgh, nameof(definition.TidalBarriers));
-        var bed = RequireMap(definition.TidalTerrain, Image.Format.Rh, nameof(definition.TidalTerrain));
-        _barrierPixels = barriers.GetData();
-        _terrainPixels = bed.GetData();
-        var atlas = MemoryMarshal.Cast<byte, Half>(_barrierPixels);
+        _barrierImage = RequireMap(definition.TidalBarriers, Image.Format.Rgh, nameof(definition.TidalBarriers));
+        _terrainImage = RequireMap(definition.TidalTerrain, Image.Format.Rh, nameof(definition.TidalTerrain));
+        var atlas = MemoryMarshal.Cast<byte, Half>(_barrierImage.GetData());
         var sill = ReadChannel(atlas, BarrierChannels, 0);
         var depth = ReadChannel(atlas, BarrierChannels, 1);
-        var terrain = ReadChannel(MemoryMarshal.Cast<byte, Half>(_terrainPixels), 1, 0);
+        var terrain = ReadChannel(MemoryMarshal.Cast<byte, Half>(_terrainImage.GetData()), 1, 0);
         Survey = new(terrain, sill, depth);
         _basinSills = sill.Where((_, i) => depth[i] > 0).Distinct().Order().ToArray();
         WaveSupport = new(grid, sill, depth);
-        _barriers = ImageTexture.CreateFromImage(barriers);
-        _terrain = ImageTexture.CreateFromImage(bed);
+        _barriers = ImageTexture.CreateFromImage(_barrierImage);
+        _terrain = ImageTexture.CreateFromImage(_terrainImage);
     }
 
     private Image RequireMap(Image image, Image.Format format, string name)
@@ -75,11 +73,11 @@ internal sealed class TidePoolSurveyMaps
     internal Vector2 BarrierAt(Vector2I cell)
     {
         if (cell.X < 0 || cell.Y < 0 || cell.X >= Size.X || cell.Y >= Size.Y) return Vector2.Zero;
-        int i = CellIndex(cell) * BarrierChannels * sizeof(ushort);
-        return new((float)BitConverter.ToHalf(_barrierPixels, i), (float)BitConverter.ToHalf(_barrierPixels, i + sizeof(ushort)));
+        var texel = _barrierImage.GetPixelv(cell);
+        return new(texel.R, texel.G);
     }
 
-    internal float TerrainAtCell(Vector2I cell) => (float)BitConverter.ToHalf(_terrainPixels, CellIndex(cell) * sizeof(ushort));
+    internal float TerrainAtCell(Vector2I cell) => _terrainImage.GetPixelv(cell).R;
 
     internal float TerrainAtGrid(Vector2 grid)
     {

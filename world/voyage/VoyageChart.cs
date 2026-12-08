@@ -26,15 +26,15 @@ public sealed class VoyageChart
     public const string ManifestPath = "res://world/voyage/north_reach.tres";
     public const float SectorMeters = 512f;
 
-    // Godot can reuse the native cached manifest between patrols, so its managed instance must outlive them.
     private static readonly object InstalledManifestLock = new();
-    private static VoyageChartDefinition _installedManifest;
+    private static WeakReference<VoyageChartDefinition> _installedManifest;
 
     private readonly VoyageCoastDepth _destinationDepth;
+    private VoyageChartDefinition _sourceManifest;
     internal VoyageShelfSectors Shelves { get; } = new();
     internal WorldHydrographyMap Hydrography { get; }
-    internal VoyageChartIndex Index { get; }
-    internal IReadOnlyList<VoyageCoastDefinition> Coasts { get; }
+    internal VoyageChartIndex Index { get; private set; }
+    internal IReadOnlyList<VoyageCoastDefinition> Coasts { get; private set; }
     internal VoyageBuoyLayout BuoyLayout { get; }
     internal VoyageObstacle[] Obstacles { get; }
     internal string ObstacleRevision { get; }
@@ -48,21 +48,27 @@ public sealed class VoyageChart
     private readonly VoyageBeacon[] _beacons;
     public Rect2 DestinationBedBounds => _destinationDepth.Bounds;
 
-    public static VoyageChart Load() => CreateInstalledChart(KeepInstalledManifest());
+    public static VoyageChart Load() => CreateInstalledChart(AcquireInstalledManifest());
 
     internal static VoyageChart Load(VoyageChartDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
         if (!string.Equals(definition.ResourcePath, ManifestPath, StringComparison.Ordinal))
             throw new InvalidDataException($"Expected the installed voyage chart '{ManifestPath}', found '{definition.ResourcePath}'.");
-        return CreateInstalledChart(KeepInstalledManifest(definition));
+        return CreateInstalledChart(AcquireInstalledManifest(definition));
     }
 
-    private static VoyageChartDefinition KeepInstalledManifest(VoyageChartDefinition prepared = null)
+    private static VoyageChartDefinition AcquireInstalledManifest(VoyageChartDefinition prepared = null)
     {
         lock (InstalledManifestLock)
-            return _installedManifest ??= prepared ?? ResourceLoader.Load<VoyageChartDefinition>(ManifestPath)
+        {
+            if (_installedManifest?.TryGetTarget(out var manifest) == true) return manifest;
+            // The native cache can outlive the script instance holding the exported chart fields.
+            manifest = prepared ?? ResourceLoader.Load<VoyageChartDefinition>(ManifestPath, cacheMode: ResourceLoader.CacheMode.Ignore)
                 ?? throw new InvalidDataException($"Cannot load the voyage chart: {ManifestPath}");
+            _installedManifest = new(manifest);
+            return manifest;
+        }
     }
 
     private static VoyageChart CreateInstalledChart(VoyageChartDefinition definition)
@@ -73,7 +79,7 @@ public sealed class VoyageChart
             throw new InvalidDataException($"The voyage chart requires baked buoy routes: {ManifestPath}");
         if (definition.ObstacleLayout == null)
             throw new InvalidDataException($"The voyage chart requires its baked obstacle layout: {ManifestPath}");
-        return new(definition);
+        return new(definition) { _sourceManifest = definition };
     }
 
     public VoyageChart(VoyageChartDefinition definition)
@@ -178,6 +184,29 @@ public sealed class VoyageChart
             if (coast.Id == destinationId) destination = shelf;
         }
         return destination ?? throw new InvalidDataException("The chart requires a destination sounding.");
+    }
+
+    internal void ReleaseInstalledSoundingSources()
+    {
+        if (_sourceManifest == null) return;
+        var metadata = new VoyageCoastDefinition[Coasts.Count];
+        for (int i = 0; i < metadata.Length; i++)
+        {
+            var coast = Coasts[i];
+            metadata[i] = coast.Id != HomeBerth.Id && coast.Soundings != null && coast.WaterlineGrid != null
+                ? CoastWithoutDepthImage(coast) : coast;
+        }
+        Coasts = metadata;
+        Index = new(metadata);
+        _sourceManifest = null;
+    }
+
+    private static VoyageCoastDefinition CoastWithoutDepthImage(VoyageCoastDefinition coast)
+    {
+        // Streaming still needs the authored coast metadata and dedicated waterline grid after decoding the shelf.
+        var metadata = (VoyageCoastDefinition)coast.Duplicate();
+        metadata.Soundings = null;
+        return metadata;
     }
 
     private void ValidateCoast(VoyageCoastDefinition coast, Dictionary<string, VoyageCoastDefinition> coastById)

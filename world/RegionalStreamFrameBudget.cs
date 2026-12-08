@@ -13,6 +13,9 @@ internal enum RegionalStreamLane
 
 internal sealed class RegionalStreamFrameBudget
 {
+    private const ulong StartupSeconds = 15;
+    private const ulong MillisecondsPerSecond = 1000;
+    private const ulong StartupSceneryIntervalFrames = 3;
     private readonly record struct Request(ulong Owner, RegionalStreamLane Lane);
     private readonly record struct Waiting(Request Request, ulong LastFrame);
     private readonly record struct Retirement(Node Owner, RegionalStreamLane Lane, VoyageSceneRetirement Work);
@@ -23,14 +26,40 @@ internal sealed class RegionalStreamFrameBudget
     private SceneTree _retirementTree;
     private ulong _frame = ulong.MaxValue;
     private bool _claimed;
+    private ulong _handoffOwner;
+    private ulong _startupUntil;
+    private ulong _nextSceneryFrame;
 
-    internal static bool TryClaim(Node owner, RegionalStreamLane lane)
+    internal static void BeginControlHandoff(Node owner)
+    {
+        var budget = For(owner);
+        ulong instance = owner.GetInstanceId();
+        if (budget._handoffOwner == instance) return;
+        budget._handoffOwner = instance;
+        budget._startupUntil = Time.GetTicksMsec() + StartupSeconds * MillisecondsPerSecond;
+        budget._nextSceneryFrame = Engine.GetProcessFrames() + StartupSceneryIntervalFrames;
+    }
+
+    internal static bool TryClaim(Node owner, RegionalStreamLane lane) =>
+        For(owner).Claim(new(owner.GetInstanceId(), lane), Engine.GetProcessFrames());
+
+    internal static bool TryClaimScenery(Node owner, RegionalStreamLane lane)
+    {
+        var budget = For(owner);
+        ulong frame = Engine.GetProcessFrames();
+        bool startup = Time.GetTicksMsec() < budget._startupUntil;
+        if (startup && frame < budget._nextSceneryFrame) return false;
+        if (!budget.Claim(new(owner.GetInstanceId(), lane), frame)) return false;
+        if (startup) budget._nextSceneryFrame = frame + StartupSceneryIntervalFrames;
+        return true;
+    }
+
+    private static RegionalStreamFrameBudget For(Node owner)
     {
         ArgumentNullException.ThrowIfNull(owner);
         if (!owner.IsInsideTree())
             throw new InvalidOperationException("Regional streaming requires an active scene tree.");
-        var budget = Budgets.GetValue(owner.GetTree(), static _ => new());
-        return budget.Claim(new(owner.GetInstanceId(), lane), Engine.GetProcessFrames());
+        return Budgets.GetValue(owner.GetTree(), static _ => new());
     }
 
     internal static void Retire(SceneTree tree, Node owner, RegionalStreamLane lane, Node root)

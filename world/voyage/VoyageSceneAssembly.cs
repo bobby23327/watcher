@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 
 internal interface IVoyageBatchedScene
@@ -10,11 +11,14 @@ internal interface IVoyageBatchedScene
 
 internal sealed class VoyageSceneAssembly
 {
+    private const double TraceMountThresholdMillis = 5;
+    private static readonly bool TraceMount = Array.IndexOf(OS.GetCmdlineUserArgs(), "trace-coast-install") >= 0;
     private readonly Branch[] _branches;
     private readonly VoyageBakedSections[] _sections;
     private readonly Action _complete;
     private readonly Func<Node, bool> _splitRetiringBranch;
     private IEnumerator<Action> _branchSteps;
+    private IEnumerator<Action> _completion;
     private int _attached;
     private int _sectionGroup;
     private int _retiredSectionGroup;
@@ -22,55 +26,70 @@ internal sealed class VoyageSceneAssembly
     private VoyageSceneRetirement _retiringBranch;
 
     public VoyageSceneAssembly(Node3D scene, NodePath[] paths, Action complete, NodePath[] sections = null,
-        Func<Node, IEnumerable<Action>> prepareBranch = null, Func<Node, bool> splitRetiringBranch = null)
+        Func<Node, IEnumerable<Action>> prepareBranch = null, Func<Node, bool> splitRetiringBranch = null,
+        Func<Node, bool> splitMountingBranch = null, IEnumerable<Action> completionSteps = null)
     {
         if (scene.IsInsideTree() || paths.Length == 0)
             throw new InvalidOperationException("A voyage assembly needs detached scene branches.");
-        _complete = complete;
+        if (complete != null && completionSteps != null)
+            throw new ArgumentException("Specify one form of voyage assembly completion.", nameof(completionSteps));
         _splitRetiringBranch = splitRetiringBranch;
-        _branches = ResolveBranches(scene, paths, prepareBranch);
+        _branches = ResolveBranches(scene, paths, prepareBranch, splitMountingBranch);
         _sections = ResolveSections(scene, sections ?? []);
+        _complete = complete;
+        _completion = completionSteps?.GetEnumerator();
         foreach (var section in _sections) section.Prepare();
-        foreach (var branch in _branches) branch.Detach();
+        for (int i = _branches.Length - 1; i >= 0; i--) _branches[i].Detach();
     }
 
     public bool AttachNext()
     {
-        if (AdvanceBranch()) return false;
+        if (Advance(ref _branchSteps)) return false;
         if (_attached < _branches.Length)
         {
             var branch = _branches[_attached];
             _branchSteps = branch.Steps?.GetEnumerator();
-            branch.Attach();
-            _attached++;
-            return _branchSteps == null && _attached == _branches.Length && _sections.Length == 0 && _complete == null;
+            branch.Attach(PublishedIndex(branch));
+            return ++_attached == _branches.Length && _branchSteps == null && _sections.Length == 0 && !HasCompletion;
         }
         if (_sectionGroup < _sections.Length)
         {
             if (_sections[_sectionGroup].AttachNext()) _sectionGroup++;
-            return _sectionGroup == _sections.Length && _complete == null;
+            return _sectionGroup == _sections.Length && !HasCompletion;
         }
         _complete?.Invoke();
-        return true;
+        return !Advance(ref _completion);
+    }
+
+    private bool HasCompletion => _complete != null || _completion != null;
+
+    private int PublishedIndex(Branch branch)
+    {
+        int index = branch.Index;
+        for (int i = _attached + 1; i < _branches.Length; i++)
+            if (_branches[i].Parent == branch.Parent && _branches[i].Index < branch.Index) index--;
+        return index;
     }
 
     public void FreeUnattached()
     {
-        StopBranchPreparation();
+        StopPreparation();
         for (; _attached < _branches.Length; _attached++)
             if (GodotObject.IsInstanceValid(_branches[_attached].Root)) _branches[_attached].Root.Free();
     }
 
     internal void BeginRetirement()
     {
-        StopBranchPreparation();
+        StopPreparation();
         _nextRetiringBranch = _branches.Length;
     }
 
-    private void StopBranchPreparation()
+    private void StopPreparation()
     {
         _branchSteps?.Dispose();
         _branchSteps = null;
+        _completion?.Dispose();
+        _completion = null;
     }
 
     internal bool RetireNext()
@@ -94,22 +113,23 @@ internal sealed class VoyageSceneAssembly
         return false;
     }
 
-    private bool AdvanceBranch()
+    private static bool Advance(ref IEnumerator<Action> steps)
     {
-        if (_branchSteps == null) return false;
-        if (_branchSteps.MoveNext())
+        if (steps == null) return false;
+        if (steps.MoveNext())
         {
-            _branchSteps.Current();
+            steps.Current();
             return true;
         }
-        _branchSteps.Dispose();
-        _branchSteps = null;
+        steps.Dispose();
+        steps = null;
         return false;
     }
 
-    private static Branch[] ResolveBranches(Node3D scene, NodePath[] paths, Func<Node, IEnumerable<Action>> prepare)
+    private static Branch[] ResolveBranches(Node3D scene, NodePath[] paths, Func<Node, IEnumerable<Action>> prepare,
+        Func<Node, bool> split)
     {
-        var branches = new Branch[paths.Length];
+        var roots = new Node[paths.Length];
         for (int i = 0; i < paths.Length; i++)
         {
             var path = paths[i];
@@ -118,13 +138,24 @@ internal sealed class VoyageSceneAssembly
                 throw new InvalidDataException($"Invalid voyage assembly branch {path} in {scene.SceneFilePath}.");
             for (int j = 0; j < i; j++)
             {
-                var previous = branches[j].Root;
+                var previous = roots[j];
                 if (previous == branch || previous.IsAncestorOf(branch) || branch.IsAncestorOf(previous))
                     throw new InvalidDataException($"Voyage assembly branch {path} overlaps {paths[j]}.");
             }
-            branches[i] = new Branch(branch, prepare?.Invoke(branch));
+            roots[i] = branch;
         }
-        return branches;
+        var branches = new List<Branch>();
+        foreach (var root in roots) CollectMountingBranches(root, branches, prepare, split);
+        return [.. branches];
+    }
+
+    private static void CollectMountingBranches(Node root, List<Branch> branches,
+        Func<Node, IEnumerable<Action>> prepare, Func<Node, bool> split)
+    {
+        var steps = prepare?.Invoke(root);
+        branches.Add(new(root, steps));
+        if (steps != null || split?.Invoke(root) != true) return;
+        for (int i = 0; i < root.GetChildCount(); i++) CollectMountingBranches(root.GetChild(i), branches, prepare, split);
     }
 
     private static VoyageBakedSections[] ResolveSections(Node3D scene, NodePath[] paths)
@@ -138,24 +169,33 @@ internal sealed class VoyageSceneAssembly
 
     private sealed class Branch(Node root, IEnumerable<Action> steps)
     {
-        private readonly Node _parent = root.GetParent();
-        private readonly int _index = root.GetIndex();
         private readonly List<(Node Node, Node Owner)> _owners = [];
         public Node Root { get; } = root;
+        public Node Parent { get; } = root.GetParent();
+        public int Index { get; } = root.GetIndex();
         public IEnumerable<Action> Steps { get; } = steps;
 
         public void Detach()
         {
             SuspendOwners(Root);
-            _parent.RemoveChild(Root);
+            Parent.RemoveChild(Root);
         }
 
-        public void Attach()
+        public void Attach(int index)
         {
-            _parent.AddChild(Root);
-            _parent.MoveChild(Root, Math.Min(_index, _parent.GetChildCount() - 1));
+            long started = TraceMount ? Stopwatch.GetTimestamp() : 0;
+            Parent.AddChild(Root);
+            Parent.MoveChild(Root, index);
             foreach (var (node, owner) in _owners) node.Owner = owner;
             _owners.Clear();
+            if (TraceMount) TraceAttachment(started);
+        }
+
+        private void TraceAttachment(long started)
+        {
+            double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            if (elapsed >= TraceMountThresholdMillis)
+                GD.Print(FormattableString.Invariant($"Voyage branch {Root.GetPath()} ms={elapsed:F2}"));
         }
 
         private void SuspendOwners(Node node)

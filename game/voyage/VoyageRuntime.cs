@@ -114,6 +114,7 @@ internal sealed partial class VoyageRuntime : Node3D
     {
         _station.Ocean.Atmosphere.UseVoyageShadowCascades();
         Sea.EnableVoyage();
+        _chart.ReleaseInstalledSoundingSources();
         Sea.ConfigureVoyageSoundings(_chart.DepthAt);
         _stream = new VoyageStreaming { Name = "Sectors" };
         _stream.Configure(_chart);
@@ -279,6 +280,7 @@ internal sealed partial class VoyageRuntime : Node3D
     internal void SetPlayerActive(bool active, bool preserveStormOptics = false)
     {
         _playerActive = active;
+        if (active) RegionalStreamFrameBudget.BeginControlHandoff(this);
         if (!active)
         {
             ClearPendingInteraction();
@@ -294,6 +296,7 @@ internal sealed partial class VoyageRuntime : Node3D
     public override void _Process(double seconds)
     {
         PollSave();
+        StreamVoyageFrame();
         PresentIslandHlod((float)seconds);
         PresentBoatEffects((float)seconds);
         PresentBoatHook();
@@ -325,7 +328,7 @@ internal sealed partial class VoyageRuntime : Node3D
         if (OnFootPlayer != null && _player.IsOnWall())
             _boundary.RecordContact(playerGlobal, _player.GlobalPosition.Y + RiderContactHeight, BoundaryRiderContact, -Xz(_player.GetWallNormal()));
         var velocity = _player.Piloting ? _boat.VelocityXZ : Xz(_player.Velocity);
-        StreamUnderWay(playerGlobal, playerGlobal + velocity * ForecastSeconds, delta);
+        _offshoreOpening?.AdvanceClock(delta);
         FlushSupplySources();
         var block = FindApproachBlock(velocity, delta);
         SetApproachBlock(block);
@@ -341,11 +344,23 @@ internal sealed partial class VoyageRuntime : Node3D
         PresentVoyage(playerGlobal, delta);
     }
 
-    private void StreamUnderWay(Vector2 position, Vector2 forecast, float delta)
+    private void StreamVoyageFrame()
+    {
+        if (_pending is { } placement)
+        {
+            StreamPlacementApproach(placement.Snapshot);
+            return;
+        }
+        var position = _frame.ChartPoint(Xz(_player.GlobalPosition));
+        var velocity = _player.Piloting ? _boat.VelocityXZ : Xz(_player.Velocity);
+        StreamUnderWay(position, position + velocity * ForecastSeconds);
+    }
+
+    private void StreamUnderWay(Vector2 position, Vector2 forecast)
     {
         if (_offshoreOpening != null)
         {
-            _offshoreOpening.Tick(position, delta);
+            _offshoreOpening.RevealReadySection(position);
             if (!_offshoreOpening.AllowScenery && CanEnterVoyage(position) && CanEnterVoyage(forecast)) return;
         }
         bool horizon = (_offshoreOpening?.AllowHorizon ?? true) && WantsHorizon(position, _player.GlobalPosition.Y);

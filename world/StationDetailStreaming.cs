@@ -58,24 +58,31 @@ internal sealed class StationDetailStreaming(WatchStation station)
 
     private void Advance(Detail detail)
     {
-        if (detail.Scene == null && !Read(detail)) return;
+        if (detail.Scene == null)
+        {
+            Read(detail);
+            return;
+        }
         if (detail.Warmup is { IsComplete: false, CanAdvance: false }) return;
-        if (!RegionalStreamFrameBudget.TryClaim(station, RegionalStreamLane.StationDetail)) return;
+        if (!ClaimFrame()) return;
         if (detail.Staged == null) detail.Staged = detail.Model.InstantiateModel(detail.Scene);
         else if (detail.Warmup == null) detail.Warmup = RegionalGraphicsWarmup.Create(station, detail.Staged);
         else if (!detail.Warmup.IsComplete) detail.Warmup.Advance();
         else Attach(detail);
     }
 
-    private bool Read(Detail detail)
+    private bool ClaimFrame() => RegionalStreamFrameBudget.TryClaimScenery(station, RegionalStreamLane.StationDetail);
+
+    private void Read(Detail detail)
     {
         if (detail.Reader == null)
         {
+            if (!ClaimFrame()) return;
             detail.Reader = new(detail.Model.ModelPath, Vector2.Zero, VoyageSceneSlot.Layer.Near);
             detail.Reader.Request();
         }
         else if (detail.Reader.State == VoyageSceneSlot.Phase.Reading) detail.Reader.Poll();
-        if (detail.Reader.State == VoyageSceneSlot.Phase.Reading) return false;
+        if (detail.Reader.State == VoyageSceneSlot.Phase.Reading) return;
         if (detail.Reader.State == VoyageSceneSlot.Phase.Failed)
         {
             _pending.Remove(detail);
@@ -83,7 +90,6 @@ internal sealed class StationDetailStreaming(WatchStation station)
         }
         detail.Scene = detail.Reader.Release();
         detail.Reader = null;
-        return true;
     }
 
     private void Attach(Detail detail)

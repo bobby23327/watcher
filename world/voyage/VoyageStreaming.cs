@@ -7,7 +7,11 @@ using System.Linq;
 public readonly record struct VoyageStreamingMetrics(
     int Reading, int Prepared, int Installed, double MainThreadMillis,
     int Cached, int CacheHits, int CacheMisses, int CacheEvictions, int TrackedSlots, int SelectedProxies,
-    double PeakStageMillis, double PeakInstallMillis, double PeakReleaseMillis);
+    double PeakStageMillis, double PeakInstallMillis, double PeakReleaseMillis)
+{
+    public long EstimatedAssetBytes { get; init; }
+    public long PeakEstimatedAssetBytes { get; init; }
+}
 
 public partial class VoyageStreaming : Node3D
 {
@@ -19,8 +23,10 @@ public partial class VoyageStreaming : Node3D
     private const float ProxyReleaseDistance = 8300f;
     private const float RefreshMovement = 8f;
     private const float ProxyRefreshMovement = VoyageChart.SectorMeters / 2;
-    private const double StreamBudgetMillis = 1;
     private const int ParallelReads = 2;
+    private const long ScenePayloadBudget = 512 * VoyageSceneCache.MiB;
+    private const long InactivePayloadBudget = 128 * VoyageSceneCache.MiB;
+    private const long HeavyNearPayload = 24 * VoyageSceneCache.MiB;
     internal const int NearCacheCapacity = 6;
     internal const int ProxyCapacity = 12;
 
@@ -35,8 +41,11 @@ public partial class VoyageStreaming : Node3D
     private HashSet<VoyageCoastDefinition> _proxies = new();
     private HashSet<VoyageCoastDefinition> _nextProxies = new();
     private readonly List<ProxyCandidate> _proxyOptions = new();
-    private readonly VoyageSceneCache _cache = new(NearCacheCapacity);
+    private readonly VoyageSceneCache _cache = new(NearCacheCapacity, ScenePayloadBudget, InactivePayloadBudget);
+    private string[] _payloadPaths;
+    private VoyageSceneCache.Inventory _payloadScan;
     private VoyageChart _chart;
+    private VoyageSceneSlot _homeTerrain;
     private Vector2 _origin;
     private Vector2? _focus;
     private Vector2? _proxyFocus;
@@ -47,6 +56,7 @@ public partial class VoyageStreaming : Node3D
     private double _peakStageMillis;
     private double _peakInstallMillis;
     private double _peakReleaseMillis;
+    private long _peakEstimatedAssetBytes;
 
     public VoyageStreamingMetrics Metrics { get; private set; }
     public int PeakInstalled => _peakInstalled;
@@ -59,8 +69,14 @@ public partial class VoyageStreaming : Node3D
 
     public override void _ExitTree()
     {
+        _payloadScan?.Cancel();
+        _payloadScan = null;
         var tree = GetTree();
-        foreach (var slot in _working) slot.LeaveTree(tree);
+        foreach (var slot in _working)
+        {
+            slot.LeaveTree(tree);
+            if (slot.State == VoyageSceneSlot.Phase.Unloaded) _cache.Forget(slot);
+        }
         _lastHlodView = null;
         _projectedHlodFrame = null;
         _needsHlodPublication = false;
@@ -75,8 +91,10 @@ public partial class VoyageStreaming : Node3D
         {
             var slots = new CoastSlots(coast, coast.Id == chart.HomeBerth.Id);
             _coasts.Add(coast, slots);
+            if (slots.IsHome) _homeTerrain = slots.Terrain;
             RegisterHlod(slots);
         }
+        _payloadPaths = _coasts.Values.SelectMany(static slots => slots.ScenePaths()).Distinct(StringComparer.Ordinal).ToArray();
     }
 
     public void SetOrigin(Vector2 origin)
@@ -91,12 +109,12 @@ public partial class VoyageStreaming : Node3D
     internal void PrepareHomeBerth(PackedScene prepared)
     {
         EnsureConfigured();
-        var home = _chart.Coasts.Single(coast => coast.Id == _chart.HomeBerth.Id);
-        var slot = _coasts[home].Terrain;
-        var packed = prepared ?? ResourceLoader.Load<PackedScene>(home.CollisionAndTerrain)
-            ?? throw new InvalidOperationException($"Cannot load the starting berth at {home.CollisionAndTerrain}.");
-        if (!string.Equals(packed.ResourcePath, home.CollisionAndTerrain, StringComparison.Ordinal))
-            throw new InvalidOperationException($"Expected {home.CollisionAndTerrain} for the starting berth, found {packed.ResourcePath}.");
+        var slot = _homeTerrain;
+        string path = slot.ResourcePath;
+        var packed = prepared ?? ResourceLoader.Load<PackedScene>(path)
+            ?? throw new InvalidOperationException($"Cannot load the starting berth at {path}.");
+        if (!string.Equals(packed.ResourcePath, path, StringComparison.Ordinal))
+            throw new InvalidOperationException($"Expected {path} for the starting berth, found {packed.ResourcePath}.");
         slot.Reuse(packed);
         slot.Stage(_origin);
         slot.InstallStep(this);
@@ -111,7 +129,7 @@ public partial class VoyageStreaming : Node3D
         EnsureConfigured();
         ValidatePoint(playerGlobal);
         ValidatePoint(predictedGlobal);
-        // A slow draw can run several physics steps before the next frame.
+        // Explicit callers may revisit the streamer before the next rendered frame.
         ulong frame = Engine.GetProcessFrames();
         if (_processedFrame == frame) return;
         _processedFrame = frame;
@@ -121,9 +139,9 @@ public partial class VoyageStreaming : Node3D
         if (streamHorizon && HasMoved(_proxyFocus, playerGlobal, ProxyRefreshMovement)) RefreshProxies(playerGlobal);
         RefreshMiddleProxies(playerGlobal, predictedGlobal);
         int reading = PollReading();
-        BeginReads(reading, started);
         UpdateVisibility();
         if (!_needsHlodPublication) ProcessOneChange();
+        BeginRead(reading);
         _working.RemoveWhere(static slot => !slot.WantsRead && !slot.HasAsset && slot.State != VoyageSceneSlot.Phase.Reading);
         CaptureMetrics(started);
     }
@@ -298,23 +316,30 @@ public partial class VoyageStreaming : Node3D
     {
         VoyageSceneSlot next = null;
         VoyageSceneSlot retired = null;
+        bool preparingCollision = _working.Any(static slot => slot.PreparingCollision);
         foreach (var slot in _working)
         {
-            if (slot.State == VoyageSceneSlot.Phase.Retiring ||
-                (!slot.WantsRead && slot.HasAsset) || (!slot.WantsEntry && slot.HasScene))
+            if (RetirementDue(slot))
             {
-                if (HoldNearForHandoff(slot)) continue;
+                if (slot.PreparingCollision || HoldNearForHandoff(slot)) continue;
                 retired ??= slot;
                 continue;
             }
-            if (slot.WantsEntry && slot.CanInstall && Precedes(slot, next)) next = slot;
+            if (CanEnterSlot(slot, preparingCollision) && Precedes(slot, next)) next = slot;
         }
         if ((retired == null && next == null) || !TryClaimFrame()) return;
         if (retired != null) TimeRelease(retired);
         else Enter(next);
     }
 
+    private static bool CanEnterSlot(VoyageSceneSlot slot, bool preparingCollision) =>
+        slot.WantsEntry && slot.CanInstall && !slot.PreparingCollision &&
+        !(preparingCollision && slot.Detail == VoyageSceneSlot.Layer.Near && slot.State == VoyageSceneSlot.Phase.Prepared);
+
     private bool TryClaimFrame() => RegionalStreamFrameBudget.TryClaim(this, RegionalStreamLane.VoyageCoast);
+
+    private static bool RetirementDue(VoyageSceneSlot slot) => slot.State == VoyageSceneSlot.Phase.Retiring ||
+        (!slot.WantsRead && slot.HasAsset) || (!slot.WantsEntry && slot.HasScene);
 
     private void TimeRelease(VoyageSceneSlot slot)
     {
@@ -338,7 +363,7 @@ public partial class VoyageStreaming : Node3D
         {
             var graphics = slot.Detail == VoyageSceneSlot.Layer.Near && RegionalGraphicsWarmup.Supported
                 ? VoyageSceneSlot.GraphicsPreparation.Warmup : VoyageSceneSlot.GraphicsPreparation.Immediate;
-            slot.Stage(_origin, graphics);
+            slot.Stage(_origin, graphics, GetTree());
             RememberFailure(slot);
             _peakStageMillis = Math.Max(_peakStageMillis, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
@@ -355,29 +380,67 @@ public partial class VoyageStreaming : Node3D
         if (slot.WantsRead) return;
         var resource = slot.Release();
         if (slot.Detail == VoyageSceneSlot.Layer.Near) _cache.Keep(slot, resource);
+        else _cache.Forget(slot);
     }
 
-    private void BeginReads(int reading, long started)
+    private bool CollectPayloadEstimates()
     {
-        while (reading < ParallelReads && Stopwatch.GetElapsedTime(started).TotalMilliseconds < StreamBudgetMillis)
-        {
-            VoyageSceneSlot next = null;
-            foreach (var slot in _working)
-            {
-                if (!slot.WantsRead || slot.State != VoyageSceneSlot.Phase.Unloaded) continue;
-                if (Precedes(slot, next)) next = slot;
-            }
-            if (next == null) return;
-            if (next.Detail == VoyageSceneSlot.Layer.Near) _cacheMisses++;
-            next.Request();
-            if (next.State == VoyageSceneSlot.Phase.Reading) reading++;
-            RememberFailure(next);
-        }
+        if (_payloadPaths == null) return true;
+        _payloadScan ??= new(GetTree(), _payloadPaths);
+        if (!_payloadScan.Work.IsCompleted) return false;
+        var estimates = _payloadScan.Work.GetAwaiter().GetResult();
+        _cache.SetPayloads(estimates, _working.Where(static slot => slot.HasAsset || slot.State == VoyageSceneSlot.Phase.Reading));
+        _payloadScan = null;
+        _payloadPaths = null;
+        return true;
     }
+
+    private void BeginRead(int reading)
+    {
+        if (reading >= ParallelReads) return;
+        if (!CollectPayloadEstimates())
+        {
+            // The required opening pier can start before the rest of the chart's asset inventory is ready.
+            if (_homeTerrain.WantsEntry && _homeTerrain.State == VoyageSceneSlot.Phase.Unloaded) StartRead(_homeTerrain);
+            return;
+        }
+        bool holdHeavy = _working.Any(slot => slot.Detail == VoyageSceneSlot.Layer.Near &&
+            (RetirementDue(slot) || slot.State == VoyageSceneSlot.Phase.Reading && IsHeavyNear(slot)));
+        var (near, proxy) = SelectReads(holdHeavy);
+        if (near != null && _cache.TryReserve(near)) StartRead(near);
+        else if (proxy != null && _cache.TryReserve(proxy)) StartRead(proxy);
+    }
+
+    private void StartRead(VoyageSceneSlot slot)
+    {
+        if (slot.Detail == VoyageSceneSlot.Layer.Near) _cacheMisses++;
+        slot.Request();
+        RememberFailure(slot);
+    }
+
+    private (VoyageSceneSlot Near, VoyageSceneSlot Proxy) SelectReads(bool holdHeavy)
+    {
+        VoyageSceneSlot near = null, proxy = null;
+        foreach (var slot in _working)
+        {
+            if (!slot.WantsRead || slot.State != VoyageSceneSlot.Phase.Unloaded) continue;
+            if (slot.Detail == VoyageSceneSlot.Layer.Proxy)
+            {
+                if (Precedes(slot, proxy)) proxy = slot;
+            }
+            else if ((!holdHeavy || !IsHeavyNear(slot)) && Precedes(slot, near)) near = slot;
+        }
+        return (near, proxy);
+    }
+
+    private bool IsHeavyNear(VoyageSceneSlot slot) =>
+        slot.Detail == VoyageSceneSlot.Layer.Near && _cache.Estimate(slot) >= HeavyNearPayload;
 
     private void RememberFailure(VoyageSceneSlot slot)
     {
-        if (slot.State == VoyageSceneSlot.Phase.Failed) _failed.Add(slot);
+        if (slot.State != VoyageSceneSlot.Phase.Failed) return;
+        _failed.Add(slot);
+        _cache.Forget(slot);
     }
 
     private void UpdateVisibility()
@@ -405,9 +468,14 @@ public partial class VoyageStreaming : Node3D
             }
         }
         _peakInstalled = Math.Max(_peakInstalled, installed);
+        _peakEstimatedAssetBytes = Math.Max(_peakEstimatedAssetBytes, _cache.ResidentBytes);
         Metrics = new(reading, prepared, installed, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
             _cache.Count, _cache.Hits, _cacheMisses, _cache.Evictions, _working.Count, _proxies.Count,
-            _peakStageMillis, _peakInstallMillis, _peakReleaseMillis);
+            _peakStageMillis, _peakInstallMillis, _peakReleaseMillis)
+        {
+            EstimatedAssetBytes = _cache.ResidentBytes,
+            PeakEstimatedAssetBytes = _peakEstimatedAssetBytes
+        };
     }
 
     private readonly record struct ProxyCandidate(VoyageCoastDefinition Coast, float Distance, float Rank);
@@ -434,6 +502,14 @@ public partial class VoyageStreaming : Node3D
             Proxy = new(coast.Proxy, coast.Center, VoyageSceneSlot.Layer.Proxy, tier);
             Proxy.Show = Hlod == null;
             SetNearVisibility(home && Hlod != null);
+        }
+
+        internal IEnumerable<string> ScenePaths()
+        {
+            yield return Terrain.ResourcePath;
+            if (Facilities != null) yield return Facilities.ResourcePath;
+            if (Proxy != null) yield return Proxy.ResourcePath;
+            if (Middle != null) yield return Middle.ResourcePath;
         }
 
         public void UpdateProxy(VoyageStreaming owner)
