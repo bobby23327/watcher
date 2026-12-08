@@ -182,8 +182,10 @@ void main() {
 		return;
 	}
 	float noise = aurora_blue_noise(pixel);
-	vec3 eye_km = origin * WORLD_TO_KM;
-	vec3 fresh = eval_aurora_full(ray, noise) * aurora_sky_transmission(eye_km, ray);
+	vec3 fresh = eval_aurora_full(ray, noise);
+	if (any(notEqual(fresh, vec3(0.0)))) {
+		fresh *= aurora_sky_transmission(origin * WORLD_TO_KM, ray);
+	}
 	if (has_history) {
 		// Analytical erf integration keeps single-frame noise low, so a firmer blend preserves crisp dynamic waves.
 		float blend = clamp(0.36 + 0.06 * moved_px, 0.36, 0.72);

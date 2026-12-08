@@ -16,6 +16,10 @@ public partial class CloudRenderEffect : CompositorEffect
     [Flags]
     private enum TransientLight { None = 0, Discharge = 1, WallBeacon = 2, Aurora = 4, AuroraReset = 8 }
 
+    // Matches the shaft history flags in cloud_camera.gdshaderinc.
+    [Flags]
+    private enum ShaftHistory { None = 0, Current = 1, Previous = 2 }
+
     // Matches TRACE_* in cloud_camera.gdshaderinc.
     internal enum TraceMode
     {
@@ -75,6 +79,7 @@ public partial class CloudRenderEffect : CompositorEffect
         internal float Background;
         internal Motion Weather;
         internal OffshoreBeam Beam;
+        internal bool ShaftsActive;
         internal bool AuroraActive;
         internal float AuroraClock;
         internal int AuroraRevision;
@@ -84,7 +89,7 @@ public partial class CloudRenderEffect : CompositorEffect
     private readonly record struct ViewHistory(uint GlobalFrame, uint Sequence, Motion Weather, Transform3D Eye,
         Projection Clip, Projection WorldToClip, Projection ClipToWorld, Vector2I Size, bool Reflection,
         bool AuroraActive, float AuroraClock, int AuroraRevision, uint AuroraSlice, uint AuroraGeneration,
-        CloudRenderGpu.ViewPass[] Passes, CloudBlueNoise.PhaseSlices Noise);
+        bool ShaftsActive, CloudRenderGpu.ViewPass[] Passes, CloudBlueNoise.PhaseSlices Noise);
     private readonly record struct Motion(Vector2 Drift, Vector2 Cell, Vector4 Wall, Vector3 Sun, float Clock, bool Discharge,
         int Revision, JitterMode Jitter, bool RainFieldEnabled);
 
@@ -122,6 +127,7 @@ public partial class CloudRenderEffect : CompositorEffect
         frame.Background = environment.BackgroundEnergyMultiplier;
         frame.Weather = ReadMotion(frame.Values);
         frame.Beam = beam;
+        frame.ShaftsActive = shadows.Active;
         var aurora = _source.ReadVector(frame.Values, AuroraParams);
         frame.AuroraActive = aurora.X > AuroraState.VisibilityThreshold;
         frame.AuroraClock = aurora.Z;
@@ -252,25 +258,42 @@ public partial class CloudRenderEffect : CompositorEffect
         var passes = previous.Passes ?? new CloudRenderGpu.ViewPass[HistoryBufferCount];
         // A reset restarts the noise sequence, so returning to an earlier view and clock repeats its samples.
         var noise = reuse ? previous.Noise.Advance(phase, frame.Weather.Clock) : new CloudBlueNoise.PhaseSlices(frame.Weather.Clock);
-        bool auroraSnap = !reuse || eye.Basis.Z.Dot(previous.Eye.Basis.Z) < 0.96f;
-        bool auroraReset = auroraSnap || !previous.AuroraActive || mode == TraceMode.Full
-            || previous.AuroraRevision != frame.AuroraRevision || !AuroraClockContinues(previous.AuroraClock, frame.AuroraClock)
-            || previous.AuroraGeneration != _auroraGeneration;
+        bool auroraReset = ResetAurora(previous, frame, eye, mode, reuse);
         // Keep all four 2×2 checkerboard phases on the same STBN slice per cycle for spatial blue-noise cancellation.
         uint auroraSlice = frame.AuroraActive
             ? (auroraReset ? 0u : (phase == 0 ? (previous.AuroraSlice + 1u) & 31u : previous.AuroraSlice))
             : 0u;
         var current = new ViewHistory(globalFrame, sequence, frame.Weather, eye, clip, worldToClip, worldToClip.Inverse(),
-            size, reflection, frame.AuroraActive, frame.AuroraClock, frame.AuroraRevision, auroraSlice, _auroraGeneration, passes, noise);
+            size, reflection, frame.AuroraActive, frame.AuroraClock, frame.AuroraRevision, auroraSlice, _auroraGeneration,
+            !reflection && frame.ShaftsActive, passes, noise);
+        if (SubmitView(gpu, buffers, view, frame, current, previous, mode, phase, reset, msaa, auroraReset))
+            _history[key] = current;
+    }
+
+    private bool ResetAurora(in ViewHistory previous, Frame frame, Transform3D eye, TraceMode mode, bool reuse)
+    {
+        const float AuroraCutCosine = 0.96f;
+        return !reuse || eye.Basis.Z.Dot(previous.Eye.Basis.Z) < AuroraCutCosine
+            || !previous.AuroraActive || mode == TraceMode.Full || previous.AuroraRevision != frame.AuroraRevision
+            || !AuroraClockContinues(previous.AuroraClock, frame.AuroraClock) || previous.AuroraGeneration != _auroraGeneration;
+    }
+
+    private bool SubmitView(CloudRenderGpu gpu, RenderSceneBuffersRD buffers, uint view, Frame frame,
+        in ViewHistory current, in ViewHistory previous, TraceMode mode, int phase, HistoryReset reset, bool msaa, bool auroraReset)
+    {
+        bool reuse = reset == HistoryReset.None;
         Span<float> camera = stackalloc float[CameraFloats];
         CameraConstants(camera, current, reuse ? previous : current, frame, mode, phase,
             accumulate: reuse && Accumulates(previous, current), auroraReset);
-        CloudShaderSource.Copy(camera[84..], new(size.X, size.Y, msaa ? 1f : 0f, 0f));
-        int output = (int)(sequence % HistoryBufferCount);
-        if (!gpu.Draw(buffers, view, size, half, camera, frame.Textures, reflection, frame.AuroraActive,
-            output, reset, CaptureGpuTimings, ref passes[output])) return;
+        var shafts = current.ShaftsActive ? ShaftHistory.Current : ShaftHistory.None;
+        if (reuse && previous.ShaftsActive) shafts |= ShaftHistory.Previous;
+        CloudShaderSource.Copy(camera[84..], new(current.Size.X, current.Size.Y, msaa ? 1f : 0f, (float)shafts));
+        int output = (int)(current.Sequence % HistoryBufferCount);
+        var half = (current.Size + Vector2I.One) / 2;
+        if (!gpu.Draw(buffers, view, current.Size, half, camera, frame.Textures, current.Reflection, frame.AuroraActive,
+            output, reset, CaptureGpuTimings, ref current.Passes[output])) return false;
         if (CountTraceModes) CountTrace(mode);
-        _history[key] = current;
+        return true;
     }
 
     internal static bool AuroraClockContinues(float previous, float current)

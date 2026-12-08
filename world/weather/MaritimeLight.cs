@@ -216,6 +216,14 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         environment?.Sky?.SkyMaterial is ShaderMaterial sky && CloudRenderers.TryGetValue(sky, out var renderer)
             ? renderer : null;
 
+    internal void MeasurePostSky()
+    {
+        if (_cloudRenderer == null) throw new InvalidOperationException("Post Sky timing requires a compositor.");
+        _cloudRenderer.CaptureGpuTimings = true;
+        _aerialPass.CaptureGpuTimings = true;
+        if (_contactShadows != null) _contactShadows.CaptureGpuTimings = true;
+    }
+
     internal void BindCloudShadows(SeaCloudShadows shadows) => _cloudShadows = shadows;
 
     internal CloudShaderSource.State TrackWeatherClouds(Action<CloudShaderSource.State> publish) =>
@@ -416,11 +424,11 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         {
             if (strike.ReachesSea) PlaceChannelLight(strike);
             CloudShaderSource.Set(Clouds, UniformLightningRadiusKm, strike.CloudRadiusKm);
-            _cloudSpill.SpotRange = Mathf.Clamp(strike.CloudRadiusKm * 1600f, 1100f, 3600f);
+            if (!strike.ReachesSea) _cloudSpill.SpotRange = Mathf.Clamp(strike.CloudRadiusKm * 1600f, 1100f, 3600f);
         }
         float glow = pulse.Cloud;
         if (started || (glow > 0 && pulse.CloudTravel != _lastPulse.CloudTravel))
-            AimCloudLight(strike.Cloud.Lerp(strike.End, pulse.CloudTravel));
+            AimCloudLight(strike.Cloud.Lerp(strike.End, pulse.CloudTravel), strike.ReachesSea);
         _lastPulse = pulse;
         if (glow != _lastFlash)
         {
@@ -441,25 +449,36 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         if (strike.Number == 0 || strike.Number != _strike) return;
         if (strike.ReachesSea) PlaceChannelLight(strike);
         _channel.Rebase(strike);
-        if (_lastPulse.Cloud > 0f) AimCloudLight(strike.Cloud.Lerp(strike.End, _lastPulse.CloudTravel));
+        if (_lastPulse.Cloud > 0f) AimCloudLight(strike.Cloud.Lerp(strike.End, _lastPulse.CloudTravel), strike.ReachesSea);
     }
 
     // The lower channel lights the waves at grazing incidence.
     private void PlaceChannelLight(LightningStrike strike) => _channelLight.GlobalPosition = strike.End.Lerp(strike.Cloud, 0.085f);
 
-    private void AimCloudLight(Vector3 cloudPosition)
+    private void AimCloudLight(Vector3 cloudPosition, bool reachesSea)
     {
-        const float CloudLightRange = 1350f;
+        CloudShaderSource.Set(Clouds, UniformLightningCloudKm, cloudPosition * 0.001f);
+        // Each discharge illuminates the scene with only one of these two lights.
+        if (reachesSea) AimSheetFlash(cloudPosition);
+        else AimCloudSpill(cloudPosition);
+    }
+
+    private void AimCloudSpill(Vector3 cloudPosition)
+    {
         const float CloudExitEnergy = 180f;
         const float TransportHeightMetres = 720f;
         _cloudSpill.GlobalPosition = cloudPosition;
         float height = Mathf.Max(0f, cloudPosition.Y - Flash.GlobalPosition.Y);
         _cloudSpillEnergy = CloudExitEnergy * Mathf.Exp(-height / TransportHeightMetres);
+    }
+
+    private void AimSheetFlash(Vector3 cloudPosition)
+    {
+        const float CloudLightRange = 1350f;
         var toCloud = cloudPosition - Flash.GlobalPosition;
         var direction = toCloud.Normalized();
         Flash.LookAt(Flash.GlobalPosition - direction, Mathf.Abs(direction.Y) > 0.999f ? Vector3.Forward : Vector3.Up);
         _cloudIrradiance = 0.56f / (1f + toCloud.LengthSquared() / (CloudLightRange * CloudLightRange));
-        CloudShaderSource.Set(Clouds, UniformLightningCloudKm, cloudPosition * 0.001f);
     }
 
     private Vector2 DirectLight(Vector3 direction, LunarObservation moon, Vector2 weather,

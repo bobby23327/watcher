@@ -78,6 +78,15 @@ bool resolve_has_pending(ResolveGeometryTaps taps) {
 #endif
 
 CloudResolveSample cloud_at(ivec2 cell, ResolveGeometry raw, float scene_km, float depth_scale, float spatial_weight) {
+#ifdef CLOUD_COMPACT_HISTORY
+	const uint sky_deck_index = (DEPTH_CODES - 1u) * DEPTH_CODES;
+	if (scene_km == SKY_DEPTH_KM && raw >= (sky_deck_index << 3) && raw < WALL_HISTORY_START) {
+		// The depth separation is exactly zero for deck and cell taps over unobstructed sky.
+		vec4 weighted = texelFetch(cloud_color, cell, 0) * spatial_weight;
+		float front = unpackHalf2x16((raw >> 3) - sky_deck_index).x;
+		return CloudResolveSample(weighted, spatial_weight, front, weighted.a, resolve_shafts(cell, raw) * spatial_weight);
+	}
+#endif
 	vec3 geometry = resolve_geometry(raw);
 	float weight = cloud_resolve_weight(geometry, scene_km, depth_scale, spatial_weight);
 	if (weight <= 0.0) { return CloudResolveSample(vec4(0.0), 0.0, geometry.x, 0.0, 0.0); }

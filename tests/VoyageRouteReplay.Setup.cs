@@ -32,6 +32,18 @@ public partial class VoyageRouteReplay
     private static string ReplayOutputPath(string relative) =>
         _wallOutputRoot == null ? "user://" + relative : Path.Combine(_wallOutputRoot, relative).Replace('\\', '/');
 
+    private void CaptureReplayReference(string label)
+    {
+        using var linear = Root.GetTexture().GetImage();
+        if (linear.GetFormat() is not (Image.Format.Rgbh or Image.Format.Rgbah))
+            throw new InvalidOperationException($"The voyage reference requires a linear half-float target, got {linear.GetFormat()}.");
+        linear.Convert(Image.Format.Rgbah);
+        File.WriteAllBytes(ProjectSettings.GlobalizePath(ReplayOutputPath($"{label}.rgba16f")), linear.GetData());
+        using var srgb = SdrReferenceCapture.EncodeFloatTarget(linear);
+        var result = srgb.SavePng(ReplayOutputPath($"{label}.png"));
+        if (result != Error.Ok) throw new IOException($"Cannot write voyage reference {label}: {result}.");
+    }
+
     private async Task WaitForHomePier(Vector2 harbour)
     {
         bool wall = HasOption("cloud-wall") || HasOption("sea-visibility"), extended = false;

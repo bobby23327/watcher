@@ -188,6 +188,10 @@ Windows 配对采集可用 `-ObserveGpu` 同步记录其他 Godot 进程的 GPU 
 
 Windows Release 的巡视与港湾回望可用 `voyage-replay budget-10ms walk probe look-ashore home-only audit`。回放固定 1080p、太阳时 15:00，运行正式巡视出生点的步行和驾驶位机位。追加 `squall` 进入暴雨。`scale-75-only` 单独测 75% 3D 比例，保留其他画质设置。`quick-75` 在相同比例下关闭 MSAA，使用半分辨率岸涌、低太阳软阴影和 32×32 雾网格。回放汇总包含超过 10 ms 的帧数，逐帧 CSV 另有渲染提交包络、根视口 CPU 和管线累计计数。[航行回放与导出](voyage.md#release-性能复测与回放参数)
 
+用 `--gpu-profile` 启动 D3D12，并在 `audit` 后追加 `post-sky-timing`，可记录根视口的太阳接触阴影、物体远景、MSAA 深度准备、云追踪、极光、云混合和 MSAA 色彩解析时间。使用独立一轮回放测墙钟帧时。用 `--fixed-fps 60` 启动并追加 `capture-reference` 可在采样后保存线性 FP16 与 sRGB 参考帧。
+
+直接进入无遮罩巡视时，背景预绘处理工作艇驾驶台和探照灯。旧 WATCH 的近岸场景随流送预绘，渲染与碰撞就绪后显示。正式开场在遮罩内预绘完整目录。 [巡视预绘](../../world/voyage/pipeline_preparation/VoyageSurfacePreparation.cs) · [近岸场景流送](../../world/voyage/VoyageSceneSlot.cs)
+
 ### 2026-12-07 夹具与观测限制
 
 | 工况 | 已知限制 |

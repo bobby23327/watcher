@@ -11,7 +11,7 @@ layout(std140, set=0, binding=0) uniform CloudCamera {
 	vec4 beacon_axis;
 	vec4 beacon_radiance;
 	vec4 history_control; // Cloud wall XZ travel km, accumulation enabled, transient light flags.
-	vec4 trace_depth_layout; // Full viewport XY, half-resolution depth input flag.
+	vec4 trace_depth_layout; // Full viewport XY, half-resolution depth input flag, shaft history flags.
 };
 
 #ifdef CLOUD_MSAA
@@ -28,6 +28,12 @@ const float WORLD_TO_KM = 0.001;
 const int TRACE_CHECKERBOARD = 0;
 const int TRACE_FULL = 1;
 const int TRACE_PROGRESSIVE = 2;
+const int CURRENT_SHAFTS = 1;
+const int PREVIOUS_SHAFTS = 2;
+
+bool shaft_history_available(int slot) {
+	return (int(trace_depth_layout.w) & slot) != 0;
+}
 
 bool primary_cloud_view() {
 	return view_lighting.y > 0.0;

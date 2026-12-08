@@ -23,17 +23,18 @@ internal sealed class CloudReplayTimestamps(RenderingDevice device)
         if (frame == _lastFrame) return;
         _lastFrame = frame;
         uint count = device.GetCapturedTimestampsCount();
-        for (uint index = 0; index + 3 < count; index++)
+        for (uint index = 0; index + 4 < count; index++)
         {
             string tag = device.GetCapturedTimestampName(index);
             if (!tag.StartsWith(CloudRenderGpu.TraceStart, StringComparison.Ordinal)) continue;
-            if (device.GetCapturedTimestampName(index + 1) != CloudRenderGpu.TraceEnd
-                || device.GetCapturedTimestampName(index + 2) != CloudRenderGpu.CompositeEnd
-                || device.GetCapturedTimestampName(index + 3) != CloudRenderGpu.MsaaEnd)
+            if (device.GetCapturedTimestampName(index + 1) != CloudRenderGpu.DepthEnd
+                || device.GetCapturedTimestampName(index + 2) != CloudRenderGpu.TraceEnd
+                || device.GetCapturedTimestampName(index + 3) != CloudRenderGpu.CompositeEnd
+                || device.GetCapturedTimestampName(index + 4) != CloudRenderGpu.MsaaEnd)
                 continue;
             _samples.Enqueue(new(frame, tag[CloudRenderGpu.TraceStart.Length..], device.GetCapturedTimestampCpuTime(index),
-                device.GetCapturedTimestampGpuTime(index), device.GetCapturedTimestampGpuTime(index + 1),
-                device.GetCapturedTimestampGpuTime(index + 2), device.GetCapturedTimestampGpuTime(index + 3)));
+                device.GetCapturedTimestampGpuTime(index), device.GetCapturedTimestampGpuTime(index + 2),
+                device.GetCapturedTimestampGpuTime(index + 3), device.GetCapturedTimestampGpuTime(index + 4)));
         }
     }
 

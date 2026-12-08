@@ -160,9 +160,10 @@ int collect_storm_layers(vec3 eye, vec3 ray, inout float far_km, inout StormLaye
 
 int collect_rain_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km,
         inout StormLayer layers[MAX_STORM_LAYERS], int count) {
-    if (!rain_field_enabled || !rain_field_has_rain()) { return count; }
+    float limit_m = limit_km / KM_PER_METRE;
+    if (!rain_field_enabled || limit_m <= rf_handoff_start() || !rain_field_has_rain()) { return count; }
     vec3 eye_m = eye_km / KM_PER_METRE;
-    vec2 span = rain_field_trace_span(eye_m, ray, rf_handoff_start(), limit_km / KM_PER_METRE);
+    vec2 span = rain_field_trace_span(eye_m, ray, rf_handoff_start(), limit_m);
     if (span.y <= span.x) { return count; }
 #ifdef CLOUD_COMPUTE
     float jitter = cloud_march_jitter(pixel);

@@ -6,6 +6,9 @@ using System.Runtime.InteropServices;
 internal partial class SolarContactShadows : CompositorEffect
 {
     internal const string ShaderPath = "res://world/lighting/solar_contact_shadow.glsl";
+    internal const string TimingBegin = "watcher.contact.begin";
+    internal const string TimingEnd = "watcher.contact.end";
+    internal volatile bool CaptureGpuTimings;
     private const int CameraFloats = 36;
     private readonly ContactPass[] _passes = new ContactPass[2];
     private readonly object _frameLock = new();
@@ -43,8 +46,11 @@ internal partial class SolarContactShadows : CompositorEffect
         using var camera = data.GetRenderSceneData();
         bool msaa = buffers.GetMsaa3D() != RenderingServer.ViewportMsaa.Disabled;
         var pass = _passes[msaa ? 1 : 0] ??= new(_shader, msaa);
+        var timingDevice = CaptureGpuTimings ? RenderingServer.GetRenderingDevice() : null;
+        timingDevice?.CaptureTimestamp(TimingBegin);
         for (uint view = 0; view < buffers.GetViewCount(); view++)
             DrawView(pass, buffers, camera, sun, view, msaa);
+        timingDevice?.CaptureTimestamp(TimingEnd);
     }
 
     private static void DrawView(ContactPass pass, RenderSceneBuffersRD buffers, RenderSceneData camera,

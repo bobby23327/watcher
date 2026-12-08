@@ -282,7 +282,7 @@ public partial class VoyageRouteReplay : Node
         if (HasOption("night") || HasOption("offshore-probe")) _game.Station.Clock.SetHour(22d);
         if (HasOption("without-paint")) _game.Paint.SetPaintEnabled(false);
         if (HasOption("audit") && MeasuresFrameTimes)
-            _audit = new VoyageReplayAudit(_game, HasOption("trace-launch-callbacks"));
+            _audit = new VoyageReplayAudit(_game, HasOption("trace-launch-callbacks"), HasOption("post-sky-timing"));
         await NextFrame();
         string frameLimit = Engine.MaxFps == 0 ? "uncapped" : $"{Engine.MaxFps} FPS cap";
         string gcMode = System.Runtime.GCSettings.IsServerGC ? "server GC" : "workstation GC";
@@ -586,6 +586,7 @@ public partial class VoyageRouteReplay : Node
             Report($"{label}: above 10 ms={_frameMs.Count - 1 - _frameMs.FindLastIndex(static ms => ms <= FrameBudget100HzMs)}/{_frameMs.Count}.");
         ReportStreaming();
         _audit?.Write(ReplayOutputPath($"voyage-audit-{label}.csv"));
+        if (HasOption("capture-reference")) CaptureReplayReference(label);
         if (HasOption("enforce-launch-budget")) CheckLaunchBudget(label);
     }
 

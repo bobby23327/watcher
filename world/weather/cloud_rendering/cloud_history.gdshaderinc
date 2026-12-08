@@ -114,7 +114,12 @@ vec3 read_geometry(ivec2 pixel) {
 }
 
 float read_shafts(ivec2 pixel) {
-	return view_lighting.y > 0.0 ? texelFetch(history_shafts, pixel, 0).r : 0.0;
+#ifdef CLOUD_COMPUTE
+	const int slot = PREVIOUS_SHAFTS;
+#else
+	const int slot = CURRENT_SHAFTS;
+#endif
+	return shaft_history_available(slot) ? texelFetch(history_shafts, pixel, 0).r : 0.0;
 }
 #else
 layout(set=0, binding=4) uniform sampler2D history_geometry;
