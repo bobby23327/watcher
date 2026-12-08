@@ -16,6 +16,7 @@ public partial class IslandHlodAudit : Node
     private const int SampleFrames = 480;
     private const double CoastTimeoutSeconds = 180d;
     private const double ColdGraphicsTimeoutSeconds = 600d;
+    private static readonly TimeSpan PatrolDrainTimeout = TimeSpan.FromSeconds(15);
     private const double DayHour = 15d;
     private const double NightHour = 22d;
     private const float EyeToleranceMeters = .04f;
@@ -42,6 +43,8 @@ public partial class IslandHlodAudit : Node
     private Options _options;
     private CoastPresentationProbe _presentation;
     private FrameProbe _frames;
+    private CoastalSubmersion _submersion;
+    private Pose? _fixedPose;
     private bool _withinBudget = true;
     private long _started;
     private float _baseFov;
@@ -55,6 +58,7 @@ public partial class IslandHlodAudit : Node
     private async void Run()
     {
         var tree = GetTree();
+        tree.ProcessFrame += MaintainFixedLens;
         int exitCode = 1;
         try
         {
@@ -69,10 +73,24 @@ public partial class IslandHlodAudit : Node
         }
         finally
         {
+            tree.Quit(await CloseAudit(tree, exitCode));
+        }
+    }
+
+    private async Task<int> CloseAudit(SceneTree tree, int exitCode)
+    {
+        tree.ProcessFrame -= MaintainFixedLens;
+        try
+        {
             await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             _frames?.Dispose();
             await ClosePatrol();
-            tree.Quit(exitCode);
+            return exitCode;
+        }
+        catch (Exception failure)
+        {
+            GD.PushError(failure.ToString());
+            return 1;
         }
     }
 
@@ -141,6 +159,7 @@ public partial class IslandHlodAudit : Node
         Voyage.SetCaptureSuppressed(true);
         _presentation = new(_game, _options.Baseline);
         _frames = new(Root);
+        _submersion = _game.Station.GetNode<CoastalSubmersion>("Submersion");
         SetQuality();
         SetConditions(WeatherPreset.SeaBreeze, DayHour);
         WriteEnvironment();
@@ -199,11 +218,29 @@ public partial class IslandHlodAudit : Node
     private void Place(Pose pose)
     {
         var player = _game.Player;
-        player.PlaceVoyager(Voyage.LocalPosition(pose.Eye) - Vector3.Up * PatrolPlayer.EyeHeight,
+        var eye = Voyage.LocalPosition(pose.Eye);
+        player.PlaceVoyager(eye - Vector3.Up * PatrolPlayer.EyeHeight,
             pose.Rotation.Y, pose.Rotation.X, Vector3.Zero);
         player.ResetPhysicsInterpolation();
-        Lens.Fov = pose.Fov;
-        _game.Station.GetNode<CoastalSubmersion>("Submersion").CameraRelocated(Lens);
+        _fixedPose = pose;
+        SetLensPose(new(Basis.FromEuler(pose.Rotation), eye), pose.Fov);
+    }
+
+    private void MaintainFixedLens()
+    {
+        if (_fixedPose is not { } pose) return;
+        // Streaming readiness can reset the player rig during physics, even while the player is disabled.
+        Transform3D expected = new(Basis.FromEuler(pose.Rotation), Voyage.LocalPosition(pose.Eye));
+        if (!Lens.GlobalTransform.IsEqualApprox(expected) || !Mathf.IsEqualApprox(Lens.Fov, pose.Fov))
+            SetLensPose(expected, pose.Fov);
+    }
+
+    private void SetLensPose(Transform3D transform, float fov)
+    {
+        Lens.GlobalTransform = transform;
+        Lens.Fov = fov;
+        Lens.ResetPhysicsInterpolation();
+        _submersion.CameraRelocated(Lens);
     }
 
     private void RequireFixedView(Pose pose, CoastView view)
@@ -227,13 +264,19 @@ public partial class IslandHlodAudit : Node
     private async Task ClosePatrol()
     {
         if (!IsInstanceValid(_game)) return;
-        RenderingServer.ForceSync();
         _game.QueueFree();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        RenderingServer.ForceSync();
         _game = null;
+        var timer = Stopwatch.StartNew();
+        while (VoyageSceneSlot.PendingReadDrains > 0)
+        {
+            if (timer.Elapsed > PatrolDrainTimeout)
+                throw new TimeoutException($"HLOD teardown still has {VoyageSceneSlot.PendingReadDrains} pending voyage reads.");
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
         // The managed render resources need to release while the script runtime is still alive.
         GC.Collect();
-        GC.WaitForPendingFinalizers();
+        await Task.Run(GC.WaitForPendingFinalizers).WaitAsync(PatrolDrainTimeout);
+        RenderingServer.ForceSync();
     }
 }

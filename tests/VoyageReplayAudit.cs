@@ -12,6 +12,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
     private const double SecondsToMilliseconds = 1000d;
     private const string Columns = "wall_ms,root_gpu_ms,physics_steps,active_bodies,collision_pairs,main_alloc_bytes,total_alloc_bytes,gc_pause_ms,gen0,gen1,gen2,waterline_visible,spray_emitting,reflection_atlases,render_wall_ms,root_render_cpu_ms,pipeline_draws,pipeline_surfaces,pipeline_canvas,audio_active,audio_virtual,audio_peak,audio_dropped,audio_evicted,unix_ms,render_video_bytes,render_texture_bytes,render_buffer_bytes,gc_heap_at_last_collection_bytes"
         + ",nodes,draw_calls,primitives,root_visible_draws,root_visible_primitives,root_shadow_draws,root_shadow_primitives,paint_retire_pending";
+    private const string StreamingColumns = ",coast_stream_last_tick_ms,coast_install_peak_ms";
     private readonly List<(string Name, Span Time)> _spans = new();
     private readonly StringBuilder _rows = new();
     private readonly CanvasLayer _waterline;
@@ -19,6 +20,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
     private readonly Ocean _ocean;
     private readonly AcousticVoices _voices;
     private readonly ModelPaint _modelPaint;
+    private readonly VoyageStreaming _coastStreaming;
     private long _lastFrame;
     private long _lastAllocated, _lastTotalAllocated;
     private long _drawStarted;
@@ -40,6 +42,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         _waterline = station.GetNode<CanvasLayer>("Submersion/WaterlineView");
         var root = game.GetTree().Root;
         _modelPaint = root.GetNode<ModelPaint>(nameof(ModelPaint));
+        _coastStreaming = game.Voyage.GetNode<VoyageStreaming>("Sectors");
         BoundPatrol(root, game, station, weather);
         BoundAudio(station);
         if (traceCallbacks)
@@ -151,6 +154,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
             _rows.Append(',').Append(name).Append("_ms,").Append(name).Append("_alloc_bytes");
             span.Take();
         }
+        _rows.Append(StreamingColumns);
         _rows.AppendLine();
         _lastFrame = now;
         _lastPhysics = Engine.GetPhysicsFrames();
@@ -180,6 +184,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         AppendGeometry(viewport);
         if (_renderTrace != null) _rows.Append(CultureInfo.InvariantCulture, $",{now},{_drawStarted},{_drawFinished},{_drawFrame}");
         AppendSpans();
+        AppendStreaming();
         _rows.AppendLine();
         _lastFrame = now;
         _lastPhysics = physics;
@@ -195,6 +200,13 @@ internal sealed partial class VoyageReplayAudit : IDisposable
             var (milliseconds, bytes) = span.Take();
             _rows.Append(CultureInfo.InvariantCulture, $",{milliseconds:F3},{bytes}");
         }
+    }
+
+    private void AppendStreaming()
+    {
+        // The legacy boat_physics span includes the streamer. Its install metric is a running peak.
+        var metrics = _coastStreaming.Metrics;
+        _rows.Append(CultureInfo.InvariantCulture, $",{metrics.MainThreadMillis:F3},{metrics.PeakInstallMillis:F3}");
     }
 
     private void AppendMemoryCounters()

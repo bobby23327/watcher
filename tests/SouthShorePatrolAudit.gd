@@ -78,7 +78,7 @@ func place_player(observer: Node3D) -> void:
 	game.add_child(anchor)
 	anchor.look_at_from_position(STARTING_FEET, AIM_AT)
 	observer.SpawnAt(anchor)
-	observer.SetControlled(true)
+	observer.SetControlled(true, false)
 	observer.set_process_unhandled_input(false)
 	anchor.queue_free()
 	station.get_node("Submersion").CameraRelocated(eye)

@@ -37,6 +37,7 @@ public partial class StartupControlTiming : WatchStartupTest
             if (checkMemory) EndMemorySampling();
             await ClosePatrol();
         }
+        GD.Print($"Startup teardown_complete_ms={Time.GetTicksMsec()}");
         Quit();
     }
 
