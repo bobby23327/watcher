@@ -110,6 +110,8 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 
 ## 辅助脚本（tools/）
 
+在 Windows 上双击仓库根目录的 [update-main.cmd](../update-main.cmd)，即可从 GitHub 的 `origin/main` 快进更新当前的本地 `main`。如果当前在其他分支、提交历史已分叉，或更新会覆盖本地文件，脚本会停止并保留提示窗口。
+
 | 脚本 | 用途 |
 | --- | --- |
 | [godot.ps1](../tools/godot.ps1) | 准备本地 Godot .NET 副本并透传参数运行 |
