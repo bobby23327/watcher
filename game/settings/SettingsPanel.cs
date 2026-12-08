@@ -47,6 +47,7 @@ public partial class SettingsPanel : CanvasLayer
     private AccessibilitySettingsPage _accessibility;
     private ControlsSettingsPage _controls;
     private LighthousePreview _preview;
+    private SettingsPageRenderCache _pageRenderCache;
     private CanvasLayer _inkLayer;
     private InkModalController _controlsInk, _previewInk;
     private Vector2 _wind;
@@ -65,6 +66,8 @@ public partial class SettingsPanel : CanvasLayer
         BindLayout();
         BindPages();
         _preview = GetNode<LighthousePreview>("%PreviewViewport");
+        BindPageRendering();
+        SetProcess(false);
         _quality.BindShore(Shore);
         if (IsInstanceValid(Station) && !Station.IsNodeReady())
             NodeSignal.Connect(Station, Node.SignalName.Ready, this, MethodName.InitializeSettings);
@@ -163,6 +166,22 @@ public partial class SettingsPanel : CanvasLayer
         }
         if (_activePage != page) _scroll.ScrollVertical = 0;
         _activePage = page;
+        UpdatePageRendering();
+    }
+
+    private void BindPageRendering()
+    {
+        if (RenderingServer.GetRenderingDevice() == null) return;
+        _pageRenderCache = new SettingsPageRenderCache(_scroll, _controlsPadding);
+        VisibilityChanged += UpdatePageRendering;
+        _controlsInk.Opened += _pageRenderCache.Invalidate;
+        UpdatePageRendering();
+    }
+
+    private void UpdatePageRendering()
+    {
+        bool cachePage = Visible && _activePage is Page.Controls or Page.Accessibility;
+        _pageRenderCache?.SetPage(cachePage ? _pageControls[(int)_activePage] : null);
     }
 
     internal T GetPage<T>(Page page) where T : Control => (T)_pageControls[(int)page];
@@ -178,6 +197,7 @@ public partial class SettingsPanel : CanvasLayer
     {
         ArgumentNullException.ThrowIfNull(theme);
         ArgumentNullException.ThrowIfNull(previewMask);
+        _pageRenderCache?.Invalidate();
         _interface.Theme = theme;
         _preview.ApplyMask(previewMask);
         InkUiTheme.ApplyButtonPalette(GetNode<Button>("%Done"), InkThemePreset.Abyssal, primary: true);
@@ -208,6 +228,7 @@ public partial class SettingsPanel : CanvasLayer
 
     internal void ResetInkImmediate()
     {
+        _pageRenderCache?.Invalidate();
         _controlsInk?.ResetImmediate();
         _previewInk?.ResetImmediate();
         _preview?.SetApertureProgress(0f);
@@ -238,11 +259,13 @@ public partial class SettingsPanel : CanvasLayer
         float innerWidth = Mathf.Max(120f, width - 56f);
         float height = Mathf.Max(0f, innerWidth / PreviewAspectRatio);
         _aperture.CustomMinimumSize = new Vector2(0, narrow ? Mathf.Min(height, MaxNarrowPreviewHeight) : height);
+        _pageRenderCache?.Invalidate();
         _preview?.RequestResize();
     }
 
     private void OnPresentationPreferences(UiPreferences preferences)
     {
+        _pageRenderCache?.Invalidate();
         GetNode<Label>("%ShortcutHint").Visible = preferences.ShowButtonHints;
         ApplyInkAppearance(preferences);
         PresentationPreferencesChanged?.Invoke(preferences);
@@ -278,16 +301,13 @@ public partial class SettingsPanel : CanvasLayer
 
     public override void _Process(double delta)
     {
-        if (_previewInk == null || !_previewInk.IsOpenOrOpening)
-        {
-            SetProcess(false);
-            return;
-        }
-        _preview.SetApertureProgress(_previewInk.Progress);
+        if (_previewInk.IsOpenOrOpening) _preview.SetApertureProgress(_previewInk.Progress);
+        if (_previewInk.Phase != InkModalPhase.Opening) SetProcess(false);
     }
 
     public override void _ExitTree()
     {
+        UnbindPageRendering();
         _sceneDrawSuspension.Resume();
         DisconnectStationReady();
         if (IsInstanceValid(Station)) Station.SummitLoaded -= BindStationBeacon;
@@ -304,6 +324,15 @@ public partial class SettingsPanel : CanvasLayer
         _defaults?.Dispose();
         _savedOptions.Dispose();
         DisposeDraft();
+    }
+
+    private void UnbindPageRendering()
+    {
+        if (_pageRenderCache == null) return;
+        VisibilityChanged -= UpdatePageRendering;
+        _controlsInk.Opened -= _pageRenderCache.Invalidate;
+        _pageRenderCache.Dispose();
+        _pageRenderCache = null;
     }
 
     public void Open()
@@ -329,7 +358,7 @@ public partial class SettingsPanel : CanvasLayer
         _previewInk.OpenModal(_previewIsland, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
         _preview.StartPreview();
         _preview.SetApertureProgress(_previewInk.Progress);
-        SetProcess(PresentationPreferences.AnimateInterface);
+        SetProcess(_previewInk.Phase == InkModalPhase.Opening);
         if (!_sessionBackdrop) _sceneDrawSuspension.Suspend(GetViewport());
         _tabs[(int)_activePage].GrabFocus();
         if (_recoveredConfig) ShowStatus(ReleaseLabel("设置已从可用副本或默认值恢复。", "Settings recovered from a backup or defaults."));
@@ -357,6 +386,7 @@ public partial class SettingsPanel : CanvasLayer
     private void EditPage(Page page)
     {
         if (!Visible || _baseline == null) return;
+        _pageRenderCache?.Invalidate();
         _pages[(int)page].Write(_draft);
         PreviewPage(page);
     }
