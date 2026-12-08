@@ -19,6 +19,7 @@ internal sealed class OceanTileBatch
         2f * LaunchHalfBeamM, LaunchForwardM + LaunchAftM).Grow(LaunchContactReachM + FarDomainGuardM);
     private readonly float[] _instances = new float[OceanTileLayout.TileCount * InstanceFloats];
     private readonly Rect2[] _tileFootprints = new Rect2[OceanTileLayout.TileCount];
+    private readonly byte[] _tileLevels = new byte[OceanTileLayout.TileCount];
     private readonly DrawBuffer[] _draws = new DrawBuffer[Enum.GetValues<OceanTileTier>().Length];
     private Rect2 _displacedCoverage;
     private bool _submitBeforeDraw, _fullBufferDirty;
@@ -101,7 +102,7 @@ internal sealed class OceanTileBatch
         {
             var footprint = _tileFootprints[tile];
             if (!shoreFields.Intersects(footprint, includeBorders: true) && Outside(planes, footprint, heights)) continue;
-            var tier = routing?.Classify(footprint, TileBounds(footprint, heights), eye) ?? OceanTileTier.Coastal;
+            var tier = routing?.Classify(footprint, _tileLevels[tile], TileBounds(footprint, heights), eye) ?? OceanTileTier.Coastal;
             _draws[(int)tier].Add(_instances, tile);
         }
         // Semi-transparent fragments must retain the clipmap's order within each draw.
@@ -120,17 +121,40 @@ internal sealed class OceanTileBatch
 
     internal readonly record struct Routing(Rect2 Survey, Rect2 Shelf, Rect2 ShoreEffects, Rect2 ReflectionReach,
         Rect2 Wake, Rect2 Bow, Transform3D OceanPose, Transform3D? OceanToHull, bool HasOpenWaterDomains,
-        bool CanUseFar)
+        bool CanUseFarGlobal, bool CanCheckTileFar, float AvailableHillDrop, float HillStrength,
+        float GlobalHillDepression, Transform2D CoastToChart, OceanHillSystem Hills,
+        Rect2[] EventDomains, int EventDomainCount)
     {
         private const float MinDistanceSquared = (DetailFadeEndM + FarDomainGuardM) * (DetailFadeEndM + FarDomainGuardM);
+        private const float HillCoverageStartM = 56f, HillCoverageEndM = 190f;
 
-        internal OceanTileTier Classify(Rect2 footprint, Aabb bounds, Vector3 eye)
+        internal OceanTileTier Classify(Rect2 footprint, int level, Aabb bounds, Vector3 eye)
         {
-            if (HitsLaunch(bounds)) return OceanTileTier.Coastal;
+            if (HitsLaunch(bounds) || HitsEvent(footprint)) return OceanTileTier.Coastal;
             if (!HasOpenWaterDomains || Hits(footprint, Survey) || Hits(footprint, Shelf) || Hits(footprint, ShoreEffects))
                 return OceanTileTier.CoastalAir;
-            if (CanUseFar && DistanceSquared(eye, bounds) > MinDistanceSquared) return OceanTileTier.Far;
+            if (DistanceSquared(eye, bounds) > MinDistanceSquared && CanUseFarTile(footprint, level))
+                return OceanTileTier.Far;
             return Hits(footprint, ReflectionReach) ? OceanTileTier.OpenNearReflections : OceanTileTier.OpenNear;
+        }
+
+        private bool CanUseFarTile(Rect2 footprint, int level)
+        {
+            if (CanUseFarGlobal) return true;
+            if (!CanCheckTileFar) return false;
+            float coverage = 1f - Mathf.SmoothStep(HillCoverageStartM, HillCoverageEndM, OceanTileLayout.Pitch(level));
+            float scale = coverage * HillStrength;
+            if (scale <= 0f || GlobalHillDepression * scale <= AvailableHillDrop) return true;
+            var chartRect = CoastToChart * footprint;
+            return chartRect.Position.IsFinite() && chartRect.Size.IsFinite()
+                && Hills.MaximumDepressionInChartRect(chartRect) * scale <= AvailableHillDrop;
+        }
+
+        private bool HitsEvent(Rect2 footprint)
+        {
+            for (int i = 0; i < EventDomainCount; i++)
+                if (Hits(footprint, EventDomains[i])) return true;
+            return false;
         }
 
         private bool HitsLaunch(Aabb bounds)
@@ -245,7 +269,9 @@ internal sealed class OceanTileBatch
             _instances[offset + 1] = z;
             _instances[offset + 2] = 1 << level;
             _instances[offset + 3] = level + 1;
-            _tileFootprints[offset / InstanceFloats] = TileFootprint(new(x, z), level);
+            int tileIndex = offset / InstanceFloats;
+            _tileFootprints[tileIndex] = TileFootprint(new(x, z), level);
+            _tileLevels[tileIndex] = (byte)level;
             offset += InstanceFloats;
         }
     }

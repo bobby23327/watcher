@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using Watcher.Domain.Voyage;
 
 internal delegate void RenderedWaterDepthSampler(ReadOnlySpan<Vector3> points, Span<float> depths);
 
@@ -19,6 +20,7 @@ public partial class Ocean
     private const float LaunchBowReachM = 20f, TileTierSortStepM = 0.01f;
     private const float MinCoastReflectionSlope = 0.0039f;
     private const float SplitEyeToleranceM = 0.001f;
+    private const int MaxSurfaceEventDomains = WhirlpoolSettings.HardSlotLimit + RogueWaveSettings.HardSlotLimit + RingWaveSettings.HardSlotLimit;
     private static readonly Vector4 DefaultShelfAxes = new(1f, 0f, 0f, 1f);
     private static readonly Vector2I InactivePreviewSize = new(2, 2);
     private static readonly StringName TileBlendParameter = "ocean_tile_blend";
@@ -36,6 +38,7 @@ public partial class Ocean
     private readonly HashSet<ReflectionProbe> _tileProbes = [];
     private Shader _tileShader;
     private TileSurface[] _specializedSurfaces;
+    private readonly Rect2[] _eventDomains = new Rect2[MaxSurfaceEventDomains];
     private bool _tileShaderChanged;
     private Vector2 _tileDisplacementBound;
     private OceanTileLayout.Cell? _playerSurfaceCell;
@@ -206,23 +209,58 @@ public partial class Ocean
     {
         if (!CanUseSpecializedSurface(camera) || !IsDryTileView(camera)) return null;
         if (!TryGetFarCoastalDomains(out var survey, out var shelf)
-            || !TryGetFarLaunchDomains(pose, out var hull, out var wake, out var bow)) return null;
+            || !TryGetFarLaunchDomains(pose, out var hull, out var wake, out var bow)
+            || !TryCollectEventDomains(out int eventCount)) return null;
         bool hasOpenWaterDomains = TryGetOpenNearDomains(lowestWater, out var shoreEffects, out var reflectionReach);
-        bool canUseFar = UnsurveyedBedDepthM + LowestOpenWaterElevation() >= OffshoreOpticsDepthEndM;
+        bool canUseFarGlobal = UnsurveyedBedDepthM + LowestOpenWaterElevation() >= OffshoreOpticsDepthEndM;
+        float availableDrop = 0f;
+        Transform2D toChart = default;
+        bool canCheckTileFar = !canUseFarGlobal && TryPrepareTileFarProof(out availableDrop, out toChart);
+        float globalHillDep = HillSurfaceActive ? _hillSystem.MaximumDepression : 0f;
         return new OceanTileBatch.Routing(survey, shelf, shoreEffects, reflectionReach, wake, bow, pose, hull,
-            hasOpenWaterDomains, canUseFar);
+            hasOpenWaterDomains, canUseFarGlobal, canCheckTileFar, availableDrop, _hillStrength,
+            globalHillDep, toChart, _hillSystem, _eventDomains, eventCount);
+    }
+
+    private bool TryPrepareTileFarProof(out float availableHillDrop, out Transform2D toChart)
+    {
+        availableHillDrop = 0f;
+        toChart = default;
+        if (!HillSurfaceActive || !TryGetChartTransform(out toChart)) return false;
+        if (!SurfaceParameter<bool>(HillUniform.Active) || SurfaceParameter<float>(HillUniform.Strength) != _hillStrength)
+            return false;
+        float fftY = _oceanFft.PublishedDisplacementBound().Y;
+        float baseAmp = Mathf.Max(1f, _hillConfig.WaveAmpScale);
+        float reflected = Mathf.Abs(_obstacleReturnPrimary.W) + Mathf.Abs(_obstacleReturnSecondary.W);
+        float baseLow = Mathf.Min(TideLevel, WaveEnvelope) - (reflected + RockClimbBoundM + SurfaceFootprintRingBoundM + VertexHeightGuardM);
+        float crestWave = fftY * baseAmp * (1f + _hillConfig.CrestCouplingStrength);
+        if (UnsurveyedBedDepthM + baseLow - crestWave < OffshoreOpticsDepthEndM) return false;
+        availableHillDrop = UnsurveyedBedDepthM + baseLow - OffshoreOpticsDepthEndM - fftY * baseAmp;
+        return availableHillDrop >= 0f;
+    }
+
+    private bool TryGetChartTransform(out Transform2D toChart)
+    {
+        toChart = default;
+        if (SurfaceParameter<Vector4>(HillUniform.Axes) != _hillChartAxes
+            || SurfaceParameter<Vector2>(HillUniform.Offset) != _hillChartOffset) return false;
+        toChart = new Transform2D(new(_hillChartAxes.X, _hillChartAxes.Z),
+            new(_hillChartAxes.Y, _hillChartAxes.W), _hillChartOffset);
+        return toChart.IsFinite() && toChart.Determinant() != 0f;
     }
 
     private float LowestOpenWaterElevation()
     {
         float fftY = _oceanFft.PublishedDisplacementBound().Y;
+        float baseAmp = HillSurfaceActive ? Mathf.Max(1f, _hillConfig.WaveAmpScale) : 1f;
+        // Crest coupling only amplifies waves on positive hills (hill.x > 0); in valleys (hill.x <= 0), gain <= 1.
         float wave = HillSurfaceActive
-            ? _hillSystem.MaximumDepression * _hillStrength
-                + fftY * _hillConfig.WaveAmpScale * (1f + _hillConfig.CrestCouplingStrength)
+            ? Mathf.Max(_hillSystem.MaximumDepression * _hillStrength + fftY * baseAmp,
+                fftY * baseAmp * (1f + _hillConfig.CrestCouplingStrength))
             : fftY;
-        float eventDepth = _whirlpoolVerticalBound + _rogueWaveVerticalBound + _ringWaveVerticalBound + _ringWaveBoostBound * wave;
         float reflected = Mathf.Abs(_obstacleReturnPrimary.W) + Mathf.Abs(_obstacleReturnSecondary.W);
-        return Mathf.Min(TideLevel, WaveEnvelope) - (wave + eventDepth + reflected + RockClimbBoundM + SurfaceFootprintRingBoundM + VertexHeightGuardM);
+        // Tiles intersecting whirlpools, rogue waves, or ring waves route to Coastal before Far eligibility is tested.
+        return Mathf.Min(TideLevel, WaveEnvelope) - (wave + reflected + RockClimbBoundM + SurfaceFootprintRingBoundM + VertexHeightGuardM);
     }
 
     private bool CanUseSpecializedSurface(Camera3D camera)
@@ -230,7 +268,6 @@ public partial class Ocean
         if (_specializedSurfaces == null || !_voyageEnabled || camera.Projection != Camera3D.ProjectionType.Perspective
             || Transparency != 0f || VisibilityRangeBegin != 0f
             || VisibilityRangeEnd != 0f || MaterialOverlay != null || _water.NextPass != null) return false;
-        if (_whirlpoolCount != 0 || _rogueWaveCount != 0 || _ringWaveCount != 0) return false;
         var hillMode = (OceanHillView)SurfaceParameter<int>(HillUniform.Mode);
         return SurfaceParameter<bool>(SurfaceUniform.VoyageOpenWater)
             && SurfaceParameter<float>(SurfaceUniform.Anomaly) == 0f && SurfaceParameter<int>(SurfaceUniform.TidePoolDebugMode) == 0
@@ -239,9 +276,71 @@ public partial class Ocean
             && SurfaceParameter<float>(SurfaceUniform.WaveEnvelope) == WaveEnvelope
             && SurfaceParameter<float>(SurfaceUniform.WaveScale) == _waveScale
             && SurfaceParameter<float>(SurfaceUniform.OffshoreRiseM) == OffshoreRiseMeters
-            && SurfaceParameter<int>(WhirlpoolUniform.Count) == _whirlpoolCount
-            && SurfaceParameter<int>(RogueWaveUniform.Count) == _rogueWaveCount
-            && SurfaceParameter<int>(RingWaveUniform.Count) == _ringWaveCount;
+            && MatchesSurfaceEvents();
+    }
+
+    private bool MatchesSurfaceEvents() =>
+        SurfaceParameter<int>(WhirlpoolUniform.Count) == _whirlpoolCount
+        && SurfaceParameter<int>(RogueWaveUniform.Count) == _rogueWaveCount
+        && SurfaceParameter<int>(RingWaveUniform.Count) == _ringWaveCount
+        && (_whirlpoolCount == 0 || SurfaceParameter<Vector4>(WhirlpoolUniform.Bounds) == _whirlpoolBounds)
+        && (_rogueWaveCount == 0 || SurfaceParameter<Vector4>(RogueWaveUniform.Bounds) == _rogueWaveBounds)
+        && (_ringWaveCount == 0 || SurfaceParameter<Vector4>(RingWaveUniform.Bounds) == _ringWaveBounds);
+
+    private bool TryCollectEventDomains(out int count)
+    {
+        count = 0;
+        if (_whirlpoolCount == 0 && _rogueWaveCount == 0 && _ringWaveCount == 0) return true;
+        if (!TryGetChartTransform(out var toChart)) return false;
+        var fromChart = toChart.AffineInverse();
+        return TryAddWhirlpoolDomains(fromChart, ref count)
+            && TryAddRogueWaveDomains(fromChart, ref count)
+            && TryAddRingWaveDomains(fromChart, ref count);
+    }
+
+    private bool TryAddWhirlpoolDomains(Transform2D fromChart, ref int count)
+    {
+        for (int i = 0; i < _whirlpoolCount; i++)
+        {
+            ref readonly var slot = ref _whirlpoolSlots[i];
+            if (slot.Strength <= 0f) continue;
+            float r = slot.OuterRadius;
+            if (!TryAddEventDomain(fromChart, slot.ChartX - r, slot.ChartZ - r, slot.ChartX + r, slot.ChartZ + r, ref count))
+                return false;
+        }
+        return true;
+    }
+
+    private bool TryAddRogueWaveDomains(Transform2D fromChart, ref int count)
+    {
+        for (int i = 0; i < _rogueWaveCount; i++)
+        {
+            ref readonly var slot = ref _rogueWaveSlots[i];
+            if (slot.Strength <= 0f || slot.Height <= 0f) continue;
+            RogueWaveField.ComputeBounds(in slot, out float minX, out float minZ, out float maxX, out float maxZ);
+            if (!TryAddEventDomain(fromChart, minX, minZ, maxX, maxZ, ref count)) return false;
+        }
+        return true;
+    }
+
+    private bool TryAddRingWaveDomains(Transform2D fromChart, ref int count)
+    {
+        for (int i = 0; i < _ringWaveCount; i++)
+        {
+            ref readonly var slot = ref _ringWaveSlots[i];
+            if (slot.Strength <= 0f) continue;
+            RingWaveField.ComputeBounds(in slot, out float minX, out float minZ, out float maxX, out float maxZ);
+            if (!TryAddEventDomain(fromChart, minX, minZ, maxX, maxZ, ref count)) return false;
+        }
+        return true;
+    }
+
+    private bool TryAddEventDomain(Transform2D fromChart, float minX, float minZ, float maxX, float maxZ, ref int count)
+    {
+        var coast = (fromChart * new Rect2(minX, minZ, maxX - minX, maxZ - minZ)).Grow(FarProofGuardM);
+        if (!coast.Position.IsFinite() || !coast.Size.IsFinite()) return false;
+        _eventDomains[count++] = coast;
+        return true;
     }
 
     private bool IsDryTileView(Camera3D camera)

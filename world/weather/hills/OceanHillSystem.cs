@@ -49,6 +49,13 @@ internal sealed partial class OceanHillSystem
         }
     }
 
+    internal float MaximumDepressionInChartRect(Rect2 chartRect)
+    {
+        var pair = Volatile.Read(ref _published);
+        return Mathf.Max(pair.Previous.MaximumDepressionInChartRect(chartRect),
+            pair.Next.MaximumDepressionInChartRect(chartRect));
+    }
+
     internal OceanHillSystem(OceanHillConfig config) => Reconfigure(config, 0);
 
     internal void Reconfigure(OceanHillConfig config, double waveSeconds)
