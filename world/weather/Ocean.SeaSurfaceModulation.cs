@@ -1,4 +1,5 @@
 using Godot;
+using Godot.NativeInterop;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -104,6 +105,73 @@ internal sealed class OceanShaderParameters
         Materials.GetValue(material, static key => new(key));
 
     internal bool Owns(ShaderMaterial material) => _material == material;
+
+    internal MaterialMirror MirrorTo(ShaderMaterial destination) => new(_material, destination);
+
+    internal sealed class MaterialMirror
+    {
+        private readonly ShaderMaterial _source;
+        private readonly ShaderMaterial _destination;
+        private readonly StringName[] _names;
+        private readonly Variant[] _values;
+        private bool _synchronized;
+
+        internal MaterialMirror(ShaderMaterial source, ShaderMaterial destination)
+        {
+            _source = source;
+            _destination = destination;
+            using var uniforms = destination.Shader.GetShaderUniformList();
+            if (uniforms.Count == 0) throw new InvalidOperationException("The secondary ocean shader has no uniforms.");
+            _names = new StringName[uniforms.Count];
+            _values = new Variant[uniforms.Count];
+            for (int i = 0; i < uniforms.Count; i++)
+            {
+                using var entry = uniforms[i];
+                using var fields = entry.AsGodotDictionary();
+                using var name = fields["name"];
+                _names[i] = name.AsStringName();
+            }
+        }
+
+        internal void Sync()
+        {
+            // ShaderMaterial's parameter cache also contains writes from external producers.
+            for (int i = 0; i < _names.Length; i++)
+            {
+                var value = _source.GetShaderParameter(_names[i]);
+                if (_synchronized && EqualParameter(value, _values[i]))
+                {
+                    value.Dispose();
+                    continue;
+                }
+                _destination.SetShaderParameter(_names[i], value);
+                _values[i].Dispose();
+                _values[i] = value;
+            }
+            _synchronized = true;
+        }
+
+        internal void Clear()
+        {
+            for (int i = 0; i < _names.Length; i++)
+            {
+                // A detached material can otherwise keep FFT and reflection textures alive past their owners.
+                if (_values[i].VariantType == Variant.Type.Object)
+                    _destination.SetShaderParameter(_names[i], default);
+                _values[i].Dispose();
+                _values[i] = default;
+            }
+            _synchronized = false;
+        }
+
+        private static bool EqualParameter(Variant current, Variant previous)
+        {
+            if (current.VariantType != previous.VariantType) return false;
+            using var a = current.CopyNativeVariant();
+            using var b = previous.CopyNativeVariant();
+            return NativeFuncs.godotsharp_variant_equals(a, b).ToBool();
+        }
+    }
 
     internal void Set<[MustBeVariant] T>(StringName name, T value) => Store(name, value, write: true);
 

@@ -26,6 +26,7 @@ public partial class Ocean
     private static readonly StringName HullTransformParameter = "launch_hull_from_world";
     private static readonly StringName SurfaceViewEye = "split_eye";
     private static readonly StringName SurfaceViewDepths = "split_depths";
+    private enum SurfaceViewMode { Dry = -1, Split = 1 }
     private Node3D _voyageHull;
     private ShaderMaterial[] _hullWaterLayers;
     private Projection _displayedHull;
@@ -69,7 +70,10 @@ public partial class Ocean
     {
         if (!eye.IsFinite()) throw new ArgumentOutOfRangeException(nameof(eye));
         if (!nearDepths.IsFinite()) throw new ArgumentOutOfRangeException(nameof(nearDepths));
-        SetInstanceShaderParameter(SurfaceViewEye, new Vector4(eye.X, eye.Y, eye.Z, 1f));
+        var mode = nearDepths == -Vector4.One && MaterialOverride == _water && !_tileShaderChanged
+            && _tileShader?.ResourcePath == FftSurfaceResolve.SurfaceShader && _water.Shader == _tileShader
+            ? SurfaceViewMode.Dry : SurfaceViewMode.Split;
+        SetInstanceShaderParameter(SurfaceViewEye, new Vector4(eye.X, eye.Y, eye.Z, (float)mode));
         SetInstanceShaderParameter(SurfaceViewDepths, nearDepths);
     }
 
@@ -87,6 +91,11 @@ public partial class Ocean
         _voyageHull.TreeExiting += UnbindVoyageHull;
         TreeExiting += UnbindVoyageHull;
         RenderingServer.FramePreDraw += PresentVoyageHull;
+        if (_tileObserverTree != null)
+        {
+            RenderingServer.FramePreDraw -= CullSurfaceTiles;
+            RenderingServer.FramePreDraw += CullSurfaceTiles;
+        }
         PresentVoyageHull();
     }
 
@@ -131,6 +140,7 @@ public partial class Ocean
         SetOffshoreRise(0f);
         if (RenderingServer.GetRenderingDevice() != null)
         {
+            InitializeSpecializedSurfaces();
             _offshoreFoam = new OffshoreFoam { Name = "OffshoreFoam" };
             if (WaveProfile != null) _offshoreFoam.ConfigureLevels(WaveProfile.FoamCoverage, WaveProfile.DynamicContactFilm);
             AddChild(_offshoreFoam);

@@ -1,6 +1,8 @@
 using Godot;
 using System;
 
+internal enum OceanTileTier { Coastal, CoastalAir, OpenNear, OpenNearReflections, Far }
+
 internal sealed class OceanTileBatch
 {
     private const int InstanceFloats = 16, CustomDataOffset = 12;
@@ -10,35 +12,38 @@ internal sealed class OceanTileBatch
     private const float MinPositionGuardM = 0.02f, PositionGuardPerMeter = 0.000002f;
     private const float FrustumGuardPixels = 2f;
     private const double SeaCurvatureRadiusM = 6_371_000.0;
+    private const float DetailFadeEndM = 88f, FarDomainGuardM = 1f;
+    private const float LaunchHalfBeamM = 1.574479f, LaunchForwardM = 4.1f, LaunchAftM = 3.5f;
+    private const float LaunchContactReachM = 0.58f;
+    private static readonly Rect2 HullContact = new Rect2(-LaunchHalfBeamM, -LaunchForwardM,
+        2f * LaunchHalfBeamM, LaunchForwardM + LaunchAftM).Grow(LaunchContactReachM + FarDomainGuardM);
     private readonly float[] _instances = new float[OceanTileLayout.TileCount * InstanceFloats];
-    private readonly float[] _visibleInstances = new float[OceanTileLayout.TileCount * InstanceFloats];
     private readonly Rect2[] _tileFootprints = new Rect2[OceanTileLayout.TileCount];
+    private readonly DrawBuffer[] _draws = new DrawBuffer[Enum.GetValues<OceanTileTier>().Length];
     private Rect2 _displacedCoverage;
-    private int _visibleCount = OceanTileLayout.TileCount;
     private bool _submitBeforeDraw, _fullBufferDirty;
 
-    internal MultiMesh Mesh { get; } = new()
-    {
-        Mesh = CreateTile(),
-        TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-        UseCustomData = true,
-        InstanceCount = OceanTileLayout.TileCount
-    };
+    private DrawBuffer Coastal => _draws[(int)OceanTileTier.Coastal];
+    internal MultiMesh Mesh => Coastal.Mesh;
+    internal bool Draws(OceanTileTier tier) => _draws[(int)tier] is { VisibleCount: > 0 };
 
     internal OceanTileBatch()
     {
         for (int offset = 0; offset < _instances.Length; offset += InstanceFloats)
             _instances[offset] = _instances[offset + 5] = _instances[offset + 10] = 1f;
-        _instances.CopyTo(_visibleInstances, 0);
-        // Each instance shares the tile transform. Ocean owns the separate, displaced scene bounds.
-        Mesh.CustomAabb = Mesh.Mesh.GetAabb();
+        _draws[(int)OceanTileTier.Coastal] = new(CreateTile());
+        Coastal.SetVisibleCount(OceanTileLayout.TileCount);
     }
 
-    internal void SubmitBeforeDraw(bool enabled)
+    internal MultiMesh CreateMesh(OceanTileTier tier)
     {
-        _submitBeforeDraw = enabled;
-        if (!enabled) ShowAll();
+        ref var batch = ref _draws[(int)tier];
+        if (batch != null) throw new InvalidOperationException($"The ocean clipmap already has a {tier} batch.");
+        batch = new(Mesh.Mesh);
+        return batch.Mesh;
     }
+
+    internal void SubmitBeforeDraw(bool enabled) => _submitBeforeDraw = enabled;
 
     internal void Publish(OceanTileLayout layout)
     {
@@ -68,49 +73,127 @@ internal sealed class OceanTileBatch
 
     internal void ShowAll()
     {
-        if (_visibleCount == OceanTileLayout.TileCount && !_fullBufferDirty) return;
-        Mesh.Buffer = _instances;
-        _fullBufferDirty = false;
-        SetVisibleCount(OceanTileLayout.TileCount);
+        for (int tier = (int)OceanTileTier.CoastalAir; tier < _draws.Length; tier++)
+            _draws[tier]?.SetVisibleCount(0);
+        if (!Coastal.UsesFullLayout || _fullBufferDirty)
+        {
+            Mesh.Buffer = _instances;
+            _fullBufferDirty = false;
+            Coastal.UsesFullLayout = true;
+        }
+        Coastal.SetVisibleCount(OceanTileLayout.TileCount);
     }
 
-    internal void Cull(Camera3D camera, Transform3D oceanPose, Vector2 viewportSize, Rect2 shoreFields, Vector2 heights)
+    internal void Cull(Camera3D camera, Transform3D oceanPose, Vector2 viewportSize, Rect2 shoreFields, Vector2 heights,
+        Routing? routing)
     {
         var localToEye = camera.GetCameraTransform().AffineInverse() * oceanPose;
         var localToClip = camera.GetCameraProjection() * new Projection(localToEye);
         Span<Plane> planes = stackalloc Plane[6];
         WriteFrustum(planes, localToClip, localToEye, camera.Near, camera.Far, viewportSize);
-        int count = 0;
-        bool bufferChanged = _visibleCount is 0 or OceanTileLayout.TileCount;
+        CollectTiles(planes, shoreFields, heights, routing, localToEye.AffineInverse().Origin);
+    }
+
+    private void CollectTiles(ReadOnlySpan<Plane> planes, Rect2 shoreFields, Vector2 heights,
+        Routing? routing, Vector3 eye)
+    {
         for (int tile = 0; tile < _tileFootprints.Length; tile++)
         {
             var footprint = _tileFootprints[tile];
             if (!shoreFields.Intersects(footprint, includeBorders: true) && Outside(planes, footprint, heights)) continue;
-            bufferChanged |= CopyTile(tile, count++);
+            var tier = routing?.Classify(footprint, TileBounds(footprint, heights), eye) ?? OceanTileTier.Coastal;
+            _draws[(int)tier].Add(_instances, tile);
         }
-        if (count == OceanTileLayout.TileCount)
+        // Semi-transparent fragments must retain the clipmap's order within each draw.
+        foreach (var draw in _draws) draw?.Submit();
+    }
+
+    private static Aabb TileBounds(Rect2 footprint, Vector2 heights) => new(
+        new Vector3(footprint.Position.X, heights.X, footprint.Position.Y),
+        new Vector3(footprint.Size.X, heights.Y - heights.X, footprint.Size.Y));
+
+    private static float DistanceSquared(Vector3 eye, Aabb bounds) =>
+        eye.DistanceSquaredTo(eye.Clamp(bounds.Position, bounds.End));
+
+    private static Rect2 HorizontalFootprint(Aabb bounds) =>
+        new(bounds.Position.X, bounds.Position.Z, bounds.Size.X, bounds.Size.Z);
+
+    internal readonly record struct Routing(Rect2 Survey, Rect2 Shelf, Rect2 ShoreEffects, Rect2 ReflectionReach,
+        Rect2 Wake, Rect2 Bow, Transform3D OceanPose, Transform3D? OceanToHull, bool HasOpenWaterDomains)
+    {
+        private const float MinDistanceSquared = (DetailFadeEndM + FarDomainGuardM) * (DetailFadeEndM + FarDomainGuardM);
+
+        internal OceanTileTier Classify(Rect2 footprint, Aabb bounds, Vector3 eye)
         {
-            ShowAll();
-            return;
+            if (HitsLaunch(bounds)) return OceanTileTier.Coastal;
+            if (!HasOpenWaterDomains || Hits(footprint, Survey) || Hits(footprint, Shelf) || Hits(footprint, ShoreEffects))
+                return OceanTileTier.CoastalAir;
+            if (DistanceSquared(eye, bounds) > MinDistanceSquared) return OceanTileTier.Far;
+            return Hits(footprint, ReflectionReach) ? OceanTileTier.OpenNearReflections : OceanTileTier.OpenNear;
         }
-        if (bufferChanged && count != 0) Mesh.Buffer = _visibleInstances;
-        SetVisibleCount(count);
+
+        private bool HitsLaunch(Aabb bounds)
+        {
+            if (OceanToHull is { } hull && Hits(HorizontalFootprint(hull * bounds), HullContact)) return true;
+            if (!Wake.HasArea() && !Bow.HasArea()) return false;
+            var world = HorizontalFootprint(OceanPose * bounds);
+            return Hits(world, Wake) || Hits(world, Bow);
+        }
+
+        private static bool Hits(Rect2 footprint, Rect2 domain) =>
+            domain.HasArea() && footprint.Intersects(domain, includeBorders: true);
     }
 
-    private void SetVisibleCount(int count)
+    private sealed class DrawBuffer
     {
-        if (_visibleCount == count) return;
-        _visibleCount = count;
-        Mesh.VisibleInstanceCount = count == OceanTileLayout.TileCount ? -1 : count;
-    }
+        private readonly float[] _packed = new float[OceanTileLayout.TileCount * InstanceFloats];
+        private int _collected;
+        private bool _dirty;
+        internal readonly MultiMesh Mesh;
+        internal int VisibleCount { get; private set; }
+        internal bool UsesFullLayout { get; set; }
 
-    private bool CopyTile(int tile, int visibleIndex)
-    {
-        int source = tile * InstanceFloats, destination = visibleIndex * InstanceFloats;
-        if (_visibleInstances.AsSpan(destination + CustomDataOffset, InstanceFloats - CustomDataOffset)
-            .SequenceEqual(_instances.AsSpan(source + CustomDataOffset, InstanceFloats - CustomDataOffset))) return false;
-        _instances.AsSpan(source, InstanceFloats).CopyTo(_visibleInstances.AsSpan(destination, InstanceFloats));
-        return true;
+        internal DrawBuffer(Mesh tile)
+        {
+            Mesh = new MultiMesh
+            {
+                Mesh = tile,
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                UseCustomData = true,
+                InstanceCount = OceanTileLayout.TileCount,
+                VisibleInstanceCount = 0,
+                // Ocean supplies the displaced bounds on the scene instances.
+                CustomAabb = tile.GetAabb()
+            };
+        }
+
+        internal void Add(float[] instances, int tile)
+        {
+            var source = instances.AsSpan(tile * InstanceFloats, InstanceFloats);
+            var destination = _packed.AsSpan(_collected++ * InstanceFloats, InstanceFloats);
+            if (destination[CustomDataOffset..].SequenceEqual(source[CustomDataOffset..])) return;
+            source.CopyTo(destination);
+            _dirty = true;
+        }
+
+        internal void Submit()
+        {
+            if (_collected > 0)
+            {
+                if (_dirty || UsesFullLayout) Mesh.Buffer = _packed;
+                UsesFullLayout = false;
+            }
+            SetVisibleCount(_collected);
+            _collected = 0;
+            _dirty = false;
+        }
+
+        internal void SetVisibleCount(int count)
+        {
+            if (VisibleCount == count) return;
+            VisibleCount = count;
+            Mesh.VisibleInstanceCount = count == OceanTileLayout.TileCount ? -1 : count;
+        }
     }
 
     private static void WriteFrustum(Span<Plane> planes, Projection clip, Transform3D eye, float near, float far,

@@ -6,19 +6,36 @@ internal delegate void RenderedWaterDepthSampler(ReadOnlySpan<Vector3> points, S
 
 public partial class Ocean
 {
+    internal const string FarSurfaceShaderPath = "res://world/weather/ocean_far.gdshader";
+    internal const string OpenNearShaderPath = "res://world/weather/ocean_open_near.gdshader";
+    internal const string CoastalAirShaderPath = "res://world/weather/ocean_coastal_air.gdshader";
     private const float SurfaceEdgeTolerance = -0.00001f;
     private const int AdjacentSurfaceWalkSteps = 2;
     private const int SurfaceTriangleWalkSteps = 28;
     private const float RockClimbBoundM = 0.074f, SurfaceFootprintRingBoundM = 0.036f;
     private const float VertexHeightGuardM = 0.05f;
+    private const float DryEyeClearanceM = 0.25f, FarProofGuardM = 1f;
+    private const float LaunchBowReachM = 20f, TileTierSortStepM = 0.01f;
+    private const float MinCoastReflectionSlope = 0.0039f;
+    private const float SplitEyeToleranceM = 0.001f;
+    private static readonly Vector4 DefaultShelfAxes = new(1f, 0f, 0f, 1f);
     private static readonly Vector2I InactivePreviewSize = new(2, 2);
     private static readonly StringName TileBlendParameter = "ocean_tile_blend";
+    private static readonly StringName TidePoolBounds = "u_CoastBounds";
+    private static readonly StringName CoastalGrid = "coastal_grid";
+    private static readonly StringName RockChart = "rock_chart";
+    private static readonly StringName ReflectionCount = "sea_reflection_region_count";
+    private static readonly StringName ReflectionBounds = "sea_reflection_atlas_bounds";
+    private static readonly StringName ReflectionPeak = "sea_reflection_max_height";
+    private static readonly StringName LaunchSearchlight = "launch_searchlight_origin_range", LaunchBowFill = "launch_bow_fill_origin_range";
     private readonly OceanTileLayout _tileLayout = new();
     private OceanTileBatch _tileBatch;
     private SceneTree _tileObserverTree;
     private readonly HashSet<Camera3D> _tileCameras = [];
     private readonly HashSet<ReflectionProbe> _tileProbes = [];
     private Shader _tileShader;
+    private TileSurface[] _specializedSurfaces;
+    private bool _tileShaderChanged;
     private Vector2 _tileDisplacementBound;
     private OceanTileLayout.Cell? _playerSurfaceCell;
     private SurfaceTriangle _playerSurfaceTriangle;
@@ -27,6 +44,9 @@ public partial class Ocean
     private readonly record struct SurfaceVertex(OceanTileLayout.Cell Cell, ulong Version, Vector3 Position);
     private readonly SurfaceVertex[] _surfaceVertices = new SurfaceVertex[SurfaceVertexCacheSize];
     internal OceanTileLayout SurfaceTiles => _tileLayout;
+
+    private readonly record struct TileSurface(OceanTileTier Tier, MultiMeshInstance3D Node, ShaderMaterial Material,
+        OceanShaderParameters.MaterialMirror Parameters);
 
     private void InitializeSurfaceTiles()
     {
@@ -39,6 +59,37 @@ public partial class Ocean
         Multimesh = _tileBatch.Mesh;
     }
 
+    private void InitializeSpecializedSurfaces()
+    {
+        if (_specializedSurfaces != null || _tileShader?.ResourcePath != FftSurfaceResolve.SurfaceShader) return;
+        _specializedSurfaces =
+        [
+            CreateTileSurface(OceanTileTier.CoastalAir, "CoastalAirSurface", CoastalAirShaderPath),
+            CreateTileSurface(OceanTileTier.OpenNear, "OpenNearSurface", OpenNearShaderPath),
+            CreateTileSurface(OceanTileTier.OpenNearReflections, "OpenNearReflectionSurface", FarSurfaceShaderPath),
+            CreateTileSurface(OceanTileTier.Far, "FarSurface", FarSurfaceShaderPath)
+        ];
+    }
+
+    private TileSurface CreateTileSurface(OceanTileTier tier, string name, string shaderPath)
+    {
+        var shader = GD.Load<Shader>(shaderPath) ?? throw new InvalidOperationException($"Missing ocean shader {shaderPath}.");
+        var material = new ShaderMaterial { Shader = shader };
+        var surface = new MultiMeshInstance3D
+        {
+            Name = name,
+            Multimesh = _tileBatch.CreateMesh(tier),
+            MaterialOverride = material,
+            CastShadow = ShadowCastingSetting.Off,
+            GIMode = GIModeEnum.Disabled,
+            CustomAabb = CustomAabb,
+            Layers = Layers
+        };
+        AddChild(surface);
+        RenderingServer.MultimeshSetPhysicsInterpolated(surface.Multimesh.GetRid(), false);
+        return new(tier, surface, material, WaterParameters.MirrorTo(material));
+    }
+
     private void UpdateTileBounds(Aabb authored)
     {
         var coverage = _tileLayout.Coverage;
@@ -47,12 +98,18 @@ public partial class Ocean
         var bounds = new Aabb(new(start.X, authored.Position.Y - _tileDisplacementBound.X, start.Y),
             new(size.X, authored.Size.Y + 2f * _tileDisplacementBound.X, size.Y));
         if (CustomAabb != bounds) CustomAabb = bounds;
+        if (_specializedSurfaces == null) return;
+        foreach (var surface in _specializedSurfaces)
+            if (surface.Node.CustomAabb != bounds) surface.Node.CustomAabb = bounds;
     }
 
     private void ObserveSurfaceTileViews()
     {
         if (Engine.IsEditorHint() || RenderingServer.GetRenderingDevice() == null) return;
         _tileShader ??= _water.Shader;
+        _tileShader.Changed += InvalidateTileShader;
+        // Compact instance slots have no temporal correspondence across uploads.
+        RenderingServer.MultimeshSetPhysicsInterpolated(_tileBatch.Mesh.GetRid(), false);
         _tileObserverTree = GetTree();
         RegisterTileViews("Camera3D");
         RegisterTileViews("ReflectionProbe");
@@ -61,6 +118,8 @@ public partial class Ocean
         _tileBatch.SubmitBeforeDraw(true);
         RenderingServer.FramePreDraw += CullSurfaceTiles;
     }
+
+    private void InvalidateTileShader() => _tileShaderChanged = true;
 
     private void RegisterTileViews(string type)
     {
@@ -84,12 +143,15 @@ public partial class Ocean
     {
         if (_tileObserverTree == null) return;
         RenderingServer.FramePreDraw -= CullSurfaceTiles;
+        _tileShader.Changed -= InvalidateTileShader;
         _tileObserverTree.NodeAdded -= RegisterTileView;
         _tileObserverTree.NodeRemoved -= UnregisterTileView;
         _tileObserverTree = null;
         _tileCameras.Clear();
         _tileProbes.Clear();
         _tileBatch.SubmitBeforeDraw(false);
+        if (_specializedSurfaces == null) return;
+        foreach (var surface in _specializedSurfaces) surface.Parameters.Clear();
     }
 
     private void CullSurfaceTiles()
@@ -98,15 +160,163 @@ public partial class Ocean
         var viewport = GetViewport();
         var camera = viewport.GetCamera3D();
         var viewportSize = viewport.GetVisibleRect().Size;
-        if (_tileObserverTree.Paused || camera == null || viewport.Disable3D || viewport.UseXR || viewport.UseTaa
-            || viewport.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2 || viewportSize.X <= 0f || viewportSize.Y <= 0f
-            || MaterialOverride != _water || _water.Shader != _tileShader || Multimesh != _tileBatch.Mesh
-            || CastShadow != ShadowCastingSetting.Off || GIMode != GIModeEnum.Disabled || HasOtherOceanView(camera))
+        if (!CanCullSurfaceTiles(camera, viewport, viewportSize))
         {
             _tileBatch.ShowAll();
             return;
         }
-        _tileBatch.Cull(camera, GetGlobalTransformInterpolated(), viewportSize, ShoreDisplacementFields(), TileHeightRange());
+        var pose = GetGlobalTransformInterpolated();
+        var heights = TileHeightRange(out float lowestWater);
+        var routing = SurfaceTileRouting(camera, pose, heights.Y, lowestWater);
+        _tileBatch.Cull(camera, pose, viewportSize, ShoreDisplacementFields(), heights, routing);
+        if (routing == null) return;
+        foreach (var surface in _specializedSurfaces)
+            if (_tileBatch.Draws(surface.Tier)) PublishTileSurface(surface);
+    }
+
+    private bool CanCullSurfaceTiles(Camera3D camera, Viewport viewport, Vector2 size) =>
+        !_tileObserverTree.Paused && camera != null && !viewport.Disable3D && !viewport.UseXR && !viewport.UseTaa
+        && viewport.Scaling3DMode != Viewport.Scaling3DModeEnum.Fsr2 && size.X > 0f && size.Y > 0f
+        && MaterialOverride == _water && !_tileShaderChanged && _water.Shader == _tileShader && Multimesh == _tileBatch.Mesh
+        && CastShadow == ShadowCastingSetting.Off && GIMode == GIModeEnum.Disabled && !HasOtherOceanView(camera);
+
+    private void PublishTileSurface(TileSurface surface)
+    {
+        surface.Parameters.Sync();
+        var node = surface.Node;
+        if (node.Layers != Layers) node.Layers = Layers;
+        if (node.SortingUseAabbCenter != SortingUseAabbCenter) node.SortingUseAabbCenter = SortingUseAabbCenter;
+        // The clipmap visits close tiles before its horizon rings.
+        float offset = SortingOffset + (int)surface.Tier * TileTierSortStepM;
+        if (node.SortingOffset != offset) node.SortingOffset = offset;
+        if (surface.Material.RenderPriority != _water.RenderPriority) surface.Material.RenderPriority = _water.RenderPriority;
+        CopyTileInstanceParameter(node, LaunchSearchlight);
+        CopyTileInstanceParameter(node, LaunchBowFill);
+    }
+
+    private void CopyTileInstanceParameter(MultiMeshInstance3D surface, StringName name)
+    {
+        using var source = GetInstanceShaderParameter(name);
+        using var destination = surface.GetInstanceShaderParameter(name);
+        if (source.AsVector4() != destination.AsVector4()) surface.SetInstanceShaderParameter(name, source);
+    }
+
+    private OceanTileBatch.Routing? SurfaceTileRouting(Camera3D camera, Transform3D pose, float upperWater, float lowestWater)
+    {
+        if (!CanUseSpecializedSurface(camera) || !IsDryTileView(camera, pose, upperWater)) return null;
+        if (!TryGetFarCoastalDomains(out var survey, out var shelf)
+            || !TryGetFarLaunchDomains(pose, out var hull, out var wake, out var bow)) return null;
+        bool hasOpenWaterDomains = TryGetOpenNearDomains(lowestWater, out var shoreEffects, out var reflectionReach);
+        return new OceanTileBatch.Routing(survey, shelf, shoreEffects, reflectionReach, wake, bow, pose, hull, hasOpenWaterDomains);
+    }
+
+    private bool CanUseSpecializedSurface(Camera3D camera)
+    {
+        if (_specializedSurfaces == null || !_voyageEnabled || camera.Projection != Camera3D.ProjectionType.Perspective
+            || Transparency != 0f || VisibilityRangeBegin != 0f
+            || VisibilityRangeEnd != 0f || MaterialOverlay != null || _water.NextPass != null) return false;
+        if (_whirlpoolCount != 0 || _rogueWaveCount != 0 || _ringWaveCount != 0) return false;
+        var hillMode = (OceanHillView)SurfaceParameter<int>(HillUniform.Mode);
+        return SurfaceParameter<bool>(SurfaceUniform.VoyageOpenWater)
+            && SurfaceParameter<float>(SurfaceUniform.Anomaly) == 0f && SurfaceParameter<int>(SurfaceUniform.TidePoolDebugMode) == 0
+            && hillMode is OceanHillView.Full or OceanHillView.WavesOnly
+            && SurfaceParameter<float>(SurfaceUniform.TideLevel) == TideLevel
+            && SurfaceParameter<float>(SurfaceUniform.WaveEnvelope) == WaveEnvelope
+            && SurfaceParameter<float>(SurfaceUniform.WaveScale) == _waveScale
+            && SurfaceParameter<float>(SurfaceUniform.OffshoreRiseM) == OffshoreRiseMeters
+            && SurfaceParameter<int>(WhirlpoolUniform.Count) == _whirlpoolCount
+            && SurfaceParameter<int>(RogueWaveUniform.Count) == _rogueWaveCount
+            && SurfaceParameter<int>(RingWaveUniform.Count) == _ringWaveCount;
+    }
+
+    private bool IsDryTileView(Camera3D camera, Transform3D pose, float upperWater)
+    {
+        var eye = camera.GetCameraTransform().Origin;
+        // The detailed shader owns coverage where a nearby crest can reach the eye's near plane.
+        if (!((pose.AffineInverse() * eye).Y > upperWater + Mathf.Max(DryEyeClearanceM, camera.Near))) return false;
+        using var published = GetInstanceShaderParameter(SurfaceViewEye);
+        var split = published.AsVector4();
+        if (split.W != (float)SurfaceViewMode.Dry || new Vector3(split.X, split.Y, split.Z).DistanceTo(eye) >= SplitEyeToleranceM)
+            return false;
+        using var depths = GetInstanceShaderParameter(SurfaceViewDepths);
+        return depths.AsVector4() == -Vector4.One;
+    }
+
+    private bool TryGetOpenNearDomains(float lowestWater, out Rect2 shoreEffects, out Rect2 reflectionReach)
+    {
+        const float coastHalf = CoastalImpactCells.HalfExtentMeters;
+        shoreEffects = new Rect2(-coastHalf, -coastHalf, 2f * coastHalf, 2f * coastHalf);
+        reflectionReach = default;
+        if (SurfaceParameter<float>(SurfaceUniform.RockLapActivity) > 0f)
+        {
+            var rock = SurfaceParameter<Vector4>(RockChart);
+            if (!rock.IsFinite() || rock.Z <= 0f || rock.W <= 0f) return false;
+            shoreEffects = shoreEffects.Merge(new Rect2(rock.X, rock.Y, 1f / rock.Z, 1f / rock.W));
+        }
+        shoreEffects = shoreEffects.Grow(FarProofGuardM);
+        if (SurfaceParameter<int>(ReflectionCount) == 0) return true;
+        var atlas = SurfaceParameter<Vector4>(ReflectionBounds);
+        float peak = SurfaceParameter(ReflectionPeak, float.MaxValue);
+        if (!atlas.IsFinite() || !float.IsFinite(peak) || atlas.Z <= atlas.X || atlas.W <= atlas.Y) return false;
+        // A low reflected ray can hit the atlas from outside its occupied rectangle.
+        float reach = Mathf.Max(0f, peak - lowestWater) / MinCoastReflectionSlope + FarProofGuardM;
+        reflectionReach = new Rect2(atlas.X, atlas.Y, atlas.Z - atlas.X, atlas.W - atlas.Y).Grow(reach);
+        return reflectionReach.Position.IsFinite() && reflectionReach.Size.IsFinite();
+    }
+
+    private bool TryGetFarCoastalDomains(out Rect2 survey, out Rect2 shelf)
+    {
+        survey = shelf = default;
+        // Outside both surveys the shader uses the unsurveyed 48 m column.
+        if (SurfaceParameter<Vector4>(CoastalGrid) != TerrainSurvey.GridMapping) return false;
+        var pools = SurfaceParameter<Vector4>(TidePoolBounds);
+        if (!pools.IsFinite()) return false;
+        survey = TerrainSurvey.Bounds;
+        if (pools.Z > 0f && pools.W > 0f) survey = survey.Merge(new(pools.X, pools.Y, pools.Z, pools.W));
+        survey = survey.Grow(FarProofGuardM);
+        var domain = SurfaceParameter<Vector4>(SurfaceUniform.VoyageShelfDomain);
+        if (!domain.IsFinite()) return false;
+        if (domain.X <= 0f) return true;
+        var axes = SurfaceParameter(SurfaceUniform.VoyageShelfAxes, DefaultShelfAxes);
+        var toUv = new Transform2D(new(axes.X * domain.X, axes.Z * domain.Y),
+            new(axes.Y * domain.X, axes.W * domain.Y), new(domain.Z, domain.W));
+        if (!toUv.IsFinite() || toUv.Determinant() == 0f) return false;
+        shelf = (toUv.AffineInverse() * new Rect2(Vector2.Zero, Vector2.One)).Grow(FarProofGuardM);
+        return shelf.Position.IsFinite() && shelf.Size.IsFinite();
+    }
+
+    private bool TryGetFarLaunchDomains(Transform3D pose, out Transform3D? hull, out Rect2 wake, out Rect2 bow)
+    {
+        hull = null;
+        wake = bow = default;
+        var wakeBounds = SurfaceParameter<Vector4>(WakeBoundsParameter);
+        var bowState = SurfaceParameter<Vector4>(BowStateParameter);
+        if (!wakeBounds.IsFinite() || !bowState.IsFinite()) return false;
+        if (wakeBounds.W > 0f && wakeBounds.Z != 0f)
+        {
+            float span = 1f / wakeBounds.Z;
+            if (!float.IsFinite(span)) return false;
+            wake = new Rect2(wakeBounds.X, wakeBounds.Y, span, span).Abs().Grow(FarProofGuardM);
+        }
+        if (bowState.W > 0f)
+        {
+            float reach = LaunchBowReachM + FarProofGuardM;
+            bow = new Rect2(bowState.X - reach, bowState.Y - reach, 2f * reach, 2f * reach);
+        }
+        using var published = _water.GetShaderParameter(HullTransformParameter);
+        if (published.VariantType == Variant.Type.Nil) return true;
+        if (published.VariantType == Variant.Type.Projection && published.AsProjection().W.W == 0f) return true;
+        if (published.VariantType is not (Variant.Type.Projection or Variant.Type.Transform3D)) return false;
+        var fromWorld = published.VariantType == Variant.Type.Projection
+            ? (Transform3D)published.AsProjection() : published.AsTransform3D();
+        hull = fromWorld * pose;
+        return hull.Value.IsFinite();
+    }
+
+    private T SurfaceParameter<[MustBeVariant] T>(StringName name, T shaderDefault = default) where T : struct
+    {
+        using var value = _water.GetShaderParameter(name);
+        return value.VariantType == Variant.Type.Nil ? shaderDefault : value.As<T>();
     }
 
     private bool HasOtherOceanView(Camera3D primary)
@@ -142,14 +352,14 @@ public partial class Ocean
             .Merge(TerrainSurvey.Bounds.Grow(2f * ShoreBackwashField.SpacingM));
     }
 
-    private Vector2 TileHeightRange()
+    private Vector2 TileHeightRange(out float lowestWater)
     {
         float wave = _oceanFft.PublishedDisplacementBound().Y + _hillBound.X;
         float eventHeight = _whirlpoolVerticalBound + _rogueWaveVerticalBound + _ringWaveVerticalBound + _ringWaveBoostBound * wave;
         float reflected = Mathf.Abs(_obstacleReturnPrimary.W) + Mathf.Abs(_obstacleReturnSecondary.W);
         float relief = wave + eventHeight + reflected + RockClimbBoundM + SurfaceFootprintRingBoundM + VertexHeightGuardM;
-        return new(Mathf.Min(TideLevel, WaveEnvelope) - relief - _tileBatch.MaximumSeaDrop(_surfaceGridCenter),
-            Mathf.Max(TideLevel + OffshoreRiseMeters, WaveEnvelope) + relief);
+        lowestWater = Mathf.Min(TideLevel, WaveEnvelope) - relief;
+        return new(lowestWater - _tileBatch.MaximumSeaDrop(_surfaceGridCenter), Mathf.Max(TideLevel + OffshoreRiseMeters, WaveEnvelope) + relief);
     }
 
     private readonly record struct SurfaceTriangle(Vector3 Corner, Vector3 Left, Vector3 Right)

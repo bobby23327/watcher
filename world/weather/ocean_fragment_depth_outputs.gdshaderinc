@@ -1,0 +1,10 @@
+NORMAL = deep.normal;
+	ALBEDO = deep.pigment;
+	EMISSION = deep.emission;
+	ROUGHNESS = deep.roughness;
+	sea_foam_light = vec2(deep.foam_core, 0.0);
+	sea_glint_variance = deep.glint_variance;
+	surface_coverage = max(max(deep.foam_core, offshore_film_coverage), max(wp_opt.foam_strands, rw_opt.foam_strands) * (1.0 - anomaly));
+	METALLIC = 0.0;
+	SPECULAR = sqrt(SEA_NORMAL_INCIDENCE_REFLECTANCE / 0.16);
+	ALPHA = 1.0;
