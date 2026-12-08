@@ -1,14 +1,29 @@
 ﻿<#
 .SYNOPSIS
-    Validates documentation links, heading anchors, index coverage, and guide structure.
+    Validates documentation links, heading anchors, index coverage, vocabularies, agent-index literal paths, and guide structure.
 #>
 [CmdletBinding()]
 param(
-    [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot)
+    [string]$RepoRoot = ''
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+function Resolve-DefaultRepoRoot {
+    param([AllowEmptyString()][string]$ProvidedRoot, [string]$ScriptPath)
+    if (-not [string]::IsNullOrWhiteSpace($ProvidedRoot)) {
+        return (Resolve-Path -LiteralPath $ProvidedRoot).Path
+    }
+    $scriptDir = $PSScriptRoot
+    if ([string]::IsNullOrWhiteSpace($scriptDir) -and -not [string]::IsNullOrWhiteSpace($ScriptPath)) {
+        $scriptDir = Split-Path -Parent $ScriptPath
+    }
+    if ([string]::IsNullOrWhiteSpace($scriptDir)) {
+        throw 'Unable to resolve script directory to determine RepoRoot.'
+    }
+    return (Resolve-Path -LiteralPath (Split-Path -Parent $scriptDir)).Path
+}
 
 function Get-HeadingSlug {
     param([Parameter(Mandatory = $true)][string]$Heading)
@@ -23,7 +38,7 @@ function Get-MarkdownAnchors {
         [Parameter(Mandatory = $true)][string]$FilePath,
         [Parameter(Mandatory = $true)][hashtable]$Cache
     )
-    if ($Cache.ContainsKey($FilePath)) { return $Cache[$FilePath] }
+    if ($Cache.ContainsKey($FilePath)) { return , $Cache[$FilePath] }
     $anchors = New-Object 'System.Collections.Generic.HashSet[string]'
     $counts = @{}
     $inCode = $false
@@ -43,7 +58,7 @@ function Get-MarkdownAnchors {
         }
     }
     $Cache[$FilePath] = $anchors
-    return $anchors
+    return , $anchors
 }
 
 function Get-RepoMarkdownFiles {
@@ -239,23 +254,199 @@ function Test-GuideCoverageAndStructure {
     return $guides.Count
 }
 
+function Test-DirectoryLinkCoverage {
+    param(
+        [Parameter(Mandatory = $true)][string[]]$SourceFiles,
+        [Parameter(Mandatory = $true)][string]$TargetDir,
+        [string[]]$ExcludeNames = @('README.md', 'TEMPLATE.md'),
+        [Parameter(Mandatory = $true)][string]$Label,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Errors
+    )
+    if (-not (Test-Path -LiteralPath $TargetDir -PathType Container)) { return 0 }
+    $diskFiles = @(Get-ChildItem -LiteralPath $TargetDir -Filter '*.md' -File |
+        Where-Object { $_.Name -notin $ExcludeNames } |
+        Select-Object -ExpandProperty Name)
+    $linked = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($src in $SourceFiles) {
+        if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { continue }
+        foreach ($name in (Get-ResolvedLinksInDirectory -SourceFile $src -TargetDir $TargetDir -ExcludeNames $ExcludeNames)) {
+            [void]$linked.Add($name)
+        }
+    }
+    foreach ($name in $diskFiles) {
+        if (-not $linked.Contains($name)) {
+            $Errors.Add("Orphan $Label not linked from its index: $name")
+        }
+    }
+    return $diskFiles.Count
+}
+
+function Test-ReachabilityCoverage {
+    param(
+        [Parameter(Mandatory = $true)][string]$Root,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Errors
+    )
+    $docsReadme = Join-Path $Root 'docs\README.md'
+    $docsIndex = Join-Path $Root 'docs\index.md'
+    [void](Test-DirectoryLinkCoverage -SourceFiles @($docsReadme, $docsIndex) -TargetDir (Join-Path $Root 'docs') -ExcludeNames @('README.md') -Label 'top-level doc' -Errors $Errors)
+    [void](Test-DirectoryLinkCoverage -SourceFiles @($docsIndex) -TargetDir (Join-Path $Root 'docs\index') -ExcludeNames @() -Label 'agent sub-index' -Errors $Errors)
+    [void](Test-DirectoryLinkCoverage -SourceFiles @((Join-Path $Root 'docs\gdd\README.md')) -TargetDir (Join-Path $Root 'docs\gdd') -ExcludeNames @('README.md') -Label 'GDD chapter' -Errors $Errors)
+    [void](Test-DirectoryLinkCoverage -SourceFiles @((Join-Path $Root 'docs\tasks\README.md')) -TargetDir (Join-Path $Root 'docs\tasks\index') -ExcludeNames @() -Label 'task topic index' -Errors $Errors)
+}
+
+function Test-TableVocabulary {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [Parameter(Mandatory = $true)][string]$RelPath,
+        [Parameter(Mandatory = $true)][int]$Column,
+        [Parameter(Mandatory = $true)][string]$ColumnName,
+        [Parameter(Mandatory = $true)][string[]]$AllowedValues,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Errors
+    )
+    $lines = Get-Content -LiteralPath $FilePath -Encoding UTF8
+    $inCode = $false
+    $inTable = $false
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if ($line.TrimStart() -match '^(```|~~~)') { $inCode = -not $inCode; continue }
+        if ($inCode) { continue }
+        if (-not $line.TrimStart().StartsWith('|')) { $inTable = $false; continue }
+        if ($line -match '^\|\s*---') { $inTable = $true; continue }
+        if (-not $inTable) { continue }
+        $val = (Get-TableCellText -Line $line -Column $Column).Trim()
+        if ([string]::IsNullOrEmpty($val)) { continue }
+        if ($AllowedValues -notcontains $val) {
+            $Errors.Add("$RelPath`:$($i + 1) invalid $ColumnName '$val'")
+        }
+    }
+}
+
+function Test-IndexVocabularies {
+    param(
+        [Parameter(Mandatory = $true)][string]$Root,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Errors
+    )
+    $taskTypes = @('实施', '集成', '验证', '审批', '性能', '实验', '计划')
+    $taskStatuses = @('已落地', '已验收', '已复测', '已实施·暂缓签收', '待批', '实验', '独立原型', '历史/已替代', '历史样本', '参考计划')
+    $decisionStatuses = @('提议中', '已采纳', '部分落地', '已取代')
+
+    foreach ($idxFile in (Get-ChildItem -LiteralPath (Join-Path $Root 'docs\tasks\index') -Filter '*.md' -File | Sort-Object Name)) {
+        $rel = $idxFile.FullName.Substring($Root.Length + 1).Replace('\', '/')
+        Test-TableVocabulary -FilePath $idxFile.FullName -RelPath $rel -Column 2 -ColumnName 'task type' -AllowedValues $taskTypes -Errors $Errors
+        Test-TableVocabulary -FilePath $idxFile.FullName -RelPath $rel -Column 3 -ColumnName 'task status' -AllowedValues $taskStatuses -Errors $Errors
+    }
+    $decReadme = Join-Path $Root 'docs\decisions\README.md'
+    Test-TableVocabulary -FilePath $decReadme -RelPath 'docs/decisions/README.md' -Column 2 -ColumnName 'decision status' -AllowedValues $decisionStatuses -Errors $Errors
+}
+
+function Test-FileLiteralPaths {
+    param(
+        [Parameter(Mandatory = $true)][string]$Root,
+        [Parameter(Mandatory = $true)][System.IO.FileInfo]$File,
+        [Parameter(Mandatory = $true)][string]$PathPattern,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Errors
+    )
+    $rel = $File.FullName.Substring($Root.Length + 1).Replace('\', '/')
+    $lines = Get-Content -LiteralPath $File.FullName -Encoding UTF8
+    $inCode = $false
+    $checked = 0
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if ($line.TrimStart() -match '^(```|~~~)') { $inCode = -not $inCode; continue }
+        if ($inCode) { continue }
+        foreach ($span in [regex]::Matches($line, '`([^`]+)`')) {
+            $codeText = $span.Groups[1].Value
+            if ($codeText -match '[\*\{\}<]|user://|\.godot/') { continue }
+            foreach ($m in [regex]::Matches($codeText, $PathPattern)) {
+                $repoRel = $m.Value -replace '^res://', ''
+                $checked += 1
+                if (-not (Test-Path -LiteralPath (Join-Path $Root $repoRel.Replace('/', '\')))) {
+                    $Errors.Add("$rel`:$($i + 1) missing literal path in index -> $($m.Value)")
+                }
+            }
+        }
+    }
+    return $checked
+}
+
+function Test-AgentIndexLiteralPaths {
+    param(
+        [Parameter(Mandatory = $true)][string]$Root,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Errors
+    )
+    $targets = @()
+    $mainIndex = Join-Path $Root 'docs\index.md'
+    if (Test-Path -LiteralPath $mainIndex -PathType Leaf) { $targets += Get-Item -LiteralPath $mainIndex }
+    $subDir = Join-Path $Root 'docs\index'
+    if (Test-Path -LiteralPath $subDir -PathType Container) {
+        $targets += Get-ChildItem -LiteralPath $subDir -Filter '*.md' -File | Sort-Object Name
+    }
+    $pathPattern = '(?:res://)?(?:architecture|docs|game|prototypes|tests|tools|world)/[A-Za-z0-9_./-]+\.(?:gdshaderinc|gdshader|csproj|tscn|tres|glsl|json|gltf|ps1|mjs|csv|cfg|res|glb|png|wav|scn|cs|gd|py|md)\b'
+    $checked = 0
+    foreach ($file in $targets) {
+        $checked += Test-FileLiteralPaths -Root $Root -File $file -PathPattern $pathPattern -Errors $Errors
+    }
+    return $checked
+}
+
+function Get-ValidAuditIds {
+    param([Parameter(Mandatory = $true)][string]$ManifestPath)
+    $manifest = Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $validIds = New-Object 'System.Collections.Generic.HashSet[string]'
+    foreach ($entry in $manifest) { [void]$validIds.Add([string]$entry.id) }
+    return , $validIds
+}
+
+function Test-AuditIdsInSymbolMap {
+    param(
+        [Parameter(Mandatory = $true)][string]$Root,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Errors
+    )
+    $mapPath = Join-Path $Root 'docs\index\symbol-and-test-map.md'
+    $manifestPath = Join-Path $Root 'tests\playthrough_audit.json'
+    if (-not (Test-Path -LiteralPath $mapPath -PathType Leaf) -or -not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { return 0 }
+    $validIds = Get-ValidAuditIds -ManifestPath $manifestPath
+    $lines = Get-Content -LiteralPath $mapPath -Encoding UTF8
+    $inSection = $false; $inTable = $false; $checked = 0
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i]
+        if ($line -match '^##\s+四、') { $inSection = $true; $inTable = $false; continue }
+        if ($inSection -and $line -match '^##\s+') { break }
+        if (-not $inSection) { continue }
+        if (-not $line.TrimStart().StartsWith('|')) { $inTable = $false; continue }
+        if ($line -match '^\|\s*---') { $inTable = $true; continue }
+        if (-not $inTable) { continue }
+        foreach ($m in [regex]::Matches((Get-TableCellText -Line $line -Column 2), '`([^`]+)`')) {
+            $token = $m.Groups[1].Value.Trim()
+            if ($token -match '/') { continue }
+            $checked += 1
+            if (-not $validIds.Contains($token)) { $Errors.Add("docs/index/symbol-and-test-map.md:$($i + 1) unknown playthrough_audit.json ID -> $token") }
+        }
+    }
+    return $checked
+}
+
 function Invoke-DocsCheck {
     param([Parameter(Mandatory = $true)][string]$Root)
-    $resolvedRoot = (Resolve-Path -LiteralPath $Root).Path
     $errors = New-Object 'System.Collections.Generic.List[string]'
-    $files = Get-RepoMarkdownFiles -Root $resolvedRoot
-    $linkCount = Test-MarkdownLinks -Root $resolvedRoot -Files $files -Errors $errors
-    $guideCount = Test-GuideCoverageAndStructure -Root $resolvedRoot -Errors $errors
-    $decisionCount = Test-DecisionIndexCoverage -Root $resolvedRoot -Errors $errors
-    $taskCount = Test-TaskIndexCoverage -Root $resolvedRoot -Errors $errors
+    $files = Get-RepoMarkdownFiles -Root $Root
+    $linkCount = Test-MarkdownLinks -Root $Root -Files $files -Errors $errors
+    $guideCount = Test-GuideCoverageAndStructure -Root $Root -Errors $errors
+    $decisionCount = Test-DecisionIndexCoverage -Root $Root -Errors $errors
+    $taskCount = Test-TaskIndexCoverage -Root $Root -Errors $errors
+    Test-ReachabilityCoverage -Root $Root -Errors $errors
+    Test-IndexVocabularies -Root $Root -Errors $errors
+    $literalPaths = Test-AgentIndexLiteralPaths -Root $Root -Errors $errors
+    $auditIds = Test-AuditIdsInSymbolMap -Root $Root -Errors $errors
 
     if ($errors.Count -gt 0) {
         Write-Host "Documentation check FAILED ($($errors.Count) issues):" -ForegroundColor Red
         foreach ($err in $errors) { Write-Host "  - $err" -ForegroundColor Red }
         exit 1
     }
-    Write-Host "Documentation check PASSED: $($files.Count) markdown files, $linkCount links, $guideCount guides, $decisionCount decisions, $taskCount tasks." -ForegroundColor Green
+    Write-Host "Documentation check PASSED: $($files.Count) markdown files, $linkCount links, $guideCount guides, $decisionCount decisions, $taskCount tasks, $literalPaths index paths, $auditIds audit IDs." -ForegroundColor Green
     exit 0
 }
 
-Invoke-DocsCheck -Root $RepoRoot
+$resolvedRoot = Resolve-DefaultRepoRoot -ProvidedRoot $RepoRoot -ScriptPath $MyInvocation.MyCommand.Path
+Invoke-DocsCheck -Root $resolvedRoot
