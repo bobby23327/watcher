@@ -1,4 +1,5 @@
 using Godot;
+using System;
 using System.Collections.Generic;
 
 public partial class WaterlineView : CanvasLayer
@@ -6,6 +7,8 @@ public partial class WaterlineView : CanvasLayer
     private const int CapturePixelBudget = 1280 * 720;
     private const float CaptureScale = 0.75f;
     private const int MaxShadowAtlasSize = 1024;
+    private const int MaxCaptureShadowLightChecks = 64;
+    private const float CaptureShadowFrustumMarginMeters = 0.25f;
     private const float NativeEntryMeters = 0.85f;
     private const float NativeExitMeters = 0.60f;
     private const float SecondsBeforeNative = 0.10f;
@@ -26,6 +29,7 @@ public partial class WaterlineView : CanvasLayer
     private WaterMotes _motes;
     private Compositor _inheritedCompositor, _waterCompositor;
     private readonly List<OilPaintEffect> _waterPaints = new();
+    private readonly HashSet<Light3D> _captureLights = new();
     private Rid _waterEnvironment;
     private readonly Viewport3DSuspension _airDrawSuspension = new();
     private float _coveredSeconds;
@@ -59,13 +63,16 @@ public partial class WaterlineView : CanvasLayer
         if (!UnderwaterOpticsEffect.Supported) return;
         _optics = new UnderwaterOpticsEffect();
         _motes ??= new WaterMotes(this);
+        TrackCaptureLights();
     }
 
     internal void Prepare(Camera3D eye, Godot.Environment water, CoastalWaterOptics.Medium medium, float eyeDepth)
     {
-        ConfigureCapture(eye.GetViewport());
+        var source = eye.GetViewport();
+        ConfigureCaptureSize(source);
         water.VolumetricFogEnabled = false;
         ConfigureWaterCamera(eye, water, medium, eyeDepth);
+        ConfigureCaptureShadows(source);
         _fogHistory.PrepareLighting(eye);
         _capture.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
@@ -108,7 +115,9 @@ public partial class WaterlineView : CanvasLayer
     private void DrawSplit(Camera3D eye, Contact contact)
     {
         RestoreNativeCamera();
-        ConfigureCapture(eye.GetViewport());
+        var source = eye.GetViewport();
+        ConfigureCaptureSize(source);
+        ConfigureCaptureShadows(source);
         if (contact.CoversView) DrawCoveredAir(eye, contact.EyeDepth);
         else DrawVisibleAir(eye);
         _composite.SetShaderParameter("corner_depth_m", contact.Depths);
@@ -200,6 +209,7 @@ public partial class WaterlineView : CanvasLayer
     {
         RestoreNativeCamera();
         _airDrawSuspension.Resume();
+        if (_optics != null) StopTrackingCaptureLights();
         ClearWaterPaints();
         _optics?.ReleaseOnRenderThread();
         _optics = null;
@@ -233,12 +243,89 @@ public partial class WaterlineView : CanvasLayer
         return ((Vector2I)(size * scale).Floor()).Max(StandbySize);
     }
 
-    private void ConfigureCapture(Viewport source)
+    private void ConfigureCaptureSize(Viewport source)
     {
         var size = TargetSize(source);
         if (_capture.Size != size) _capture.Size = size;
+    }
+
+    private void ConfigureCaptureShadows(Viewport source)
+    {
         int shadows = Mathf.Min(source.PositionalShadowAtlasSize, MaxShadowAtlasSize);
+        if (shadows > 0 && _optics != null && !NeedsPositionalShadows()) shadows = 0;
         if (_capture.PositionalShadowAtlasSize != shadows) _capture.PositionalShadowAtlasSize = shadows;
+    }
+
+    private void TrackCaptureLights()
+    {
+        var tree = GetTree();
+        using var existing = (Godot.Collections.Array)tree.Root.FindChildren("*", "Light3D", true, false);
+        foreach (var node in existing) RegisterCaptureLight((Node)node);
+        tree.NodeAdded += RegisterCaptureLight;
+        tree.NodeRemoved += UnregisterCaptureLight;
+    }
+
+    private void StopTrackingCaptureLights()
+    {
+        var tree = GetTree();
+        tree.NodeAdded -= RegisterCaptureLight;
+        tree.NodeRemoved -= UnregisterCaptureLight;
+        _captureLights.Clear();
+    }
+
+    private void RegisterCaptureLight(Node node)
+    {
+        if (node is Light3D light and not DirectionalLight3D) _captureLights.Add(light);
+    }
+
+    private void UnregisterCaptureLight(Node node)
+    {
+        if (node is Light3D light) _captureLights.Remove(light);
+    }
+
+    private bool NeedsPositionalShadows()
+    {
+        if (_captureLights.Count > MaxCaptureShadowLightChecks) return true;
+        if (_captureLights.Count == 0) return false;
+        var world = _camera.GetWorld3D();
+        var eye = _camera.GetCameraTransform().Origin;
+        using var frustum = (Godot.Collections.Array)_camera.GetFrustum();
+        foreach (var light in _captureLights)
+        {
+            if (!light.ShadowEnabled || !light.IsVisibleInTree() || (light.Layers & _camera.CullMask) == 0 ||
+                light.GetWorld3D() != world) continue;
+            if (OverlapsCaptureFrustum(light, eye, frustum)) return true;
+        }
+        return false;
+    }
+
+    private static bool OverlapsCaptureFrustum(Light3D light, Vector3 eye, Godot.Collections.Array frustum)
+    {
+        var pose = light.GetGlobalTransformInterpolated();
+        float fade = light.DistanceFadeShadow + CaptureShadowFrustumMarginMeters;
+        if (light.DistanceFadeEnabled && pose.Origin.DistanceSquaredTo(eye) > fade * fade) return false;
+
+        if (light is OmniLight3D omni)
+            return SphereConeOverlapsFrustum(frustum, pose.Origin, Vector3.Zero, omni.OmniRange, -1f, 0f);
+        if (light is not SpotLight3D spot) return true;
+        var (sine, cosine) = MathF.SinCos(Mathf.DegToRad(spot.SpotAngle));
+        return SphereConeOverlapsFrustum(frustum, pose.Origin, -pose.Basis.Z.Normalized(), spot.SpotRange, cosine, sine);
+    }
+
+    private static bool SphereConeOverlapsFrustum(Godot.Collections.Array frustum, Vector3 origin,
+        Vector3 direction, float range, float cosine, float sine)
+    {
+        for (int face = 0; face < frustum.Count; face++)
+        {
+            var plane = frustum[face].AsPlane();
+            float towardFrustum = Mathf.Clamp(-plane.Normal.Dot(direction), -1f, 1f);
+            // A spot cannot reach beyond the intersection of its angular cutoff and range sphere.
+            float projection = towardFrustum >= cosine
+                ? 1f
+                : Mathf.Max(0f, towardFrustum * cosine + Mathf.Sqrt(1f - towardFrustum * towardFrustum) * sine);
+            if (plane.DistanceTo(origin) > range * projection + CaptureShadowFrustumMarginMeters) return false;
+        }
+        return true;
     }
 
     private void ConfigureWaterCamera(Camera3D eye, Godot.Environment water,
