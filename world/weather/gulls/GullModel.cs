@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Runtime.CompilerServices;
 using Watcher.Domain.Environment;
 
 internal readonly record struct GullTrim(float WingSweep, float Flare, Vector3 LookDirection, float HeadTilt, float Call);
@@ -9,6 +10,7 @@ internal readonly struct GullView
     private const int FrustumPlaneCount = 6;
     private const float PatrolFieldOfView = 74;
     private static readonly float PatrolProjection = 1 / Mathf.Tan(Mathf.DegToRad(PatrolFieldOfView / 2));
+    private static readonly ConditionalWeakTable<Camera3D, CameraView> CameraViews = new();
     private readonly Plane _near, _far, _left, _top, _right, _bottom;
     private readonly bool _hasCamera;
     private readonly Vector3 _position;
@@ -28,14 +30,25 @@ internal readonly struct GullView
         _bottom = planes[5].AsPlane();
     }
 
-    internal static GullView FromCamera(Camera3D camera)
+    private sealed class CameraView
     {
-        if (camera == null) return default;
-        using var planes = (Godot.Collections.Array)camera.GetFrustum();
-        float geometryScale = camera.Projection == Camera3D.ProjectionType.Orthogonal
-            ? 0 : PatrolProjection / camera.GetCameraProjection().Y.Y;
-        return new(camera.GetCameraTransform().Origin, planes, geometryScale);
+        private (Transform3D Pose, Projection Projection, Camera3D.ProjectionType Mode)? _camera;
+        private GullView _view;
+
+        internal GullView Read(Camera3D camera)
+        {
+            var frame = (Pose: camera.GetCameraTransform(), Projection: camera.GetCameraProjection(), Mode: camera.Projection);
+            if (_camera == frame) return _view;
+            using var planes = (Godot.Collections.Array)camera.GetFrustum();
+            float geometryScale = frame.Mode == Camera3D.ProjectionType.Orthogonal ? 0 : PatrolProjection / frame.Projection.Y.Y;
+            _view = new GullView(frame.Pose.Origin, planes, geometryScale);
+            _camera = frame;
+            return _view;
+        }
     }
+
+    internal static GullView FromCamera(Camera3D camera) =>
+        camera == null ? default : CameraViews.GetValue(camera, static _ => new CameraView()).Read(camera);
 
     internal float DistanceSquared(Vector3 point) => _hasCamera ? _position.DistanceSquaredTo(point) : 0;
     internal float GeometryDistanceSquared(float distanceSquared) => distanceSquared * _geometryDistanceScaleSquared;
@@ -121,11 +134,17 @@ internal sealed class GullModel
 
     internal void GripRail(float amount) => _trim.RailGrip = amount;
 
+    internal void Hide()
+    {
+        if (_visible) _root.Visible = _visible = false;
+        _needsSync = true;
+    }
+
     internal void Present(GullFlightCycle motion, Transform3D placement, float bank, bool visible,
         Vector3 worldPosition, in GullView view, float realDelta, in GullTrim trim, bool shadowEligible)
     {
-        if (_visible != visible) _root.Visible = _visible = visible;
-        if (!visible) { _needsSync = true; return; }
+        if (!visible) { Hide(); return; }
+        if (!_visible) _root.Visible = _visible = true;
         _needsSync |= !ReferenceEquals(_presentedMotion, motion);
         _root.Transform = placement;
         float distance = view.DistanceSquared(worldPosition);

@@ -11,6 +11,14 @@ public partial class SceneWind : Node
         public Vector3 Position;
         private HorizontalWind? _last;
 
+        public bool RefreshPosition()
+        {
+            var position = Location.GlobalPosition;
+            if (Position == position) return false;
+            Position = position;
+            return true;
+        }
+
         public void Apply(HorizontalWind wind, bool naturalSpatialWind = false)
         {
             if (_last == wind) return;
@@ -34,6 +42,9 @@ public partial class SceneWind : Node
     private readonly Dictionary<Node, (ScopedSceneNodes Nodes, Action Unbind)> _additionalRoots = new();
     private ScopedSceneNodes _nodes;
     private bool _sampledLocally;
+    private bool _boundsDirty = true;
+    private (Vector2 Center, float Radius) _bounds;
+    private Weather.WindInputs? _sampleInputs;
     private HorizontalWind _current;
 
     public override void _Ready()
@@ -76,19 +87,23 @@ public partial class SceneWind : Node
         if (_receivers.ContainsKey(receiver)) return;
         var binding = new Binding(receiver, receiver as Node3D ?? Source);
         _receivers.Add(receiver, binding);
-        var wind = Source.WindAt(binding.Location.GlobalPosition);
+        binding.RefreshPosition();
+        _boundsDirty = true;
+        var wind = Source.WindAt(binding.Position);
         binding.Apply(wind);
         _sampledLocally |= wind != _current;
     }
 
     private void OnRemoved(Node node)
     {
-        if (node is IWindReceiver receiver) _receivers.Remove(receiver);
+        if (node is IWindReceiver receiver && _receivers.Remove(receiver)) _boundsDirty = true;
     }
 
     private void OnConditions(AirConditions air)
     {
-        if (!Source.HasSpatialWind) ApplyUniform(air.Wind);
+        if (Source.HasSpatialWind) return;
+        _sampleInputs = null;
+        ApplyUniform(air.Wind);
     }
 
     private void ApplyUniform(HorizontalWind wind)
@@ -99,19 +114,19 @@ public partial class SceneWind : Node
         foreach (var binding in _receivers.Values) binding.Apply(wind);
     }
 
-    private (Vector2 Center, float Radius) SampleBounds()
+    private void RefreshBounds()
     {
         Vector2 low = new(float.PositiveInfinity, float.PositiveInfinity);
         Vector2 high = -low;
         foreach (var binding in _receivers.Values)
         {
-            binding.Position = binding.Location.GlobalPosition;
             Vector2 point = CoastalLayout.Horizontal(binding.Position);
             low = low.Min(point);
             high = high.Max(point);
         }
         Vector2 half = (high - low) * 0.5f;
-        return (low + half, half.Length());
+        _bounds = (low + half, half.Length());
+        _boundsDirty = false;
     }
 
     public override void _Process(double delta)
@@ -119,11 +134,20 @@ public partial class SceneWind : Node
         _nodes.Flush();
         foreach (var scope in _additionalRoots.Values) scope.Nodes.Flush();
         if (_receivers.Count == 0) return;
-        if (!Source.HasSpatialWind) { ApplyUniform(Source.Conditions.Wind); return; }
-        var bounds = SampleBounds();
-        if (!Source.WindVariesWithin(bounds.Center, bounds.Radius))
+        if (!Source.HasSpatialWind) { OnConditions(Source.Conditions); return; }
+        foreach (var binding in _receivers.Values) _boundsDirty |= binding.RefreshPosition();
+        var inputs = Source.CurrentWindInputs;
+        if (!_boundsDirty && _sampleInputs == inputs) return;
+        if (_boundsDirty) RefreshBounds();
+        ApplySpatialWind();
+        _sampleInputs = inputs;
+    }
+
+    private void ApplySpatialWind()
+    {
+        if (!Source.WindVariesWithin(_bounds.Center, _bounds.Radius))
         {
-            ApplyUniform(Source.WindAt(new(bounds.Center.X, 0f, bounds.Center.Y)));
+            ApplyUniform(Source.WindAt(new(_bounds.Center.X, 0f, _bounds.Center.Y)));
             return;
         }
         bool naturalSpatialWind = Source.NaturalSpatialWindOnly;
@@ -143,6 +167,8 @@ public partial class SceneWind : Node
         }
         _additionalRoots.Clear();
         _sampledLocally = false;
+        _sampleInputs = null;
+        _boundsDirty = true;
         _receivers.Clear();
         RequestReady();
     }

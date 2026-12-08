@@ -51,6 +51,7 @@ public partial class FacilityBench : Marker3D
         _sound = new AudioStreamPlayer3D { Stream = Sample, UnitSize = 0.8f, MaxDistance = 9 };
         AddChild(_readout);
         AddChild(_sound);
+        SetProcess(_remaining > 0);
     }
 
     private void BuildControl()
@@ -169,6 +170,7 @@ public partial class FacilityBench : Marker3D
         _control.SetDemand(_adjusted ? 1f : 0f);
         _effort = 0;
         _remaining = TestDuration;
+        SetProcess(true);
         _readout.Text = ApplyTest();
         PlayResult();
         Operated?.Invoke(Test);
@@ -187,6 +189,7 @@ public partial class FacilityBench : Marker3D
         if (_remaining <= 0) return;
         _remaining -= delta;
         if (_remaining > 0) return;
+        SetProcess(false);
         _readout.Text = Legend;
         if (Test == Equipment.Diesel) ((Light3D)Mechanism).LightEnergy = DieselIdleEnergy;
         if (Test == Equipment.Recorder) ((Light3D)Mechanism).LightEnergy = RecorderIdleEnergy;

@@ -156,8 +156,12 @@ internal sealed class WetGlassGpu : IDisposable
     private void ResetState()
     {
         long list = _device.ComputeListBegin();
-        AdvanceStage(list, new((int)Stage.Clear, 0, 0, 0, 0, 1, Vector2.Zero), SegmentCount);
-        _device.ComputeListEnd();
+        try
+        {
+            BindSolver(list);
+            AdvanceStage(list, new((int)Stage.Clear, 0, 0, 0, 0, 1, Vector2.Zero), SegmentCount);
+        }
+        finally { _device.ComputeListEnd(); }
         ClearFilm(_map);
         ClearFilm(_previousMap);
     }
@@ -170,6 +174,7 @@ internal sealed class WetGlassGpu : IDisposable
 
     private void AdvanceDrops(long list, Step step)
     {
+        BindSolver(list);
         var input = new Forcing(0, step.RainSequence, step.Seconds, step.Time, step.Rain, step.Aspect, step.Wind);
         AdvanceStage(list, input with { Stage = (int)Stage.ClearBins }, SegmentCount);
         AdvanceStage(list, input with { Stage = (int)Stage.Move }, BeadCount);
@@ -179,12 +184,13 @@ internal sealed class WetGlassGpu : IDisposable
         AdvanceStage(list, input with { Stage = (int)Stage.Finish }, SegmentCount);
     }
 
-    private void AdvanceStage(long list, Forcing input, int slots)
+    private void BindSolver(long list)
     {
         _device.ComputeListBindComputePipeline(list, _solve);
         _device.ComputeListBindUniformSet(list, _simulation, 0);
-        Dispatch(list, input, (uint)(slots / Threads), 1);
     }
+
+    private void AdvanceStage(long list, Forcing input, int slots) => Dispatch(list, input, (uint)(slots / Threads), 1);
 
     private void TransportFilm(long list, Drain input)
     {

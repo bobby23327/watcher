@@ -52,18 +52,31 @@ public partial class MaritimeLight
         if (RainScatteringDirectionality > 0f)
         {
             float weight = RainScatteringDirectionality * Mathf.SmoothStep(0, DownpourRate, rainRate);
-            Environment.VolumetricFogAnisotropy = Mathf.Lerp(_authoredVolumetricAnisotropy, RainForwardScattering, weight);
+            float anisotropy = Mathf.Lerp(_authoredVolumetricAnisotropy, RainForwardScattering, weight);
+            var environment = Environment;
+            if (environment.VolumetricFogAnisotropy != anisotropy) environment.VolumetricFogAnisotropy = anisotropy;
         }
-        UpdateAerialPerspective();
     }
 
-    private void UpdateAerialPerspective()
+    internal void UseVoyageVisibility()
     {
-        if (!_atmosphere.UsesPhysicalLook && !_voyageVisibility) return;
-        bool customAerial = _aerialPass != null && (_voyageVisibility || PhysicalOpaqueAerialPerspective);
-        _atmosphere.SetAerialCompositorEnabled(customAerial, _voyageVisibility);
-        Environment.FogEnabled = _authoredDistanceFog && !customAerial;
-        Environment.FogAerialPerspective = HorizonFogMix(1f);
+        if (_cloudRenderer != null) _voyageVisibility = true;
+    }
+
+    private void UpdateAerialPerspective() => PublishAerialPerspective(HorizonFogMix(1f));
+
+    private void PublishAerialPerspective(float perspective)
+    {
+        var environment = Environment;
+        if (_atmosphere.UsesPhysicalLook || _voyageVisibility)
+        {
+            bool customAerial = _aerialPass != null && (_voyageVisibility || PhysicalOpaqueAerialPerspective);
+            _atmosphere.SetAerialCompositorEnabled(customAerial, _voyageVisibility);
+            bool nativeFog = _authoredDistanceFog && !customAerial;
+            if (environment.FogEnabled != nativeFog) environment.FogEnabled = nativeFog;
+            perspective = HorizonFogMix(1f);
+        }
+        if (environment.FogAerialPerspective != perspective) environment.FogAerialPerspective = perspective;
     }
 
     private void PublishMoon(LunarObservation moon)

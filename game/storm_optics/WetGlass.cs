@@ -21,7 +21,7 @@ internal sealed class WetGlass : IDisposable
     private readonly ColorRect _film;
     private readonly ShaderMaterial _sheet;
     private List<WetGlassGpu.Step> _steps = new();
-    private bool _reset = true;
+    private bool _reset = true, _flushPending;
     private double _remainder, _dryTime = DryAfterSeconds;
     private uint _tick, _rainSequence;
     private Vector2 _viewport;
@@ -45,7 +45,7 @@ internal sealed class WetGlass : IDisposable
         try
         {
             BindTextures();
-            RenderingServer.FramePreDraw += Flush;
+            QueueFlush();
             initialized = true;
         }
         finally { if (!initialized) _gpu.Dispose(); }
@@ -77,6 +77,7 @@ internal sealed class WetGlass : IDisposable
         _dryTime = DryAfterSeconds;
         _film.Hide();
         DrawImpacts(false);
+        if (_reset) QueueFlush();
     }
 
     internal void PrepareDryDraw(Vector2 viewport)
@@ -104,6 +105,7 @@ internal sealed class WetGlass : IDisposable
             _tick++;
             _steps.Add(new(++_rainSequence, (float)StepSeconds, (float)(_tick * StepSeconds), rain, viewport.Aspect(), wind));
         }
+        if (_steps.Count > 0) QueueFlush();
         PresentFrame();
         _film.Show();
     }
@@ -149,6 +151,7 @@ internal sealed class WetGlass : IDisposable
 
     private void Flush()
     {
+        CancelFlush();
         if (_steps.Count == 0 && !_reset) return;
         var ready = _steps;
         _steps = _gpu.RentSteps();
@@ -156,9 +159,23 @@ internal sealed class WetGlass : IDisposable
         _reset = false;
     }
 
+    private void QueueFlush()
+    {
+        if (_flushPending) return;
+        RenderingServer.FramePreDraw += Flush;
+        _flushPending = true;
+    }
+
+    private void CancelFlush()
+    {
+        if (!_flushPending) return;
+        RenderingServer.FramePreDraw -= Flush;
+        _flushPending = false;
+    }
+
     public void Dispose()
     {
-        RenderingServer.FramePreDraw -= Flush;
+        CancelFlush();
         _gpu.Dispose();
     }
 }

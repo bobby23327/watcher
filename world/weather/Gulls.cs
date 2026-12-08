@@ -386,13 +386,15 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
             any |= bird.Mode != Activity.Offshore;
             PresentBird(_models[i], bird, inverse, view, delta);
         }
-        Visible = any;
+        if (Visible != any) Visible = any;
         _allOffshore = !any;
     }
 
     private void PresentBird(GullModel model, in Bird bird, Transform3D inverse, in GullView view, float delta)
     {
+        if (bird.Mode == Activity.Offshore) { model.Hide(); return; }
         float fade = 1 - Mathf.SmoothStep(OffshoreRadius - 20, OffshoreRadius, Flat(bird.Position - Home).Length());
+        if (fade <= 0.001f) { model.Hide(); return; }
         var basis = OnSupport(bird.Mode) && bird.Perch.Tilts && bird.Perch.Available
             ? Basis.LookingAt(bird.Heading.Slide(bird.Perch.Up).Normalized(), bird.Perch.Up, true)
             : Facing(bird.Heading) * new Basis(Vector3.Back, bird.Bank);
@@ -403,9 +405,8 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
         float tilt = bird.PlayerLook == Vector3.Zero ? 0
             : Mathf.Max(0, Mathf.Sin(_simulatedSeconds * (1.7f + bird.Boldness) + bird.Boldness * Mathf.Tau));
         var trim = new GullTrim(sweep, bird.Flare, look, tilt, Mathf.Sin(Mathf.Pi * bird.CallPose / CallPoseSeconds));
-        bool visible = bird.Mode != Activity.Offshore && fade > 0.001f;
         bool shadow = bird.Mode != Activity.Soaring || bird.Position.Y - Height(bird.Position) <= ShadowClearance;
         model.GripRail(bird.RailGrip);
-        model.Present(bird.Motion, placement, bird.Bank, visible, bird.Position, view, delta, trim, shadow);
+        model.Present(bird.Motion, placement, bird.Bank, true, bird.Position, view, delta, trim, shadow);
     }
 }

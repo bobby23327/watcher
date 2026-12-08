@@ -5,7 +5,10 @@ public partial class Strandline : Skeleton3D, IEnvironmentPlayback
 {
     private const int SampleGroups = 6;
     private ShoreBody[] _bodies;
-    private Transform3D[] _displayPoses;
+    private Transform3D[] _publishedPoses, _stepPoses;
+    private bool[] _posePending;
+    private int[] _dirtyBones;
+    private int _dirtyBoneCount;
     private IDriftSea _sea;
     private ShoreWaterSampler _samples;
     private int _group;
@@ -46,14 +49,18 @@ public partial class Strandline : Skeleton3D, IEnvironmentPlayback
     public override void _Ready()
     {
         _bodies = new ShoreBody[GetBoneCount()];
-        _displayPoses = new Transform3D[_bodies.Length];
+        _publishedPoses = new Transform3D[_bodies.Length];
+        _stepPoses = new Transform3D[_bodies.Length];
+        _posePending = new bool[_bodies.Length];
+        _dirtyBones = new int[_bodies.Length];
         for (int i = 0; i < _bodies.Length; i++)
         {
             _bodies[i] = GetNode<ShoreBody>(GetBoneName(i).ToString());
-            _displayPoses[i] = GetBonePose(i);
+            _publishedPoses[i] = GetBonePose(i);
         }
         if (_sea != null) _samples = new ShoreWaterSampler(_sea, _bodies.Length);
         SetPhysicsProcess(_sea != null && !_voyageDormant);
+        SetProcess(false);
     }
 
     public void BindOcean(IDriftSea sea)
@@ -77,15 +84,69 @@ public partial class Strandline : Skeleton3D, IEnvironmentPlayback
         ObserveGroup(groups);
         _group = (_group + 1) % groups;
         _sampleAll = false;
+        bool wasIdle = _dirtyBoneCount == 0;
+        ApplyWaterAndStagePoses();
+        if (_dirtyBoneCount == 0) return;
+        // A caller stepping the strandline explicitly can inspect the completed tick immediately.
+        if (!IsPhysicsProcessing()) PublishPoses();
+        else if (wasIdle) SetProcess(true);
+    }
+
+    private void ApplyWaterAndStagePoses()
+    {
         for (int i = 0; i < _bodies.Length; i++)
         {
             var body = _bodies[i];
             body.ApplyWater();
-            if (!body.TryReadDisplayPose(out var pose) || _displayPoses[i].IsEqualApprox(pose)) continue;
-            SetBonePose(i, pose);
-            // Skeleton3D decomposes the pose on write. Retain its comparison pose until the next write.
-            _displayPoses[i] = GetBonePose(i);
+            if (body.TryReadDisplayPose(out var pose)) StagePose(i, pose);
         }
+    }
+
+    private void StagePose(int index, in Transform3D pose)
+    {
+        bool pending = _posePending[index];
+        if (pending)
+        {
+            ref readonly var previous = ref _stepPoses[index];
+            if (previous.Origin.IsEqualApprox(pose.Origin)
+                && DecomposeBasis(previous.Basis).IsEqualApprox(pose.Basis)) return;
+        }
+        else if (_publishedPoses[index].IsEqualApprox(pose)) return;
+        _stepPoses[index] = pose;
+        if (pending) return;
+        _posePending[index] = true;
+        _dirtyBones[_dirtyBoneCount++] = index;
+    }
+
+    // The step comparison follows Skeleton3D's rotation/scale decomposition even before publication.
+    private static Basis DecomposeBasis(in Basis basis) =>
+        new Basis(basis.GetRotationQuaternion()).ScaledLocal(basis.Scale);
+
+    public override void _Process(double delta) => PublishPoses();
+
+    public override void _Notification(int what)
+    {
+        if (_dirtyBoneCount != 0 && what is (int)NotificationPaused or (int)NotificationDisabled)
+            PublishPoses();
+    }
+
+    public override void _ExitTree()
+    {
+        if (_dirtyBoneCount != 0) PublishPoses();
+    }
+
+    private void PublishPoses()
+    {
+        // Only the skeleton's world transform is interpolated. Skinning uses the final local bone poses.
+        for (int slot = 0; slot < _dirtyBoneCount; slot++)
+        {
+            int index = _dirtyBones[slot];
+            SetBonePose(index, _stepPoses[index]);
+            _publishedPoses[index] = GetBonePose(index);
+            _posePending[index] = false;
+        }
+        _dirtyBoneCount = 0;
+        SetProcess(false);
     }
 
     private void ObserveGroup(int groups)

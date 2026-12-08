@@ -63,6 +63,7 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
     private Vector2 _uniformLitterWind;
     private readonly Vector2[] _windGrid = new Vector2[WindGridSide * WindGridSide];
     private (Transform3D Lens, Vector2 Slope)? _lastLens;
+    private (Weather Weather, Weather.WindInputs Inputs, Vector3 Eye, Vector2 Wind, float Reach)? _lastWindSample;
     private Vector2? _windGridOrigin;
     public float EnvironmentRate { set => _strokes.Particles.SpeedScale = _haze.Particles.SpeedScale = _litter.SpeedScale = value; }
 
@@ -214,7 +215,11 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
         var material = Motion(_litter);
         if (windChanged) material.SetShaderParameter(LitterWindUniform, _sourceWind);
         if (positionsChanged) material.SetShaderParameter(LitterSourcesUniform, _sourcePositions);
-        if (positionsChanged && live > 0) _litter.GlobalPosition = center / live;
+        if (positionsChanged && live > 0)
+        {
+            var position = center / live;
+            if (_litter.GlobalPosition != position) _litter.GlobalPosition = position;
+        }
         SetEmissionRatio(_litter, peak);
     }
 
@@ -245,6 +250,7 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
 
     internal void SetWind(Vector2 velocity)
     {
+        _lastWindSample = null;
         SetRibbonWind(velocity, velocity.Length());
         DisableWindGrid();
         _litterWeather = null;
@@ -255,7 +261,20 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
     internal void SampleWind(Weather weather, Vector3 viewerPosition, Vector2 viewerWind)
     {
         // The corner samples of the square grid lie farther away than its axial ribbon reach.
-        float gridRadius = Mathf.Sqrt(2f) * Mathf.Max(RibbonFarMeters, HazeFarMeters);
+        float reach = Mathf.Max(RibbonFarMeters, HazeFarMeters);
+        var inputs = (Weather: weather, Inputs: weather.CurrentWindInputs, Eye: viewerPosition, Wind: viewerWind, Reach: reach);
+        if (_lastWindSample != inputs) SampleRibbonWind(weather, viewerPosition, viewerWind, Mathf.Sqrt(2f) * reach);
+        var litterWeather = weather.HasWindInfluences ? weather : null;
+        bool litterChanged = _litterWeather != litterWeather || _uniformLitterWind != viewerWind ||
+            (litterWeather != null && _lastWindSample?.Inputs != inputs.Inputs);
+        _litterWeather = litterWeather;
+        _uniformLitterWind = viewerWind;
+        RefreshLitter(sampleWind: litterChanged);
+        _lastWindSample = inputs;
+    }
+
+    private void SampleRibbonWind(Weather weather, Vector3 viewerPosition, Vector2 viewerWind, float gridRadius)
+    {
         if (weather.HasSpatialWind && weather.WindVariesWithin(CoastalLayout.Horizontal(viewerPosition), gridRadius))
             SampleWindGrid(weather, viewerPosition, viewerWind);
         else
@@ -263,9 +282,6 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
             if (_wind != viewerWind || _windGridOrigin.HasValue) SetRibbonWind(viewerWind, viewerWind.Length());
             DisableWindGrid();
         }
-        _litterWeather = weather.HasWindInfluences ? weather : null;
-        _uniformLitterWind = viewerWind;
-        RefreshLitter(sampleWind: true);
     }
 
     private void SampleWindGrid(Weather weather, Vector3 position, Vector2 viewerWind)
@@ -354,5 +370,9 @@ public partial class WindEffects : Node3D, IEnvironmentPlayback, ISerializationL
         _haze.SetCamera(lens, slope);
     }
 
-    public override void _ExitTree() => _surface?.ClearHistory();
+    public override void _ExitTree()
+    {
+        _surface?.ClearHistory();
+        _lastWindSample = null;
+    }
 }

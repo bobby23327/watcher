@@ -10,8 +10,12 @@ internal sealed class ImpactSurface
     private readonly Aabb _bounds;
     internal MeshInstance3D Owner { get; }
     internal bool Timber { get; }
+    internal bool MovesWithPhysics { get; }
+    internal int RegistrationOrder { get; set; }
+    internal Aabb IndexedBounds => _indexPose.Value * _bounds;
     internal Transform3D SplashFrame { get; private set; }
     internal ulong SplashRevision { get; private set; }
+    private Transform3D? _indexPose;
     private ulong _poseStep;
     private Transform3D _worldFrame;
     private Transform3D _splashInverse;
@@ -19,12 +23,15 @@ internal sealed class ImpactSurface
 
     internal ImpactSurface(MeshInstance3D owner, bool timber)
     {
+        ArgumentNullException.ThrowIfNull(owner);
+        var mesh = owner.Mesh ?? throw new ArgumentException("A rain receiver needs a mesh.", nameof(owner));
         Owner = owner;
         Timber = timber;
-        _bounds = owner.Mesh.GetAabb();
+        MovesWithPhysics = HasMovingSupport(owner);
+        _bounds = mesh.GetAabb();
         var faces = new List<Face>();
         var areas = new List<float>();
-        var points = owner.Mesh.GetFaces();
+        var points = mesh.GetFaces();
         float total = 0;
         for (int i = 0; i < points.Length; i += 3)
         {
@@ -46,6 +53,21 @@ internal sealed class ImpactSurface
 
     internal Vector3 ClosestTo(Vector3 eye) =>
         Owner.ToGlobal(Owner.ToLocal(eye).Clamp(_bounds.Position, _bounds.End));
+
+    private static bool HasMovingSupport(Node owner)
+    {
+        for (Node node = owner; node != null && node is not WatchStation; node = node.GetParent())
+            if (node is PhysicsBody3D and not StaticBody3D or AnimatableBody3D || node is CoastalRopeBridge) return true;
+        return false;
+    }
+
+    internal bool RefreshIndexPose()
+    {
+        var pose = Owner.GlobalTransform;
+        if (_indexPose == pose) return false;
+        _indexPose = pose;
+        return true;
+    }
 
     internal void CaptureFrames(ulong step, in Transform3D splashInverse)
     {

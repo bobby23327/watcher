@@ -1,6 +1,7 @@
 using Godot;
 using System;
-using System.Threading.Tasks;
+using System.Runtime.ExceptionServices;
+using System.Threading;
 
 internal readonly record struct ShoreWaterObservation(Vector2 Site, DriftWater Water, Vector2 Gradient, bool NearWater);
 
@@ -25,7 +26,9 @@ internal readonly record struct ShoreWaterProbe(Vector2 Site, float WetAbove, bo
 
 internal sealed class ShoreWaterSampler
 {
-    internal enum SlopeProbe { East, South }
+    [Flags]
+    private enum CachedProbes { None = 0, Center = 1, East = 2, South = 4 }
+
     private const int HullsPerLane = 128, MinParallelLanes = 2, MaxLanes = 3;
     private readonly IDriftSea _sea;
     private readonly IShoreWaterField _field;
@@ -33,7 +36,7 @@ internal sealed class ShoreWaterSampler
     private readonly Hull[] _hulls;
     private readonly QueuedProbe[] _pending;
     private readonly QueryCounts[] _laneCounts;
-    private readonly Action<int>[] _parallelLaneWork;
+    private readonly LaneWorker[] _workers;
     private ulong _version;
     private QueryCounts _counts;
     private long _steps;
@@ -44,7 +47,34 @@ internal sealed class ShoreWaterSampler
     {
         public int Index;
         public ShoreWaterProbe Probe;
+        public CachedProbes Cached;
         public ShoreWaterObservation Resolved;
+    }
+
+    private sealed class LaneWorker(ShoreWaterSampler sampler, int lane) : IThreadPoolWorkItem
+    {
+        private readonly SemaphoreSlim _completed = new(0, 1);
+        private ExceptionDispatchInfo _failure;
+        private int _lanes;
+
+        internal void Start(int lanes)
+        {
+            _lanes = lanes;
+            _failure = null;
+            if (!ThreadPool.UnsafeQueueUserWorkItem(this, preferLocal: false))
+                throw new InvalidOperationException("Could not schedule a shore sampling lane.");
+        }
+
+        public void Execute()
+        {
+            try { sampler.ResolveLane(lane, _lanes, planned: true); }
+            catch (Exception error) { _failure = ExceptionDispatchInfo.Capture(error); }
+            finally { _completed.Release(); }
+        }
+
+        internal void Wait() => _completed.Wait();
+
+        internal void CheckResult() => _failure?.Throw();
     }
 
     private struct QueryCounts
@@ -88,20 +118,11 @@ internal sealed class ShoreWaterSampler
         _ocean = sea as Ocean;
         _hulls = new Hull[count];
         int lanes = _field?.SupportsParallelReads == true ? Math.Min(MaxLanes, System.Environment.ProcessorCount) : 1;
+        lanes = Math.Clamp(count / HullsPerLane, 1, lanes);
         _laneCounts = new QueryCounts[lanes];
         _pending = CanBatch(count) ? new QueuedProbe[count] : [];
-        _parallelLaneWork = _pending.Length == 0 ? [] : CreateParallelLaneWork(Math.Min(count / HullsPerLane, lanes));
-    }
-
-    private Action<int>[] CreateParallelLaneWork(int maxLanes)
-    {
-        var work = new Action<int>[maxLanes - MinParallelLanes + 1];
-        for (int i = 0; i < work.Length; i++)
-        {
-            int stepLanes = i + MinParallelLanes;
-            work[i] = lane => ResolveLane(lane, stepLanes);
-        }
-        return work;
+        _workers = new LaneWorker[lanes - 1];
+        for (int i = 0; i < _workers.Length; i++) _workers[i] = new LaneWorker(this, i + 1);
     }
 
     public void BeginPhysicsStep()
@@ -129,27 +150,52 @@ internal sealed class ShoreWaterSampler
 
     internal void ResolveQueued()
     {
-        int heavyHulls = CountInverseHulls();
+        bool planned = CanBatch(QueuedCount);
+        int heavyHulls = planned ? PlanQueuedProbes() : 0;
         int lanes = Math.Clamp(heavyHulls / HullsPerLane, 1, _laneCounts.Length);
-        if (lanes == 1) ResolveLane(0, 1);
-        else Parallel.For(0, lanes, _parallelLaneWork[lanes - MinParallelLanes]);
+        if (lanes == 1) ResolveLane(0, 1, planned);
+        else ResolveWithWorkers(lanes);
         for (int lane = 0; lane < lanes; lane++) _counts.Include(in _laneCounts[lane]);
     }
 
-    private int CountInverseHulls()
+    private void ResolveWithWorkers(int lanes)
     {
-        if (!CanBatch(QueuedCount)) return 0;
+        int started = 0;
+        try
+        {
+            for (; started < lanes - 1; started++) _workers[started].Start(lanes);
+            ResolveLane(0, lanes, planned: true);
+        }
+        finally
+        {
+            // A failed lane must still finish before the next step can reuse the probes.
+            for (int i = 0; i < started; i++) _workers[i].Wait();
+        }
+        for (int i = 0; i < started; i++) _workers[i].CheckResult();
+    }
+
+    private int PlanQueuedProbes()
+    {
         int heavy = 0;
         for (int slot = 0; slot < QueuedCount; slot++)
         {
-            ref readonly var entry = ref _pending[slot];
-            ref readonly var probe = ref entry.Probe;
+            ref var entry = ref _pending[slot];
             ref var hull = ref _hulls[entry.Index];
-            if (!Matches(in hull.Center, probe.Site) && !TryCacheStillPoint(ref hull, in probe)) heavy++;
-            else if (probe.NeedsSlope(hull.Center.Point.Height) &&
-                (!Matches(in hull.East, probe.East) || !Matches(in hull.South, probe.South))) heavy++;
+            entry.Cached = CheckCache(ref hull, in entry.Probe);
+            if (entry.Cached == CachedProbes.None || (entry.Probe.NeedsSlope(hull.Center.Point.Height)
+                && entry.Cached != (CachedProbes.Center | CachedProbes.East | CachedProbes.South))) heavy++;
         }
         return heavy;
+    }
+
+    private CachedProbes CheckCache(ref Hull hull, in ShoreWaterProbe probe)
+    {
+        if (!Matches(in hull.Center, probe.Site) && !TryCacheStillPoint(ref hull, in probe)) return CachedProbes.None;
+        var cache = CachedProbes.Center;
+        if (!probe.NeedsSlope(hull.Center.Point.Height)) return cache;
+        if (Matches(in hull.East, probe.East)) cache |= CachedProbes.East;
+        if (Matches(in hull.South, probe.South)) cache |= CachedProbes.South;
+        return cache;
     }
 
     private bool Matches(in Sample sample, Vector2 position) =>
@@ -163,40 +209,56 @@ internal sealed class ShoreWaterSampler
         return true;
     }
 
-    private void ResolveLane(int lane, int lanes)
+    private void ResolveLane(int lane, int lanes, bool planned)
     {
         QueryCounts counts = default;
-        bool checkStillWater = !CanBatch(QueuedCount);
         // Interleave sites to spread the costly wet queries evenly across lanes.
         for (int slot = lane; slot < QueuedCount; slot += lanes)
         {
             ref var entry = ref _pending[slot];
-            entry.Resolved = Observe(entry.Index, in entry.Probe, ref counts, checkStillWater);
+            ref var hull = ref _hulls[entry.Index];
+            var cached = planned ? entry.Cached : CheckCache(ref hull, in entry.Probe);
+            entry.Resolved = ObserveField(ref hull, in entry.Probe, cached, ref counts);
         }
         _laneCounts[lane] = counts;
     }
 
-    internal ShoreWaterObservation Observe(int index, in ShoreWaterProbe probe) => Observe(index, in probe, ref _counts);
-
-    private ShoreWaterObservation Observe(int index, in ShoreWaterProbe probe, ref QueryCounts counts, bool checkStillWater = true)
+    internal ShoreWaterObservation Observe(int index, in ShoreWaterProbe probe)
     {
-        if (checkStillWater && _ocean != null && probe.StationaryDry && !Matches(in _hulls[index].Center, probe.Site))
-            TryCacheStillPoint(ref _hulls[index], in probe);
-        var water = Center(index, probe.Site, probe.WetAbove, ref counts);
-        var gradient = probe.NeedsSlope(water.Height) ? ShoreWaterProbe.SlopeFromHeights(water.Height,
-            Side(index, SlopeProbe.East, probe.East, ref counts), Side(index, SlopeProbe.South, probe.South, ref counts)) : Vector2.Zero;
+        if (_field != null)
+        {
+            ref var hull = ref _hulls[index];
+            return ObserveField(ref hull, in probe, CheckCache(ref hull, in probe), ref _counts);
+        }
+        _counts.Centers++;
+        var observation = probe.Sample(_sea);
+        if (probe.NeedsSlope(observation.Water.Height)) _counts.Sides += 2;
+        return observation;
+    }
+
+    private ShoreWaterObservation ObserveField(ref Hull hull, in ShoreWaterProbe probe, CachedProbes cached, ref QueryCounts counts)
+    {
+        bool centerHit = (cached & CachedProbes.Center) != 0;
+        var water = Center(ref hull, probe.Site, probe.WetAbove, centerHit, ref counts);
+        if (!probe.NeedsSlope(water.Height)) return probe.ToObservation(water, Vector2.Zero);
+        var east = probe.East;
+        var south = probe.South;
+        bool eastHit = centerHit ? (cached & CachedProbes.East) != 0 : Matches(in hull.East, east);
+        bool southHit = centerHit ? (cached & CachedProbes.South) != 0 : Matches(in hull.South, south);
+        var gradient = ShoreWaterProbe.SlopeFromHeights(water.Height,
+            Side(ref hull.East, east, eastHit, ref counts), Side(ref hull.South, south, southHit, ref counts));
         return probe.ToObservation(water, gradient);
     }
 
-    public DriftWater Center(int index, Vector2 position, float wetAbove) => Center(index, position, wetAbove, ref _counts);
-
-    private DriftWater Center(int index, Vector2 position, float wetAbove, ref QueryCounts counts)
+    private DriftWater Center(ref Hull hull, Vector2 position, float wetAbove, bool cached, ref QueryCounts counts)
     {
         counts.Centers++;
-        if (_field == null) return _sea.SampleDrift(position);
-        ref Hull hull = ref _hulls[index];
-        if (Reuse(ref hull.Center, position, ref counts)) counts.CenterHits++;
-        else hull.HasFlow = false;
+        if (cached) counts.CenterHits++;
+        else
+        {
+            Resolve(ref hull.Center, position, ref counts);
+            hull.HasFlow = false;
+        }
         ref readonly var point = ref hull.Center.Point;
         if (point.Height <= wetAbove || point.Isolated) return new(point.Height, Vector2.Zero);
         if (!hull.HasFlow)
@@ -208,29 +270,20 @@ internal sealed class ShoreWaterSampler
         return new(point.Height, hull.Flow);
     }
 
-    public float Side(int index, SlopeProbe probe, Vector2 position) => Side(index, probe, position, ref _counts);
-
-    private float Side(int index, SlopeProbe probe, Vector2 position, ref QueryCounts counts)
+    private float Side(ref Sample sample, Vector2 position, bool cached, ref QueryCounts counts)
     {
         counts.Sides++;
-        if (_field == null) return _sea.SampleHeight(position);
-        ref Hull hull = ref _hulls[index];
-        ref Sample sample = ref (probe == SlopeProbe.East ? ref hull.East : ref hull.South);
-        if (Reuse(ref sample, position, ref counts)) counts.SideHits++;
+        if (cached) counts.SideHits++;
+        else Resolve(ref sample, position, ref counts);
         return sample.Point.Height;
     }
 
-    private bool Reuse(ref Sample sample, Vector2 position, ref QueryCounts counts)
+    private void Resolve(ref Sample sample, Vector2 position, ref QueryCounts counts)
     {
-        if (sample.Valid && sample.Version == _version)
-        {
-            if (sample.Position == position) return true;
-            counts.Moved++;
-        }
+        if (sample.Valid && sample.Version == _version) counts.Moved++;
         var point = _field.ResolveShorePoint(position);
         if (point.Isolated) counts.Isolated++;
         else counts.Inverses++;
         sample = new Sample { Valid = true, Version = _version, Position = position, Point = point };
-        return false;
     }
 }

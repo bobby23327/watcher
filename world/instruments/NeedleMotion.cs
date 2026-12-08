@@ -5,7 +5,18 @@ using SeaState = WatchStation.SeaState;
 
 public partial class NeedleMotion : Node3D, IEnvironmentPlayback
 {
-    public float EnvironmentRate { private get; set; } = 1;
+    private float _environmentRate = 1;
+    public float EnvironmentRate
+    {
+        private get => _environmentRate;
+        set
+        {
+            if (!float.IsFinite(value) || value < 0f) throw new ArgumentOutOfRangeException(nameof(value));
+            if (_environmentRate == value) return;
+            _environmentRate = value;
+            SetProcess(true);
+        }
+    }
     [ExportGroup("Calibration train")]
     [Export(PropertyHint.Range, "0.0,1.5,0.01,radians_as_degrees")]
     public float OuterRate { get; set; } = 0.19f;
@@ -39,9 +50,34 @@ public partial class NeedleMotion : Node3D, IEnvironmentPlayback
     public const float BeaconDutyCycle = 0.28f;
     public SeaState CurrentWeather { get; private set; } = SeaState.BlueHour;
     private NeedleResponse _response;
-    internal float StormCharge { get; set; }
-    public float FaultTime = 0.0f;
-    public float BeaconPhase = 0.0f;
+    private float _stormCharge, _faultTime, _beaconPhase;
+    internal float StormCharge
+    {
+        get => _stormCharge;
+        set
+        {
+            if (_stormCharge == value) return;
+            _stormCharge = value;
+            WakeAtHold();
+        }
+    }
+
+    public float FaultTime
+    {
+        get => _faultTime;
+        set { _faultTime = value; WakeAtHold(); }
+    }
+
+    public float BeaconPhase
+    {
+        get => _beaconPhase;
+        set { _beaconPhase = value; WakeAtHold(); }
+    }
+
+    private void WakeAtHold()
+    {
+        if (EnvironmentRate == 0f && !IsProcessing()) SetProcess(true);
+    }
 
     public override void _Ready()
     {
@@ -68,6 +104,7 @@ public partial class NeedleMotion : Node3D, IEnvironmentPlayback
         if (CurrentWeather != state || _response.Drive != response.Drive) FaultTime = 0;
         CurrentWeather = state;
         _response = response;
+        WakeAtHold();
     }
 
     public override void _Process(double deltaSeconds)
@@ -76,11 +113,16 @@ public partial class NeedleMotion : Node3D, IEnvironmentPlayback
         AdvanceCalibration(delta);
         AdvanceCups(delta);
         AdvanceLights(delta);
+        if (EnvironmentRate == 0f) SetProcess(false);
     }
 
     public void AdvanceCalibration(float delta)
     {
-        if (_response.TimesFault) FaultTime += delta;
+        if (_response.TimesFault)
+        {
+            _faultTime += delta;
+            if (delta != 0f) WakeAtHold();
+        }
         var (gearRatio, vibrating) = _response.GearAt(FaultTime, FaultPause, ReverseRatio);
         var pose = CalibrationHead.Rotation;
         float angle = vibrating ? Mathf.Sin(FaultTime * SeizedGearVibration) * SeizedGearPlay : 0f;
@@ -103,10 +145,12 @@ public partial class NeedleMotion : Node3D, IEnvironmentPlayback
 
     public void AdvanceLights(float delta)
     {
-        BeaconPhase = (BeaconPhase + delta) % BeaconPeriod;
-        Beacon.Visible = BeaconPhase < BeaconPeriod * BeaconDutyCycle;
+        _beaconPhase = (BeaconPhase + delta) % BeaconPeriod;
+        bool beacon = BeaconPhase < BeaconPeriod * BeaconDutyCycle;
+        if (Beacon.Visible != beacon) Beacon.Visible = beacon;
         var arcPhase = FaultTime % CoronaInterval;
         var restriking = arcPhase >= CoronaSecondFlash.X && arcPhase < CoronaSecondFlash.Y;
-        Corona.Visible = StormCharge > 0.15f || (_response.Corona && (arcPhase < CoronaFirstFlash || restriking));
+        bool corona = StormCharge > 0.15f || (_response.Corona && (arcPhase < CoronaFirstFlash || restriking));
+        if (Corona.Visible != corona) Corona.Visible = corona;
     }
 }
