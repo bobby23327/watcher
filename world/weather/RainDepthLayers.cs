@@ -72,7 +72,8 @@ internal sealed class RainDepthLayers : IDisposable
         _scope = new ScopedSceneNodes(root, IsGeometry, node => Register((GeometryInstance3D)node), Remove);
     }
 
-    private static bool IsGeometry(Node node) => node is GeometryInstance3D;
+    private static bool IsGeometry(Node node) => node is GeometryInstance3D geometry &&
+        geometry.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
 
     internal void BindVoyageCoasts(VoyageStreaming coasts)
     {
