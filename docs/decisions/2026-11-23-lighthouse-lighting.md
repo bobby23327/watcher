@@ -4,10 +4,12 @@
 
 | 记录项 | 内容 |
 | --- | --- |
-| 状态 | 提议中，2026-11-23。本文定义制作与验收目标。 |
+| 状态 | `部分落地` |
 | 适用工程 | 当前工作区的 Godot 4.7.2 .NET、Forward+、Windows D3D12，正式玩家与开发导览共用同一座岛。 |
 | 设计假设 | 先以桌面独显原生 1080p、60 FPS 设计游玩档，以 30 FPS 设计电影档。RTX 4060 是仓库已有测试记录的参考机。预算须用当前整岛重新标定。 |
 | 相关记录 | [昼夜与油画材质](../tasks/nordic-light.md) · [灯塔结构](../tasks/tower.md) · [动态海洋](../tasks/dynamic-ocean.md) · [水下光学](../tasks/coastal-optics.md) |
+
+现行站点已接入峰肩与灯室的局部 `VoxelGI`、灯室雾流和海上远束。全岛 SDFGI 与硬件光追属于设计讨论。下文保留 2026-11-23 的制作与验收目标。 [体素体积](../../world/lighting/bounce/bounce_volumes.tscn) · [灯室雾流](../../world/lighting/lantern_flow/LanternFogFlow.cs) · [远束实现](../../world/lighthouse/OffshoreBeamGpu.cs)
 
 ## 一、画面目标与可行性
 

@@ -3,12 +3,14 @@
 | 记录项 | 内容 |
 | --- | --- |
 | 日期与负责人 | 2026-11-30，主对话负责方案、核心算法与集成 |
-| 状态 | `提议中` |
+| 状态 | `部分落地` |
 | 关联记录 | [体积云与云影](../guides/cloud-rendering.md) · [云 GPU 回放](../tasks/cloud-render-replay.md) · [云墙回放](../tasks/cloud-wall-replay.md) · [着色器编译](../tasks/startup-shader-compilation-2026-11-28.md) · [天气图决策](2026-11-30-weather-map.md) |
+
+现行云追踪已接入历史插值、YCoCg 邻域钳制、时域累积和渐进重置，放电光由独立纹理发布。原五阶段签收与各工况云通道 P95 净降至少 30% 的目标仍按下文核对。 [云追踪](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [放电纹理](../../world/weather/cloud_rendering/CloudRenderGpu.cs)
 
 ## 背景
 
-现有 `PostSky` 云在半分辨率下按 2×2 相位分帧追踪。代码现状如下：
+提出决定时，`PostSky` 云在半分辨率下按 2×2 相位分帧追踪，基线有以下特征。
 
 - **历史纯拷贝**。复用像素直接拷贝最近邻历史纹素，没有累积、邻域钳制或双线性取样，每个纹素每 4 帧强制重追（[追踪](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc)）。抖动因此被压到步长的 ±5–13%，远云边缘仍有颗粒。
 - **硬切重追**。切镜头、天气修订、闪电值变化都会整帧重追，相机跳转 P95 约 8 ms。单体闪光不在重置条件里，历史会保留旧照明（[合成器](../../world/weather/cloud_rendering/CloudRenderEffect.cs)）。
@@ -87,7 +89,7 @@
 - 已证伪、不再重复的实验：
   - 用 `textureGather` 做邻域重建（[算法记录](../tasks/render-algorithms-nov26.md)）；
   - Kuwahara 共享内存；
-  - Shader Baker 导出。
+  - 当时版本的 Shader Baker 导出实验。现行 Windows Voyage 使用补丁版图形 Shader Baker 和同构建补包流程。 [现行导出与缓存复用](../guides/d3d12-shader-baking.md#增量导出与缓存复用)
 
 ## 影响与复查条件
 

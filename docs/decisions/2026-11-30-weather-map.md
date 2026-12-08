@@ -8,11 +8,15 @@
 
 ## 背景
 
-- **现状**。站点天气由按时序播放的 `WeatherProcess` 统一决定。所有位置共用海况、背景风雨和晴云分布，只有对流单体、乳状云区和玩法影响带空间差异。
+- **提案时的基线**。站点天气由按时序播放的 `WeatherProcess` 统一决定。所有位置共用海况、背景风雨和晴云分布，只有对流单体、乳状云区和玩法影响带空间差异。
 - **用户要求**：
   - 晴、阴、阵雨在天气图中随机、平滑地分布，形成局地天气；
   - 天气图就是真实天气，飘到头顶的雨区要下雨；
   - 小雷暴也由天气图驱动。
+
+现行 `WeatherProcess` 仍调度正式阶段。CPU 的 `RegionalClimateField` 按天气种子、海图坐标和环境时刻求区域风场与对流条件。`Weather.SampleAt` 合成背景、对流单体、云墙与按优先级叠加的局地影响。下文的 GPU 模拟、异步读回和纹理快照仍待审批。 [区域气候](../../world/weather/Weather.Climate.cs) · [对流](../../world/weather/Weather.ConvectiveCells.cs) · [局地影响](../../world/weather/influences/WeatherInfluenceSet.cs)
+
+航程存档在 `Environment.WeatherResume` 记录正式天气过程资源路径、阶段、阶段已过时间、落位种子及自动/导演模式。自动过程另记录抽样进度。`VoyageRuntime` 读档时通过 `Weather.RestoreFormalResume` 校验并续接过程，兼容从旧 `Offshore.WeatherResume` 读取。 [续接契约](../../game/voyage/persistence/OffshoreWeatherResume.cs) · [航程存取档](../../game/voyage/VoyageRuntime.Persistence.cs)
 
 ## 决定与理由
 
