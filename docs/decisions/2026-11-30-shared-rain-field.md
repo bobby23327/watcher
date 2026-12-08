@@ -3,7 +3,7 @@
 | 记录项 | 内容 |
 | --- | --- |
 | 日期 | 2026-11-30 |
-| 状态 | 代码已落地，实验档 |
+| 状态 | `部分落地` |
 | 关联记录 | [降雨升级验证](../tasks/rain-field-upgrade.md) |
 
 ## 决定与理由
@@ -12,4 +12,4 @@
 
 ## 影响与复查条件
 
-默认启用需要雨丝受光、共享雨场与门廊湿度分别通过海陆画面和零 GPU 净增验证，再通过联合对照。局部旗标用于复现和定位开销，发布成组进行。待局地雨密度或多次采样成为主要耗时，再复查共享 GPU 缓存的成本。 [海陆回放](../../tests/RainUpgradeReplay.cs) · [配对计时](../../tools/measure_rain_upgrade.ps1)
+启动参数 `--` 后的 `rain-upgrade` 省略时取 `Off`，`rain-upgrade=all` 可试用整组效果。成组默认启用待验收。雨丝受光、共享雨场与门廊湿度须分别通过海陆画面和零 GPU 净增验证，再通过联合对照。局部旗标用于复现和定位开销。待局地雨密度或多次采样成为主要耗时，再复查共享 GPU 缓存的成本。 [参数解析](../../world/weather/rain_field/RainUpgradeFeatures.cs) · [海陆回放](../../tests/RainUpgradeReplay.cs) · [配对计时](../../tools/measure_rain_upgrade.ps1)
