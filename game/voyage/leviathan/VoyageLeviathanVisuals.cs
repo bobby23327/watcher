@@ -17,8 +17,8 @@ internal sealed class VoyageLeviathanVisuals
     private const float BallisticStartMaxRadii = 0.60f;
     private const float BallisticTravelMaxRadii = 3.15f;
     private const int SprayAfterSea = 3;
-    private const string SkinShader = "res://game/voyage/leviathan/leviathan_skin.gdshader";
-    private const string SplashShader = "res://game/voyage/leviathan/leviathan_splash.gdshader";
+    internal const string SkinShader = "res://game/voyage/leviathan/leviathan_skin.gdshader";
+    internal const string SplashShader = "res://game/voyage/leviathan/leviathan_splash.gdshader";
 
     private static readonly StringName SpineActiveParam = "spine_active";
     private static readonly StringName SpinePosParam = "spine_pos";
@@ -45,6 +45,8 @@ internal sealed class VoyageLeviathanVisuals
     private MultiMeshInstance3D _splashNode;
     private MultiMesh _splashMesh;
     private ShaderMaterial _splashMaterial;
+    private Node3D _preparationHost, _preparationSources;
+    private RegionalGraphicsWarmup _preparation;
     private Aabb _splashBounds;
     private Vector3 _splashOffset;
     private float _splashWaterY;
@@ -79,25 +81,81 @@ internal sealed class VoyageLeviathanVisuals
         if (DisplayServer.GetName() == "headless") return;
 
         Shader skin = LoadShader(SkinShader);
-        Shader splash = LoadShader(SplashShader);
         ArrayMesh body = LeviathanMeshBuilder.Build();
         _beasts = new BeastView[MaxBeasts];
         for (int index = 0; index < _beasts.Length; index++) _beasts[index] = new(parent, body, skin, index);
 
         _splashBuffer = new float[MaxSplashInstances * FloatsPerInstance];
-        _splashMaterial = new ShaderMaterial { Shader = splash, RenderPriority = SprayAfterSea };
-        _splashMesh = new MultiMesh
+        _splashNode = CreateSplashBatch(MaxSplashInstances);
+        _splashMaterial = (ShaderMaterial)_splashNode.MaterialOverride;
+        _splashMesh = _splashNode.Multimesh;
+        parent.AddChild(_splashNode);
+        BeginPipelinePreparation(parent, body);
+    }
+
+    private static MultiMeshInstance3D CreateSplashBatch(int capacity)
+    {
+        var batch = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true,
-            Mesh = new QuadMesh { Size = Vector2.One }, InstanceCount = MaxSplashInstances, VisibleInstanceCount = 0,
+            Mesh = new QuadMesh { Size = Vector2.One }, InstanceCount = capacity, VisibleInstanceCount = 0,
         };
-        _splashNode = new MultiMeshInstance3D
+        return new MultiMeshInstance3D
         {
-            Name = "LeviathanSplashBatch", Multimesh = _splashMesh, MaterialOverride = _splashMaterial,
+            Name = "LeviathanSplashBatch", Multimesh = batch,
+            MaterialOverride = new ShaderMaterial { Shader = LoadShader(SplashShader), RenderPriority = SprayAfterSea },
             TopLevel = true, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false,
         };
-        parent.AddChild(_splashNode);
+    }
+
+    internal static Node3D CreatePipelineSources(ArrayMesh body)
+    {
+        var root = new Node3D();
+        root.AddChild(CreateBody(body, new ShaderMaterial { Shader = LoadShader(SkinShader) }, "LeviathanBody"));
+        root.GetChild<Node3D>(0).Show();
+        var splash = CreateSplashBatch(1);
+        var slot = new SplashSlot(Basis.Identity, Vector3.Zero, new(1f, 0.5f, 0.5f, (float)SplashMode.Eruption));
+        splash.Multimesh.Buffer = MemoryMarshal.Cast<SplashSlot, float>(MemoryMarshal.CreateReadOnlySpan(ref slot, 1)).ToArray();
+        splash.Multimesh.VisibleInstanceCount = 1;
+        splash.Show();
+        root.AddChild(splash);
+        return root;
+    }
+
+    private static MeshInstance3D CreateBody(ArrayMesh mesh, ShaderMaterial material, string name) => new()
+    {
+        Name = name, Mesh = mesh, MaterialOverride = material,
+        TopLevel = true, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off,
+        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false,
+    };
+
+    private void BeginPipelinePreparation(Node3D parent, ArrayMesh body)
+    {
+        if (!RegionalGraphicsWarmup.Supported) return;
+        _preparationSources = CreatePipelineSources(body);
+        _preparationHost = parent;
+        _preparation = RegionalGraphicsWarmup.Create(parent, _preparationSources, RegionalGraphicsWarmup.Pacing.SingleSurface);
+        parent.TreeExiting += EndPipelinePreparation;
+        parent.GetTree().ProcessFrame += AdvancePipelinePreparation;
+    }
+
+    private void AdvancePipelinePreparation()
+    {
+        if (_preparation.IsComplete) EndPipelinePreparation();
+        else if (_preparation.CanAdvance && RegionalStreamFrameBudget.TryClaim(_preparationHost, RegionalStreamLane.VoyageObstacle))
+            _preparation.Advance();
+    }
+
+    private void EndPipelinePreparation()
+    {
+        if (_preparation == null) return;
+        _preparationHost.GetTree().ProcessFrame -= AdvancePipelinePreparation;
+        _preparationHost.TreeExiting -= EndPipelinePreparation;
+        _preparation.Dispose();
+        _preparationSources.Free();
+        _preparation = null;
+        _preparationHost = _preparationSources = null;
     }
 
     internal void Present(
@@ -468,6 +526,7 @@ internal sealed class VoyageLeviathanVisuals
     internal void Release()
     {
         if (_splashNode == null) return;
+        EndPipelinePreparation();
         foreach (BeastView beast in _beasts) beast.Release();
         Retire(_splashNode);
         ActiveVisibleBeasts = ActiveSplashInstances = 0;
@@ -597,12 +656,7 @@ internal sealed class VoyageLeviathanVisuals
             _material = new ShaderMaterial { Shader = skin };
             _material.SetShaderParameter(SpineActiveParam, 1);
             _spineUniforms = new(_material);
-            Node = new MeshInstance3D
-            {
-                Name = $"Leviathan{index + 1}", Mesh = mesh, MaterialOverride = _material,
-                TopLevel = true, PhysicsInterpolationMode = Godot.Node.PhysicsInterpolationModeEnum.Off,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false,
-            };
+            Node = CreateBody(mesh, _material, $"Leviathan{index + 1}");
             parent.AddChild(Node);
         }
 
