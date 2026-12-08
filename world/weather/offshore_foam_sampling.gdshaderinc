@@ -25,7 +25,7 @@ vec3 offshore_fine_film(vec2 uv, vec2 parcel) {
 	vec3 foam = offshore_level_film(offshore_foam_near_history, uv, true);
 	vec2 offset = (parcel - offshore_foam_near_domain.xy) * offshore_foam_near_domain.z;
 	float edge = max(abs(offset.x), abs(offset.y));
-	if (edge < 0.5) {
+	if (edge < 0.5 && foam.x != 1.0) {
 		float cover = offshore_band_union(textureLod(offshore_foam_band_history, offset + 0.5, 0.0));
 		foam.x += (1.0 - foam.x) * INDIVIDUAL_BAND_FILM_GAIN * cover * (1.0 - smoothstep(0.45, 0.50, edge));
 	}

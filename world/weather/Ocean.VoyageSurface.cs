@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 internal delegate void RenderedWaterDepthSampler(ReadOnlySpan<Vector3> points, Span<float> depths);
 
@@ -8,9 +9,16 @@ public partial class Ocean
     private const float SurfaceEdgeTolerance = -0.00001f;
     private const int AdjacentSurfaceWalkSteps = 2;
     private const int SurfaceTriangleWalkSteps = 28;
+    private const float RockClimbBoundM = 0.074f, SurfaceFootprintRingBoundM = 0.036f;
+    private const float VertexHeightGuardM = 0.05f;
+    private static readonly Vector2I InactivePreviewSize = new(2, 2);
     private static readonly StringName TileBlendParameter = "ocean_tile_blend";
     private readonly OceanTileLayout _tileLayout = new();
     private OceanTileBatch _tileBatch;
+    private SceneTree _tileObserverTree;
+    private readonly HashSet<Camera3D> _tileCameras = [];
+    private readonly HashSet<ReflectionProbe> _tileProbes = [];
+    private Shader _tileShader;
     private Vector2 _tileDisplacementBound;
     private OceanTileLayout.Cell? _playerSurfaceCell;
     private SurfaceTriangle _playerSurfaceTriangle;
@@ -39,6 +47,109 @@ public partial class Ocean
         var bounds = new Aabb(new(start.X, authored.Position.Y - _tileDisplacementBound.X, start.Y),
             new(size.X, authored.Size.Y + 2f * _tileDisplacementBound.X, size.Y));
         if (CustomAabb != bounds) CustomAabb = bounds;
+    }
+
+    private void ObserveSurfaceTileViews()
+    {
+        if (Engine.IsEditorHint() || RenderingServer.GetRenderingDevice() == null) return;
+        _tileShader ??= _water.Shader;
+        _tileObserverTree = GetTree();
+        RegisterTileViews("Camera3D");
+        RegisterTileViews("ReflectionProbe");
+        _tileObserverTree.NodeAdded += RegisterTileView;
+        _tileObserverTree.NodeRemoved += UnregisterTileView;
+        _tileBatch.SubmitBeforeDraw(true);
+        RenderingServer.FramePreDraw += CullSurfaceTiles;
+    }
+
+    private void RegisterTileViews(string type)
+    {
+        using var nodes = (Godot.Collections.Array)_tileObserverTree.Root.FindChildren("*", type, true, false);
+        foreach (var node in nodes) RegisterTileView((Node)node);
+    }
+
+    private void RegisterTileView(Node node)
+    {
+        if (node is Camera3D camera) _tileCameras.Add(camera);
+        if (node is ReflectionProbe probe) _tileProbes.Add(probe);
+    }
+
+    private void UnregisterTileView(Node node)
+    {
+        if (node is Camera3D camera) _tileCameras.Remove(camera);
+        if (node is ReflectionProbe probe) _tileProbes.Remove(probe);
+    }
+
+    private void StopObservingSurfaceTileViews()
+    {
+        if (_tileObserverTree == null) return;
+        RenderingServer.FramePreDraw -= CullSurfaceTiles;
+        _tileObserverTree.NodeAdded -= RegisterTileView;
+        _tileObserverTree.NodeRemoved -= UnregisterTileView;
+        _tileObserverTree = null;
+        _tileCameras.Clear();
+        _tileProbes.Clear();
+        _tileBatch.SubmitBeforeDraw(false);
+    }
+
+    private void CullSurfaceTiles()
+    {
+        if (!IsVisibleInTree()) return;
+        var viewport = GetViewport();
+        var camera = viewport.GetCamera3D();
+        var viewportSize = viewport.GetVisibleRect().Size;
+        if (_tileObserverTree.Paused || camera == null || viewport.Disable3D || viewport.UseXR || viewport.UseTaa
+            || viewport.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr2 || viewportSize.X <= 0f || viewportSize.Y <= 0f
+            || MaterialOverride != _water || _water.Shader != _tileShader || Multimesh != _tileBatch.Mesh
+            || CastShadow != ShadowCastingSetting.Off || GIMode != GIModeEnum.Disabled || HasOtherOceanView(camera))
+        {
+            _tileBatch.ShowAll();
+            return;
+        }
+        _tileBatch.Cull(camera, GetGlobalTransformInterpolated(), viewportSize, ShoreDisplacementFields(), TileHeightRange());
+    }
+
+    private bool HasOtherOceanView(Camera3D primary)
+    {
+        var world = GetWorld3D();
+        uint layers = Layers;
+        foreach (var probe in _tileProbes)
+            if ((probe.CullMask & layers) != 0 && probe.IsVisibleInTree() && probe.GetWorld3D() == world) return true;
+        foreach (var camera in _tileCameras)
+        {
+            if (camera == primary || (camera.CullMask & layers) == 0 || camera.GetWorld3D() != world) continue;
+            if (CanRenderOcean(camera)) return true;
+        }
+        return false;
+    }
+
+    private static bool CanRenderOcean(Camera3D camera)
+    {
+        var view = camera.GetViewport();
+        // The submerged camera can draw into the root even with its own render target parked.
+        if (view.GetParent() is WaterlineView { RendersFullResolution: true }) return true;
+        if (!camera.Current || view.Disable3D) return false;
+        // A pending preview resize can restart drawing later in FramePreDraw.
+        if (view is LighthousePreview preview && preview.Size != InactivePreviewSize) return true;
+        return view is not SubViewport { RenderTargetUpdateMode: SubViewport.UpdateMode.Disabled };
+    }
+
+    private Rect2 ShoreDisplacementFields()
+    {
+        // The live wave-packet and backwash fields have separate height envelopes from the offshore spectrum.
+        var particleRadius = Vector2.One * WaveParticlesField.HalfDomainM;
+        return new Rect2(-particleRadius, 2f * particleRadius)
+            .Merge(TerrainSurvey.Bounds.Grow(2f * ShoreBackwashField.SpacingM));
+    }
+
+    private Vector2 TileHeightRange()
+    {
+        float wave = _oceanFft.PublishedDisplacementBound().Y + _hillBound.X;
+        float eventHeight = _whirlpoolVerticalBound + _rogueWaveVerticalBound + _ringWaveVerticalBound + _ringWaveBoostBound * wave;
+        float reflected = Mathf.Abs(_obstacleReturnPrimary.W) + Mathf.Abs(_obstacleReturnSecondary.W);
+        float relief = wave + eventHeight + reflected + RockClimbBoundM + SurfaceFootprintRingBoundM + VertexHeightGuardM;
+        return new(Mathf.Min(TideLevel, WaveEnvelope) - relief - _tileBatch.MaximumSeaDrop(_surfaceGridCenter),
+            Mathf.Max(TideLevel + OffshoreRiseMeters, WaveEnvelope) + relief);
     }
 
     private readonly record struct SurfaceTriangle(Vector3 Corner, Vector3 Left, Vector3 Right)

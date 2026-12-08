@@ -178,6 +178,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         if (_shelterUpdates != null)
         {
             ReattachCoast();
+            ObserveSurfaceTileViews();
             return;
         }
         _water = (ShaderMaterial)MaterialOverride;
@@ -201,6 +202,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         UpdateDisplacementFields(0, 0, 0);
         InitializeTide();
         InitializeHills();
+        ObserveSurfaceTileViews();
     }
 
     void ISerializationListener.OnBeforeSerialize() { }
@@ -210,6 +212,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
 
     public override void _ExitTree()
     {
+        StopObservingSurfaceTileViews();
         if (_fftSurface != null)
         {
             VisibilityChanged -= PublishFftSurface;

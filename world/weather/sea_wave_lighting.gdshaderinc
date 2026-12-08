@@ -8,8 +8,8 @@ const float SEA_WAVE_MAX_SKY_OCCLUSION = 0.76;
 
 float wave_light_probe(vec2 source, vec2 band_gains) {
 	float blend = fft_snapshot_timing.x;
-	float swell = band_gains.x * fft_interpolated_texel(fft_tile_uv(source, FFT_DOMAIN_M.x, 0.0), blend).y;
-	float wind = band_gains.y * fft_interpolated_texel(fft_tile_uv(source, FFT_DOMAIN_M.y, FFT_TILE_ROWS), blend).y;
+	float swell = band_gains.x != 0.0 ? band_gains.x * fft_interpolated_texel(fft_tile_uv(source, FFT_DOMAIN_M.x, 0.0), blend).y : 0.0;
+	float wind = band_gains.y != 0.0 ? band_gains.y * fft_interpolated_texel(fft_tile_uv(source, FFT_DOMAIN_M.y, FFT_TILE_ROWS), blend).y : 0.0;
 	return ocean_hill_sample(source).x + swell + wind;
 }
 
@@ -22,7 +22,7 @@ float wave_sun_occlusion(vec2 source, float height_m, float wave_gain, float spa
 	float rise = sun.y * horizontal;
 	vec2 band_coverage = 1.0 - smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, span * fft_peak_wavenumbers().xy);
 	vec2 band_gains = fft_sea_gains * wave_gain * band_coverage;
-	band_gains.x *= offshore_swell_transmission(source);
+	if (band_gains.x != 0.0) band_gains.x *= offshore_swell_transmission(source);
 	float far_probe_m = clamp(0.24 * fft_swell_peak_m, 12.0, 28.0);
 	float near_height = wave_light_probe(source + heading * SEA_WAVE_NEAR_PROBE_M, band_gains);
 	float far_height = wave_light_probe(source + heading * far_probe_m, band_gains);
@@ -35,6 +35,7 @@ float wave_sun_occlusion(vec2 source, float height_m, float wave_gain, float spa
 float wave_sky_occlusion(float wave_height_m, float span, vec2 curvature, vec4 hill) {
 	// Concave wave bowls and macro valleys block low-elevation horizon light at all resolved grid spans.
 	float resolved = 1.0 - smoothstep(SEA_WAVE_SKY_FADE_SPAN_M.x, SEA_WAVE_SKY_FADE_SPAN_M.y, span);
+	if (resolved <= 0.0) return 0.0;
 	vec2 trough_slope = max(vec2(0.0), -curvature) / fft_peak_wavenumbers().xy;
 	float bowl = smoothstep(0.025, 0.21, dot(trough_slope, vec2(1.0, 0.58)));
 	float local_trough = smoothstep(0.04, 0.82, -(wave_height_m - hill.x) / max(wave_scale, 0.35));

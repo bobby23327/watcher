@@ -622,7 +622,7 @@ vec3 sea_foam_albedo(Whitewater water, float reflection_cover, float fresnel) {
 
 float windrow_foam(vec2 parcel, vec2 swell_gradient) {
 	float forcing = windrow_forcing(sea_wind_speed_mps);
-	if (forcing <= 0.0 || anomaly >= 1.0) return 0.0;
+	if (forcing <= 0.0 || anomaly >= 1.0 || whitecap_strength == 0.0) return 0.0;
 	float rows = windrow_cover(parcel, ripple_headings.zw, wave_clock) * ripple_exposure.y;
 	if (ripple_blend < 1.0) {
 		float old = windrow_cover(parcel, ripple_headings.xy, wave_clock) * ripple_exposure.x;
@@ -651,26 +651,30 @@ vec2 offshore_wave_gains(vec2 parcel) {
 	return vec2(frame.amplitude * frame.vertical.y, frame.horizontal);
 }
 
-vec4 offshore_crest_form(vec2 parcel, float pixel_m, vec2 wave_gains, mat3 wind_gains, out vec2 slope) {
+vec4 offshore_crest_form(vec2 parcel, float pixel_m, vec2 wave_gains, mat3 wind_gains, out vec2 slope,
+		inout FftOpticalSlopes cache) {
 	const float CREST_FILTER_PIXELS = 4.0;
-	vec3 displacement, short_form;
+	vec3 displacement;
 	mat2 mapping;
-	vec4 compression, curvature;
-	sample_fft_orbits_with_short_form(parcel, CREST_FILTER_PIXELS * pixel_m, orbital_steepness, 1.0,
-			1.0, vec3(1.0, 0.0, 0.0), wind_gains, true, displacement, slope, mapping, compression, short_form, curvature);
+	vec4 curvature;
+	BandedWaveOrbit bands = sample_nominal_crest_orbits(parcel, CREST_FILTER_PIXELS * pixel_m, orbital_steepness,
+			wind_gains, curvature, cache);
+	sum_wave_orbit_bands(bands, displacement, slope, mapping);
 	slope *= wave_gains.x;
 	float squeeze = 1.0 - determinant(mat2(1.0) + wave_gains.y * (mapping - mat2(1.0)));
-	return vec4(wave_gains.x * vec3(displacement.y, max(displacement.y, short_form.z),
+	return vec4(wave_gains.x * vec3(displacement.y, max(displacement.y, bands.detail.displacement.y),
 			dot(curvature, CREST_CURVATURE_BAND_WEIGHT)), squeeze);
 }
 
 float ordinary_crest_foam(float column_m, float pixel_m, vec2 crest) {
 	const vec2 CREST_WIND_MPS = vec2(6.5, 15.0);
 	const vec2 GALE_CREST_WIND_MPS = vec2(10.5, 19.0);
+	const vec2 GALE_RESOLVED_PEAK_M = vec2(0.35, 1.65);
+	if (column_m <= OFFSHORE_WHITECAP_DEPTH_M.x || sea_wind_speed_mps <= CREST_WIND_MPS.x || pixel_m >= GALE_RESOLVED_PEAK_M.y) return 0.0;
 	float depth = smoothstep(OFFSHORE_WHITECAP_DEPTH_M.x, OFFSHORE_WHITECAP_DEPTH_M.y, column_m);
 	float wind = smoothstep(CREST_WIND_MPS.x, CREST_WIND_MPS.y, sea_wind_speed_mps);
 	float gale = smoothstep(GALE_CREST_WIND_MPS.x, GALE_CREST_WIND_MPS.y, sea_wind_speed_mps);
-	vec2 resolved_peak_m = mix(vec2(0.22, 0.72), vec2(0.35, 1.65), gale);
+	vec2 resolved_peak_m = mix(vec2(0.22, 0.72), GALE_RESOLVED_PEAK_M, gale);
 	float resolved = 1.0 - smoothstep(resolved_peak_m.x, resolved_peak_m.y, pixel_m);
 	if (depth * wind * resolved == 0.0) return 0.0;
 	vec2 curvature_per_m = mix(vec2(0.21, 0.46), vec2(0.14, 0.38), gale);
@@ -942,20 +946,25 @@ vec3 water_sounding(vec2 coast_xz, out float shelf_coverage) {
 	return vec3(mix(BED_DEPTH_RANGE_M.x, BED_DEPTH_RANGE_M.y, bed.r), bed.g, floor_m);
 }
 
-float voyage_coast_surf_foam(float shelf_coverage, float floor_m, vec4 obstacle_water, float structure_contact, float view_range, float pixel_m) {
+float voyage_coast_surf_foam(float shelf_coverage, float column_m, vec4 obstacle_water, float view_range, float pixel_m) {
 	const vec2 SIGHT_RANGE_M = vec2(150.0, 310.0);
 	const vec2 FOAM_WET_EDGE_M = vec2(0.02, 0.14);
 	const vec2 FOAM_DEPTH_M = vec2(0.45, 2.25);
-	float solid = voyage_solid_cover(obstacle_water);
-	float reef = obstacle_water.b;
-	bool has_reef = reef > 0.0;
-	if ((shelf_coverage <= 0.0 && solid <= 0.008 && !has_reef && structure_contact <= 0.0)
-			|| anomaly >= 1.0 || view_range >= SIGHT_RANGE_M.y) return 0.0;
+	if (anomaly >= 1.0 || view_range >= SIGHT_RANGE_M.y) return 0.0;
 	float activity = smoothstep(0.02, 0.18, wave_scale) * (1.0 - anomaly);
 	if (activity <= 0.0) return 0.0;
+	float structure_contact = voyage_structure_foam(water_position, view_range, pixel_m, orbital_sweep);
+	float solid = voyage_solid_cover(obstacle_water);
+	float reef = obstacle_water.b;
+	float exposure = clamp(mix(0.24, 1.0, 1.0 - obstacle_water.r) + 0.45 * obstacle_water.a, 0.0, 1.28);
+	float outer_depth = mix(FOAM_DEPTH_M.x, FOAM_DEPTH_M.y, 0.35 + 0.65 * squall) * mix(0.75, 1.25, exposure);
+	bool shelf_surf = shelf_coverage > 0.0 && column_m > FOAM_WET_EDGE_M.x && column_m < max(0.46, outer_depth);
+	float reef_column = reef > 0.0 ? water_position.y - voyage_reef_elevation(reef) : 0.0;
+	float reef_depth = mix(0.65, 2.20, 0.35 + 0.65 * squall);
+	bool reef_surf = reef > 0.0 && reef_column > -0.18 && reef_column < max(0.62, reef_depth);
+	if (!shelf_surf && !reef_surf && solid <= 0.008 && structure_contact <= 0.0) return 0.0;
 
 	float sight = 1.0 - smoothstep(SIGHT_RANGE_M.x, SIGHT_RANGE_M.y, view_range);
-	float exposure = clamp(mix(0.24, 1.0, 1.0 - obstacle_water.r) + 0.45 * obstacle_water.a, 0.0, 1.28);
 	float wave_y = crest_height * wave_scale;
 	float crest_lift = smoothstep(-0.12, 0.44, wave_y);
 	float wave_drive = mix(0.22 + 0.46 * squall, 1.0, crest_lift) * exposure;
@@ -966,29 +975,19 @@ float voyage_coast_surf_foam(float shelf_coverage, float floor_m, vec4 obstacle_
 	float eddy = textureLod(breakup, eddy_uv, 0.0).r;
 	vec2 froth_uv = parcel * vec2(0.18, 0.24) + vec2(0.55, -0.38) * eddy - ocean_wind * (wave_clock * 0.016);
 	float froth = textureLod(breakup, froth_uv, 0.0).g;
-	vec2 web_uv = parcel * FOAM_WEB_UV_PER_M + vec2(0.28, -0.22) * eddy - wave_clock * vec2(0.018, -0.012);
-	float web_mip = max(0.0, log2(max(1.0, pixel_m * 0.20 * float(textureSize(wind_sea_detail, 0).x))));
-	float web = textureLod(wind_sea_detail, web_uv, web_mip).b;
-	vec2 grain_uv = parcel * (FOAM_WEB_UV_PER_M * FOAM_GRAIN_SCALE) + vec2(-0.34, 0.41) * froth + wave_clock * vec2(0.032, 0.021);
-	float grain_mip = max(0.0, log2(max(1.0, pixel_m * 0.74 * float(textureSize(wind_sea_detail, 0).x))));
-	float fine = textureLod(wind_sea_detail, grain_uv, grain_mip).b;
 
 	float density = 0.0;
-	if (shelf_coverage > 0.0) {
-		float column = water_position.y - floor_m;
-		float outer_depth = mix(FOAM_DEPTH_M.x, FOAM_DEPTH_M.y, 0.35 + 0.65 * squall) * mix(0.75, 1.25, exposure);
+	if (shelf_surf) {
 		// Keep submerged flat sandbars translucent in troughs while passing crests break into lacy surf lines.
-		float swash = smoothstep(FOAM_WET_EDGE_M.x, FOAM_WET_EDGE_M.y, column)
-				* (1.0 - smoothstep(0.16, 0.46, column)) * mix(0.45, 0.92, wave_drive);
-		float surf_zone = smoothstep(0.14, 0.36, column) * (1.0 - smoothstep(0.45, outer_depth, column));
-		float roll = 0.5 + 0.5 * sin(column * 3.4 - wave_clock * 2.2 + 4.8 * eddy);
+		float swash = smoothstep(FOAM_WET_EDGE_M.x, FOAM_WET_EDGE_M.y, column_m)
+				* (1.0 - smoothstep(0.16, 0.46, column_m)) * mix(0.45, 0.92, wave_drive);
+		float surf_zone = smoothstep(0.14, 0.36, column_m) * (1.0 - smoothstep(0.45, outer_depth, column_m));
+		float roll = 0.5 + 0.5 * sin(column_m * 3.4 - wave_clock * 2.2 + 4.8 * eddy);
 		float breaker_line = surf_zone * smoothstep(0.32, 0.86, roll) * smoothstep(-0.04, 0.38, wave_y + 0.14 * squall) * exposure;
 		density = max(density, shelf_coverage * max(swash, breaker_line * 0.92));
 	}
-	if (has_reef) {
-		float reef_column = water_position.y - voyage_reef_elevation(reef);
+	if (reef_surf) {
 		float rock_edge = smoothstep(-0.18, 0.10, reef_column) * (1.0 - smoothstep(0.18, 0.62, reef_column));
-		float reef_depth = mix(0.65, 2.20, 0.35 + 0.65 * squall);
 		float reef_shoal = smoothstep(0.04, 0.25, reef_column) * (1.0 - smoothstep(0.35, reef_depth, reef_column))
 				* smoothstep(-0.04, 0.36, wave_y + 0.16 * squall);
 		float reef_roll = 0.55 + 0.45 * sin(reef_column * 3.2 - wave_clock * 2.3 + 5.0 * froth);
@@ -1007,7 +1006,17 @@ float voyage_coast_surf_foam(float shelf_coverage, float floor_m, vec4 obstacle_
 	if (density <= 0.002) return 0.0;
 
 	float far_filter = smoothstep(55.0, 155.0, view_range);
-	float foam_wall = mix(max(web * 0.78, fine * (0.62 + 0.38 * froth)), 0.55 + 0.45 * froth, far_filter);
+	float foam_wall = 0.55 + 0.45 * froth;
+	if (far_filter < 1.0) {
+		float texels = float(textureSize(wind_sea_detail, 0).x);
+		vec2 web_uv = parcel * FOAM_WEB_UV_PER_M + vec2(0.28, -0.22) * eddy - wave_clock * vec2(0.018, -0.012);
+		float web_mip = max(0.0, log2(max(1.0, pixel_m * 0.20 * texels)));
+		float web = textureLod(wind_sea_detail, web_uv, web_mip).b;
+		vec2 grain_uv = parcel * (FOAM_WEB_UV_PER_M * FOAM_GRAIN_SCALE) + vec2(-0.34, 0.41) * froth + wave_clock * vec2(0.032, 0.021);
+		float grain_mip = max(0.0, log2(max(1.0, pixel_m * 0.74 * texels)));
+		float fine = textureLod(wind_sea_detail, grain_uv, grain_mip).b;
+		foam_wall = mix(max(web * 0.78, fine * (0.62 + 0.38 * froth)), foam_wall, far_filter);
+	}
 	float aa = mix(clamp(0.08 + 0.18 * pixel_m, 0.08, 0.24), 0.28, far_filter);
 	float lacy = eroded_foam(foam_wall, aa, clamp(density * (0.68 + 0.48 * froth), 0.0, 1.0));
 	float core = smoothstep(0.66, 0.96, density) * smoothstep(0.28, 0.70, froth);
@@ -1030,6 +1039,7 @@ SeaBedSample resolve_sea_bed(SeaRefractionView eye, vec3 normal_view, float scen
 	float sunlight = max(0.0, sea_scatter_to_sun.y) * sun_through_wave() * SURVEYED_BED_SUN_GAIN;
 	vec3 bed_light = water_sky_fill() + sea_scatter_irradiance.rgb * sunlight;
 	SeaBedSample surveyed = SeaBedSample(bed_pigment * bed_light, vec2(column_m / descent, column_m));
+	if (view_range >= REFRACTION_VIEW_RANGE_M.y || anomaly == 1.0 || squall == 1.0 || foam == 1.0) return surveyed;
 	vec2 scene_path = vec2(scene_path_m, scene_path_m * down);
 	float weight = sea_refraction_weight(view_range, scene_path, cover, dot(normal_view, eye.to_eye));
 	weight *= (1.0 - anomaly) * (1.0 - squall) * (1.0 - foam);
@@ -1296,7 +1306,7 @@ float offshore_footprint_expansion(vec3 ray, vec2 slope) {
 }
 
 vec4 resolve_crest_shading(vec2 parcel, vec3 ray, float optical_weight, vec2 wave_gains, mat3 wind_gains, vec2 swell_gradient,
-		inout mat2 gradient, inout float pixel_m, out vec2 crest_slope) {
+		inout mat2 gradient, inout float pixel_m, out vec2 crest_slope, inout FftOpticalSlopes cache) {
 	const float CREST_FOOTPRINT_PIXELS = 1.5;
 	float height_scale = max(0.001, wave_scale);
 	float height_m = crest_height * height_scale;
@@ -1307,13 +1317,48 @@ vec4 resolve_crest_shading(vec2 parcel, vec3 ray, float optical_weight, vec2 wav
 		gradient *= footprint;
 		pixel_m *= footprint;
 		vec2 sampled_slope;
-		crest = mix(crest, offshore_crest_form(parcel, pixel_m, wave_gains, wind_gains, sampled_slope), optical_weight);
+		crest = mix(crest, offshore_crest_form(parcel, pixel_m, wave_gains, wind_gains, sampled_slope, cache), optical_weight);
 		crest_slope = mix(crest_slope, sampled_slope, optical_weight);
 		float expansion = mix(1.0, offshore_footprint_expansion(ray, sampled_slope + hill_face.yz), optical_weight);
 		gradient *= expansion;
 		pixel_m *= expansion;
 	}
 	return vec4(crest.x / height_scale, crest.yzw);
+}
+
+struct WaveletInkFootprint {
+	vec2 heading;
+	vec2 phase_gradient;
+	float slope_rms;
+	float height_rms;
+	float strength;
+};
+
+WaveletInkFootprint ocean_wavelet_footprint() {
+	float wind = min(1.0, wind_ripple_amplitude(sea_wind_speed_mps, ripple_gain, anomaly));
+	float strength = wavelet_ink_strength * wind;
+	if (strength <= 0.0) return WaveletInkFootprint(vec2(0.0), vec2(0.0), 1.0, 0.0, 0.0);
+	vec2 heading = wavelet_ink_heading();
+	vec2 band_heights = fft_band_gains().zw * fft_band_contributions.zw;
+	vec2 band_slopes = band_heights * (TAU / fft_detail_scale_m.zw);
+	float rms = max(0.055, length(band_slopes));
+	float phase = dot(mesh_short.xy, heading) / rms;
+	// Preserve the atlas footprint across the near/deep branch and across foam or swirl boundaries.
+	return WaveletInkFootprint(heading, vec2(dFdx(phase), dFdy(phase)), rms, length(band_heights), strength);
+}
+
+vec2 wavelet_ink_coverage(vec2 parcel, mat2 parcel_grad, float pixel_m, float range_m, float column_m,
+		vec3 short_form, WaveletInkFootprint ink) {
+	if (ink.strength <= 0.0 || range_m >= INK_VIEW_RANGE_M.y || pixel_m >= INK_PIXEL_RANGE_M.y || column_m <= 0.18) return vec2(0.0);
+	float phase = dot(short_form.xy, ink.heading) / ink.slope_rms;
+	float elevation = short_form.z / max(0.008, ink.height_rms);
+	float crest = smoothstep(-0.12, 0.65, elevation) * smoothstep(0.0, 0.25, abs(elevation) + abs(phase));
+	crest *= smoothstep(0.001, 0.008, ink.height_rms);
+	float resolved = (1.0 - smoothstep(INK_PIXEL_RANGE_M.x, INK_PIXEL_RANGE_M.y, pixel_m))
+			* (1.0 - smoothstep(INK_VIEW_RANGE_M.x, INK_VIEW_RANGE_M.y, range_m));
+	float cover = ink.strength * crest * resolved * smoothstep(0.18, 0.75, column_m);
+	if (cover <= 0.0) return vec2(0.0);
+	return cover * wavelet_brush_stamp(parcel, parcel_grad, ink.heading, phase, ink.phase_gradient);
 }
 
 void fragment() {
@@ -1369,40 +1414,47 @@ void fragment() {
 	}
 	vec3 wind_gains = vec3(surface_gains[0].x, surface_gains[1].x, surface_gains[2].x);
 	vec2 parcel_dx = dFdx(parcel), parcel_dy = dFdy(parcel);
+	WaveletInkFootprint ink_filter = ocean_wavelet_footprint();
 	float pixel_span = sqrt(max(dot(parcel_dx, parcel_dx), dot(parcel_dy, parcel_dy)));
 	mat2 offshore_grad = ocean_projected_footprint(VERTEX, transpose(model) * mat3(INV_VIEW_MATRIX), PROJECTION_MATRIX, VIEWPORT_SIZE);
 	float offshore_pixel = sqrt(max(dot(offshore_grad[0], offshore_grad[0]), dot(offshore_grad[1], offshore_grad[1])));
 	float shelf_coverage;
 	vec3 sounding = water_sounding(water_position.xz, shelf_coverage);
-	vec4 obstacle_water = voyage_obstacle_at(water_position.xz);
+	bool obstacle_active = voyage_obstacle_active();
+	vec4 obstacle_water = obstacle_active ? voyage_obstacle_sample(voyage_obstacle_chart(water_position.xz)) : vec4(0.0);
 	const vec3 OBSTACLE_SHADOW_TRANSMISSION = vec3(0.22, 0.37, 0.46);
 	vec3 transmission_tint = mix(vec3(1.0), OBSTACLE_SHADOW_TRANSMISSION, obstacle_water.g);
 	float column_m = water_position.y - sounding.z;
 	float optical_weight = FRONT_FACING ? offshore_optical_weight(column_m) : 0.0;
-	vec4 obstacle_wave = optical_weight > 0.0 ? voyage_obstacle_at(parcel) : vec4(0.0);
+	vec4 obstacle_wave = vec4(0.0);
+	if (obstacle_active && optical_weight > 0.0) {
+		obstacle_wave = all(equal(parcel, water_position.xz)) ? obstacle_water : voyage_obstacle_sample(voyage_obstacle_chart(parcel));
+	}
 	// The reconstructed FFT lacks the narrow reflected crest that is already in the mesh tangents.
 	optical_weight *= 1.0 - smoothstep(0.02, 0.25, obstacle_wave.a);
 	vec2 wave_gains = optical_weight > 0.0 ? offshore_wave_gains(parcel) * (1.0 - obstacle_wave.r) : vec2(1.0);
 	vec3 view_ray = PROJECTION_MATRIX[3][3] == 1.0 ? -INV_VIEW_MATRIX[2].xyz : sightline;
 	vec2 crest_slope;
-	vec4 crest = resolve_crest_shading(parcel, transpose(model) * view_ray, optical_weight, wave_gains, surface_gains, face_slopes.xy, offshore_grad, offshore_pixel, crest_slope);
+	FftOpticalSlopes slope_cache = unused_fft_slopes();
+	vec4 crest = resolve_crest_shading(parcel, transpose(model) * view_ray, optical_weight, wave_gains, surface_gains,
+			face_slopes.xy, offshore_grad, offshore_pixel, crest_slope, slope_cache);
 	vec2 swell_gradient = crest_slope;
 	face_wave.zw = crest.xw;
-	WhirlpoolOptics wp_opt = FRONT_FACING && !hill_analysis && anomaly < 1.0
-			? sample_whirlpool_optics(water_position.xz, offshore_pixel, view_range) : empty_whirlpool_optics();
+	WhirlpoolOptics wp_opt = empty_whirlpool_optics();
 	RogueWaveOptics rw_opt = empty_rogue_wave_optics();
 	if (FRONT_FACING && !hill_analysis && anomaly < 1.0) {
-		rw_opt = sample_rogue_wave_optics(water_position.xz, offshore_pixel, view_range);
-		add_ring_wave_optics(parcel, offshore_pixel, rw_opt);
+		if (whirlpool_count > 0) wp_opt = sample_whirlpool_optics(water_position.xz, offshore_pixel, view_range);
+		if (rogue_wave_count > 0) rw_opt = sample_rogue_wave_optics(water_position.xz, offshore_pixel, view_range);
+		if (ring_wave_count > 0) add_ring_wave_optics(parcel, offshore_pixel, rw_opt);
 	}
-	vec2 wavelet_ink = FRONT_FACING && capillary_gain > 0.0 ? capillary_gain * (1.0 - wp_opt.swirl_weight) * wavelet_ink_coverage(parcel, mat2(parcel_dx, parcel_dy),
-			pixel_span, view_range, column_m, vec3(short_wave_slope, mesh_short.z), mesh_short.xy) : vec2(0.0);
-	float crest_film = FRONT_FACING ? ordinary_crest_foam(column_m, offshore_pixel, crest.yz) : 0.0;
-	float structure_film = FRONT_FACING ? voyage_structure_foam(water_position, view_range, offshore_pixel, orbital_sweep) : 0.0;
-	float coast_surf = FRONT_FACING ? voyage_coast_surf_foam(shelf_coverage, sounding.z, obstacle_water, structure_film, view_range, offshore_pixel) : 0.0;
-	vec2 offshore_foam = FRONT_FACING ? offshore_surface_foam_layers(water_position.xz, parcel + wp_opt.fft_warp_m * 0.55,
-			offshore_grad, offshore_pixel, column_m, crest_film) : vec2(0.0);
+	float coast_surf = FRONT_FACING ? voyage_coast_surf_foam(shelf_coverage, column_m, obstacle_water, view_range, offshore_pixel) : 0.0;
 	float obstacle_foam_keep = voyage_offshore_foam_keep(obstacle_water);
+	vec2 offshore_foam = vec2(0.0);
+	if (FRONT_FACING && obstacle_foam_keep != 0.0 && whitecap_strength != 0.0 && anomaly < 1.0) {
+		float crest_film = ordinary_crest_foam(column_m, offshore_pixel, crest.yz);
+		offshore_foam = offshore_surface_foam_layers(water_position.xz, parcel + wp_opt.fft_warp_m * 0.55,
+				offshore_grad, offshore_pixel, column_m, crest_film);
+	}
 	float offshore_film_coverage = max(offshore_foam.x * obstacle_foam_keep, coast_surf * 0.88);
 	float offshore_bubble_cloud = offshore_foam.y * obstacle_foam_keep;
 	const float SOLAR_SCATTER_DEPTH_M = 2.0;
@@ -1414,7 +1466,7 @@ void fragment() {
 	if (FRONT_FACING && column_m > OFFSHORE_OPTICS_DEPTH_M.x) {
 		OffshoreFftFootprint slope_footprint = offshore_fft_footprint(offshore_grad, offshore_pixel);
 		vec2 fft_parcel = parcel + wp_opt.fft_warp_m;
-		FftOpticalSlopes slope_cache = unused_fft_slopes();
+		if (any(notEqual(fft_parcel, parcel))) slope_cache.mask = 0u;
 		if (optical_weight < 1.0) offshore_face = offshore_fft_face(fft_parcel, slope_footprint, column_m, view_range,
 				wind_gains * optical_band_scale.yzw, slope_cache);
 		if (optical_weight > 0.0) {
@@ -1531,6 +1583,12 @@ void fragment() {
 			whitewater.submerged_foam = max(whitewater.submerged_foam, rw_opt.crest_glow * 0.22);
 		}
 		float foam = whitewater.surface_foam;
+		float ink_gain = capillary_gain * (1.0 - wp_opt.swirl_weight);
+		vec2 wavelet_ink = vec2(0.0);
+		if (FRONT_FACING && ink_gain > 0.0 && foam < 0.50 && connected > 0.0) {
+			wavelet_ink = ink_gain * wavelet_ink_coverage(parcel, mat2(parcel_dx, parcel_dy), pixel_span,
+					view_range, column_m, vec3(short_wave_slope, mesh_short.z), ink_filter);
+		}
 		wavelet_ink *= (1.0 - smoothstep(0.025, 0.50, foam)) * connected;
 		surface_coverage = foam;
 		float reflection_cover = foam_reflection_cover(foam, view_range);
