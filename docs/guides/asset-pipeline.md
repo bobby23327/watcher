@@ -25,7 +25,7 @@ client_id = "studio-codex"
 | 智能 UV | `tripo_uv_unwrap`，输入已通过形体验收的网格 | 用棋盘格检查正反面、窄边和提手的拉伸、接缝与密度。需要重拓扑时先做，再展开 UV。官方 Smart UV 上限为 80,000 三角面或 40,000 四边面。[Smart UV](https://www.tripo3d.ai/features/smart-uv) |
 | 贴图 | `tripo_texture_model`，`texture_quality: standard`（2K）、`texture_alignment: geometry`、`delight: true`，用 `prompt_text` 描述部件材料 | 工具箱用暗铁绿 `#464D48` 和局部氧化铁 `#695B4E`。磨损沿卷边、扣件和握持面分布。检查底色、材料分界和去光照效果 |
 | PBR | `tripo_generate_pbr`，输入已有底色的模型 | 核对底色、切线法线、粗糙度和金属度。用移动光源检查高光与明暗随光线变化 |
-| 导出 | 用 `tripo_get_model_asset` 查实际文件格式。需要转换时用 `tripo_export_model`，`format: glb`、`pack_uv: false`，再用 `tripo_get_model_export` 读取 `export_id` 对应下载 | 工具箱中间产物实际为 FBX，入库样件使用 GLB 导出。签名链接到期时重新读取同一产物。当前导出工具支持 `texture_size: 1024` 或 `512`，使用后校核贴图尺寸、通道和 UV。[导出和下载](https://github.com/Tripo-Developer/Tripo-Studio-MCP/blob/main/skills/tripo-studio-mcp/references/delivery.md) |
+| 导出 | 用 `tripo_get_model_asset` 查实际文件格式。需要转换时调用 `tripo_export_model`，再用 `tripo_get_model_export` 读取 `export_id` 对应下载。工具箱将 FBX 转成 GLB，样件参数为 `format: glb`、`pack_uv: false`。按本次样件对照尺寸另行导出时，可用 `texture_size: 1024` 或 `512` | 使用前按会话中实际公布的 MCP 工具 schema 核对字段和可用值，导出后校核贴图尺寸、通道和 UV。签名链接到期时重新读取同一产物。[导出和下载](https://github.com/Tripo-Developer/Tripo-Studio-MCP/blob/main/skills/tripo-studio-mcp/references/delivery.md) |
 
 ## 整理 Godot 交付件
 
@@ -36,7 +36,7 @@ client_id = "studio-codex"
 
 ## 工具箱贴图对照
 
-[旧码头工具箱](../../world/harbour/models/old_dock_toolbox.glb)是宽 0.48 m、2,851 三角面、单材质的闭盖样件。底色、法线、打包的金属度/粗糙度共三张图。当前 GLB 磁盘大小为 2.64 MiB，[导入设置](../../world/harbour/models/old_dock_toolbox.glb.import)以无损方式内嵌纹理。
+入库的 `old_dock_toolbox.glb` 是宽 0.48 m、2,851 三角面、单材质的闭盖样件。底色、法线、打包的金属度/粗糙度贴图共三张，均为 2048²。GLB 磁盘大小为 2.642 MiB，Godot 以无损方式导入内嵌纹理。[样件](../../world/harbour/models/old_dock_toolbox.glb) · [导入设置](../../world/harbour/models/old_dock_toolbox.glb.import)
 
 Godot 4.7.2 .NET、Forward+ / D3D12、RTX 4060 Laptop GPU、1920×1080、2× MSAA。用相同模型和灯光分别运行三个导入版本，取各进程加载模型前后 `RenderingDevice.MEMORY_TEXTURES` 的差值。相机距模型中心 0.5 m 和 2 m，各拍一帧。
 

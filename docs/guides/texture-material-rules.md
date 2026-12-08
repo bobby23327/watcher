@@ -12,11 +12,11 @@
 ## 色彩空间、暗色下限与多重压暗禁令
 
 1. **色彩空间声明必须准确**。反照率（Albedo）贴图按 sRGB 制作，并在着色器采样器声明 `: source_color`；切线法线（`: hint_normal`）、ORM、高度与遮罩图一律以线性数据存储和采样，严禁给数据贴图附加 `source_color`。
-2. **暗色贴图必须保留线性反照率下限**。`source_color` 经 sRGB→Linear 转换后暗部呈幂次衰减（例如 sRGB `0.25` 线性仅约 `0.05`，sRGB `0.11` 线性仅 `0.008`）。焦油木、旧橡胶、湿岩、暗铁等暗色表面：
+2. **暗色贴图必须保留线性反照率下限**。`source_color` 经 sRGB→Linear 转换后，sRGB `0.11` 约为线性 `0.01165`，sRGB `0.25` 约为线性 `0.05088`。焦油木、旧橡胶、湿岩、暗铁等暗色表面遵循以下约定。
    - 干态底色贴图主区域的线性反照率原则上不低于 **`0.05–0.09`**（约合 sRGB `65–85`），避免暗槽与纹理缝隙直接跌落到 `0.01` 以下。
    - 若历史或外采暗贴图均值偏低，必须在着色器建立中性防压死底色或温和伽马抬升（参考 [jetty_pile.gdshader](../../world/voyage/island/jetty_pile.gdshader) 的底色偏移与 [shoal_rope_timber.gdshader](../../world/voyage/shoal_kit/materials/shoal_rope_timber.gdshader)），保证纹理与附着细节在背光面仍可辨认。
 3. **禁止“低贴图 × 低顶点色 × 强 AO × 强湿润”连乘压死**。
-   - **重要机制**：Godot 4 Forward+ 中写入 `AO` 会按 **100%** 直接衰减环境光与 `IRRADIANCE`；`AO_LIGHT_AFFECT` 只控制 `AO` 对直接光的衰减权重，**不会**减弱 `AO` 对天光阴影的影响。
+   - Forward+ 的普通 AO 分支用 `AO` 以 **100%** 权重衰减环境漫射，包含混入环境光的 `IRRADIANCE`。`AO_LIGHT_AFFECT` 控制直接光的 AO 权重。启用多反弹 AO 分支的 Forward+ 版本会用 `AO` 和反照率计算环境漫射衰减。[Godot 4.7.2 普通 AO](https://github.com/godotengine/godot/blob/4.7.2-stable/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl#L1958-L1963) · [Forward+ 多反弹 AO 实现](https://github.com/godotengine/godot/blob/master/servers/rendering/renderer_rd/shaders/forward_clustered/scene_forward_clustered.glsl#L2016-L2031)
    - 对暗色或粗砺道具材质，写入 `AO` 前须对 `orm.r` 做下限重映射（推荐 `mix(0.60, 1.0, orm.r)` 及以上），并将 `AO_LIGHT_AFFECT` 控制在 `0.25–0.40`。
    - 顶点色 `COLOR.rgb` 用于微调色偏或柔和接地遮蔽时，不得将暗区直接压至 `0.10–0.20` 后再与暗贴图相乘；着色器端须做柔和重映射或最低亮度托底（例如橡胶/暗铁底色不低于 `0.075` 线性），潮湿压暗（`tide_wet`）与 `rain_finish` 叠乘后仍须保留可辨层次。
 
@@ -56,20 +56,20 @@
 1. **顺序导入与版本控制**：保持工程顺序导入配置（`editor/import/use_multiple_threads=false`，见[共享模型纹理导入决策](../decisions/2026-11-23-shared-texture-import.md)），源贴图与 `.import` 一并提交，不在提交前手工改动未重导的 `.import` 哈希。
 2. **压缩格式与分辨率档位**：外部运行时贴图默认启用 **VRAM Compressed** 与 **Mipmaps**。近景主道具与核心材质从 `1024` 起步，重复小件与中远景图集优先 `512`（参考[工具箱贴图对照](asset-pipeline.md#工具箱贴图对照)）；法线优先 BC5；含精细 Alpha 镂空或暗部渐变易现块纹的贴图开启 `compress/high_quality=true`（BC7）。
 3. **ORM 通道约定**：打包贴图统一遵循 `R = Ambient Occlusion`、`G = Roughness`、`B = Metallic`。烘焙程序化 ORM 时（如 [bake_shoal_textures.gd](../../world/voyage/shoal_kit/authoring/bake_shoal_textures.gd)），不得用暗色底图亮度把 `R` 通道整体压成低值 AO。
-4. **分带图集（Split Atlas）防渗色**：在同一张贴图内按 `U` 或 `V` 分区存放不同材质（如 `rope_timber` 上半木桩 `V ∈ [0, 0.5)`、下半缆绳 `V ∈ [0.5, 1.0]`）时，烘焙期各子带须独立做接缝处理、法线/ORM 采样不得跨带越界，且网格 UV 须避开分区边界留出安全边距（如 `0.04–0.45` / `0.58–0.75`），防止高层 mip 串色。
+4. **分带图集（Split Atlas）防渗色**。在同一张贴图内按 `U` 或 `V` 分区存放不同材质时，烘焙期各子带须独立做接缝处理，法线和 ORM 在各自带内采样，网格 UV 须避开分区边界。`rope_timber` 上半木桩占 `V ∈ [0, 0.5)`，下半缆绳占 `V ∈ [0.5, 1.0]`，网格实用范围分别为约 `0.04–0.45` 和 `0.588–0.746`。[缆绳网格烘焙](../../world/voyage/shoal_kit/authoring/bake_driftwood_and_nets.gd)
 
 ## 岛屿海床延伸与水面折射边界规范
 
-新增或重烘群岛海岸地形与测深图时，必须同时满足水面折射连续性与性能预算：
+新增或重烘群岛海岸地形与测深图时，同时校验水面折射连续性与性能预算。下列分块数量、阴影阈值和深海裙边参数适用于浅滩岛屿生成器。[浅滩岛屿生成器](../../world/voyage/shoals/authoring/shoal_island_builder.gd)
 
 1. **完整生成海床分块，水下块关闭阴影与反射遮挡**。
-   - 禁止在烘焙期按最大高度阈值丢弃水下角块，所有地形网格分块（如 4×4 = 16 块）必须完整输出，杜绝水下网格缺角。
-   - 永久沉没于水面以下的区块（如 `max_y < -2.0 m`）关闭 `cast_shadow` 且不加入 `sea_reflection_occluder`，消除无效阴影与反射开销。
+   - 浅滩生成器完整输出 4 × 4 共 16 个地形网格区块，海面折射需要水下角块保持连续。
+   - 浅滩区块最高点低于 `-2.0 m` 时，关闭 `cast_shadow` 并将该块排除出 `sea_reflection_occluder`。
 2. **有机收敛测深，禁止局部地貌以浅水常量托底**。
-   - 测深网格外缘须在海面 `SHELF_EDGE_BLEND_M`（16 m）之前平稳收敛至 `-48.0 m`。
-   - 岬角、沙洲、潮窝等局部地形叠加**严禁**使用固定浅水常量（如 `lerpf(-3.2, ...)` + `_smax`）覆盖整张海床，必须以基础海床 `base_y` 为底局部融合，使海洋着色器中 `OFFSHORE_OPTICS_DEPTH_M`（`10–24 m`）的近远洋光学切换带自然贴合真实岛岸形态，而不是在岛外圈出规则几何圆环。
+   - 浅滩测深在距周边包络的 18–68 m 混合带内向外收敛至 `-48 m`。海面 `SHELF_EDGE_BLEND_M` 的 16 m 用于网格边缘处的波面采样覆盖渐变。[波面采样覆盖](../../world/weather/wave_particles.gdshaderinc)
+   - 岬角、沙洲、潮窝在基础海床 `base_y` 上做局部融合，避免固定浅水常量覆盖整张海床。海洋以水深 `10–24 m`（`OFFSHORE_OPTICS_DEPTH_M`）平滑混合近岸和远洋光学，过渡带随真实岸形分布。[近远洋光学](../../world/weather/offshore_fft_optics.gdshaderinc)
 3. **外围焊接轻量深海裙边并做深水衰减**。
-   - 在测深网格外圈焊接顶点对齐、2:1 逐环减面的 `DeepShelfSkirt`（约 2–3k 三角面、单次绘制，关闭 `cast_shadow` 与 `gi_mode`，排除出 `TerrainSkylight`、`sea_reflection_occluder` 与 HLOD），向四周无重叠延伸并下探至 `-185..-190 m` 深水区（参考 [shoal_island_builder.gd](../../world/voyage/shoals/authoring/shoal_island_builder.gd)）。
+   - 浅滩生成器在测深网格外圈焊接顶点对齐、2:1 逐环减面的 `DeepShelfSkirt`（约 2–3k 三角面、单次绘制，关闭 `cast_shadow` 与 `gi_mode`，排除出 `TerrainSkylight`、`sea_reflection_occluder` 与 HLOD），向四周无重叠延伸并下探至 `-185..-190 m` 深水区。
    - 海岸地形着色器随水深（如 `6–34 m`）平滑向深海暗床底色与哑光粗糙度衰减，避免深水折射透出明亮浅沙边界。
 
 ## 回归
@@ -87,5 +87,12 @@
    & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/VoyageContentTest.cs
    & .\tools\godot.ps1 --headless --script res://world/voyage/authoring/bake_island_waterlines.gd '--' --check
    ```
+
+   `VoyageCloudReceiverTest` 中，换材质后的云影亮度读数由图形渲染设备分支采样。用以下 Forward+ D3D12 命令覆盖该分支。
+
+   ```powershell
+   & .\tools\godot.ps1 --rendering-driver d3d12 --resolution 640x360 --audio-driver Dummy --fixed-fps 60 --script res://tests/VoyageCloudReceiverTest.cs
+   ```
+
 3. **着色器目录与 D3D12 烘焙门禁**：凡新增或修改 `.gdshader` / `.gdshaderinc`，编译 Debug 后重建 [voyage_shader_programs.scn](../../world/voyage/pipeline_preparation/authoring/BakeVoyageShaderPrograms.cs) 与 [runtime_shader_programs.scn](../../world/materials/authoring/BakeRuntimeShaderPrograms.cs)，再通过 [export_voyage_release.ps1](../../tools/export_voyage_release.ps1) 按[D3D12 着色器烘焙自检](d3d12-shader-baking.md)执行增量图形导出与 Release 空缓存首用验收（禁止手工清空 `.godot/exported` 或 `.godot/shared-shader-baker-cache`）。
 4. **文档校验**：修改或新增文档后执行 `& .\tools\check_docs.ps1`。
