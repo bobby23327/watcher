@@ -84,6 +84,8 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     private SolarContactShadows _contactShadows;
     private Compositor _previousCompositor;
     private SeaCloudShadows _cloudShadows;
+    private readonly record struct AirLighting(Color AmbientColor, Color FogColor, float SkyContribution,
+        float Ambient, float Fog, float FogDensity, float AerialPerspective);
 
     public override void _Ready()
     {
@@ -97,6 +99,8 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         _channelLight = GetNode<OmniLight3D>("ChannelLight");
         Clouds = (ShaderMaterial)Environment.Sky.SkyMaterial;
         InitializeAtmosphere();
+        if (Environment.AmbientLightSource != Godot.Environment.AmbientSource.Sky)
+            Environment.AmbientLightSource = Godot.Environment.AmbientSource.Sky;
         _clearSkyFog = Environment.FogSkyAffect;
         _pouchField = GetNode<SubViewport>("MammatusField");
         _pouchFlow = (ShaderMaterial)_pouchField.GetNode<ColorRect>("Flow").Material;
@@ -301,7 +305,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         if (_cloudRenderer == null) return;
         CloudShaderSource.Set(Clouds, UniformCompositorClouds, false);
         _atmosphere?.SetAerialCompositorEnabled(false);
-        Environment.FogEnabled = _authoredDistanceFog;
+        if (Environment.FogEnabled != _authoredDistanceFog) Environment.FogEnabled = _authoredDistanceFog;
         Compositor = _previousCompositor;
         _contactShadows?.ReleaseOnRenderThread();
         _aerialPass?.ReleaseOnRenderThread();
@@ -351,6 +355,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         var air = AirLight(daylight, dusk, sunset, weather, stormDay, rainRate);
         ApplyCloudLight(altitude, daylight, overcast, lunarOvercast, islandGain, solarCarrierGain, direct, air);
         UpdateAtmosphere(direction, weather, rainRate);
+        PublishAerialPerspective(air.AerialPerspective);
         PublishMoon(moon);
         UpdatePainterlyFinish(altitude);
         if (_lastSolarDirection == direction) return;
@@ -359,22 +364,34 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
     }
 
     private void ApplyCloudLight(float altitude, float daylight, float overcast, float lunarOvercast,
-        float islandGain, float solarCarrierGain, Vector2 direct, Vector2 air)
+        float islandGain, float solarCarrierGain, Vector2 direct, in AirLighting air)
     {
         float shade = Mathf.SmoothStep(MammatusShadeStart, MammatusShadeFull, overcast);
         float moonShade = Mathf.SmoothStep(MammatusShadeStart, MammatusShadeFull, lunarOvercast);
         float ambientReduction = Mathf.Lerp(MammatusNightAmbientReduction, MammatusDayAmbientReduction, daylight);
         float fogReduction = Mathf.Lerp(MammatusNightFogReduction, MammatusDayFogReduction, daylight);
         float scattered = altitude > 0f ? CloudDiffuseFraction * direct.X * (1f - islandGain) : 0f;
-        float fill = air.X * (1f - ambientReduction * shade) + scattered;
+        float fill = air.Ambient * (1f - ambientReduction * shade) + scattered;
         Sun.LightEnergy = direct.X * (altitude >= 0 ? solarCarrierGain : 1f) * _wallCarriers.X;
         float moonTransmission = Mathf.Lerp(1f, MammatusMoonRetention, moonShade);
         Moon.LightEnergy = direct.Y * moonTransmission * (altitude < 0 ? islandGain : 1f) * _wallCarriers.Y;
         Moon.LightSpecular = _authoredMoonSpecular * Mathf.Lerp(1f, MammatusMoonSpecularRetention, moonShade);
-        if (_wallLighting) _cloudShadows.SetWallOpenFill(Environment.AmbientLightColor.SrgbToLinear() * fill);
-        Environment.AmbientLightEnergy = fill * _wallCarriers.Z;
-        Environment.FogLightEnergy = air.Y * (1f - fogReduction * shade) * _wallCarriers.Z;
-        Environment.FogSkyAffect = _clearSkyFog * (1f - MammatusFogSkyReduction * shade);
+        if (_wallLighting) _cloudShadows.SetWallOpenFill(air.AmbientColor.SrgbToLinear() * fill);
+        PublishAirLight(air, fill * _wallCarriers.Z, air.Fog * (1f - fogReduction * shade) * _wallCarriers.Z,
+            _clearSkyFog * (1f - MammatusFogSkyReduction * shade));
+    }
+
+    private void PublishAirLight(in AirLighting light, float ambient, float fog, float skyAffect)
+    {
+        var environment = Environment;
+        if (environment.AmbientLightSkyContribution != light.SkyContribution)
+            environment.AmbientLightSkyContribution = light.SkyContribution;
+        if (environment.AmbientLightColor != light.AmbientColor) environment.AmbientLightColor = light.AmbientColor;
+        if (environment.AmbientLightEnergy != ambient) environment.AmbientLightEnergy = ambient;
+        if (environment.FogLightColor != light.FogColor) environment.FogLightColor = light.FogColor;
+        if (environment.FogLightEnergy != fog) environment.FogLightEnergy = fog;
+        if (environment.FogSkyAffect != skyAffect) environment.FogSkyAffect = skyAffect;
+        if (environment.FogDensity != light.FogDensity) environment.FogDensity = light.FogDensity;
     }
 
     internal void SetWallLight(bool active, Vector3 carriers, float nearby)
@@ -472,25 +489,23 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
         return Mathf.SmoothStep(0f, 0.018f, height) * Mathf.Exp(-ClearAirOpticalDepth * (path - 1f));
     }
 
-    private Vector2 AirLight(float daylight, float dusk, float sunset, Vector2 weather, float stormDay, float rainRate)
+    private AirLighting AirLight(float daylight, float dusk, float sunset, Vector2 weather, float stormDay, float rainRate)
     {
         float fair = (1f - weather.X) * (1f - weather.Y);
-        Environment.AmbientLightSource = Godot.Environment.AmbientSource.Sky;
-        Environment.AmbientLightSkyContribution = daylight * (0.20f * fair + 0.26f * weather.X);
-        Environment.AmbientLightColor = NightAmbient.Lerp(DayAmbient.Lerp(DaySkyFill, fair), daylight)
+        float sky = daylight * (0.20f * fair + 0.26f * weather.X);
+        var ambientColor = NightAmbient.Lerp(DayAmbient.Lerp(DaySkyFill, fair), daylight)
             .Lerp(TwilightAmbient, fair * dusk).Lerp(SquallSkyFill, stormDay);
         float ambient = Mathf.Lerp(0.28f, 0.69f, daylight) + 0.07f * dusk + 0.18f * stormDay;
         var twilightHaze = DuskHaze.Lerp(_atmosphere.Palette(DawnHaze, EveningHaze, sunset), fair);
-        Environment.FogLightColor = _atmosphere.Palette(NightHaze.Lerp(DayHaze, daylight), twilightHaze, dusk)
+        var fogColor = _atmosphere.Palette(NightHaze.Lerp(DayHaze, daylight), twilightHaze, dusk)
             .Lerp(SquallHaze, stormDay);
         // Distant spray takes its light from the same sky as the waves behind it.
-        Environment.FogAerialPerspective = HorizonFogMix(0.30f * fair * dusk + 0.52f * stormDay);
+        float aerial = HorizonFogMix(0.30f * fair * dusk + 0.52f * stormDay);
         float fog = Mathf.Lerp(0.45f, 1.0f, Mathf.Max(daylight, dusk));
-        UpdateFogDensity(daylight, dusk, fair, weather, stormDay, rainRate);
-        return new(ambient, fog);
+        return new(ambientColor, fogColor, sky, ambient, fog, FogDensity(daylight, dusk, fair, weather, stormDay, rainRate), aerial);
     }
 
-    private void UpdateFogDensity(float daylight, float dusk, float fair, Vector2 weather, float stormDay, float rainRate)
+    private float FogDensity(float daylight, float dusk, float fair, Vector2 weather, float stormDay, float rainRate)
     {
         const float FairDayExtinction = 0.00028f;
         const float BackgroundExtinction = 0.0015f;
@@ -505,7 +520,7 @@ public partial class MaritimeLight : WorldEnvironment, ISerializationListener
             + (weather.X - stormDay) * LowSunSquallExtinction + weather.Y * DeadCalmExtinction;
         float rainWeight = Mathf.SmoothStep(0, FullRainFogReductionRate, rainRate);
         const float ClearAirFogRelief = 0.83f;
-        Environment.FogDensity = extinction * Mathf.Lerp(1f, RainExtinctionScale, rainWeight)
+        return extinction * Mathf.Lerp(1f, RainExtinctionScale, rainWeight)
             * (1f - ClearAirFogRelief * _wallFogProximity * _wallCarriers.Z);
     }
 

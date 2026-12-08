@@ -16,6 +16,7 @@ public partial class ShoalGulls : Node3D
     private const float FlightDurationSeconds = 9.5f;
     private const float TakeoffSpeedMps = 10.5f;
     private const float ClimbSpeedMps = 2.6f;
+    private const float MaxFrameSeconds = 0.1f;
 
     [Export(PropertyHint.Range, "0,6,1")] public int SoaringCount { get; set; } = 4;
     [Export(PropertyHint.Range, "20,200,1")] public float SoarRadius { get; set; } = 68f;
@@ -27,7 +28,7 @@ public partial class ShoalGulls : Node3D
     private PerchedBird[] _perched = [];
     private SoaringBird[] _soaring = [];
     private float _clock;
-    private bool _initialized;
+    private bool _initialized, _presenting;
 
     private sealed class PerchedBird
     {
@@ -71,10 +72,12 @@ public partial class ShoalGulls : Node3D
 
     public override void _ExitTree()
     {
+        SetProcessInternal(false);
         RemoveFromGroup(GroupName);
         _perched = [];
         _soaring = [];
         _initialized = false;
+        _presenting = false;
     }
 
     public void StartleNearHorn(Vector3 worldSource)
@@ -95,18 +98,55 @@ public partial class ShoalGulls : Node3D
     {
         if (!_initialized) return;
         var camera = GetViewport()?.GetCamera3D();
-        if (camera == null) return;
-        float dt = Mathf.Clamp((float)delta, 0f, 0.1f);
+        if (camera == null) { SleepPresentation(); return; }
+        float dt = FrameSeconds(delta);
         _clock += dt;
         var cameraPos = camera.GlobalPosition;
-        if (cameraPos.DistanceSquaredTo(GlobalPosition) > ActiveRangeMeters * ActiveRangeMeters)
+        if (!ObserverInRange(cameraPos))
         {
-            HideAll();
+            HideDormantColony();
+            SleepPresentation();
             return;
         }
+        _presenting = true;
         var view = GullView.FromCamera(camera);
         UpdatePerched(cameraPos, in view, dt);
         UpdateSoaring(in view, dt);
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what != NotificationInternalProcess) return;
+        var camera = GetViewport()?.GetCamera3D();
+        if (camera == null) return;
+        if (ObserverInRange(camera.GlobalPosition))
+        {
+            // Godot runs the internal callback immediately before this node's regular callback.
+            SetProcessInternal(false);
+            SetProcess(true);
+            return;
+        }
+        // Horn reactions and orbital motion keep their original render clock while presentation sleeps.
+        _clock += FrameSeconds(GetProcessDeltaTime());
+        HideDormantColony();
+    }
+
+    private static float FrameSeconds(double delta) => Mathf.Clamp((float)delta, 0f, MaxFrameSeconds);
+
+    private bool ObserverInRange(Vector3 position) =>
+        position.DistanceSquaredTo(GlobalPosition) <= ActiveRangeMeters * ActiveRangeMeters;
+
+    private void SleepPresentation()
+    {
+        SetProcessInternal(true);
+        SetProcess(false);
+    }
+
+    private void HideDormantColony()
+    {
+        if (!_presenting) return;
+        HideAll();
+        _presenting = false;
     }
 
     private void BuildColony()
@@ -254,7 +294,7 @@ public partial class ShoalGulls : Node3D
         {
             if (!bird.Visible || bird.Model == null) continue;
             bird.Visible = false;
-            bird.Model.Present(bird.Motion, default, 0f, false, default, default, 0f, default, false);
+            bird.Model.Hide();
         }
     }
 
@@ -262,6 +302,6 @@ public partial class ShoalGulls : Node3D
     {
         if (!bird.Visible || bird.Model == null) return;
         bird.Visible = false;
-        bird.Model.Present(bird.Motion, default, 0f, false, default, default, 0f, default, false);
+        bird.Model.Hide();
     }
 }

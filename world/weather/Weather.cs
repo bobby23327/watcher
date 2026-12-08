@@ -30,12 +30,20 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     private const float MammatusDeckAltitudeMeters = 1500f;
     private const float MaxLunarCloudProjectionMeters = 25000f;
     private const int LocalAirSampleCapacity = 8;
-    private readonly record struct AirVersion(ulong Weather, ulong Influences, ulong Stage, SquallFront Wall, double WallAge,
-        Vector2 Origin, WeatherRainField Field, double ClimateTime, double ClimateSolarHour);
-    private readonly record struct LocalAirSample(Vector3 Point, AirVersion Version, float Rain, AirConditions? Air);
+    internal readonly record struct WindInputs(ulong Weather, ulong Influences, ulong Stage, WindReading Baseline,
+        bool Overridden, SquallFront Wall, double WallAge, Vector2 Origin, RegionalClimateField Climate, int ClimateSeed,
+        float ClimateWeight, double ClimateTime, double ClimateSolarHour);
+    private readonly record struct AirVersion(WindInputs Wind, float BackgroundRain, bool RainOverride,
+        WeatherRainField Field, ulong FieldRevision);
+    private readonly record struct LocalAirSample(Vector3 Point, float Rain, AirConditions? Air);
+    private readonly record struct CellSample(WeatherPreset Preset, Vector2 Center, float Energy, float ShowerRain,
+        Vector2 Axis, Vector4 Rear, Vector4 Hook);
     private readonly LocalAirSample[] _localAirSamples = new LocalAirSample[LocalAirSampleCapacity];
-    private int _nextLocalAirSample;
+    private readonly CellSample[] _cellSamples = new CellSample[MaxEventStorms + 1];
+    private AirVersion _cachedAirVersion;
+    private int _nextLocalAirSample, _localAirSampleCount, _sampledEventCells;
     private ulong _airVersion = 1;
+    private ulong _rainFieldRevision;
     private static readonly StringName CloudClockUniform = "cloud_clock";
     [Export(PropertyHint.Range, "0.1,40.0,0.1,suffix:s")]
     public float TransitionSeconds
@@ -277,21 +285,18 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
     public void SetWindOverride(float fromDegrees, float speed)
     {
         _atmosphere.SetWind(new WindReading(fromDegrees, speed));
-        _airVersion++;
         PublishAir();
     }
 
     public void SetRainOverride(float rainRate)
     {
         _atmosphere.SetRain(rainRate);
-        _airVersion++;
         PublishAir();
     }
 
     public void SetConditions(AirConditions conditions)
     {
         _atmosphere.SetSnapshot(conditions.Reading);
-        _airVersion++;
         PublishAir();
     }
 
@@ -304,9 +309,11 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
 
     private float RefreshAir(float rainElapsed = 0f)
     {
-        _airVersion++;
         PublishLegacyPrecipitation();
+        var previousField = _rainField;
         PublishRainField(rainElapsed);
+        // The two rain buffers are reused, so field identity alone cannot distinguish publications.
+        if (previousField != _rainField) _rainFieldRevision++;
         var measured = SampleAt(GlobalPosition);
         if (measured != Conditions)
         {
@@ -349,7 +356,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         int slot = FindAirSample(worldPosition, version);
         if (slot >= 0 && _localAirSamples[slot].Air is { } prior) return prior;
         var air = ReadAirAt(worldPosition, field, slot);
-        StoreAirSample(slot, new(worldPosition, version, air.RainRate, air));
+        StoreAirSample(slot, new(worldPosition, air.RainRate, air));
         return air;
     }
 
@@ -381,23 +388,37 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         int slot = FindAirSample(worldPosition, version);
         if (slot >= 0) return _localAirSamples[slot].Rain;
         float rain = field.RateAt(worldPosition);
-        StoreAirSample(slot, new(worldPosition, version, rain, null));
+        StoreAirSample(slot, new(worldPosition, rain, null));
         return rain;
     }
 
-    private AirVersion SampleVersion(WeatherRainField field)
+    private AirVersion SampleVersion(WeatherRainField field) =>
+        new(CurrentWindInputs, _atmosphere.Current.RainRate, _atmosphere.OverridesRain, field, _rainFieldRevision);
+
+    internal WindInputs CurrentWindInputs
     {
-        bool climateWind = RegionalClimateWindWeight > 0f && Clock != null;
-        return new(_airVersion, _influences.SampleRevision, _director?.StageRevision ?? 0, _wall,
-            _wall?.AgeSeconds ?? 0d, _voyageOrigin, field,
-            climateWind ? ClimatePlaybackSeconds : 0d, climateWind ? Clock.Hour : 0d);
+        get
+        {
+            float climateWeight = RegionalClimateWindWeight;
+            bool climateWind = climateWeight > 0f && Clock != null;
+            return new(_airVersion, _influences.SampleRevision, _director?.StageRevision ?? 0, _atmosphere.Current.Wind,
+                _atmosphere.OverridesWind, _wall, _wall?.AgeSeconds ?? 0d, _voyageOrigin,
+                climateWind ? _climateField : null, climateWind ? WeatherSeed : 0, climateWeight,
+                climateWind ? ClimatePlaybackSeconds : 0d, climateWind ? Clock.Hour : 0d);
+        }
     }
 
-    private int FindAirSample(Vector3 point, AirVersion version)
+    private int FindAirSample(Vector3 point, in AirVersion version)
     {
         if (_applyingProgram || _installingStage) return -1;
-        for (int i = 0; i < _localAirSamples.Length; i++)
-            if (_localAirSamples[i].Point == point && _localAirSamples[i].Version == version) return i;
+        if (_cachedAirVersion != version)
+        {
+            _cachedAirVersion = version;
+            _localAirSampleCount = _nextLocalAirSample = 0;
+            return -1;
+        }
+        for (int i = 0; i < _localAirSampleCount; i++)
+            if (_localAirSamples[i].Point == point) return i;
         return -1;
     }
 
@@ -408,6 +429,7 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         {
             slot = _nextLocalAirSample;
             _nextLocalAirSample = (_nextLocalAirSample + 1) % LocalAirSampleCapacity;
+            _localAirSampleCount = Math.Min(_localAirSampleCount + 1, LocalAirSampleCapacity);
         }
         _localAirSamples[slot] = sample;
     }
@@ -546,13 +568,36 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
 
     private void PublishCloudWind()
     {
-        _airVersion++;
+        TrackCellSamples();
         PublishStormNeighbors();
         RecordStormNeighbors();
         var chartOriginKm = _voyageOrigin * WeatherKilometresPerMetre;
         _backgroundWind.ApplyDrift(_air.Clouds, chartOriginKm);
         ActiveCell.ApplyCell(_air.Clouds);
         _publishedCloudWind = (_backgroundWind.LowDriftKm - chartOriginKm, ActiveCell.CellAxis);
+    }
+
+    private void TrackCellSamples()
+    {
+        bool changed = _sampledEventCells != _stormEvents.Count;
+        _sampledEventCells = _stormEvents.Count;
+        changed |= TrackCellSample(_cloudWind, 0);
+        for (int i = 0; i < _sampledEventCells; i++) changed |= TrackCellSample(_stormEvents[i].Cloud, i + 1);
+        if (changed) _airVersion++;
+    }
+
+    private bool TrackCellSample(CloudWind cloud, int slot)
+    {
+        // Only the local rain footprint and outflow inputs invalidate air. The shower column is axisymmetric.
+        CellSample next = cloud.Preset switch
+        {
+            WeatherPreset.Supercell => new(cloud.Preset, cloud.CenterKm, cloud.CellEnergy, 0f, cloud.CellAxis, cloud.RearLobe, cloud.HookLobe),
+            WeatherPreset.Thundershower => new(cloud.Preset, cloud.CenterKm, cloud.CellEnergy, cloud.ShowerPeakRain, default, default, default),
+            _ => default
+        };
+        if (_cellSamples[slot] == next) return false;
+        _cellSamples[slot] = next;
+        return true;
     }
 
     private void RecordStormNeighbors()
@@ -660,8 +705,10 @@ public partial class Weather : Node3D, IEnvironmentPlayback, ISerializationListe
         ApplyCloudWallLighting(sun, moon.Direction);
         PublishAurora(sun, water);
         Rain.SetSolarRainLighting(_cloudShadows, sun, UsesRainSolar && _cloudShadows.CanCapture);
+        bool voyage = _sea.VoyageOpenWaterEnabled;
+        if (voyage) _air.UseVoyageVisibility();
         _air.Illuminate(sun, moon, _weatherBlend, overcast, lunarOvercast, pathGain, _cloudShadows.SolarCarrierGain, rainRate);
-        if (_sea.VoyageOpenWaterEnabled)
+        if (voyage)
             _air.PublishVoyageVisibility(water, (_sea.GlobalPosition.Y + _sea.TideLevel + _sea.OffshoreRiseMeters) * WeatherKilometresPerMetre, _weatherBlend.X);
         _sea.UpdateScattering(_air.Sun, _air.Environment, _air.Moon);
     }

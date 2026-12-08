@@ -55,6 +55,8 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private ShaderMaterial _beam;
     private ShaderMaterial _shelfMist;
     private Vector2 _wind, _bandDrift, _chartOrigin;
+    private Vector2? _publishedBandDrift;
+    private float? _publishedBandSeconds;
     private OffshoreBeam _publishedBeacon;
     private double _bandSeconds;
     private Vector3? _lastEye;
@@ -67,7 +69,14 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
     private readonly Vector4[] _cylinders = new Vector4[ExposureField.MaxShelters];
     private readonly float[] _heights = new float[ExposureField.MaxShelters];
     private int _publishedCount = -1;
-    public float EnvironmentRate { set => SpeedScale = _near.SpeedScale = value; }
+    public float EnvironmentRate
+    {
+        set
+        {
+            if (_near.SpeedScale != value) _near.SpeedScale = value;
+            if (SpeedScale != value) SpeedScale = value;
+        }
+    }
     internal Vector2 BandDrift => _bandDrift - _chartOrigin;
 
     public override void _Ready()
@@ -192,6 +201,8 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         _cover = null;
         foreach (var value in _bandParameters.Values) value.Dispose();
         _bandParameters.Clear();
+        _publishedBandDrift = null;
+        _publishedBandSeconds = null;
     }
 
     internal void BindBeam(ShaderMaterial beam)
@@ -242,7 +253,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         if (_uniformRate == rate) return;
         SetDropRate(rate);
         _uniformRate = rate;
-        Visible = _curtain.Visible = rate > 0;
+        SetLayerVisibility(rate > 0f);
         SetBand(DownpourUniform, rate * 0.01f);
         SetBand(ShowerBaseMUniform, 0f);
         SetBand(RainSlopeUniform, _wind / Weather.RainFallSpeed);
@@ -257,9 +268,13 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         float fraction = rate * 0.01f;
         float downpour = Mathf.SmoothStep(LightRainRate, DenseRainRate, rate);
         float density = Mathf.Lerp(0.38f, 1f, downpour);
-        AmountRatio = Mathf.Sqrt(fraction) * density;
-        _near.AmountRatio = Mathf.Pow(fraction, 0.72f) * density;
-        Emitting = _near.Emitting = rate > 0;
+        float midRatio = Mathf.Sqrt(fraction) * density;
+        float nearRatio = Mathf.Pow(fraction, 0.72f) * density;
+        if (AmountRatio != midRatio) AmountRatio = midRatio;
+        if (_near.AmountRatio != nearRatio) _near.AmountRatio = nearRatio;
+        bool emitting = rate > 0f;
+        if (_near.Emitting != emitting) _near.Emitting = emitting;
+        if (Emitting != emitting) Emitting = emitting;
         float contrast = Mathf.SmoothStep(0, 2.5f, rate);
         if (_contrast == contrast) return;
         _contrast = contrast;
@@ -277,7 +292,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         SetDropRate(localRate);
         float reach = 0.5f * _curtain.Size.X * metresToKm;
         bool nearby = shower.ShowerRainAt(eye * metresToKm, columnWind, reach) > 0;
-        Visible = _curtain.Visible = nearby;
+        SetLayerVisibility(nearby);
         // Drop emission follows the eye. Froxels at the dry edge sample the tilted column at their own height.
         SetBand(ShowerBaseMUniform, CloudWind.ShowerBaseKm / metresToKm);
         SetBand(RainSlopeUniform, columnWind / Weather.RainFallSpeed);
@@ -299,7 +314,7 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
                 using Variant data = showers;
                 WriteBand(ShowerNeighborsUniform, data);
             }
-            Visible = _curtain.Visible = true;
+            SetLayerVisibility(true);
         }
         _neighborShowers = count;
     }
@@ -378,25 +393,56 @@ public partial class LayeredRain : GpuParticles3D, IEnvironmentPlayback
         }
         SyncShelter();
         RefreshCover(eye);
-        GlobalPosition = SourceAbove(eye, MidBirthHeight, Weather.RainFallSpeed);
-        _near.GlobalPosition = SourceAbove(eye, NearBirthHeight, NearFallSpeed);
-        _curtain.GlobalPosition = eye;
-        if (SpeedScale > 0 && Emitting && (_lastEye is not Vector3 previous || eye.DistanceSquaredTo(previous) > CameraCutMeters * CameraCutMeters))
+        MoveLayer(this, SourceAbove(eye, MidBirthHeight, Weather.RainFallSpeed));
+        MoveLayer(_near, SourceAbove(eye, NearBirthHeight, NearFallSpeed));
+        MoveLayer(_curtain, eye);
+        bool advancing = SpeedScale > 0f;
+        bool emitting = Emitting;
+        if (advancing && emitting && (_lastEye is not Vector3 previous || eye.DistanceSquaredTo(previous) > CameraCutMeters * CameraCutMeters))
         {
             Restart();
             _near.Restart();
         }
-        if (SpeedScale > 0) _lastEye = Emitting ? eye : null;
+        if (advancing) _lastEye = emitting ? eye : null;
         _bandDrift += _wind * (delta * BandTransport);
         _bandSeconds += delta;
-        SetBand(BandSecondsUniform, (float)_bandSeconds);
-        SetBand(BandDriftUniform, BandDrift);
+        PublishBandClock();
+    }
+
+    private void SetLayerVisibility(bool visible)
+    {
+        if (_curtain.Visible != visible) _curtain.Visible = visible;
+        if (Visible != visible) Visible = visible;
+    }
+
+    private static void MoveLayer(Node3D layer, Vector3 position)
+    {
+        if (layer.GlobalPosition != position) layer.GlobalPosition = position;
+    }
+
+    private void PublishBandClock()
+    {
+        float seconds = (float)_bandSeconds;
+        if (_publishedBandSeconds != seconds)
+        {
+            SetBand(BandSecondsUniform, seconds);
+            _publishedBandSeconds = seconds;
+        }
+        PublishBandDrift();
     }
 
     internal void SetChartOrigin(Vector2 origin)
     {
         _chartOrigin = origin;
-        SetBand(BandDriftUniform, BandDrift);
+        PublishBandDrift();
+    }
+
+    private void PublishBandDrift()
+    {
+        var drift = BandDrift;
+        if (_publishedBandDrift == drift) return;
+        SetBand(BandDriftUniform, drift);
+        _publishedBandDrift = drift;
     }
 
     private Vector3 SourceAbove(Vector3 eye, float height, float fallSpeed) =>

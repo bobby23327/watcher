@@ -113,7 +113,19 @@ public partial class ModelPaint : Node
     private void UpdateActiveGeometry()
     {
         if (!_enabled || _geometry.Count == 0) return;
-        var current = GetTree().CurrentScene;
+        var tree = GetTree();
+        var current = tree.CurrentScene;
+        if (!tree.Paused) InspectBoundGeometry(current);
+        for (int i = 0; i < InitialBindingsPerFrame && _dirty.First is { } next; i++)
+        {
+            _dirty.RemoveFirst();
+            Inspect(next.Value, current);
+        }
+        _materials.RefreshChanged();
+    }
+
+    private void InspectBoundGeometry(Node current)
+    {
         int count = System.Math.Min(MaterialChecksPerFrame, _geometry.Count);
         for (int i = 0; i < count; i++)
         {
@@ -121,12 +133,6 @@ public partial class ModelPaint : Node
             var shape = _geometry[_cursor++];
             if (shape.PendingBinding.List == null) Inspect(shape, current);
         }
-        for (int i = 0; i < InitialBindingsPerFrame && _dirty.First is { } next; i++)
-        {
-            _dirty.RemoveFirst();
-            Inspect(next.Value, current);
-        }
-        _materials.RefreshChanged();
     }
 
     private void Inspect(ModelPaintGeometry shape, Node current)

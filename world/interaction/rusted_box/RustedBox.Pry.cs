@@ -26,6 +26,7 @@ public partial class RustedBox
     private float _elapsed, _press;
     private int _jerksCued;
     private bool _popped;
+    private bool _watchingReadout;
 
     public bool TryGetContact(PatrolPlayer player, KeeperHand hand, out KeeperHandContact contact)
     {
@@ -76,6 +77,7 @@ public partial class RustedBox
         (_elapsed, _press, _jerksCued, _popped) = (0, 0, 0, false);
         _pryOrigin = player.GlobalPosition;
         State = RustedBoxState.Prying;
+        SetPhysicsProcess(true);
         AcquireHands();
         return true;
     }
@@ -98,13 +100,34 @@ public partial class RustedBox
 
     public override void _PhysicsProcess(double delta)
     {
+        if (!_watchingReadout)
+        {
+            _readout.VisibilityChanged += WakeForReadout;
+            _watchingReadout = true;
+        }
         float dt = (float)delta;
         AdvanceHint(dt);
         if (State == RustedBoxState.Prying) AdvancePry(dt);
         if (!LidSettled) SwingLid(dt);
+        if (State != RustedBoxState.Prying && LidSettled && _hintTime <= 0f && !_readout.Visible)
+            SetPhysicsProcess(false);
     }
 
-    public override void _ExitTree() => Abort();
+    private void WakeForReadout()
+    {
+        // A refusal can replace a visible salvage label without emitting a new visibility signal.
+        if (_readout.Visible) SetPhysicsProcess(true);
+    }
+
+    public override void _EnterTree() => SetPhysicsProcess(true);
+
+    public override void _ExitTree()
+    {
+        Abort();
+        if (!_watchingReadout) return;
+        _readout.VisibilityChanged -= WakeForReadout;
+        _watchingReadout = false;
+    }
 
     private void AdvancePry(float dt)
     {
