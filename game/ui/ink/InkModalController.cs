@@ -49,6 +49,7 @@ public partial class InkModalController : Control
     private float _inkOpacity = 1f;
     private bool _reduceMotion;
     private bool _reduceFlashes;
+    private bool _visibleInTree;
 
     private Action _onRevealed;
     private Action _onComplete;
@@ -65,6 +66,7 @@ public partial class InkModalController : Control
     public InkModalRenderer Renderer => _renderer;
     public bool MeasureManagedAllocations { get; set; }
     public long LastProcessAllocatedBytes { get; private set; }
+    private bool IsContentFading => _contentRevealed && (_contentAlpha < 1f || _contentOffsetY > 0.001f);
     public float TimeScale
     {
         get => _timeScale;
@@ -96,6 +98,7 @@ public partial class InkModalController : Control
         ClipContents = false;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         EnsureRenderer();
+        VisibilityChanged += OnVisibilityChanged;
         Sleep();
     }
 
@@ -217,15 +220,9 @@ public partial class InkModalController : Control
         _reduceFlashes = reduceFlashes;
         EnsureRenderer();
         _renderer.SetAppearance(_inkOpacity, _reduceMotion, _reduceFlashes ? 0.35f : 1f);
-        if (!_reduceMotion) return;
-
-        if (_phase == InkModalPhase.Opening) FinishOpenInstant();
-        else if (_phase == InkModalPhase.Closing) CompleteClose();
-        else if (_phase == InkModalPhase.Open)
-        {
-            _renderer.RenderFrame(_progress, _flowTime, _burstProgress, _windOffset);
-            SetProcess(_burstActive);
-        }
+        if (_reduceMotion && _phase == InkModalPhase.Opening) FinishOpenInstant();
+        else if (_reduceMotion && _phase == InkModalPhase.Closing) CompleteClose();
+        else UpdateProcessing();
     }
 
     public void SetWind(Vector2 direction, float gale)
@@ -267,19 +264,7 @@ public partial class InkModalController : Control
             return;
         }
 
-        bool reversing = _phase == InkModalPhase.Closing && _progress > 0.002f;
-        _phase = InkModalPhase.Opening;
-        if (reversing)
-        {
-            float clamped = Mathf.Clamp(_progress, 0.002f, 0.999f);
-            float invertedT = 1f - MathF.Pow(1f - clamped, 0.25f);
-            _transitionElapsed = invertedT * _activeDuration;
-        }
-        else
-        {
-            _transitionElapsed = 0f;
-            _progress = 0.002f;
-        }
+        StartOpening();
         _contentRevealed = false;
         _contentFadeElapsed = 0f;
         _contentAlpha = 0f;
@@ -293,6 +278,23 @@ public partial class InkModalController : Control
         Opened?.Invoke();
     }
 
+    private void StartOpening()
+    {
+        bool reversing = _phase == InkModalPhase.Closing && _progress > 0.002f;
+        _phase = InkModalPhase.Opening;
+        if (reversing)
+        {
+            float clamped = Mathf.Clamp(_progress, 0.002f, 0.999f);
+            float invertedT = 1f - MathF.Pow(1f - clamped, 0.25f);
+            _transitionElapsed = invertedT * _activeDuration;
+        }
+        else
+        {
+            _transitionElapsed = 0f;
+            _progress = 0.002f;
+        }
+    }
+
     private void FinishOpenInstant()
     {
         _phase = InkModalPhase.Open;
@@ -303,14 +305,14 @@ public partial class InkModalController : Control
         ApplyContentTransform(visible: true);
         Show();
         _renderer.RenderFrame(_progress, _flowTime, _burstProgress, _windOffset);
-        // Reduced motion keeps the torn ink silhouette static -> zero per-frame CPU updates while open.
-        SetProcess(_burstActive);
+        UpdateProcessing();
         FireRevealed();
         FireComplete();
     }
 
     private void Tick(float deltaSeconds)
     {
+        if (_phase == InkModalPhase.Dormant && !_burstActive) return;
         float dt = deltaSeconds * _timeScale;
         if (!_reduceMotion)
         {
@@ -329,7 +331,7 @@ public partial class InkModalController : Control
         }
 
         _renderer.RenderFrame(_progress, _flowTime, _burstProgress, _windOffset);
-        if (_reduceMotion && _phase == InkModalPhase.Open && !_burstActive) SetProcess(false);
+        if (!NeedsProcessing) SetProcess(false);
     }
 
     private void AdvancePhase(float dt)
@@ -381,8 +383,7 @@ public partial class InkModalController : Control
 
     private void AdvanceContentReveal(float dt)
     {
-        if (!_contentRevealed || _phase is InkModalPhase.Closing or InkModalPhase.Dormant) return;
-        if (_contentAlpha >= 1f && _contentOffsetY <= 0.001f) return;
+        if (!IsContentFading || _phase is InkModalPhase.Closing or InkModalPhase.Dormant) return;
 
         _contentFadeElapsed += dt;
         float t = _config.ContentFadeDuration <= 0.001f
@@ -477,6 +478,17 @@ public partial class InkModalController : Control
         Hide();
         SetProcess(false);
     }
+
+    private bool NeedsProcessing => _burstActive || _phase is InkModalPhase.Opening or InkModalPhase.Closing ||
+        (_phase == InkModalPhase.Open && (IsContentFading || (_visibleInTree && !_reduceMotion)));
+
+    private void OnVisibilityChanged()
+    {
+        _visibleInTree = IsVisibleInTree();
+        UpdateProcessing();
+    }
+
+    private void UpdateProcessing() => SetProcess(NeedsProcessing);
 
     private void EnsureRenderer()
     {

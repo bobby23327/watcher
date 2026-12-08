@@ -34,6 +34,14 @@ public sealed partial class InkModalRenderer : Control
     private static readonly StringName EdgeColorUniform = "u_edge_color";
     private static readonly StringName BurstColorUniform = "u_burst_color";
 
+    private InkUniform<float> _publishedCornerRadius, _publishedProgress, _publishedTime;
+    private InkUniform<float> _publishedTurbulence, _publishedFlowSpeed, _publishedBleed, _publishedSplatter;
+    private InkUniform<float> _publishedScale, _publishedMaxReach, _publishedBurst, _publishedBurstIntensity;
+    private InkUniform<float> _publishedOpacity, _publishedReduceMotion;
+    private InkUniform<Vector2> _publishedQuadOrigin, _publishedQuadSize, _publishedRectCenter, _publishedRectHalfSize;
+    private InkUniform<Vector2> _publishedWindOffset;
+    private InkUniform<Color> _publishedCore, _publishedEdge, _publishedBurstColor;
+    private InkUniform<int> _publishedQuality;
     private ShaderMaterial _material;
     private ColorRect _directQuad;
     private SubViewport _scaledViewport;
@@ -47,11 +55,8 @@ public sealed partial class InkModalRenderer : Control
     private InkQualityTier _quality = InkQualityTier.Balanced;
     private Rect2 _cachedRect;
     private Rect2 _lastQuadBounds;
-    private Vector2 _lastViewportSize;
-    private Vector2 _lastPhysicalSize;
     private float _maxReachPx;
     private float _scale = 1f;
-    private float _renderScale = 1f;
     private float _inkOpacity = 1f;
     private float _burstIntensity = 1f;
     private bool _reduceMotion;
@@ -216,18 +221,14 @@ public sealed partial class InkModalRenderer : Control
         _inkOpacity = Mathf.Clamp(inkOpacity, 0f, 1.5f);
         _reduceMotion = reduceMotion;
         _burstIntensity = Mathf.Clamp(burstIntensity, 0f, 1.5f);
-        if (_material == null) return;
-        _material.SetShaderParameter(InkOpacityUniform, _inkOpacity);
-        _material.SetShaderParameter(ReduceMotionUniform, _reduceMotion ? 1f : 0f);
-        _material.SetShaderParameter(BurstIntensityUniform, _burstIntensity);
+        if (_material != null) ApplyAppearanceUniforms();
     }
 
     public void SetBurstColor(Color? color)
     {
         _burstColorOverride = color;
         if (_material == null) return;
-        var palette = InkThemePalette.For(_theme);
-        _material.SetShaderParameter(BurstColorUniform, color ?? palette.Burst);
+        _publishedBurstColor.Publish(_material, BurstColorUniform, color ?? InkThemePalette.For(_theme).Burst);
     }
 
     public void RenderFrame(float progress, float timeSeconds, float burst, Vector2 windOffset)
@@ -243,10 +244,10 @@ public sealed partial class InkModalRenderer : Control
         if (!_hasTargetRect) return;
 
         if (_dormant) WakeSurfaces();
-        _material.SetShaderParameter(ProgressUniform, Mathf.Clamp(progress, 0f, 1f));
-        _material.SetShaderParameter(TimeUniform, timeSeconds);
-        _material.SetShaderParameter(BurstUniform, Mathf.Clamp(burst, 0f, 1f));
-        _material.SetShaderParameter(WindOffsetUniform, windOffset);
+        _publishedProgress.Publish(_material, ProgressUniform, Mathf.Clamp(progress, 0f, 1f));
+        _publishedTime.Publish(_material, TimeUniform, timeSeconds);
+        _publishedBurst.Publish(_material, BurstUniform, Mathf.Clamp(burst, 0f, 1f));
+        _publishedWindOffset.Publish(_material, WindOffsetUniform, windOffset);
     }
 
     public void SetDormant()
@@ -254,8 +255,8 @@ public sealed partial class InkModalRenderer : Control
         _dormant = true;
         if (_material != null)
         {
-            _material.SetShaderParameter(ProgressUniform, 0f);
-            _material.SetShaderParameter(BurstUniform, 0f);
+            _publishedProgress.Publish(_material, ProgressUniform, 0f);
+            _publishedBurst.Publish(_material, BurstUniform, 0f);
         }
         if (IsInstanceValid(_directQuad)) _directQuad.Visible = false;
         if (IsInstanceValid(_scaledBlit)) _scaledBlit.Visible = false;
@@ -332,20 +333,22 @@ public sealed partial class InkModalRenderer : Control
 
         UpdateRenderMode(physicalViewport, logicalViewport, quadBounds);
         _lastQuadBounds = quadBounds;
-        _lastViewportSize = logicalViewport;
-        _lastPhysicalSize = physicalViewport;
         _dirtyBounds = false;
+        ApplyBoundsUniforms(quadBounds, bleedPx);
+    }
 
+    private void ApplyBoundsUniforms(Rect2 quadBounds, float bleedPx)
+    {
         Vector2 halfSize = _cachedRect.Size * 0.5f;
         Vector2 center = _cachedRect.Position + halfSize;
-        _material.SetShaderParameter(QuadOriginUniform, quadBounds.Position);
-        _material.SetShaderParameter(QuadSizeUniform, quadBounds.Size);
-        _material.SetShaderParameter(RectCenterUniform, center);
-        _material.SetShaderParameter(RectHalfSizeUniform, halfSize);
-        _material.SetShaderParameter(CornerRadiusUniform, _config.CornerRadius * _scale);
-        _material.SetShaderParameter(BleedPxUniform, bleedPx);
-        _material.SetShaderParameter(ScaleUniform, _scale);
-        _material.SetShaderParameter(MaxReachUniform, _maxReachPx);
+        _publishedQuadOrigin.Publish(_material, QuadOriginUniform, quadBounds.Position);
+        _publishedQuadSize.Publish(_material, QuadSizeUniform, quadBounds.Size);
+        _publishedRectCenter.Publish(_material, RectCenterUniform, center);
+        _publishedRectHalfSize.Publish(_material, RectHalfSizeUniform, halfSize);
+        _publishedCornerRadius.Publish(_material, CornerRadiusUniform, _config.CornerRadius * _scale);
+        _publishedBleed.Publish(_material, BleedPxUniform, bleedPx);
+        _publishedScale.Publish(_material, ScaleUniform, _scale);
+        _publishedMaxReach.Publish(_material, MaxReachUniform, _maxReachPx);
     }
 
     private void UpdateRenderMode(Vector2 physicalViewport, Vector2 logicalViewport, Rect2 quadBounds)
@@ -353,39 +356,40 @@ public sealed partial class InkModalRenderer : Control
         // Effective DPR relative to 1080p reference short edge; cap via SubViewport only when exceeded.
         float effectiveDpr = MathF.Min(physicalViewport.X, physicalViewport.Y) / InkModalConfig.ReferenceShortEdge;
         float maxDpr = MathF.Min(_config.MaxDpr, InkModalConfig.DprLimitFor(_quality));
-        bool needScaled = RenderingServer.GetRenderingDevice() != null && effectiveDpr > maxDpr + 0.05f;
-        _renderScale = needScaled ? maxDpr / effectiveDpr : 1f;
-        _usingScaledViewport = needScaled;
+        _usingScaledViewport = RenderingServer.GetRenderingDevice() != null && effectiveDpr > maxDpr + 0.05f;
 
-        Vector2 localOrigin = quadBounds.Position - GlobalPosition;
-        if (needScaled)
-        {
-            EnsureScaledViewport();
-            Vector2 pixelRatio = physicalViewport / logicalViewport;
-            Vector2I targetPixels = new(
-                Math.Max(2, Mathf.CeilToInt(quadBounds.Size.X * pixelRatio.X * _renderScale)),
-                Math.Max(2, Mathf.CeilToInt(quadBounds.Size.Y * pixelRatio.Y * _renderScale)));
-            if (_scaledViewport.Size != targetPixels) _scaledViewport.Size = targetPixels;
-            _scaledQuad.Position = Vector2.Zero;
-            _scaledQuad.Size = targetPixels;
-            _scaledBlit.Position = localOrigin;
-            _scaledBlit.Size = quadBounds.Size;
-            _directQuad.Visible = false;
-            if (!_dormant)
-            {
-                _scaledBlit.Visible = true;
-                _scaledViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
-            }
-        }
+        var localBounds = new Rect2(quadBounds.Position - GlobalPosition, quadBounds.Size);
+        if (_usingScaledViewport)
+            FitScaledSurface(localBounds, physicalViewport / logicalViewport, maxDpr / effectiveDpr);
         else
-        {
-            _directQuad.Position = localOrigin;
-            _directQuad.Size = quadBounds.Size;
-            if (IsInstanceValid(_scaledBlit)) _scaledBlit.Visible = false;
-            if (IsInstanceValid(_scaledViewport))
-                _scaledViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
-            if (!_dormant) _directQuad.Visible = true;
-        }
+            FitDirectSurface(localBounds);
+    }
+
+    private void FitScaledSurface(Rect2 bounds, Vector2 pixelRatio, float renderScale)
+    {
+        EnsureScaledViewport();
+        Vector2I targetPixels = new(
+            Math.Max(2, Mathf.CeilToInt(bounds.Size.X * pixelRatio.X * renderScale)),
+            Math.Max(2, Mathf.CeilToInt(bounds.Size.Y * pixelRatio.Y * renderScale)));
+        if (_scaledViewport.Size != targetPixels) _scaledViewport.Size = targetPixels;
+        _scaledQuad.Position = Vector2.Zero;
+        _scaledQuad.Size = targetPixels;
+        _scaledBlit.Position = bounds.Position;
+        _scaledBlit.Size = bounds.Size;
+        _directQuad.Visible = false;
+        if (_dormant) return;
+        _scaledBlit.Visible = true;
+        _scaledViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+    }
+
+    private void FitDirectSurface(Rect2 bounds)
+    {
+        _directQuad.Position = bounds.Position;
+        _directQuad.Size = bounds.Size;
+        if (IsInstanceValid(_scaledBlit)) _scaledBlit.Visible = false;
+        if (IsInstanceValid(_scaledViewport))
+            _scaledViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+        if (!_dormant) _directQuad.Visible = true;
     }
 
     private void EnsureScaledViewport()
@@ -430,22 +434,42 @@ public sealed partial class InkModalRenderer : Control
 
     private void ApplyConfigUniforms()
     {
-        _material.SetShaderParameter(TurbulenceUniform, _config.Turbulence);
-        _material.SetShaderParameter(FlowSpeedUniform, _config.FlowSpeed);
-        _material.SetShaderParameter(SplatterUniform, _config.Splatter);
-        _material.SetShaderParameter(InkOpacityUniform, _inkOpacity);
-        _material.SetShaderParameter(ReduceMotionUniform, _reduceMotion ? 1f : 0f);
-        _material.SetShaderParameter(BurstIntensityUniform, _burstIntensity);
+        _publishedTurbulence.Publish(_material, TurbulenceUniform, _config.Turbulence);
+        _publishedFlowSpeed.Publish(_material, FlowSpeedUniform, _config.FlowSpeed);
+        _publishedSplatter.Publish(_material, SplatterUniform, _config.Splatter);
+        ApplyAppearanceUniforms();
+    }
+
+    private void ApplyAppearanceUniforms()
+    {
+        _publishedOpacity.Publish(_material, InkOpacityUniform, _inkOpacity);
+        _publishedReduceMotion.Publish(_material, ReduceMotionUniform, _reduceMotion ? 1f : 0f);
+        _publishedBurstIntensity.Publish(_material, BurstIntensityUniform, _burstIntensity);
     }
 
     private void ApplyThemeUniforms()
     {
         var palette = InkThemePalette.For(_theme);
-        _material.SetShaderParameter(CoreColorUniform, palette.Core);
-        _material.SetShaderParameter(EdgeColorUniform, palette.Edge);
-        _material.SetShaderParameter(BurstColorUniform, _burstColorOverride ?? palette.Burst);
+        _publishedCore.Publish(_material, CoreColorUniform, palette.Core);
+        _publishedEdge.Publish(_material, EdgeColorUniform, palette.Edge);
+        _publishedBurstColor.Publish(_material, BurstColorUniform, _burstColorOverride ?? palette.Burst);
     }
 
     private void ApplyQualityUniforms() =>
-        _material.SetShaderParameter(QualityUniform, (int)_quality);
+        _publishedQuality.Publish(_material, QualityUniform, (int)_quality);
+}
+
+internal struct InkUniform<[MustBeVariant] T> where T : struct, IEquatable<T>
+{
+    private T _value;
+    private bool _published;
+
+    internal void Publish(ShaderMaterial material, StringName name, T value)
+    {
+        if (_published && _value.Equals(value)) return;
+        using var parameter = Variant.From(value);
+        material.SetShaderParameter(name, parameter);
+        _value = value;
+        _published = true;
+    }
 }

@@ -11,6 +11,8 @@ public partial class LighthousePreview : SubViewport
     private static readonly StringName ReduceMotionUniform = "u_reduce_motion";
     private static readonly StringName WindOffsetUniform = "u_wind_offset";
 
+    private InkUniform<float> _publishedProgress, _publishedTime, _publishedReduceMotion;
+    private InkUniform<Vector2> _publishedWindOffset;
     private TextureRect _surface;
     private ShaderMaterial _apertureMaterial;
     private Window _window;
@@ -59,15 +61,20 @@ public partial class LighthousePreview : SubViewport
     internal void ApplyMask(Shader shader)
     {
         _apertureMaterial = new ShaderMaterial { Shader = shader };
-        _apertureMaterial.SetShaderParameter(ProgressUniform, _apertureProgress);
-        _apertureMaterial.SetShaderParameter(ReduceMotionUniform, _motion ? 0f : 1f);
+        _publishedProgress = _publishedTime = _publishedReduceMotion = default;
+        _publishedWindOffset = default;
+        _publishedProgress.Publish(_apertureMaterial, ProgressUniform, _apertureProgress);
+        _publishedReduceMotion.Publish(_apertureMaterial, ReduceMotionUniform, _motion ? 0f : 1f);
         _surface.Material = _apertureMaterial;
+        UpdateProcessing();
     }
 
     internal void SetMotion(bool enabled)
     {
+        if (_motion == enabled) return;
         _motion = enabled;
-        _apertureMaterial?.SetShaderParameter(ReduceMotionUniform, enabled ? 0f : 1f);
+        if (_apertureMaterial != null)
+            _publishedReduceMotion.Publish(_apertureMaterial, ReduceMotionUniform, enabled ? 0f : 1f);
         UpdateProcessing();
     }
 
@@ -80,7 +87,8 @@ public partial class LighthousePreview : SubViewport
     internal void SetApertureProgress(float progress)
     {
         _apertureProgress = Mathf.Clamp(progress, 0f, 1f);
-        _apertureMaterial?.SetShaderParameter(ProgressUniform, _apertureProgress);
+        if (_apertureMaterial != null)
+            _publishedProgress.Publish(_apertureMaterial, ProgressUniform, _apertureProgress);
     }
 
     internal void StartPreview()
@@ -125,19 +133,22 @@ public partial class LighthousePreview : SubViewport
     public override void _Process(double delta)
     {
         float dt = (float)delta;
-        if (_open && IsInstanceValid(_station) && !_station.SummitPreviewReady)
+        if (IsInstanceValid(_station) && !_station.SummitPreviewReady)
         {
             _station.AdvanceSummitPreview(_lens.GlobalPosition);
-            if (_station.SummitPreviewReady) RequestRefresh();
+            if (_station.SummitPreviewReady)
+            {
+                RequestRefresh();
+                UpdateProcessing();
+            }
         }
         if (_motion && _apertureMaterial != null)
         {
             _apertureTime += dt;
             _windOffset += _windDir * (dt * (0.2f + _gale) * 0.04f);
-            _apertureMaterial.SetShaderParameter(TimeUniform, _apertureTime);
-            _apertureMaterial.SetShaderParameter(WindOffsetUniform, _windOffset);
+            _publishedTime.Publish(_apertureMaterial, TimeUniform, _apertureTime);
+            _publishedWindOffset.Publish(_apertureMaterial, WindOffsetUniform, _windOffset);
         }
-        UpdateProcessing();
     }
 
     private bool SyncQuality()
