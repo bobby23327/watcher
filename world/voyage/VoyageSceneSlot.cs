@@ -1,7 +1,9 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading.Tasks;
 
 internal sealed class VoyageSceneSlot
 {
@@ -19,10 +21,12 @@ internal sealed class VoyageSceneSlot
     private VoyageSceneAssembly _assembly;
     private VoyageSceneRetirement _retirement;
     private RegionalGraphicsWarmup _warmup;
+    private Task _collisionPreparation;
     private GraphicsPreparation _graphicsPreparation;
     private ulong _installedAt;
     private bool _publishedVisibility;
     public Phase State { get; private set; }
+    internal string ResourcePath => _path;
     public Layer Detail { get; }
     public string Failure { get; private set; } = "";
     public bool Available => State == Phase.Installed && CollisionAvailable;
@@ -32,6 +36,7 @@ internal sealed class VoyageSceneSlot
     public bool HasAsset => State == Phase.Prepared || HasScene;
     public bool CanInstall => State is Phase.Prepared or Phase.Staged or Phase.Installing or Phase.AwaitingGraphics ||
         State == Phase.Warming && (_warmup.CanAdvance || _warmup.IsComplete);
+    internal bool PreparingCollision => _collisionPreparation is { IsCompleted: false };
     public bool Presented => State == Phase.Installed && _publishedVisibility;
     public bool WantsRead { get; set; }
     public bool WantsEntry { get; set; }
@@ -90,7 +95,8 @@ internal sealed class VoyageSceneSlot
         State = Phase.Prepared;
     }
 
-    public void Stage(Vector2 origin, GraphicsPreparation graphicsPreparation = GraphicsPreparation.Immediate)
+    public void Stage(Vector2 origin, GraphicsPreparation graphicsPreparation = GraphicsPreparation.Immediate,
+        SceneTree collisionPreparationTree = null)
     {
         RequireState(Phase.Prepared);
         var node = _packed.Instantiate();
@@ -108,7 +114,11 @@ internal sealed class VoyageSceneSlot
         try
         {
             if (_visualTier != IslandVisualTier.None) HlodProxy = new(scene, _visualTier);
+            var collisionShapes = collisionPreparationTree != null && (scene is LegacyWatchCoast or LegacyWatchProps)
+                ? VoyageCollisionPreparation.FindShapes(scene) : [];
             if (scene is IVoyageBatchedScene batched) _assembly = batched.BeginAssembly();
+            if (collisionShapes.Length != 0)
+                _collisionPreparation = VoyageCollisionPreparation.Start(collisionPreparationTree, collisionShapes);
         }
         catch (InvalidDataException failure)
         {
@@ -127,6 +137,9 @@ internal sealed class VoyageSceneSlot
 
     public void InstallStep(Node3D parent)
     {
+        if (PreparingCollision) return;
+        _collisionPreparation?.GetAwaiter().GetResult();
+        _collisionPreparation = null;
         if (State is Phase.AwaitingGraphics or Phase.Warming)
         {
             PrepareGraphics(parent);
@@ -147,8 +160,7 @@ internal sealed class VoyageSceneSlot
             return _assembly == null;
         }
         RequireState(Phase.Installing);
-        if (!_assembly.AttachNext()) return false;
-        return true;
+        return _assembly.AttachNext();
     }
 
     private void PrepareGraphics(Node3D parent)
@@ -183,6 +195,7 @@ internal sealed class VoyageSceneSlot
 
     internal bool RetireStep()
     {
+        if (PreparingCollision) return false;
         if (!TraceRetirement) return RetireSceneBatch();
         long started = Stopwatch.GetTimestamp();
         bool finished = RetireSceneBatch();
@@ -265,6 +278,7 @@ internal sealed class VoyageSceneSlot
     private void ClearScene()
     {
         _scene = null;
+        _collisionPreparation = null;
         _publishedVisibility = false;
         _retirement = null;
         HlodProxy = null;
@@ -299,5 +313,69 @@ internal sealed class VoyageSceneSlot
     private void RequireState(Phase expected)
     {
         if (State != expected) throw new InvalidOperationException($"Expected voyage scene {_path} to be {expected}, found {State}.");
+    }
+}
+
+internal sealed class VoyageCollisionPreparation
+{
+    private const string PhysicsEngineSetting = "physics/3d/physics_engine";
+    private const string JoltEngine = "Jolt Physics";
+    private const int QueryCapacity = 1;
+    private readonly SceneTree _tree;
+    private readonly Rid _space;
+    private readonly Task _work;
+
+    internal static ConcavePolygonShape3D[] FindShapes(Node3D root)
+    {
+        if (ProjectSettings.GetSetting(PhysicsEngineSetting).AsString() != JoltEngine) return [];
+        var colliders = root.FindChildren("*", nameof(CollisionShape3D), owned: false);
+        using var storage = (Godot.Collections.Array)colliders;
+        var shapes = new HashSet<ConcavePolygonShape3D>();
+        foreach (CollisionShape3D collider in colliders)
+            if (!collider.Disabled && collider.Shape is ConcavePolygonShape3D shape) shapes.Add(shape);
+        return [.. shapes];
+    }
+
+    internal static Task Start(SceneTree tree, ConcavePolygonShape3D[] shapes) => new VoyageCollisionPreparation(tree, shapes)._work;
+
+    private VoyageCollisionPreparation(SceneTree tree, ConcavePolygonShape3D[] shapes)
+    {
+        _tree = tree;
+        _space = PhysicsServer3D.SpaceCreate();
+        PhysicsServer3D.SpaceSetActive(_space, false);
+        var state = PhysicsServer3D.SpaceGetDirectState(_space);
+        if (state == null)
+        {
+            PhysicsServer3D.FreeRid(_space);
+            throw new InvalidOperationException("Could not open an inactive space for voyage collision preparation.");
+        }
+        _work = Task.Run(() => PrimeShapes(state, shapes));
+        tree.ProcessFrame += FinishWhenReady;
+        tree.Root.TreeExiting += Finish;
+    }
+
+    private static void PrimeShapes(PhysicsDirectSpaceState3D state, ConcavePolygonShape3D[] shapes)
+    {
+        // Jolt builds and caches the intact mesh on its shape RID when queried, even in an empty space.
+        // The worker has sole access to this inactive space. The live space only sees the finished shapes.
+        using var query = new PhysicsShapeQueryParameters3D { CollisionMask = 0 };
+        foreach (var shape in shapes)
+        {
+            query.Shape = shape;
+            using var hits = (Godot.Collections.Array)state.IntersectShape(query, QueryCapacity);
+        }
+    }
+
+    private void FinishWhenReady()
+    {
+        if (_work.IsCompleted) Finish();
+    }
+
+    private void Finish()
+    {
+        _tree.ProcessFrame -= FinishWhenReady;
+        _tree.Root.TreeExiting -= Finish;
+        try { _work.GetAwaiter().GetResult(); }
+        finally { PhysicsServer3D.FreeRid(_space); }
     }
 }

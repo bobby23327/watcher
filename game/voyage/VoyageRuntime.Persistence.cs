@@ -394,8 +394,6 @@ internal sealed partial class VoyageRuntime
         _pending = null;
         _loadingSeconds = 0f;
         RebaseNear(_player.GlobalPosition);
-        var origin = _frame.ChartPoint(Xz(_player.GlobalPosition));
-        StreamVoyageGeometry(origin, origin, WantsHorizon(origin, _player.GlobalPosition.Y));
         ReleaseDepartureHull();
         ApplyPlayerControl();
         return true;
@@ -450,6 +448,14 @@ internal sealed partial class VoyageRuntime
         ApplyPlayerControl();
     }
 
+    private void StreamPlacementApproach(VoyageSnapshot snapshot)
+    {
+        var target = PlacementFocus(snapshot);
+        var focus = _frame.ChartPoint(Xz(target));
+        var hull = _frame.ChartPoint(Xz(FindBoatLanding(snapshot.Boat).Origin));
+        StreamVoyageGeometry(focus, hull, WantsHorizon(focus, target.Y));
+    }
+
     private bool AdvancePlacement(float delta)
     {
         if (_pending == null) return false;
@@ -461,7 +467,6 @@ internal sealed partial class VoyageRuntime
         var feet = _frame.LocalPosition(chartTarget);
         var hull = FindBoatLanding(_pending.Snapshot.Boat).Origin;
         var hullPoint = _frame.ChartPoint(Xz(hull));
-        StreamVoyageGeometry(focus, hullPoint, WantsHorizon(focus, feet.Y));
         if (_station.CanApproach(feet) && _station.CanApproach(hull) && RequiredVoyageGeometry(focus) &&
             _stream.RequiredReady(hullPoint) && _obstacleStreaming.RequiredReady(hullPoint, requireVisual: false))
         {

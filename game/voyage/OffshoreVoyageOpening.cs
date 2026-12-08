@@ -40,15 +40,18 @@ internal sealed class OffshoreVoyageOpening
         ];
     }
 
-    internal void Tick(Vector2 position, float delta)
+    internal void AdvanceClock(float delta)
     {
         _drawn |= Engine.GetFramesDrawn() > _openingFrame;
-        if (!_drawn) return;
-        _elapsed += delta;
+        if (_drawn) _elapsed += delta;
+    }
+
+    internal void RevealReadySection(Vector2 position)
+    {
         if (_elapsed < _nextReveal || _nextSection == _sections.Length) return;
         var section = _sections[_nextSection];
         if (section.Coastal && !NearCoast(position)) return;
-        if (!RegionalStreamFrameBudget.TryClaim(section.Root, RegionalStreamLane.StationRegion)) return;
+        if (!RegionalStreamFrameBudget.TryClaimScenery(section.Root, RegionalStreamLane.StationRegion)) return;
         Reveal(section);
         _nextSection++;
         _nextReveal = _elapsed + BetweenSectionsSeconds;

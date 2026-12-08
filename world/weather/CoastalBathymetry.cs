@@ -11,10 +11,9 @@ public sealed class CoastalBathymetry
     public const float ShallowEndM = 11.0f;
 
     private const int ChannelCount = 4;
-    private const int RiseChannel = 2;
     private const int ElevationChannel = 3;
-    private readonly byte[] _survey;
-    private readonly byte[] _shoreDistances;
+    private readonly Image _survey;
+    private readonly Image _shoreDistances;
     public ImageTexture Texture { get; }
     public ImageTexture ShoreDistance { get; }
     public float CellMeters { get; }
@@ -39,8 +38,8 @@ public sealed class CoastalBathymetry
         Bounds = grid.Bounds;
         var span = Bounds.Size;
         GridMapping = new(1 / span.X, 1 / span.Y, -Bounds.Position.X / span.X, -Bounds.Position.Y / span.Y);
-        _shoreDistances = shore.GetData();
-        _survey = image.GetData();
+        _shoreDistances = shore;
+        _survey = image;
         Texture = blendMeters > 0f ? CreateOffshoreBlendedTexture(blendMeters) : ImageTexture.CreateFromImage(image);
         ShoreDistance = ImageTexture.CreateFromImage(shore);
     }
@@ -48,7 +47,7 @@ public sealed class CoastalBathymetry
     private ImageTexture CreateOffshoreBlendedTexture(float blendMeters)
     {
         // The clamped border texels must match the offshore shader fallback without changing the surveyed bed used by CPU queries.
-        var renderData = (byte[])_survey.Clone();
+        var renderData = _survey.GetData();
         var pixels = MemoryMarshal.Cast<byte, Half>(renderData);
         int maxRings = (Math.Min(_size.X, _size.Y) + 1) / 2;
         int rings = Mathf.CeilToInt(Mathf.Min(blendMeters / CellMeters, maxRings));
@@ -116,12 +115,8 @@ public sealed class CoastalBathymetry
 
     private Vector3 ShoreTexel(int x, int z, float rise)
     {
-        int texel = (z * _size.X + x) * sizeof(ushort);
-        int start = texel * ChannelCount;
-        float distance = (float)BitConverter.ToHalf(_shoreDistances, texel);
-        float elevation = (float)BitConverter.ToHalf(_survey, start + ElevationChannel * sizeof(ushort));
-        float rock = (float)BitConverter.ToHalf(_survey, start + sizeof(ushort));
-        return new(distance, rise * RiseWeight(x, z) - elevation, rock);
+        var sounding = _survey.GetPixel(x, z);
+        return new(_shoreDistances.GetPixel(x, z).R, rise * sounding.B - sounding.A, sounding.G);
     }
 
     public Vector2 SampleWaterColumn(Vector2 point, float offshoreRiseMeters)
@@ -135,10 +130,10 @@ public sealed class CoastalBathymetry
     internal float DepthAt(Vector2 point, float offshoreRiseMeters)
     {
         var (corner, next, weight) = SampleCell(point);
-        float near = Mathf.Lerp(Depth(SoundingOffset(corner.X, corner.Y), offshoreRiseMeters),
-            Depth(SoundingOffset(next.X, corner.Y), offshoreRiseMeters), weight.X);
-        float far = Mathf.Lerp(Depth(SoundingOffset(corner.X, next.Y), offshoreRiseMeters),
-            Depth(SoundingOffset(next.X, next.Y), offshoreRiseMeters), weight.X);
+        float near = Mathf.Lerp(Depth(_survey.GetPixel(corner.X, corner.Y), offshoreRiseMeters),
+            Depth(_survey.GetPixel(next.X, corner.Y), offshoreRiseMeters), weight.X);
+        float far = Mathf.Lerp(Depth(_survey.GetPixel(corner.X, next.Y), offshoreRiseMeters),
+            Depth(_survey.GetPixel(next.X, next.Y), offshoreRiseMeters), weight.X);
         return Mathf.Lerp(near, far, weight.Y);
     }
 
@@ -171,20 +166,12 @@ public sealed class CoastalBathymetry
 
     private Vector2 Sounding(int x, int z, float offshoreRiseMeters)
     {
-        int offset = SoundingOffset(x, z);
-        float rock = (float)BitConverter.ToHalf(_survey, offset + sizeof(ushort));
-        return new Vector2(Depth(offset, offshoreRiseMeters), rock);
+        var sounding = _survey.GetPixel(x, z);
+        return new(Depth(sounding, offshoreRiseMeters), sounding.G);
     }
 
-    private float Depth(int offset, float offshoreRiseMeters)
-    {
-        float depth = (float)BitConverter.ToHalf(_survey, offset);
-        float riseWeight = (float)BitConverter.ToHalf(_survey, offset + RiseChannel * sizeof(ushort));
-        return Mathf.Lerp(MinDepthM, OffshoreDepthM, depth) + offshoreRiseMeters * riseWeight;
-    }
+    private static float Depth(Color sounding, float offshoreRiseMeters) =>
+        Mathf.Lerp(MinDepthM, OffshoreDepthM, sounding.R) + offshoreRiseMeters * sounding.B;
 
-    private int SoundingOffset(int x, int z) => (z * _size.X + x) * ChannelCount * sizeof(ushort);
-
-    private float RiseWeight(int x, int z) =>
-        (float)BitConverter.ToHalf(_survey, SoundingOffset(x, z) + RiseChannel * sizeof(ushort));
+    private float RiseWeight(int x, int z) => _survey.GetPixel(x, z).B;
 }
