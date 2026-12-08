@@ -11,7 +11,7 @@
 
 ## 从波形到浪面明暗
 
-玩家脚底、镜头眼点和近裁面四角用位移后海面三角形的插值高度判定水线。脚底浸深达到 1.24 米时开始游泳。经过深水浪谷，只要脚仍在水中且没有地面支撑，就继续游泳。接触浅滩且浸深低于 0.89 米时恢复步行。脚完全离水后恢复空中或地面运动。船上由甲板承托脚位，越舷海水可单独淹过镜头。相邻查询共用当前波形的三角形，浪面更新后重新计算顶点。[游泳状态](../../architecture/Watcher.Domain/Locomotion/WaterMovement.cs) · [脚位与镜头采样](../../world/weather/Ocean.VoyageSurface.cs) · [甲板与游泳水线回归](../../tests/BoatDeckFloodRender.cs)
+脚位、眼点和近裁面四角通过 `SampleVisibleSurfaceHeight` 读取位移后海面三角形和潮池的可见水位。连通潮池在浪谷仍可显露留存池水，来浪越过池面且可见时切回海面。脚位与镜头沿用渲染侧的连通门槛、留存覆盖和交接规则。脚底浸深达到 1.24 m 时开始游泳，浅滩有支撑且浸深低于 0.89 m 时恢复步行。船上由甲板承托脚位，越舷水可单独淹过镜头。[共同水线](../../world/weather/Ocean.VoyageSurface.cs) · [连通池水](../../world/weather/TidePoolStateController.cs) · [池面着色](../../world/island/littoral/tide_pool_surface.gdshader) · [游泳状态](../../architecture/Watcher.Domain/Locomotion/WaterMovement.cs) · [甲板水线回归](../../tests/BoatDeckFloodRender.cs)
 
 | 视觉来源 | 数据与画法 |
 | --- | --- |
@@ -21,9 +21,9 @@
 | 白沫与泡沫保存 | 新生破浪白核、溶入水体的气泡、表面薄膜、轨迹残泡、风列白沫和回流细丝各有贡献。`FoamTransport` 的历史场使白沫随水漂移和衰减，局部岸浪追加源项。近处保留泡核遮阳、溶解泡视差和细丝，远处用像素覆盖近似抑制闪烁；异常静海压低破浪、风纹和泡沫。[海面光学](../../world/weather/ocean.gdshader) · [泡沫历史](../../world/weather/FoamTransport.cs) · [风浪白沫细节](../tasks/storm-foam-optics.md) |
 | 实际水线与岸面 | 利用屏幕深度及烘焙测深共同识别沙床和前后遮挡。极薄水边有羽化和窄接触影，退水后沙床保留湿带及短时断丝。岩石用不同水位的断面场确定贴岩泡沫和近岸回冲。泡粒密处形成白沫，退水时疏处露出水色。拍岸、浸水、排干与降雨共同改动岸面色泽、粗糙度和反射。[沙面材质](../../world/island/littoral/sediment.gdshader) · [岸涌着色](../../world/weather/shore_impact/coastal_swash.gdshaderinc) · [岩壁水线](../../world/weather/shore_impact/rock_waterline.gdshaderinc) · [岸线像素回放](../tasks/storm-sea-rendering.md) |
 | 大浪后的退水 | 开敞浅岸按实际海床和来浪记录最近淹过的水层。浪背经过后，浅滩上的存水按水深差和坡度排回海里。主海面、岸床、涉水查询、浪花底部和回落碰水共享这条水线；下一道浪超过它时仍直接使用来浪水位。封闭潮池继续按各自的溢流门槛排水。[岸边水量](../../world/weather/ShoreBackwashField.cs) · [退水实测](../tasks/shore-backwash.md) |
-| 岩岸浪击 | 远景主水柱使用六向照明的 48 帧水花序列。中景可在两翼先后溅出大小不同的水舌，近景还可看见贴着岩脚上冲的短喷。岩脚以当地静水面为零点记录撞岸水面的实际高度。浪脚先激起短喷，同一道浪继续显著增高时，浪顶抵达后按测得的峰高再喷一次。高度连续控制水舌、碎滴、高扬水花和拍崖雾冠。强浪从八种高喷轮廓中选形，重水先落，细雾随风，根部沿实际水线贴岩。GPU 在各个湿岩触点独立检测波面抬升。斜向来浪可依次拍过多个岩面，折向岸内的短波可在侧壁溅出小浪。每点保留三道撞击的水位、入射角和近岸水深。相邻强浪在 0.24 秒内抵达时可沿同一段岩壁协调水帘朝向，各点保留自己的出生时刻、浪形、飞沫和落水轨迹。[撞击记录](../../world/weather/shore_impact/coastal_impact.glsl) · [沿岸协调](../../world/weather/shore_impact/align_coastal_surge.glsl) · [飞沫与着色](storm-effects.md#拍岸飞沫与浪尖飞沫) · [同一岸段回放](../tasks/shore-contact-front.md) · [强浪高喷](../tasks/shore-tall-spray.md) · [拍崖余雾与性能](../tasks/cliff-spume.md) |
+| 岩岸浪击 | GPU 按各湿岩触点的实时波面和来向检测撞击，以当地静水位为零点记录浪高。每点保留三道撞击的水位、入射角和近岸水深，共同驱动退水、贴岸泡膜、飞沫和湿痕。[撞击记录](../../world/weather/shore_impact/coastal_impact.glsl) · [水柱、余雾与绘制](storm-effects.md#拍岸飞沫与浪尖飞沫) |
 | 工作艇水线 | 主海面、外海卷浪和沙滩破浪按刚体插值位姿与船壳剖面裁切，在舷侧保留少量水面搭接。主海面以真实浪面距船壳的距离生成贴船泡沫和卷入空气，宽度随海况改变，纹理随波钟和水体轨道位移变化。在有足够水深的船边抑制沙滩羽化，避免贴船水面出现透明缝。[船壳剖面采样](../../world/weather/launch_waterline.gdshaderinc) · [水线回归](../../tests/VoyageHullWaterlineTest.cs) |
-| 浅水焦散与潮池 | 沙床接收器从实际波面坡度近似折射聚光，按日照透射、水深和像素尺寸渐退。潮池以 0.25 m 网格烘焙海床和外海连通门槛，运行时更新积水高度与湿度。涌浪越过门槛时重新接入外海浪形与泡沫；退潮后独立池面保留折射、吸收、波纹和湿边。默认宏潮振幅 0.9 m，周期为岛时 12 小时。[浅水焦散](../../world/weather/shallow_caustics.gdshaderinc) · [潮池着色](../../world/island/littoral/tide_pool_surface.gdshader) · [潮池与外海交接](../tasks/tide-pools.md) |
+| 浅水焦散与潮池 | 沙床接收器从实际波面坡度近似折射聚光，按日照透射、水深和像素尺寸渐退。潮池以 0.25 m 网格烘焙海床和外海连通门槛，运行时更新积水高度与湿度。涌浪越过门槛时重新接入外海浪形与泡沫，退潮后独立池面保留折射、吸收、波纹和湿边。[浅水焦散](../../world/weather/shallow_caustics.gdshaderinc) · [潮池着色](../../world/island/littoral/tide_pool_surface.gdshader) · [潮池与外海交接](../tasks/tide-pools.md) |
 
 浮力和漂移用固定 **0.22 米**采样尺度读取海图波面。渲染在粗格过滤短波，在片元保留像素可分辨的风纹。脚位和镜头水线沿当前三角形插值。[波面查询](../../world/weather/Ocean.cs) · [主海面分块](#主海面分块) · [冻结浪钟移动回归](../../tests/OceanSurfaceGridTest.cs)
 
@@ -34,6 +34,8 @@ WATCH 的渲染测深纹理在创建时将外缘 **14 米**内的海床高程平
 普通零风保留长涌，并在 80 m 频带叠加来自多个方向的中型涌浪，参考波长 10 m。正式海谱的 `BackgroundMediumSwellRmsMeters` 为 0.18 m，单计该带相当于约 0.72 m 显著波高。`BackgroundShortSwellRmsMeters` 为 (0.048, 0.016) m，分别控制短浪与细浪的背景高度均方根。所有波段的实际浪高还受各带贡献系数影响。局地风速从 0 增至 4 m/s 时，背景涌浪随局地风浪的增长连续退去。短涌方向响应的时间常数为起风 1.2 环境秒、落风 12 环境秒。较长的既有风浪转向后保留原有能量记忆，近谱峰按 19 环境秒衰减，较高波数可缩短至 7 秒。异常静海权重压低背景涌浪。[海谱配置](../../world/weather/processes/swell/four_band_sea.tres) · [静风涌浪及恢复回归](../../tests/CalmCrossSwellTest.cs) · [风浪历史](../../world/weather/WindSeaHistory.cs)
 
 落水白沫写入覆盖岸区 256 m 见方的 192² HDR 双缓冲。浪钟推进的每个显示帧都沿水面质点的轨道位移与近岸流速回溯，并沿拉伸方向扩散。浓度下降时，粗细两层 Voronoi 泡壁以不同阈值断开，海水先从泡孔中露出，最后剩下零散的粗泡丝。浪钟冻结时保留同一张历史图。[泡沫输运](../../world/weather/foam_transport.gdshader) · [泡壁侵蚀](../../world/weather/shore_impact/coastal_swash.gdshaderinc)
+
+岸区泡沫跨 FFT 一拍时，可用上一对快照的旧下端点回溯位移、面积和贴岩浪高变化。需要回溯且缺少有效旧端点时，最多外推一个快照间隔。输运中的面积浓缩和扩散位移也各自限幅。[历史端点绑定](../../world/weather/FoamTransport.cs) · [跨拍求值](../../world/weather/fft_sampling.gdshaderinc) · [泡沫输运](../../world/weather/foam_transport.gdshader)
 
 ### 航行外海的短浪与残泡
 
@@ -47,11 +49,9 @@ FFT 选帧、频谱相位和航程存档使用双精度浪钟。CPU 发布当前
 
 四带均从各自的位移频谱乘 `i·kx`、`i·kz` 得到两轴坡度与水平形变。每个时间端点有四个 195 行图块，全图 64×1560，前后端点按共同波时插值。位移层的 A 通道保存有符号的高度曲率近似，单位为 m⁻¹。它取周期网格高度的负拉普拉斯差分，凸脊为正，凹谷为负。岸浪、卷浪和泡沫按合成形变识别破浪。浮标按圆形吃水面上的四根对称水柱取平均高度和倾斜，窄浪从浮标中心经过时两侧受水仍平衡。[FFT 快照](../../world/weather/FftSeaSpectrum.cs) · [浮标](../../world/harbour/Buoy.cs)
 
-运行时能在场景线程同步使用渲染设备时，连续一拍只上传新的上端点，旧上端点在 GPU 上移为下端点。图集前后半部的布局和 CPU 波面查询时标保持一致。回拨、跨拍或强制刷新发完整图集。 [图集发布与预算](../tasks/fft-strandline-2026-12-02.md)
+FFT 用三个连续缓冲槽分别承载下端点、上端点和预取帧。每槽的四带由工作线程写入不同切片，等待两个当前端点都完成并提交图集后，才公开快照对及其版本。场景线程可直接使用 RenderingDevice 时，连续一拍经独立暂存纹理把旧上端点搬到下端并写入新上端点。跨拍、回拨或重置时提交完整图集。分离渲染线程走 `ImageTexture`，每次提交用独立的 `Image`，供渲染队列持有到上传完成。[快照槽发布](../../world/weather/FftSea.cs) · [图集上传](../../world/weather/FftSea.Atlas.cs)
 
-Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F 纹理。主海面的顶点与片元按原样做双线性空间采样，其他时间的查询仍从原始快照对插值。[快照预混](../../world/weather/FftSurfaceResolve.cs) · [采样误差回归](../../tests/OceanWaterline.cs)
-
-每个快照槽位有一块连续的四级联缓冲。工作线程各写自己的级联切片，CPU 水面采样沿用该切片，连续一拍时直接把新端点交给 RenderingDevice。跨拍、回拨和兼容后端按原顺序打包完整快照。站岸雷雨夹具分开记录 worker、主线程等待、拼包、纹理更新、设备复制提交和预混提交。[FFT 发布](../../world/weather/FftSea.Atlas.cs) · [站岸雷雨夹具](../../tests/FftGroundedStormAudit.gd)
+Forward+ 将当前快照对预混到 64×780 的 RGBA32F 纹理供主海面顶点和片元双线性采样。其他时刻仍从原图集插值。主海面隐藏时停止预混并撤销其材质权重，再次显示时立即预混当前快照对。[快照预混](../../world/weather/FftSurfaceResolve.cs) · [可见性与发布回归](../../tests/Wave2AOceanParityTest.cs)
 
 `WaveProfile.Chop` 和 `Ripple` 的 `DomainMeters` 决定一张 64² 海谱图覆盖的海面宽度，每格为域长除以 64。`PeakWavelengthMeters` 指定选频窗和空间滤波的参考波长。两个参数各自填 0 时沿用该带默认值，短浪为 24 米域、4 米参考波长，细浪为 8 米域、1.4 米参考波长。风区与水深也会影响实际能量峰。水线、白沫和岸击共用这组物理尺度。[短浪参数](../../world/weather/processes/WindWaveBandProfile.cs)
 
@@ -62,6 +62,8 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 航行镜头周围有 **48 米**和 **240 米**两张 192² 残泡图，分别按 **0.25 米**和 **1.25 米**海图格滚动。两域按环境时间 12 Hz 读取 FFT 挤压、坡度和卷浪，沿海流与轨道位移回溯。距窗口中心 16.8–23.52 米时由细格过渡到粗格，103.2–120 米时粗格退净。主泡膜停止补给后的名义半衰期约 0.79 秒。近域另用 128² 四通道记录每一频带实际破浪的时间和强度，长涌、风浪、短浪、细浪的名义半衰期分别为 1.07、0.73、0.48、0.33 秒。冻结波钟会保留历史，原点迁移保留海图位置，恢复波时、海图窗口跳出和异常静海各按覆盖范围清空。[窗口与生命周期](../../world/weather/OffshoreFoam.cs) · [逐带残泡](../../world/weather/offshore_band_transport.gdshader)
 
 浮标与工作艇齿轮箱用各自的上下两张正交高度图识别与浪面的交集。封闭实体沿每条竖线最多占一个连续高度区间，因此将朝上和朝下的三角面分别投影到两个 2D 视口，直接插值高度。泡膜沿真实接触处补给，物体离开后仍可暂留，垂直堆叠物体中间的空隙保持开敞。船壳继续按水线剖面裁切，船尾推进器继续写入船尾迹。两级浪泡覆盖和动态接触可分别在海面配置中启停。[高度图](../../world/weather/WaterContactAtlas.cs) · [接触回归](../../tests/WaterContactCaptureTest.cs)
+
+外海接触泡膜的两张历史视口按固定顺序消费近域、远域历史和接触高度图，轮换读写目标时仍先绘制上游数据。浪尖 `Spindrift` 的水滴与雾沫材质分别按水面调制版本更新，复用当前海面的波形参数。[接触泡膜排序](../../world/weather/OffshoreFoam.Contact.cs) · [飞沫绑定](../../world/weather/Spindrift.cs)
 
 详细、渐混和简化深水材质共用位移后海面的残泡浓度。岸区与外海重合时取较高的覆盖值，浅水与窗口边缘平滑淡出。`offshore_foam_reference_mix` 为 0 时选用项目泡壁，为 1 时选用上游密度图。两种底纹都在漂移的水体坐标中弯曲，局部浓淡使积沫处泡壁连片、排水处露出海面。新沫和细残泡共用这一分布，像素无法分辨泡孔时收敛到平均覆盖。清水镜面光照使用 Beckmann/Smith，低角度看浪峰时可见薄峰透光与近水泡缘亮光。四带的高度与物理坡度保持共享，独立低频遮罩调节局地光学坡度和未解析方差。[材质采样](../../world/weather/offshore_foam_film.gdshaderinc) · [原始底纹对照](../tasks/offshore-foam-history.md) · [四带波形与光学](../tasks/four-band-reference-sea.md) · [白沫重复度与实景](../tasks/calm-cross-swell-and-foam.md)
 
@@ -77,7 +79,7 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 ### 半日潮与风暴来物
 
-正式航行的水位每天完成两个半日潮周期，每轮有一次高潮和低潮。North Reach 的 125 米二维流场将海图底流与连续的涨落潮流插值叠加。风暴结束时记录尾段风，每批的风漂随漂泊时间衰减。在固定海图坐标上用 8 环境秒的中点步预演路线，岸线截获后至少留一个半日潮周期，再按水位和离岸流判断复漂。 [潮位](../../world/weather/Ocean.Tides.cs) · [流场资源](../../world/voyage/north_reach_hydrography.tres) · [轨迹](../../game/voyage/offshore/flotsam/FlotsamDrift.cs)
+默认 `LockedFullMoon` 使用 12 岛时小时一轮的半日潮，振幅 0.9 m。`Synodic` 随环境时钟推进月相，以月潮叠加三分之一振幅的太阳潮，产生大小潮。North Reach 的 125 m 二维流场将海图底流与连续涨落潮叠加。风暴结束时记录尾段风，每批来物的风漂随漂泊时间衰减。在固定海图坐标上用 8 环境秒的中点步预演路线，岸线截获后至少留一个半日潮周期，再按水位和离岸流判断复漂。[潮位](../../world/weather/Ocean.Tides.cs) · [月相配置](weather-runtime.md#昼夜光照与大气配置) · [流场](../../world/voyage/north_reach_hydrography.tres) · [漂流轨迹](../../game/voyage/offshore/flotsam/FlotsamDrift.cs)
 
 用 `offshore-encounters` 启用正式航行入口。只有正式风暴阶段结束才能投放，每个源区候选至多四件，每批避开距玩家或工作艇 850 米以内的位置。全海最多保留 36 条源记录，每渲染帧最多积分 40 步。完成的轨迹按经过的 512 米格索引，船周沿用最多 54 组显示、10 个近景对象的外海合批，岸上最多显示四件。海上用挠钩回收，退潮后可在岸上拾取，两者各给一份修补料。存档保存风暴状态和未回收的源记录。 [供给与分帧索引](../../game/voyage/offshore/flotsam/StormDriftField.cs) · [岸上交互](../../game/voyage/VoyageRuntime.StormDrift.cs)
 
@@ -99,19 +101,21 @@ Forward+ 的主海面把当前波时的前后快照预混到 64×780 的 RGBA32F
 
 短浪依据坡面高程改变振幅与水平挤压，部分垂直位移沿丘面法线投影，谷底由丘形导致的波高增益至少为 0.95。最终波面驱动船体、临水镜头、碎沫和飞沫。丘峦坡度上限默认 24°。岸区保护使用全航图各岛的浅水、岸缘和泊位，过渡带同时衰减高度与坡度。临时水丘随浪时隆起和消退，沿实际海图位置移动。航行横袭大涌与疯狗浪经同一共享海面链路叠加至多 2 槽解析非对称陡浪与精确坡度，复用海面噪声纹理生成撕裂浪脊白沫与冷翠透光，并在视锥纵向上界中一并计入。[岸线保护](../../world/weather/hills/OceanHillCoast.cs) · [共享浪面](../../world/weather/ocean_surface.gdshaderinc) · [疯狗浪表面](../../world/weather/rogue_wave/rogue_wave_surface.gdshaderinc) · [疯狗浪光学](../../world/weather/rogue_wave/rogue_wave_optics.gdshaderinc) · [海面发布](../../world/weather/rogue_wave/Ocean.RogueWaves.cs)
 
-主海面的水平位移按长涌、中风浪和细浪三组分带限幅，每组用平滑绝对值计算两轴负载，三组预算分别为 0.27（拐点 0.18）、0.10（拐点 0.07）与 0.08（拐点 0.05），合计仍为 0.45。外海按现有岸界距离的五次平滑权重为长涌和中风浪提供 5.8 米、1.8 米等效格距下限（细浪为 0），使船边 0.22 米网格既能呈现真实 Gerstner 锐脊，又在近岸平滑回退至实测格距。粗格端点沿用细一级的边长作为位移预算，分级混合期间的顶点也满足细网格约束，三角形水平投影保持正朝向。渲染和 CPU 水线共用这套分带限幅，破浪强度仍由原始波形的挤压决定。[CPU 位移](../../world/weather/Ocean.VoyageSurface.cs) · [GPU 限幅](../../world/weather/swell_orbit_limit.gdshaderinc) · [逐档网格回归](../../tests/OceanGridWindingTest.cs)
+主海面的 Gerstner 水平位移按长涌、中风浪和细浪三组分带限幅，预算分别为 0.27（拐点 0.18）、0.10（拐点 0.07）和 0.08（拐点 0.05），合计 0.45。外海的前两带有 5.8 m、1.8 m 等效格距下限，到近岸平滑回到实测格距。粗格端点沿用细一级的边长作为位移预算，保持分级混合中的三角形朝向。渲染和 CPU 水线共用限幅，轨道速度对同一受限位移求导，计入限幅系数的变化。破浪强度沿用原始波形的挤压。[CPU 限幅与导数](../../world/weather/OceanSurfaceGrid.cs) · [GPU 限幅](../../world/weather/swell_orbit_limit.gdshaderinc) · [网格回归](../../tests/OceanGridWindingTest.cs)
 
 按反引号打开调试控制台，在「环境／海况 → 外海水丘 → 丘群形状」调整「丘高倍率」。正式航行默认为 1.95×，可在 0～2× 间调整。它同时抬高丘顶、加深谷底，实际幅度受丘峦最大坡度、近岸衰减和区域风雨影响。在固定浪钟下切换完整海面、仅宏观、仅波浪、高程、坡度与等高线，可分别校准船边细浪和远处水墙。坡度热图显示宏观坡角，等高线间距以米计。[海况面板](../../game/debug/DebugSeaPanel.cs) · [水丘回放](../../tests/OceanHillReplay.cs)
 
 ### 全海图外海抬升与自适应归零
 
-航行开阔水模式下的外海抬升作用于整片外海及远海地平线解析海平面，而不再局限于主岛 320 m 近岸测绘盒。CPU 与 GPU 共用同一组 18 处归零保护区（6 座岛屿拆为 8 个胶囊包络，10 座巨构按各自偏航角使用旋转包络盒，12 处天然礁石不归零并随海面抬升逐步淹没），经 C¹ 平滑最小距离与五次 Hermite 过渡带在岛屿和巨构周边平滑回落至本地 0 m 潮位基准。过渡带宽度按抬升高度自适应拉宽（最小 90 m，按最大坡角 9° 自动扩张，如 24 m 抬升约 284 m、60 m 抬升约 710 m），主海面、水线、浮标、巨构水体、漩涡、疯狗浪、深海巨兽与浪冠追踪共用同一局地高程。撤离战役中外海抬升随风暴渐强在 18 分钟内由 0 m 非线性递增至 24 m（1.45 次幂），随航程时钟持久化，自由航行重置为 0 m；调试控制台「海况」支持 0–60 m 手动覆盖与一键恢复随时间自动抬升。[纯域高程场](../../architecture/Watcher.Domain/Voyage/OffshoreRiseField.cs) · [保护区打包](../../world/weather/VoyageOffshoreRiseCoast.cs) · [着色高程](../../world/weather/offshore_rise_surface.gdshaderinc) · [运行时接入](../../world/weather/Ocean.OffshoreRise.cs) · [外海抬升回归](../../tests/VoyageOffshoreRiseTest.cs)
+撤离战役的外海额外抬升随风暴在 18 分钟内由 0 m 增至 24 m（1.45 次幂），作用于整片外海和解析地平线，随航程时钟恢复。CPU 与 GPU 共用 18 处保护区（8 个岛屿胶囊包络和 10 个巨构旋转包络盒），保护区仅把额外抬升归零，实时潮位继续叠加。天然礁石可随外海抬升淹没。过渡带最小宽 90 m，随抬升高度按 9° 坡角上限扩展，24 m 抬升时约宽 284 m。自由航行重置额外抬升，调试「海况」页可在 0–60 m 手动覆盖并恢复自动。[保护区配置](../../world/weather/VoyageOffshoreRiseCoast.cs) · [高程场](../../architecture/Watcher.Domain/Voyage/OffshoreRiseField.cs) · [着色高程](../../world/weather/offshore_rise_surface.gdshaderinc) · [运行时接入](../../world/weather/Ocean.OffshoreRise.cs)
+
+主海面、水线、浮标、巨构、漩涡、疯狗浪、深海巨兽和浪冠追踪共享局地高程。陆架雾按每个世界采样点的水位裁切并随抬升加高，传统与共享雨层采用观察区的平均水位。[局地平均水面](../../world/weather/Ocean.OffshoreRise.cs) · [雾与雨的水位接入](cloud-rendering.md#终局云墙)
 
 ## 光源与环境如何进入反射
 
 | 反射或折射来源 | 触发、约束与可见范围 |
 | --- | --- |
-| 海面天空缓存 | 正式天气用三组 96² HDR 方向图与四档 GGX 预滤波图。天气或观察点变化时继续采样已发布的完整图集，等新方向图及其预滤波都绘制完毕才一并发布。通常在两组完整图集间混合，急刷完成后直接切换。详细和简化深水共用粗糙度采样，上半球稳定方向直接读图，近地平线按波面位置补算云墙和大气。[天空缓存](../../world/weather/SeaSkyReflection.cs) · [天空反射采样](../../world/weather/sea_sky_reflection.gdshaderinc) |
+| 海面天空缓存 | 详细和简化深水共用已发布的天空方向图与 GGX 粗糙度图。上半球直接查图，近地平线按波面位置补算云墙和大气。[天空反射采样](../../world/weather/sea_sky_reflection.gdshaderinc) · [图集规格与发布](cloud-rendering.md#天空云影和倒影的关系) |
 | 静态海面反射遮挡 | 海面与浪尖沿反射方向检查静态高度图。先跳过射线未触及的图集或区域组，命中部分按原区域和纹素取样。仅将整棵子树均为固定实体的岩体、墙体或屋顶加入 `sea_reflection_occluder` 组；风动植被、布料、雨衣、玻璃与架空桥面**不得加入**，避免每帧触发全图重建。[遮挡采集](../../world/weather/SeaReflectionOccluders.cs) · [栅格化](../../world/weather/SeaReflectionRaster.cs) · [反射遮挡着色](../../world/weather/sea_sky_occlusion.gdshaderinc) |
 | 外海巨构倒影 | 专用低分辨率视口捕获当前可见的近景或轮廓代理。按潮面裁切模型，保留桥面和平台下的透空。清水按波面法线、粗糙度和 Fresnel 混合巨构颜色与天空倒光，泡沫覆盖反射。远离巨构或镜头浸没时停用捕获。[捕获](../../world/voyage/obstacles/surface/VoyageStructureReflection.cs) · [反射采样](../../world/voyage/obstacles/surface/voyage_structure_reflection.gdshaderinc) |
 | 异常静海反光 | 静海材质使用动态天空缓存和静态遮挡，静海权重收拢风纹、白沫和浪形。海面在主视口的透明阶段合成。[静海海况](../../world/weather/Ocean.cs) · [天空倒影](../../world/weather/sea_sky_reflection.gdshaderinc) |
@@ -150,7 +154,9 @@ WATCH 大陆架由同一份 1 米格距测绘生成完整网格和 16 个渲染�
 | `wave_barrier` | 计算水线，供涌浪遮蔽、反射波包和特殊巨浪使用。 |
 | `coastal_impact` | 计算水线，供拍岸白沫、飞沫和随撞击留下的湿痕使用。 |
 
-固定障碍可以同时使用挡浪和拍岸效果。碰撞源与表面网格分开时，可在采用湿膜材质的网格上加 `coastal_wet_receiver` 以接收拍岸湿痕。玩家、刚体和随浪浮动的碰撞体使用各自的水面表现。静态几何在资源或姿态变化时更新，海面每半秒检查一次。相同的拍岸轮廓和离岸抬升复用现有触点。WATCH 的九座防波墩从同一份墩身轮廓生成合批网格与独立凸碰撞，水线沿可见网格切出各墩的断面。[水线登记](../../world/weather/WaveBarrierGeometry.cs) · [更新与缓存](../../world/weather/WaveShelterUpdates.cs) · [防波墩](../../world/weather/Horizon.cs)
+`wave_barrier` 按实时潮位切片，顶点露出水面的自由板高度为 `Elevation - (rise × RiseWeight + tide)`。浪钟推进时每 0.5 s 检查一次，水位变化达 5 cm 或几何变化时在后台重切水线，再发布遮蔽和反射边界。仅变潮位时复用已测的顶点和抬升权重。岸击轮廓相同且额外抬升相同时可复用触点。WATCH 的九座防波墩共享墩身源轮廓，挡浪按各墩的可见网格切片。[水线登记](../../world/weather/WaveBarrierGeometry.cs) · [自由板切片](../../world/weather/WaveBarrierSlice.cs) · [后台更新](../../world/weather/WaveShelterUpdates.cs) · [防波墩](../../world/weather/Horizon.cs)
+
+固定障碍可同时接入挡浪和拍岸。碰撞源与表面网格分开时，用 `coastal_wet_receiver` 登记采用湿膜材质的网格。玩家、刚体和随浪浮动的碰撞体使用各自的水面表现。[站点接入](../../world/weather/WaveBarrierGeometry.cs) · [飞沫与湿痕](storm-effects.md#水线湿膜与玩家风暴镜头)
 
 - **模型挡浪**：给挡浪网格或父节点加 `wave_barrier` 组后，用固定点复测背浪与反射。[挡浪与方形浪](../tasks/swell-runtime.md#导览方形浪)
 - **静海冰墙**：修改异常静海的冰墙截面或卷浪形状时，在 [horizon.tscn](../../world/weather/horizon.tscn) 根节点运行 `Bake crystal wall`，保存[烘焙网格](../../world/weather/crystal_wall.res)。[冰墙形状](../../world/weather/Horizon.cs)
@@ -160,11 +166,13 @@ WATCH 大陆架由同一份 1 米格距测绘生成完整网格和 16 个渲染�
 
 航行运行时向共享海面发布四个槽，每槽两个 `vec4`。藻毯和密冰取离船进路最近的两个圆区，通过同一海图位置调低短风浪。CPU 浮力、水线查询、海面顶点和泡沫源共用该权重，长涌继续通过。鲸尾涡在出生后的短时间给出有界环纹，之后仍在 18 米半径内平滑毛细纹和粗糙度。
 
-荧光带复用海面已有白沫、充气破浪核、涌坡、船尾迹以及 `breakup` / `wind_sea_detail` 纹理，在夜间或云墙黑暴下由 [bioluminescence_optics.gdshaderinc](../../world/weather/bioluminescence_optics.gdshaderinc) 渲染域扭曲洋流浮游带、水下幽蓝散射光晕、软羽化浪脊／尾迹电光蓝脉络与近景微星点闪烁；不进入物理水线求解，也不触发 CPU 水线缓存失效。白天和空槽直接早退经过原有海面着色。[表面调制实现](../../world/weather/Ocean.SeaSurfaceModulation.cs) · [荧光带调度](../../game/voyage/bioluminescence/VoyageBioluminescenceDirector.cs)
+北海夜间荧光带在 `voyage_dynamics.tres` 中默认启用，由夜暗和云墙遮盖形成的暗度共同门控。主海面仅在 `FRONT_FACING` 侧计算荧光水柱散射、浪脊和尾迹发光，复用原有泡沫、夹气、涌坡和纹理。空槽或暗度为零时早退，物理水线继续使用原有波形缓存。[正式配置](../../game/voyage/dynamics/voyage_dynamics.tres) · [亮度门控](../../architecture/Watcher.Domain/Voyage/BioluminescenceField.cs) · [荧光带调度](../../game/voyage/bioluminescence/VoyageBioluminescenceDirector.cs) · [荧光光学](../../world/weather/bioluminescence_optics.gdshaderinc)
 
 ### 海面随机漩涡
 
-正式航行默认启用四档（小、中、大、超大）海面漩涡与偶发漩涡群，参数通过 [voyage_whirlpools.tres](../../world/weather/whirlpool/voyage_whirlpools.tres)（[WhirlpoolConfig](../../world/weather/whirlpool/WhirlpoolConfig.cs) 与 [WhirlpoolTierConfig](../../world/weather/whirlpool/WhirlpoolTierConfig.cs)）完整配置。共享海面按最多 **8 槽**发布紧凑 Uniform（空闲时零遍历开销），由 [WhirlpoolField](../../architecture/Watcher.Domain/Voyage/WhirlpoolField.cs) 与 [whirlpool_surface.gdshaderinc](../../world/weather/whirlpool/whirlpool_surface.gdshaderinc) 提供 CPU/GPU 同源的深平缓连续漏斗凹陷（小 1.8–3.2 m 至超大 20–30 m）、轻外缘浪肩与内区环境浪阻尼；[whirlpool_optics.gdshaderinc](../../world/weather/whirlpool/whirlpool_optics.gdshaderinc) 采用三维弧长补偿的各向同性双相流场平流与旋转多倍频破纹，在近景和远景深水双路径中叠加无拉伸纤细白沫旋臂、深凹涡坑真实天空/太阳自遮蔽、克制的北海青灰内壁散射并平滑抑制周边浪冠白沫落入漏斗壁。船体浮力、裁水、甲板进水、漂流物卷带与游泳水流共用同一表面与速度场。[海面发布](../../world/weather/whirlpool/Ocean.Whirlpools.cs) · [航行调度](../../game/voyage/whirlpools/VoyageWhirlpoolDirector.cs)
+正式航行默认启用漩涡和偶发漩涡群。小、中、大、超大四档的漏斗深度分别为 **2–3.5 / 5.2–8.5 / 12.5–19 / 22–32 m**。正式配置最多 6 个活动槽，其中大与超大合计最多 1 个，海面接口硬上限为 8 槽，空槽时早退。[正式配置](../../world/weather/whirlpool/voyage_whirlpools.tres) · [规格与容量](../../architecture/Watcher.Domain/Voyage/WhirlpoolProfile.cs) · [海面发布](../../world/weather/whirlpool/Ocean.Whirlpools.cs) · [航行调度](../../game/voyage/whirlpools/VoyageWhirlpoolDirector.cs)
+
+船体浮力、裁水、甲板进水、漂流物和游泳共用漏斗表面及流场。着色器将叠加后的漩涡增益梯度传入水丘和 FFT 波形，涡心的径向求导和旋流光学均作零半径保护。深水近远路径共用漩涡白沫和自遮蔽，泡沫随三维弧长补偿的流场移动。[CPU 表面与流速](../../architecture/Watcher.Domain/Voyage/WhirlpoolField.cs) · [GPU 表面](../../world/weather/whirlpool/whirlpool_surface.gdshaderinc) · [海面耦合](../../world/weather/ocean_surface.gdshaderinc) · [旋流光学](../../world/weather/whirlpool/whirlpool_optics.gdshaderinc)
 
 ## 回归
 
@@ -178,11 +186,15 @@ WATCH 大陆架由同一份 1 米格距测绘生成完整网格和 16 个渲染�
 | --- | --- |
 | FFT、风向、快照发布与水线 | 无图形运行 [FftSeaTransformTest](../../tests/FftSeaTransformTest.cs)、[FftSeaWeatherTest](../../tests/FftSeaWeatherTest.cs)、[FftSnapshotFailureTest](../../tests/FftSnapshotFailureTest.cs) 和 [FftForecastReplay](../../tests/FftForecastReplay.cs)。[FftFourCascadeTest](../../tests/FftFourCascadeTest.cs) 检查长浪钟下的不同插值权重、波速与周期接缝。[OceanHillVoyageRestoreTest](../../tests/OceanHillVoyageRestoreTest.cs) 检查浪钟和临时水丘写盘后恢复。Forward+ 运行 [OceanWaterline](../../tests/OceanWaterline.cs) 和 [FftBandAtlasRenderTest](../../tests/FftBandAtlasRenderTest.cs)，核对当前及历史偏移的采样。 |
 | 包络、挡浪、方形海、岸物与静态遮挡 | [SwellShelterTest](../../tests/SwellShelterTest.cs) · [SquareSeaTest](../../tests/SquareSeaTest.cs) · [OffshoreFlotsamTest](../../tests/OffshoreFlotsamTest.cs) · [SeaSkyReflectionTest](../../tests/SeaSkyReflectionTest.cs)（`'--' occluders-only` 专测静态遮挡） |
+| Wave 2-A 海面一致性 | [Wave2AOceanParityTest](../../tests/Wave2AOceanParityTest.cs) 检查涨潮淹没挡浪体、方形浪背浪区、连通潮池水线、受限轨道速度和 FFT 双端发布。Forward+ 补查上传端点读回与隐藏主海面停预混。 |
 | 固定海上障碍和效果接入 | 无图形运行 [OffshoreObstacleTest](../../tests/OffshoreObstacleTest.cs)，检查碰撞水线、挡浪与拍岸独立启用、浮体过滤、墩间扫掠和原点迁移。 |
 | 破浪、上冲与贴岩泡膜 | Forward+ 运行 [BeachRunupReplay](../../tests/BeachRunupReplay.gd)、[PlungingCrownReplay](../../tests/PlungingCrownReplay.gd)、[RockLappingReplay](../../tests/RockLappingReplay.gd)、[CrestFrontTest](../../tests/CrestFrontTest.cs)。20× 真实时钟门禁见[卷浪连续性](../tasks/crest-continuity-2026-11-25.md)。 |
 | 岩岸浪击起落与接触 | Forward+ 运行 [ShoreImpactTest](../../tests/ShoreImpactTest.cs) 检查连续撞击历史、长浪钟、无效插值参数、回拨与高低水位的落水时间。运行 [ShoreVolumeRender](../../tests/ShoreVolumeRender.gd) 检查根部接水、高宽比、水帘倾角、回落轨迹、退浪羽化、岩壁遮挡、余雾和液丝。运行 [ShoreRockFilmTest](../../tests/ShoreRockFilmTest.cs) 检查泡沫和波纹从落水点扩散。运行 [ShoreCrestHandoffTest](../../tests/ShoreCrestHandoffTest.cs) 验证三道浪竞争时的全分和半分辨率画面、折返和距离渐变。 |
 | 折射、焦散、潮池和离水 | Forward+ 运行 [SouthBayRefractionAB](../../tests/SouthBayRefractionAB.gd) 的 [海面光学配对测量](../tasks/ocean-optics.md#验证)、[ShallowCausticsTest](../../tests/ShallowCausticsTest.cs)、[TidePoolRendering](../../tests/TidePoolRendering.cs)、[WetLensRender](../../tests/WetLensRender.cs)。 |
 | 低太阳角水体吸收、云影及局部灯光 | Forward+ 运行 [SeaCloudShadowTest](../../tests/SeaCloudShadowTest.cs)，核对早晚水柱的吸收、云影对海面光照的影响，以及固定灯色时水深和海况对灯光散射颜色的影响。 |
 | 海面随机漩涡与四档流场 | 无图形与 Forward+ 运行 [VoyageWhirlpoolTest](../../tests/VoyageWhirlpoolTest.cs)（追加 `'--' --capture` 输出俯视、低视角与满载性能采样），纯领域规则运行 `dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj --filter FullyQualifiedName~WhirlpoolFieldTests`。 |
+| 全海图抬升与夜间荧光 | [VoyageOffshoreRiseTest](../../tests/VoyageOffshoreRiseTest.cs) · [VoyageBioluminescenceTest](../../tests/VoyageBioluminescenceTest.cs) |
+
+当前夹具限制。`FftGroundedStormAudit.gd` 仍以单参调用 `SetControlled`，基线的 C# 方法已接收第二参，GDScript 构造站岸雷雨工况时会在此中断。`SwellShelterPerformance` 要求整个采样过程保留防波墩参考机位，镜头漂移或切换会中止计时。固定潮位与快照回归可用上表用例。[站岸雷雨夹具](../../tests/FftGroundedStormAudit.gd) · [挡浪计时夹具](../../tests/SwellShelterPerformance.cs) · [玩家控制签名](../../game/PatrolPlayer.cs)
 
 命令形式见[构建与验证](../validation.md)。机位、媒体和历史对照见[海面与海岸任务索引](../tasks/index/coast.md)。

@@ -4,7 +4,7 @@
 
 ## 天气过程与局地采样
 
-海风是默认开场，之后按种子和阶段资源推进海风、风暴登陆、风暴擦过、乳状云、沿岸阵雨和异常静海等过程。阶段定义区域风雨、海况、远海涌源和对流云走向。玩家可以在干燥海岸看见外海雨柱，也能从露天走进当地风雨较弱的遮蔽处。区域风驱动云和海况，局地采样叠加对流单体、云墙与局地影响，供人物、各处湿面、声源和设备使用。普通零风时仍可看见远处来涌和从不同方向经过的中型波浪。异常静海压低海浪、风纹及雨滴运动。[天气与采样](../../world/weather/Weather.cs) · [阶段调度](../../world/weather/processes/WeatherDirector.cs) · [遮蔽场](../../world/ExposureField.cs)
+独立站点以自动海风开场，之后按种子和阶段资源推进海风、风暴登陆、风暴擦过、乳状云、沿岸阵雨和异常静海等过程。正式 F5 / Windows Voyage Release 新档由撤离战役接管，播放专用撤离天气。阶段定义区域风雨、海况、远海涌源和对流云走向。玩家在干燥海岸可以看见外海雨柱，也能从露天走进风雨较弱的遮蔽处。自然天气叠加单体和云墙，手动风雨接管对应的基础通道，玩法影响最后按测点叠加，供人物、湿面、声源和设备使用。普通零风保留远涌和交叉中浪，异常静海压低海浪、风纹和雨滴运动。[开场入口](../guides/weather-runtime.md#场景入口与状态所有者) · [局地采样](../guides/weather-runtime.md#雷暴与局地影响) · [遮蔽场](../../world/ExposureField.cs)
 
 **验收场景**。在岸上观察风暴擦过及登陆，用同一时刻的不同测点核对雨区。外部、背风侧和室内的雨声、湿面及动作应反映各自读数。[阶段回归](../../tests/WeatherDirectorTest.cs) · [天气集成](../../tests/WeatherProcessIntegration.cs)
 
@@ -12,7 +12,7 @@
 
 模拟岛时、环境秒与浪钟负责连续的昼夜、潮汐、天气、波浪和设备运转。剧情时钟可由事件临时持有，让墙上钟表和天光停在指定时间，同时保留风雨、浪与角色活动。事件完成时从锁定时点继续，取消时接回原有时间线。已提交的剧情时差可随航程保存。进行中的锁需要由发起事件的玩法进度重建。[岛时](../../world/weather/IslandClock.cs) · [剧情时间句柄](../../world/weather/IslandClock.Daylight.cs) · [剧情时钟决策](../decisions/2026-11-27-story-time.md)
 
-天气事件可在现有过程中生成独立雷暴、添加局地风雨影响，或让终局云墙沿海图推进。云墙先从远海成形，接近和过境时依各点位置改变遮光、局地风雨和浪尖表现。活动锋面随航程恢复。终局云墙目前可从 Debug 控制台主动启动或在测试回放中重演，仓库中的游玩流程尚缺少任务触发和结局条件。[云墙入口](../../world/weather/Weather.CloudWall.cs) · [事件与续播](../guides/weather-runtime.md#终局云墙)
+正式撤离开场，成熟云墙从西南方距站 15 km 处以 15 m/s 推进，依各点位置改变遮光、局地风雨和浪尖表现。收齐三站气候数据折返 WATCH 后，靠站或近站云墙遮盖会触发停电。玩家合上应急旁路并连续发报 8 秒，发送撤离警报并进入结局。调试入口另可从默认 8 km、8 m/s 回放云墙的成形过程，活动锋面随航程恢复。普通天气事件也可生成默认逐步成形的独立雷暴，或添加局地风雨影响。[撤离导演](../../game/narrative/EvacuationDirector.cs) · [事件与续播](../guides/weather-runtime.md#终局云墙)
 
 **验收场景**。在锁定午夜时观察天光、钟表和海浪，分别完成、取消和读回已提交时刻。在不同岸区看同一云墙，再跨原点和存读，核对锋面相对位置。[巡视中的时钟交接](../../tests/PlayerPatrol.cs) · [云墙航线回放](../../tests/VoyageRouteReplay.CloudWall.cs)
 
@@ -24,7 +24,7 @@
 
 ## 浅岸、挡浪与潮池
 
-测深、海床坡形与码头等实体决定近岸浅化、绕射与背侧浪况。沙湾以连续碎浪、上冲、滞水及退水呈现岸边变化。岩岸依实际岩壁水线决定激浪、贴岩泡沫和飞沫，架空通道也可被越浪扫过。潮池根据门槛、存水和溢流处理海面退去之后的独立水体。潮洞、水位、步泳切换与船深读取共同构成岸边通行条件。WATCH 和各外岛按各自测深与岸区配置使用不同复杂度的岸效。[测深](../../world/weather/CoastalBathymetry.cs) · [挡浪](../../world/weather/SwellShelterField.cs) · [碎浪](../../world/weather/ShoreBreakerChart.cs) · [潮池](../../world/weather/TidePoolStateController.cs) · [越浪](../../world/weather/overtopping/)
+测深、海床坡形与码头等实体决定近岸浅化、绕射与背侧浪况。沙湾以连续碎浪、上冲、滞水及退水呈现岸边变化。岩岸依实际岩壁水线决定激浪、贴岩泡沫和飞沫，架空通道也可被越浪扫过。潮池随潮位和浪峰越槛连通外海，浪谷期间仍可露出留存池水，脚位、镜头和画面沿同一可见界面交接。潮洞、水位、步泳切换与船深读取共同构成岸边通行条件。WATCH 和各外岛按各自测深与岸区配置应用岸效。[测深](../../world/weather/CoastalBathymetry.cs) · [挡浪](../../world/weather/SwellShelterField.cs) · [碎浪](../../world/weather/ShoreBreakerChart.cs) · [潮池](../../world/weather/TidePoolStateController.cs) · [越浪](../../world/weather/overtopping/)
 
 **验收场景**。从防波设施迎浪侧驶到背浪处，随后观察沙面退水、岩壁飞沫和低潮留下的潮池。用潮位差复核涉水路线与画面一致。[挡浪回归](../../tests/SwellShelterTest.cs) · [越浪回归](../../tests/OvertoppingTest.cs) · [潮池渲染回归](../../tests/TidePoolRendering.cs)
 
