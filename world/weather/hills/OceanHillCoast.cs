@@ -24,7 +24,15 @@ internal sealed class OceanHillCoast : IDisposable
         for (int i = 0; i < chart.Coasts.Length; i++)
         {
             var coast = chart.Coasts[i] ?? throw new InvalidDataException("Missing ocean hill coast definition.");
-            _shapes[i] = ShapeForCoast(coast, coast.Id == chart.HomeId ? homeSurvey : null);
+            bool isHome = coast.Id == chart.HomeId;
+            if (!isHome && VoyageChart.TryGetInstalledHillShape(chart, coast.Id, out var cached))
+            {
+                _shapes[i] = cached;
+                continue;
+            }
+            var shape = ComputeCoastShape(coast, isHome ? homeSurvey : null);
+            if (!isHome) VoyageChart.CacheInstalledHillShape(chart, coast.Id, shape);
+            _shapes[i] = shape;
         }
     }
 
@@ -155,7 +163,7 @@ internal sealed class OceanHillCoast : IDisposable
 
     public void Dispose() => _texture?.Dispose();
 
-    private static Vector4 ShapeForCoast(VoyageCoastDefinition coast, CoastSurveyDefinition home)
+    internal static Vector4 ComputeCoastShape(VoyageCoastDefinition coast, CoastSurveyDefinition home)
     {
         List<Vector2> points = [new(coast.Landing.X, coast.Landing.Z), new(coast.Mooring.X, coast.Mooring.Z)];
         foreach (var p in coast.Shoreline) points.Add(coast.Center + p);
