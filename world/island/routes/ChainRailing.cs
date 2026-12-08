@@ -22,8 +22,11 @@ public partial class ChainRailing : MeshInstance3D
             AddChild(chain);
         }
         ProcessPhysicsPriority = 10;
-        _batch.Build(this, iron);
+        _batch.Build(this, iron, spans);
     }
 
-    public override void _PhysicsProcess(double delta) => _batch?.Upload();
+    public override void _PhysicsProcess(double delta)
+    {
+        if (_batch is { HasPendingBends: true }) _batch.Upload();
+    }
 }
