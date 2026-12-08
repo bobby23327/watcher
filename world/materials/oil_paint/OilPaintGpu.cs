@@ -7,10 +7,10 @@ internal sealed class OilPaintGpu
 {
     internal readonly record struct Kernel(Rid Shader, Rid Pipeline);
     internal readonly record struct WindowTextures(Rid Color, Rid Depth);
-    internal enum WindowPass { Tile, Paired, Strip }
+    internal enum WindowPass { Tile, Paired, BandTile, BandPaired, Horizontal, Vertical, WideVertical }
     internal enum UniformPass
     {
-        Copy, Paint, Tile, Paired, StripHorizontal, StripVertical,
+        Copy, Paint, Tile, Paired, BandTile, BandPaired, StripHorizontal, StripVertical,
         LensFinish, Shaft, ShaftComposite, Highlight, StarHorizontal, StarVertical,
         ShaftCamera, ShaftCompositeCamera, StarCamera,
     }
@@ -25,10 +25,13 @@ internal sealed class OilPaintGpu
 
     private readonly record struct SetEntry(Rid Shader, uint Index, Binding[] Bindings, Rid Uniforms);
 
-    private const int FinishBufferSize = 8 * sizeof(float);
+    private const int FinishBufferSize = 12 * sizeof(float);
     // Render callbacks can alternate eyes and viewports before the render targets are recreated.
     private const int SetsPerPass = 4;
-    private static readonly StringName[] ColorVersions = ["tile", "paired", "strip"];
+    private static readonly StringName[] DepthVersions =
+        [null, null, "tile", "paired", "horizontal", "vertical", "wide_vertical"];
+    private static readonly StringName[] ColorVersions =
+        ["tile", "paired", "tile_color", "paired_color", "horizontal_color", "vertical_color", "wide_vertical_color"];
     private static readonly int PassCount = Enum.GetValues<UniformPass>().Length;
     private readonly SetEntry[] _sets = new SetEntry[PassCount * SetsPerPass];
     private readonly int[] _nextSets = new int[PassCount];
@@ -41,7 +44,7 @@ internal sealed class OilPaintGpu
     internal Rid Nearest { get; private set; }
     internal Rid Repeat { get; private set; }
     internal Rid Finish { get; private set; }
-    private (OilPaintFinishParameters Finish, OilPaintBrushTransition Brush)? _uploadedFinish;
+    private (OilPaintFinishParameters Finish, OilPaintBrushTransition Brush, Vector4 InverseZ)? _uploadedFinish;
     private OffshoreBeamGpu _offshore;
     internal OffshoreBeamGpu Offshore => _offshore ??= new OffshoreBeamGpu(this);
 
@@ -71,7 +74,7 @@ internal sealed class OilPaintGpu
     internal Kernel PrepareMoments(RDShaderFile file, WindowPass pass, bool depth)
     {
         ref var kernel = ref _moments[(int)pass + (depth ? 0 : ColorVersions.Length)];
-        if (!kernel.Pipeline.IsValid) kernel = Compile(file, depth ? null : ColorVersions[(int)pass]);
+        if (!kernel.Pipeline.IsValid) kernel = Compile(file, (depth ? DepthVersions : ColorVersions)[(int)pass]);
         return kernel;
     }
 
@@ -116,16 +119,17 @@ internal sealed class OilPaintGpu
         }
     }
 
-    internal void UploadFinish(OilPaintFinishParameters values, OilPaintBrushTransition brush)
+    internal void UploadFinish(OilPaintFinishParameters values, OilPaintBrushTransition brush, Vector4 inverseZ)
     {
-        if (_uploadedFinish == (values, brush)) return;
+        if (_uploadedFinish == (values, brush, inverseZ)) return;
         ReadOnlySpan<float> data = [values.AnchorTexture ? 1f : 0f, (float)values.Highlights,
             values.NightAdaptation, values.PigmentGlaze ? 1f : 0f,
-            brush.Radius, brush.ReferenceRadius, brush.Start, brush.End];
+            brush.Radius, brush.ReferenceRadius, brush.Start, brush.End,
+            inverseZ.X, inverseZ.Y, inverseZ.Z, inverseZ.W];
         var bytes = MemoryMarshal.AsBytes(data);
         if (Device.BufferUpdate(Finish, 0, (uint)bytes.Length, bytes) != Error.Ok)
             throw new InvalidOperationException("Cannot upload oil paint finish parameters.");
-        _uploadedFinish = (values, brush);
+        _uploadedFinish = (values, brush, inverseZ);
     }
 
     internal Kernel Compile(RDShaderFile file, StringName version = null)

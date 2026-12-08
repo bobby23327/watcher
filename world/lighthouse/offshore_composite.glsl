@@ -20,7 +20,7 @@ vec2 upsample_scatter(ivec2 pixel, int divisor, ivec2 start, ivec2 end) {
 	float support = 0.0;
 	for (int i = 0; i < 4; ++i) {
 		ivec2 offset = ivec2(i & 1, i >> 1);
-		vec3 tap = texelFetch(shaft, clamp(base + offset, start, end - 1), 0).rgb;
+		vec3 tap = texelFetch(shaft, clamp(base + offset, start, end - 1) - start, 0).rgb;
 		vec2 bilinear = mix(1.0 - fraction, fraction, vec2(offset));
 		float edge = abs(depth - tap.z) / max(MIN_DEPTH_TOLERANCE, RELATIVE_DEPTH_TOLERANCE * depth);
 		float weight = bilinear.x * bilinear.y / (1.0 + edge * edge);

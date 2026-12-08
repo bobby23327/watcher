@@ -43,7 +43,7 @@ layout(push_constant, std430) uniform Settings {
 	uint strike_xy;
 	uint strike_depth_shadow;
 	uint bleach_wave;
-	vec4 inverse_projection_z;
+	ivec4 band;
 } p;
 
 const vec3 LUMA = vec3(0.2126,0.7152,0.0722);
@@ -105,8 +105,15 @@ const vec2 TAPS[12] = vec2[](
 	vec2(1.0,0.15),vec2(-1.0,-0.15),vec2(0.58,0.77),vec2(-0.58,-0.77),
 	vec2(0.40,-0.86),vec2(-0.40,0.86),vec2(0.0,1.0),vec2(0.0,-1.0));
 
+struct DepthNeighbours {
+	vec2 before;
+	vec2 after;
+};
+
+#include "res://world/materials/oil_paint/paint_finish.gdshaderinc"
+
 float view_distance(float reverse_z) {
-	vec4 z = p.inverse_projection_z;
+	vec4 z = finish.inverse_projection_z;
 	return -(reverse_z*z.x+z.y)/(reverse_z*z.z+z.w);
 }
 
@@ -117,8 +124,6 @@ float distance_at(vec2 uv) {
 vec3 pigment_at(vec2 uv) {
 	return sqrt(max(textureLod(scene,uv,0.0).rgb,vec3(0.0)));
 }
-
-#include "res://world/materials/oil_paint/paint_finish.gdshaderinc"
 
 vec2 local_gradient(vec2 uv, vec2 pixel, out float neighbour_value) {
 	vec2 dx = vec2(pixel.x, 0.0);
@@ -155,18 +160,32 @@ vec3 gather_paint(vec2 uv, mat2 axes, vec2 radius, vec3 centre, float depth) {
 	return mix(centre,sum/weights,p.fusion);
 }
 
-vec2 depth_slope(ivec2 px, ivec2 limit, float centre) {
+DepthNeighbours depth_neighbours(ivec2 px, ivec2 limit) {
 	vec2 left_up = vec2(texelFetch(depth_buffer, max(px - ivec2(1,0), ivec2(0)), 0).r,
 	                    texelFetch(depth_buffer, max(px - ivec2(0,1), ivec2(0)), 0).r);
 	vec2 right_down = vec2(texelFetch(depth_buffer, min(px + ivec2(1,0), limit), 0).r,
 	                       texelFetch(depth_buffer, min(px + ivec2(0,1), limit), 0).r);
-	vec2 backward = centre - left_up, forward = right_down - centre;
+	return DepthNeighbours(left_up, right_down);
+}
+
+vec2 depth_slope(DepthNeighbours neighbours, float centre) {
+	vec2 backward = centre - neighbours.before, forward = neighbours.after - centre;
 	// Only a slope present on both sides can explain a continuous surface at a silhouette.
 	return 0.5 * (sign(backward) + sign(forward)) * min(abs(backward), abs(forward));
 }
 
 ivec2 quadrant_offset(int index, int radius) {
 	return ivec2(index & 1, index >> 1) * radius;
+}
+
+ivec2 quadrant_texel(ivec2 pixel, bool fine) {
+	int first_row = fine ? p.band.w : p.band.z;
+	pixel.y += first_row - p.band.x;
+	if (first_row != 0) {
+		int rows = fine ? textureSize(fine_quadrants, 0).y : textureSize(quadrants, 0).y;
+		if (pixel.y >= rows) pixel.y -= rows;
+	}
+	return pixel;
 }
 
 vec4 quadrant_confidence(ivec2 px, int radius, float device_depth, float depth, vec2 slope) {
@@ -177,7 +196,8 @@ vec4 quadrant_confidence(ivec2 px, int radius, float device_depth, float depth, 
 	vec4 confidence;
 	for (int i = 0; i < 4; i++) {
 		ivec2 offset = quadrant_offset(i, radius);
-		vec2 bounds = fine ? texelFetch(fine_quadrant_depth, px + offset, 0).rg : texelFetch(quadrant_depth, px + offset, 0).rg;
+		ivec2 sample_pixel = quadrant_texel(px + offset, fine);
+		vec2 bounds = fine ? texelFetch(fine_quadrant_depth, sample_pixel, 0).rg : texelFetch(quadrant_depth, sample_pixel, 0).rg;
 		ivec2 tip = clamp(px + 2 * offset - ivec2(radius), ivec2(0), limit);
 		vec2 delta = slope * vec2(tip - px);
 		// Device depth is affine across a projected plane. Limit extrapolation near the horizon.
@@ -236,7 +256,7 @@ vec3 kuwahara(ivec2 px, int r, vec3 centre, vec4 confidence, float coverage, flo
 	vec4 variance;
 	bool fine = r != int(p.brush);
 	for (int i = 0; i < 4; i++) {
-		ivec2 sample_pixel = px + quadrant_offset(i, r);
+		ivec2 sample_pixel = quadrant_texel(px + quadrant_offset(i, r), fine);
 		vec4 region = fine ? texelFetch(fine_quadrants, sample_pixel, 0) : texelFetch(quadrants, sample_pixel, 0);
 		colors[i] = region.rgb;
 		variance[i] = region.a;
@@ -336,13 +356,12 @@ vec3 surface_marks(vec3 color,vec2 screen_px,float scale) {
 	return color*exp2(vec3(0.25,0.015,-0.23)*(ridge.a-0.5)*p.broken);
 }
 
-vec3 paint_surface(vec3 color, float edge, ivec2 px, vec2 uv, vec2 texel, float device_depth) {
+vec3 paint_surface(vec3 color, float edge, vec2 uv, vec2 texel, float device_depth, vec2 slope) {
 	float value = max(0.0001, dot(color, LUMA));
 	float tone_step = log2(1.0 + value) * p.levels;
 	vec2 pigment = vec2(floor(tone_step) + smoothstep(0.34, 0.66, fract(tone_step)), 0.0);
 	if (device_depth > 0.0) {
 		vec4 surface = beam.world_from_clip * vec4(uv * 2.0 - 1.0, device_depth, 1.0);
-		vec2 slope = depth_slope(px, textureSize(depth_buffer, 0) - 1, device_depth);
 		pigment = surface_tone_band(tone_step, surface_brush(surface, texel, slope, mat2(1.0)));
 		float shade = smoothstep(PIGMENT_SHADE_RANGE.x, PIGMENT_SHADE_RANGE.y, value);
 		pigment = mix(vec2(tone_step, 0.0), pigment, shade);
@@ -422,10 +441,8 @@ float sky_tone_gain(float value, float centre_value, float neighbour_value, floa
 	return 1.0 + SKY_TONE_RECOVERY * p.fusion * surface_confidence * recovery;
 }
 
-vec3 paint_quadrants(ivec2 px, vec2 uv, vec2 texel, float device_depth, float depth, vec3 source,
+vec3 paint_quadrants(ivec2 px, vec2 uv, vec2 texel, float device_depth, float depth, vec2 slope, vec3 source,
 		float edge, float neighbour_value, int radius, inout float form_value, inout float haze, inout float mask) {
-	bool surface_marks = device_depth > 0.0 && (p.broken > 0.0 || p.relief > 0.0);
-	vec2 slope = p.depth_guard > 0.0 || surface_marks ? depth_slope(px, textureSize(depth_buffer, 0) - 1, device_depth) : vec2(0.0);
 	vec4 confidence = quadrant_confidence(px, radius, device_depth, depth, slope);
 	float coverage = max(max(confidence.x, confidence.y), max(confidence.z, confidence.w));
 	float continuous_surface = min(min(confidence.x, confidence.y), min(confidence.z, confidence.w));
@@ -560,7 +577,7 @@ vec3 blend_pigment(vec3 original, float source_value, vec3 paint, float haze, fl
 }
 
 vec3 paint_pixel(ivec2 px, ivec2 size, vec2 uv, vec2 texel, float device_depth, float depth, float mask,
-		int brush, float reference_radius, vec3 original, vec3 source) {
+		int brush, float reference_radius, vec3 original, vec3 source, vec2 slope, DepthNeighbours neighbours) {
 	float scale = float(size.y)/REFERENCE_HEIGHT;
 	vec2 radius = texel * reference_radius * scale;
 	bool painted_sky = brush == SURFACE_PIGMENT_BRUSH && device_depth == 0.0;
@@ -572,44 +589,53 @@ vec3 paint_pixel(ivec2 px, ivec2 size, vec2 uv, vec2 texel, float device_depth, 
 	float haze = painted_sky ? 0.0 : smoothstep(p.haze_reach*0.4,p.haze_reach,depth);
 	vec3 paint;
 	float form_value=dot(source,LUMA);
-	if (brush >= 0) paint = paint_quadrants(px, uv, texel, device_depth, depth, source, edge, neighbour_value, brush, form_value, haze, mask);
+	if (brush >= 0) paint = paint_quadrants(px, uv, texel, device_depth, depth, slope, source, edge, neighbour_value, brush, form_value, haze, mask);
 	else if (painted_sky) {
 		paint = gather_cloud_paint(uv, radius * CLOUD_STROKE_RADIUS_FACTOR, source);
 		form_value = dot(paint, LUMA);
-		paint = paint_surface(paint,edge,px,uv,texel,device_depth);
+		paint = paint_surface(paint, edge, uv, texel, device_depth, slope);
 	} else {
 		paint = gather_paint(uv,brush_axes(grad),radius,source,depth);
-		if (brush == SURFACE_PIGMENT_BRUSH) paint = paint_surface(paint,edge,px,uv,texel,device_depth);
+		if (brush == SURFACE_PIGMENT_BRUSH) paint = paint_surface(paint, edge, uv, texel, device_depth, slope);
 		else paint = paint_directional(paint,edge,px,scale);
 	}
-	if (finish.anchor_texture > 0.0) paint = anchored_finish_marks(paint, px, size);
+	if (finish.anchor_texture > 0.0) paint = anchored_finish_marks(paint, px, size, device_depth, neighbours);
 	paint = preserve_paint_form(paint, form_value);
 	float air_finish = spatial_finish(device_depth);
 	if (air_finish > 0.0) paint = spatial_air(paint, depth, air_finish);
 	return blend_pigment(original, dot(source, LUMA), paint, haze, mask);
 }
 
+bool uses_depth_slope(float device_depth) {
+	if (p.brush == SURFACE_PIGMENT_BRUSH) return device_depth > 0.0;
+	return p.brush >= 0.0 && (p.depth_guard > 0.0 || (device_depth > 0.0 && (p.broken > 0.0 || p.relief > 0.0)));
+}
+
 vec4 paint_depth_brush(ivec2 px, ivec2 size, vec2 uv, vec2 texel, float device_depth, float depth, float mask) {
 	vec4 original = texelFetch(scene, px, 0);
 	vec3 source = sqrt(max(original.rgb, vec3(0.0)));
+	bool needs_slope = uses_depth_slope(device_depth);
+	bool has_neighbours = needs_slope || (finish.anchor_texture > 0.0 && device_depth > FINISH_SKY_DEPTH);
+	DepthNeighbours neighbours = has_neighbours ? depth_neighbours(px, size - 1) : DepthNeighbours(vec2(0.0), vec2(0.0));
+	vec2 slope = needs_slope ? depth_slope(neighbours, device_depth) : vec2(0.0);
 	float coarse_weight = 1.0;
 	vec3 paint = original.rgb;
 	if (finish.fine_end > 0.0 && device_depth > 0.0 && depth < finish.fine_end) {
 		paint = paint_pixel(px, size, uv, texel, device_depth, depth, mask,
-			int(finish.fine_radius), finish.fine_reference_radius, original.rgb, source);
+			int(finish.fine_radius), finish.fine_reference_radius, original.rgb, source, slope, neighbours);
 		coarse_weight = smoothstep(finish.fine_start, finish.fine_end, depth);
 	}
 	if (coarse_weight > 0.0) {
-		vec3 coarse = paint_pixel(px, size, uv, texel, device_depth, depth, mask, int(p.brush), p.radius, original.rgb, source);
+		vec3 coarse = paint_pixel(px, size, uv, texel, device_depth, depth, mask, int(p.brush), p.radius, original.rgb, source, slope, neighbours);
 		paint = coarse_weight < 1.0 ? paint + coarse_weight * (coarse - paint) : coarse;
 	}
-	return vec4(recover_highlight(px, size, device_depth, depth, original.rgb, paint), original.a);
+	return vec4(recover_highlight(px, size, device_depth, depth, original.rgb, paint, neighbours, has_neighbours), original.a);
 }
 
 void main() {
-	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 px = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, p.band.x);
 	ivec2 size = imageSize(destination);
-	if (any(greaterThanEqual(px,size))) return;
+	if (px.x >= size.x || px.y >= p.band.y) return;
 	vec2 texel = 1.0/vec2(size);
 	vec2 uv = (vec2(px)+0.5)*texel;
 	float device_depth = texelFetch(depth_buffer,px,0).r;

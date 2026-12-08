@@ -5,7 +5,9 @@ layout(rgba32f, set=0, binding=2) uniform writeonly image2D moments;
 #ifndef COLOR_MOMENTS
 layout(rg16f, set=0, binding=3) uniform writeonly image2D depth_range;
 #endif
+#ifndef BANDED_TILE
 layout(rgba16f, set=0, binding=4) uniform writeonly image2D snapshot;
+#endif
 #ifdef PAIRED_WINDOWS
 layout(rgba32f, set=0, binding=5) uniform writeonly image2D fine_moments;
 #ifndef COLOR_MOMENTS
@@ -20,11 +22,18 @@ layout(push_constant, std430) uniform Window {
 #ifdef PAIRED_WINDOWS
 	ivec4 fine_window;
 #endif
+#ifdef BANDED_TILE
+	ivec4 band;
+#endif
 } w;
 
 const ivec2 TILE = ivec2(16, 8);
-// The ten-pixel halo keeps the 16×8 workgroup's shared arrays below 16 KiB.
+// Each variant stays within 16 KiB of shared memory with its full halo.
+#ifdef COLOR_MOMENTS
+const int MAX_RADIUS = 12;
+#else
 const int MAX_RADIUS = 10;
+#endif
 const int LANES = TILE.x * TILE.y;
 const int INPUT_CELLS = (TILE.x + MAX_RADIUS) * (TILE.y + MAX_RADIUS);
 const int ROW_CELLS = TILE.x * (TILE.y + MAX_RADIUS);
@@ -32,7 +41,7 @@ shared vec4 source[INPUT_CELLS];
 shared vec4 rows[ROW_CELLS];
 #ifndef COLOR_MOMENTS
 shared float depths[INPUT_CELLS];
-shared vec2 bounds[ROW_CELLS];
+shared uint bounds[ROW_CELLS];
 #endif
 shared uint fine_demand;
 #ifdef PAIRED_WINDOWS
@@ -73,9 +82,11 @@ void load_halo(ivec2 origin, ivec2 extent, bool write_snapshot, bool keep_depth)
 		ivec2 candidate = origin + xy - w.radius;
 		ivec2 pixel = clamp(candidate, ivec2(0), w.size - 1);
 		vec4 raw_color = imageLoad(scene, pixel);
+#ifndef BANDED_TILE
 		// Halo pixels belong to a neighbour. Exactly one workgroup publishes each source texel.
 		if (write_snapshot && all(greaterThanEqual(xy, ivec2(w.radius))) && all(lessThan(candidate, w.size)))
 			imageStore(snapshot, candidate, raw_color);
+#endif
 		vec3 pigment = sqrt(max(raw_color.rgb, vec3(0.0)));
 		source[slot] = vec4(pigment, dot(pigment, pigment));
 #if defined(PAIRED_WINDOWS) || !defined(COLOR_MOMENTS)
@@ -110,13 +121,20 @@ void horizontal_moments(int stride, int radius, int offset, bool keep_depth) {
 		rows[row] = sum / float(radius + 1);
 #ifndef COLOR_MOMENTS
 		// The large-radius path stores its horizontal depth interval in an RG16F image.
-		if (keep_depth) bounds[row] = unpackHalf2x16(packHalf2x16(limits));
+		if (keep_depth) bounds[row] = packHalf2x16(limits);
 #endif
 	}
 }
 
 void store_quadrant(ivec2 pixel, int radius, bool keep_depth, bool fine) {
-	if (any(greaterThanEqual(pixel, w.size + radius))) return;
+	ivec2 end = w.size;
+#ifdef BANDED_TILE
+	end.y = w.band.y;
+#endif
+	if (any(greaterThanEqual(pixel, end + radius))) return;
+#ifdef BANDED_TILE
+	pixel.y -= w.band.x;
+#endif
 	vec4 sum = vec4(0.0);
 #ifndef COLOR_MOMENTS
 	vec2 limits = vec2(65504.0, 0.0);
@@ -126,7 +144,10 @@ void store_quadrant(ivec2 pixel, int radius, bool keep_depth, bool fine) {
 		int row = first + TILE.x * i;
 		sum += rows[row];
 #ifndef COLOR_MOMENTS
-		if (keep_depth) limits = vec2(min(limits.x, bounds[row].x), max(limits.y, bounds[row].y));
+		if (keep_depth) {
+			vec2 extent = unpackHalf2x16(bounds[row]);
+			limits = vec2(min(limits.x, extent.x), max(limits.y, extent.y));
+		}
 #endif
 	}
 	vec4 mean = sum / float(radius + 1);
@@ -177,6 +198,9 @@ void measure_windows(ivec2 origin, ivec2 extent) {
 void main() {
 	ivec2 origin = ivec2(gl_WorkGroupID.xy) * TILE;
 	ivec2 extent = TILE + w.radius;
+#ifdef BANDED_TILE
+	origin.y += w.band.x;
+#endif
 #ifdef PAIRED_WINDOWS
 	measure_windows(origin, extent);
 #else
