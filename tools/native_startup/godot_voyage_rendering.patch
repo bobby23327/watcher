@@ -170,14 +170,24 @@ diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forwar
 +		}
 +	}
 diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-index 370d3b6..fc881c0 100644
+index 370d3b6..143a873 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 +++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 @@ -296,0 +297 @@ void RenderForwardClustered::update() {
 +	scene_shader.free_retired_shaders();
 @@ -724,0 +726 @@ uint32_t RenderForwardClustered::_setup_environment(const RenderDataRD *p_render
 +	scene_state.ubo.directional_shadow_bounds_enabled = p_render_data->directional_shadow_bounds.is_valid();
-@@ -1516,0 +1519,63 @@ void RenderForwardClustered::_copy_framebuffer_to_ss_effects(Ref<RenderSceneBuff
+@@ -930,0 +933 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
++		scene_state.used_stencil = false;
+@@ -1178,2 +1181,5 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list, con
+-				if ((surf->flags & GeometryInstanceSurfaceDataCache::FLAG_USES_STENCIL) && !force_alpha && (surf->flags & (GeometryInstanceSurfaceDataCache::FLAG_PASS_DEPTH | GeometryInstanceSurfaceDataCache::FLAG_PASS_OPAQUE))) {
+-					scene_state.used_opaque_stencil = true;
++				if (surf->flags & GeometryInstanceSurfaceDataCache::FLAG_USES_STENCIL) {
++					scene_state.used_stencil = true;
++					if (!force_alpha && (surf->flags & (GeometryInstanceSurfaceDataCache::FLAG_PASS_DEPTH | GeometryInstanceSurfaceDataCache::FLAG_PASS_OPAQUE))) {
++						scene_state.used_opaque_stencil = true;
++					}
+@@ -1516,0 +1523,63 @@ void RenderForwardClustered::_copy_framebuffer_to_ss_effects(Ref<RenderSceneBuff
 +void RenderForwardClustered::_init_directional_shadow_bounds() {
 +	const uint32_t usage = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT;
 +	if (!RD::get_singleton()->texture_is_format_supported_for_usage(RD::DATA_FORMAT_R32G32_SFLOAT, usage)) {
@@ -241,24 +251,38 @@ index 370d3b6..fc881c0 100644
 +	return directional_shadow_bounds.texture;
 +}
 +
-@@ -1668,0 +1734,5 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
+@@ -1668,0 +1738,5 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
 +	p_render_data->directional_shadow_bounds = RID();
 +	if (rb_data.is_valid() && !p_render_data->directional_shadows.is_empty() && p_render_data->directional_light_soft_shadows &&
 +			directional_shadow_quality_get() == RSE::SHADOW_QUALITY_SOFT_ULTRA) {
 +		p_render_data->directional_shadow_bounds = _reduce_directional_shadow_bounds(light_storage->directional_shadow_get_texture(), light_storage->directional_shadow_get_size());
 +	}
-@@ -2311,0 +2382 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -1897,2 +1970,0 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+-		color_framebuffer = rb_data->get_color_pass_fb(color_pass_flags);
+-		color_only_framebuffer = rb_data->get_color_only_fb();
+@@ -1925,0 +1998,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
++		if (scene_state.used_stencil && rb->ensure_stencil_attachment()) {
++			global_pipeline_data_required.use_stencil = true;
++			if (rb->get_msaa_3d() == RSE::VIEWPORT_MSAA_DISABLED) {
++				RID sampler = RendererRD::MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
++				current_cluster_builder->set_debug_textures(rb->get_depth_texture(), sampler, rb->get_internal_texture());
++			}
++		}
++		color_framebuffer = rb_data->get_color_pass_fb(color_pass_flags);
++		color_only_framebuffer = rb_data->get_color_only_fb();
++
+@@ -2311,0 +2394 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 +			const bool has_post_sky_compositor = _has_compositor_effect(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_SKY, p_render_data);
-@@ -2313 +2384,5 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -2313 +2396,5 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 -				RD::get_singleton()->texture_resolve_multisample(rb->get_color_msaa(v), rb->get_internal_texture(v));
 +				if (has_post_sky_compositor) {
 +					RD::get_singleton()->texture_resolve_multisample_discardable(rb->get_color_msaa(v), rb->get_internal_texture(v));
 +				} else {
 +					RD::get_singleton()->texture_resolve_multisample(rb->get_color_msaa(v), rb->get_internal_texture(v));
 +				}
-@@ -2376,0 +2452 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -2376,0 +2464 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 +	RID transparent_back_depth;
-@@ -2378 +2454,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -2378 +2466,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 -		RENDER_TIMESTAMP("Copy Depth Texture");
 +		bool reuse_resolved_depth = false;
 +		if (use_msaa && rb_data.is_valid() && !_has_compositor_effect(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT, p_render_data)) {
@@ -270,11 +294,11 @@ index 370d3b6..fc881c0 100644
 +				transparent_back_depth = depth;
 +			}
 +		}
-@@ -2380 +2465,2 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -2380 +2477,2 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 -		_render_buffers_ensure_depth_texture(p_render_data);
 +		if (!reuse_resolved_depth) {
 +			RENDER_TIMESTAMP("Copy Depth Texture");
-@@ -2382,3 +2468,4 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -2382,3 +2480,4 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 -		if (scene_state.used_depth_texture) {
 -			// Copy depth texture to backbuffer so we can read from it
 -			_render_buffers_copy_depth_texture(p_render_data);
@@ -282,34 +306,67 @@ index 370d3b6..fc881c0 100644
 +			if (scene_state.used_depth_texture) {
 +				_render_buffers_copy_depth_texture(p_render_data);
 +			}
-@@ -2417 +2504 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+@@ -2417 +2516 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 -	rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_ALPHA, p_render_data, radiance_texture, samplers, transparent_pass_uniform_buffer_index, true);
 +	rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_ALPHA, p_render_data, radiance_texture, samplers, transparent_pass_uniform_buffer_index, true, transparent_back_depth);
-@@ -3381 +3468 @@ void RenderForwardClustered::_update_render_base_uniform_set() {
+@@ -3381 +3480 @@ void RenderForwardClustered::_update_render_base_uniform_set() {
 -RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_render_list, const RenderDataRD *p_render_data, RID p_radiance_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index, bool p_use_directional_shadow_atlas) {
 +RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_render_list, const RenderDataRD *p_render_data, RID p_radiance_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index, bool p_use_directional_shadow_atlas, RID p_back_depth) {
-@@ -3609,2 +3696,2 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
+@@ -3609,2 +3708,2 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 -		RID texture;
 -		if (rb.is_valid() && rb->has_texture(RB_SCOPE_BUFFERS, RB_TEX_BACK_DEPTH)) {
 +		RID texture = p_back_depth;
 +		if (texture.is_null() && rb.is_valid() && rb->has_texture(RB_SCOPE_BUFFERS, RB_TEX_BACK_DEPTH)) {
-@@ -3612 +3699,2 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
+@@ -3612 +3711,2 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 -		} else {
 +		}
 +		if (texture.is_null()) {
-@@ -3764,0 +3853,6 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
+@@ -3764,0 +3865,6 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 +	{
 +		RID bounds = p_render_data && p_use_directional_shadow_atlas ? p_render_data->directional_shadow_bounds : RID();
 +		RID texture = bounds.is_valid() ? bounds : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
 +		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 37, texture));
 +	}
 +
-@@ -5149,0 +5244 @@ RenderForwardClustered::RenderForwardClustered() {
+@@ -4516 +4622 @@ void RenderForwardClustered::_geometry_instance_update(RenderGeometryInstance *p
+-static RD::FramebufferFormatID _get_color_framebuffer_format_for_pipeline(RD::DataFormat p_color_format, bool p_can_be_storage, RD::TextureSamples p_samples, bool p_specular, bool p_velocity, uint32_t p_view_count) {
++static RD::FramebufferFormatID _get_color_framebuffer_format_for_pipeline(RD::DataFormat p_color_format, RD::DataFormat p_depth_format, bool p_can_be_storage, RD::TextureSamples p_samples, bool p_specular, bool p_velocity, uint32_t p_view_count) {
+@@ -4549 +4655 @@ static RD::FramebufferFormatID _get_color_framebuffer_format_for_pipeline(RD::Da
+-	attachment.format = RenderSceneBuffersRD::get_depth_format(false, multisampling, p_can_be_storage);
++	attachment.format = p_depth_format;
+@@ -4583 +4689 @@ static RD::FramebufferFormatID _get_reflection_probe_color_framebuffer_format_fo
+-static RD::FramebufferFormatID _get_depth_framebuffer_format_for_pipeline(bool p_can_be_storage, RD::TextureSamples p_samples, bool p_normal_roughness, bool p_voxelgi) {
++static RD::FramebufferFormatID _get_depth_framebuffer_format_for_pipeline(RD::DataFormat p_depth_format, bool p_can_be_storage, RD::TextureSamples p_samples, bool p_normal_roughness, bool p_voxelgi) {
+@@ -4591 +4697 @@ static RD::FramebufferFormatID _get_depth_framebuffer_format_for_pipeline(bool p
+-	attachment.format = RenderSceneBuffersRD::get_depth_format(false, multisampling, p_can_be_storage);
++	attachment.format = p_depth_format;
+@@ -4679,0 +4786,2 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
++	const RD::TextureSamples samples = RD::TextureSamples(p_global.texture_samples);
++	const RD::DataFormat depth_format = RenderSceneBuffersRD::get_depth_attachment_format(samples > RD::TEXTURE_SAMPLES_1, buffers_can_be_storage, p_global.use_stencil || p_surface.shader->stencil_enabled);
+@@ -4716 +4824 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
+-				pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(buffers_color_format, buffers_can_be_storage, RD::TextureSamples(p_global.texture_samples), false, false, view_count);
++				pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(buffers_color_format, depth_format, buffers_can_be_storage, samples, false, false, view_count);
+@@ -4740 +4848 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
+-						pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(buffers_color_format, buffers_can_be_storage, RD::TextureSamples(p_global.texture_samples), separate_specular, motion_vectors, view_count);
++						pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(buffers_color_format, depth_format, buffers_can_be_storage, samples, separate_specular, motion_vectors, view_count);
+@@ -4758 +4866 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
+-		pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(buffers_can_be_storage, RD::TextureSamples(p_global.texture_samples), true, false);
++		pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(depth_format, buffers_can_be_storage, samples, true, false);
+@@ -4765 +4873 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
+-		pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(buffers_can_be_storage, RD::TextureSamples(p_global.texture_samples), true, true);
++		pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(depth_format, buffers_can_be_storage, samples, true, true);
+@@ -4772 +4880 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
+-		pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(buffers_can_be_storage, RD::TextureSamples(p_global.texture_samples), false, false);
++		pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(depth_format, buffers_can_be_storage, samples, false, false);
+@@ -4783 +4891 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
+-	pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(buffers_can_be_storage, RD::TextureSamples(p_global.texture_samples), false, false);
++	pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(depth_format, buffers_can_be_storage, samples, false, false);
+@@ -5149,0 +5258 @@ RenderForwardClustered::RenderForwardClustered() {
 +		defines += "\n#define DIRECTIONAL_SHADOW_TILE_SIZE " + itos(DirectionalShadowBounds::TILE_SIZE) + "\n";
-@@ -5152,0 +5248,2 @@ RenderForwardClustered::RenderForwardClustered() {
+@@ -5152,0 +5262,2 @@ RenderForwardClustered::RenderForwardClustered() {
 +	_init_directional_shadow_bounds();
 +
-@@ -5275,0 +5373,8 @@ RenderForwardClustered::~RenderForwardClustered() {
+@@ -5275,0 +5387,8 @@ RenderForwardClustered::~RenderForwardClustered() {
 +	directional_shadow_bounds.pipeline.free();
 +	if (directional_shadow_bounds.texture.is_valid()) {
 +		RD::get_singleton()->free_rid(directional_shadow_bounds.texture);
@@ -416,13 +473,66 @@ diff --git a/modules/raycast/raycast_occlusion_cull.cpp b/modules/raycast/raycas
 +	RaycastHZBuffer &buffer = buffers[p_buffer];
 +	return buffer.ready_for_cull ? &buffer : nullptr;
 diff --git a/servers/rendering/renderer_rd/cluster_builder_rd.cpp b/servers/rendering/renderer_rd/cluster_builder_rd.cpp
-index 1df4b60..00351d4 100644
+index 1df4b60..9759635 100644
 --- a/servers/rendering/renderer_rd/cluster_builder_rd.cpp
 +++ b/servers/rendering/renderer_rd/cluster_builder_rd.cpp
 @@ -305 +305 @@ void ClusterBuilderRD::setup(Size2i p_screen_size, uint32_t p_max_elements, RID
 -	cluster_render_buffer_size = cluster_screen_size.x * cluster_screen_size.y * (element_tag_bits_size + element_tag_depth_bits_size) * 4; // Tag bits (element was used) and tag depth (depth range in which it was used).
 +	const uint32_t cluster_render_buffer_size = cluster_screen_size.x * cluster_screen_size.y * (element_tag_bits_size + element_tag_depth_bits_size) * 4; // Tag bits (element was used) and tag depth (depth range in which it was used).
-@@ -447,2 +447,6 @@ void ClusterBuilderRD::bake_cluster() {
+@@ -377,31 +377,2 @@ void ClusterBuilderRD::setup(Size2i p_screen_size, uint32_t p_max_elements, RID
+-	if (p_color_buffer.is_valid()) {
+-		Vector<RD::Uniform> uniforms;
+-		{
+-			RD::Uniform u;
+-			u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+-			u.binding = 1;
+-			u.append_id(cluster_buffer);
+-			uniforms.push_back(u);
+-		}
+-		{
+-			RD::Uniform u;
+-			u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+-			u.binding = 2;
+-			u.append_id(p_color_buffer);
+-			uniforms.push_back(u);
+-		}
+-
+-		{
+-			RD::Uniform u;
+-			u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+-			u.binding = 3;
+-			u.append_id(p_depth_buffer);
+-			uniforms.push_back(u);
+-		}
+-		{
+-			RD::Uniform u;
+-			u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
+-			u.binding = 4;
+-			u.append_id(p_depth_buffer_sampler);
+-			uniforms.push_back(u);
+-		}
++	set_debug_textures(p_depth_buffer, p_depth_buffer_sampler, p_color_buffer);
++}
+@@ -409,2 +380,6 @@ void ClusterBuilderRD::setup(Size2i p_screen_size, uint32_t p_max_elements, RID
+-		debug_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, shared->cluster_debug.shader, 0);
+-	} else {
++void ClusterBuilderRD::set_debug_textures(RID p_depth_buffer, RID p_depth_buffer_sampler, RID p_color_buffer) {
++	RD *rd = RD::get_singleton();
++	if (debug_uniform_set.is_valid() && rd->uniform_set_is_valid(debug_uniform_set)) {
++		rd->free_rid(debug_uniform_set);
++	}
++	if (p_color_buffer.is_null()) {
+@@ -411,0 +387 @@ void ClusterBuilderRD::setup(Size2i p_screen_size, uint32_t p_max_elements, RID
++		return;
+@@ -412,0 +389,7 @@ void ClusterBuilderRD::setup(Size2i p_screen_size, uint32_t p_max_elements, RID
++	Vector<RD::Uniform> uniforms = {
++		RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 1, cluster_buffer),
++		RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 2, p_color_buffer),
++		RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 3, p_depth_buffer),
++		RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 4, p_depth_buffer_sampler),
++	};
++	debug_uniform_set = rd->uniform_set_create(uniforms, shared->cluster_debug.shader, 0);
+@@ -447,2 +430,6 @@ void ClusterBuilderRD::bake_cluster() {
 -		// Clear render buffer.
 -		RD::get_singleton()->buffer_clear(cluster_render_buffer, 0, cluster_render_buffer_size);
 +		constexpr uint32_t ELEMENTS_PER_WORD = 32;
@@ -431,23 +541,23 @@ index 1df4b60..00351d4 100644
 +		// Both passes use a packed stride so the clear only touches live scratch data.
 +		const uint32_t active_render_buffer_size = cluster_screen_size.x * cluster_screen_size.y * cluster_render_stride * sizeof(uint32_t);
 +		RD::get_singleton()->buffer_clear(cluster_render_buffer, 0, active_render_buffer_size);
-@@ -460,2 +464,2 @@ void ClusterBuilderRD::bake_cluster() {
+@@ -460,2 +447,2 @@ void ClusterBuilderRD::bake_cluster() {
 -			state.cluster_depth_offset = (render_element_max / 32);
 -			state.cluster_data_size = state.cluster_depth_offset + render_element_max;
 +			state.cluster_depth_offset = render_element_words;
 +			state.cluster_data_size = cluster_render_stride;
-@@ -527,2 +531,2 @@ void ClusterBuilderRD::bake_cluster() {
+@@ -527,2 +514,2 @@ void ClusterBuilderRD::bake_cluster() {
 -			push_constant.cluster_render_data_size = render_element_max / 32 + render_element_max;
 -			push_constant.max_render_element_count_div_32 = render_element_max / 32;
 +			push_constant.cluster_render_data_size = cluster_render_stride;
 +			push_constant.render_element_count_div_32 = render_element_words;
-@@ -532,2 +536,2 @@ void ClusterBuilderRD::bake_cluster() {
+@@ -532,2 +519,2 @@ void ClusterBuilderRD::bake_cluster() {
 -			push_constant.render_element_count_div_32 = Math::division_round_up(render_element_count, 32U);
 -			push_constant.max_cluster_element_count_div_32 = max_elements_by_type / 32;
 +			push_constant.max_cluster_element_count_div_32 = max_elements_by_type / ELEMENTS_PER_WORD;
 +			push_constant.pad0 = 0;
 diff --git a/servers/rendering/renderer_rd/cluster_builder_rd.h b/servers/rendering/renderer_rd/cluster_builder_rd.h
-index 49b039a..ead4a51 100644
+index 49b039a..bf3290f 100644
 --- a/servers/rendering/renderer_rd/cluster_builder_rd.h
 +++ b/servers/rendering/renderer_rd/cluster_builder_rd.h
 @@ -93 +93 @@ class ClusterBuilderSharedDataRD {
@@ -458,18 +568,27 @@ index 49b039a..ead4a51 100644
 +			uint32_t pad0; // divided by 32
 @@ -204 +203,0 @@ private:
 -	uint32_t cluster_render_buffer_size = 0;
+@@ -232,0 +232 @@ public:
++	void set_debug_textures(RID p_depth_buffer, RID p_depth_buffer_sampler, RID p_color_buffer);
 diff --git a/servers/rendering/renderer_rd/environment/fog.cpp b/servers/rendering/renderer_rd/environment/fog.cpp
-index d55f5c4..acae817 100644
+index d55f5c4..fdfa35a 100644
 --- a/servers/rendering/renderer_rd/environment/fog.cpp
 +++ b/servers/rendering/renderer_rd/environment/fog.cpp
-@@ -479,6 +478,0 @@ void Fog::VolumetricFog::init(const Vector3i &fog_size, RID p_sky_shader) {
+@@ -381 +381,5 @@ void Fog::FogShaderData::set_code(const String &p_code) {
+-	Error err = fog_singleton->volumetric_fog.compiler.compile(RSE::SHADER_FOG, code, &actions, path, gen_code);
++	Error err;
++	{
++		MutexLock lock(fog_singleton->volumetric_fog.compiler_mutex);
++		err = fog_singleton->volumetric_fog.compiler.compile(RSE::SHADER_FOG, code, &actions, path, gen_code);
++	}
+@@ -479,6 +482,0 @@ void Fog::VolumetricFog::init(const Vector3i &fog_size, RID p_sky_shader) {
 -	tf.usage_bits = RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
 -
 -	prev_light_density_map = RD::get_singleton()->texture_create(tf, RD::TextureView());
 -	RD::get_singleton()->set_resource_name(prev_light_density_map, "Fog previous light-density map");
 -	RD::get_singleton()->texture_clear(prev_light_density_map, Color(0, 0, 0, 0), 0, 1, 0, 1);
 -
-@@ -525,0 +520,16 @@ void Fog::VolumetricFog::init(const Vector3i &fog_size, RID p_sky_shader) {
+@@ -525,0 +524,16 @@ void Fog::VolumetricFog::init(const Vector3i &fog_size, RID p_sky_shader) {
 +void Fog::VolumetricFog::create_history_texture() {
 +	RD::TextureFormat tf;
 +	tf.format = RD::DATA_FORMAT_R16G16B16A16_SFLOAT;
@@ -486,12 +605,12 @@ index d55f5c4..acae817 100644
 +	sync_gi_dependent_sets_validity(true);
 +}
 +
-@@ -527 +537,3 @@ Fog::VolumetricFog::~VolumetricFog() {
+@@ -527 +541,3 @@ Fog::VolumetricFog::~VolumetricFog() {
 -	RD::get_singleton()->free_rid(prev_light_density_map);
 +	if (prev_light_density_map.is_valid()) {
 +		RD::get_singleton()->free_rid(prev_light_density_map);
 +	}
-@@ -571,0 +584,7 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
+@@ -571,0 +588,7 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 +	Ref<VolumetricFog> fog = p_settings.vfog;
 +	const bool use_temporal_reprojection = RendererSceneRenderRD::get_singleton()->environment_get_volumetric_fog_temporal_reprojection(p_settings.env);
 +	if (use_temporal_reprojection && fog->prev_light_density_map.is_null()) {
@@ -499,19 +618,19 @@ index d55f5c4..acae817 100644
 +		ERR_FAIL_COND(fog->prev_light_density_map.is_null());
 +	}
 +
-@@ -575,2 +593,0 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
+@@ -575,2 +597,0 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 -	Ref<VolumetricFog> fog = p_settings.vfog;
 -
-@@ -613 +630 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
+@@ -613 +634 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 -		params.use_temporal_reprojection = RendererSceneRenderRD::get_singleton()->environment_get_volumetric_fog_temporal_reprojection(p_settings.env);
 +		params.use_temporal_reprojection = use_temporal_reprojection;
-@@ -789 +806 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
+@@ -789 +810 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 -		if (any_uses_time || RendererSceneRenderRD::get_singleton()->environment_get_volumetric_fog_temporal_reprojection(p_settings.env)) {
 +		if (any_uses_time || use_temporal_reprojection) {
-@@ -802 +819 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
+@@ -802 +823 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 -	if (!gi_dependent_sets_valid || fog->copy_uniform_set.is_null()) {
 +	if (!gi_dependent_sets_valid || (use_temporal_reprojection && fog->copy_uniform_set.is_null())) {
-@@ -903,6 +920,2 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
+@@ -903,6 +924,2 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 -		{
 -			RD::Uniform u;
 -			u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
@@ -520,14 +639,14 @@ index d55f5c4..acae817 100644
 -			copy_uniforms.push_back(u);
 +		if (use_temporal_reprojection) {
 +			copy_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 10, fog->prev_light_density_map));
-@@ -959 +972,5 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
+@@ -959 +976,5 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 -			u.append_id(fog->prev_light_density_map);
 +			RID history = fog->prev_light_density_map;
 +			if (history.is_null()) {
 +				history = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_TRANSPARENT);
 +			}
 +			u.append_id(history);
-@@ -1009,2 +1026,5 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
+@@ -1009,2 +1030,5 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 -		if (fog->copy_uniform_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(fog->copy_uniform_set)) {
 -			RD::get_singleton()->free_rid(fog->copy_uniform_set);
 +		if (use_temporal_reprojection) {
@@ -535,19 +654,23 @@ index d55f5c4..acae817 100644
 +				RD::get_singleton()->free_rid(fog->copy_uniform_set);
 +			}
 +			fog->copy_uniform_set = RD::get_singleton()->uniform_set_create(copy_uniforms, volumetric_fog.process_shader.version_get_shader(volumetric_fog.process_shader_version, _get_fog_process_variant(VolumetricFogShader::VOLUMETRIC_FOG_PROCESS_SHADER_COPY)), 0);
-@@ -1012 +1031,0 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
+@@ -1012 +1035,0 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 -		fog->copy_uniform_set = RD::get_singleton()->uniform_set_create(copy_uniforms, volumetric_fog.process_shader.version_get_shader(volumetric_fog.process_shader_version, _get_fog_process_variant(VolumetricFogShader::VOLUMETRIC_FOG_PROCESS_SHADER_COPY)), 0);
-@@ -1141 +1160 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
+@@ -1141 +1164 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 -	params.use_temporal_reprojection = RendererSceneRenderRD::get_singleton()->environment_get_volumetric_fog_temporal_reprojection(p_settings.env);
 +	params.use_temporal_reprojection = use_temporal_reprojection;
-@@ -1187 +1206 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
+@@ -1187 +1210 @@ void Fog::volumetric_fog_update(const VolumetricFogSettings &p_settings, const P
 -	if (RendererSceneRenderRD::get_singleton()->environment_get_volumetric_fog_temporal_reprojection(p_settings.env)) {
 +	if (use_temporal_reprojection) {
 diff --git a/servers/rendering/renderer_rd/environment/fog.h b/servers/rendering/renderer_rd/environment/fog.h
-index 122687e..a02fc0a 100644
+index 122687e..db28a39 100644
 --- a/servers/rendering/renderer_rd/environment/fog.h
 +++ b/servers/rendering/renderer_rd/environment/fog.h
-@@ -341,0 +342 @@ public:
+@@ -32,0 +33 @@
++#include "core/os/mutex.h"
+@@ -128,0 +130 @@ private:
++		Mutex compiler_mutex;
+@@ -341,0 +344 @@ public:
 +		void create_history_texture();
 diff --git a/servers/rendering/renderer_rd/environment/gi.cpp b/servers/rendering/renderer_rd/environment/gi.cpp
 index e6534cd..3aa7a36 100644
@@ -896,7 +1019,7 @@ index 20033a3..497714b 100644
 @@ -141 +145,0 @@ public:
 -		//uint64_t last_pass = 0;
 diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
-index be97ee2..05be983 100644
+index be97ee2..7008828 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
 +++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
 @@ -42,0 +43 @@
@@ -920,6 +1043,10 @@ index be97ee2..05be983 100644
 @@ -305 +319 @@ private:
 -			uint32_t pad1;
 +			uint32_t directional_shadow_bounds_enabled;
+@@ -423,0 +438 @@ private:
++		bool used_stencil = false;
+@@ -651,0 +667 @@ private:
++				uint32_t use_stencil : 1;
 diff --git a/servers/rendering/renderer_rd/shaders/cluster_store.glsl b/servers/rendering/renderer_rd/shaders/cluster_store.glsl
 index 64a145f..b3d850a 100644
 --- a/servers/rendering/renderer_rd/shaders/cluster_store.glsl
@@ -1138,10 +1265,10 @@ index 4fc3ce2..b00ebb8 100644
 @@ -481,0 +482 @@ layout(set = 1, binding = 36) uniform texture2D ssr_mip_level_buffer;
 +layout(set = 1, binding = 37) uniform texture2D directional_shadow_bounds;
 diff --git a/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl b/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl
-index 70e6c08..6526fd7 100644
+index 70e6c08..eba4f44 100644
 --- a/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl
 +++ b/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl
-@@ -409,0 +410,28 @@ half sample_omni_pcf_shadow(texture2D shadow, float blur_scale, vec2 coord, vec4
+@@ -409,0 +410,29 @@ half sample_omni_pcf_shadow(texture2D shadow, float blur_scale, vec2 coord, vec4
 +#ifdef USE_DIRECTIONAL_SHADOW_BOUNDS
 +bool get_directional_shadow_bounds(texture2D shadow, vec2 uv, vec2 radius, out vec2 bounds) {
 +	if (any(isnan(vec4(uv, radius))) || any(isinf(vec4(uv, radius)))) {
@@ -1155,7 +1282,8 @@ index 70e6c08..6526fd7 100644
 +	vec2 hi = clamp(uv + abs(radius), vec2(0.0), vec2(1.0)) * atlas_size;
 +	ivec2 first_tile = clamp(ivec2(floor(lo - FILTER_PADDING)), ivec2(0), atlas_size - 1) / DIRECTIONAL_SHADOW_TILE_SIZE;
 +	ivec2 last_tile = clamp(ivec2(floor(hi + FILTER_PADDING)), ivec2(0), atlas_size - 1) / DIRECTIONAL_SHADOW_TILE_SIZE;
-+	if (any(greaterThan(last_tile - first_tile, ivec2(1)))) {
++	const int MAX_TILE_SPAN = 2;
++	if (any(greaterThan(last_tile - first_tile, ivec2(MAX_TILE_SPAN)))) {
 +		return false;
 +	}
 +
@@ -1170,7 +1298,7 @@ index 70e6c08..6526fd7 100644
 +}
 +#endif
 +
-@@ -410,0 +439,18 @@ half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_
+@@ -410,0 +440,18 @@ half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_
 +#ifdef USE_DIRECTIONAL_SHADOW_BOUNDS
 +	if (implementation_data.directional_shadow_bounds_enabled && pssm_coord.z >= 0.0 && pssm_coord.z <= 1.0) {
 +		vec2 bounds;
@@ -1196,7 +1324,7 @@ index b11ed36..77913bd 100644
 @@ -74,0 +75 @@ public:
 +	RID directional_shadow_bounds;
 diff --git a/servers/rendering/rendering_device.cpp b/servers/rendering/rendering_device.cpp
-index f0fab2d..b63ed70 100644
+index f0fab2d..5ceaa5e 100644
 --- a/servers/rendering/rendering_device.cpp
 +++ b/servers/rendering/rendering_device.cpp
 @@ -3046,0 +3047,8 @@ Error RenderingDevice::texture_resolve_multisample(RID p_from_texture, RID p_to_
@@ -1211,6 +1339,22 @@ index f0fab2d..b63ed70 100644
 @@ -3094 +3102 @@ Error RenderingDevice::texture_resolve_multisample(RID p_from_texture, RID p_to_
 -	draw_graph.add_texture_resolve(src_tex->driver_id, src_tex->draw_tracker, dst_tex->driver_id, dst_tex->draw_tracker, src_tex->base_layer, src_tex->base_mipmap, dst_tex->base_layer, dst_tex->base_mipmap);
 +	draw_graph.add_texture_resolve(src_tex->driver_id, src_tex->draw_tracker, dst_tex->driver_id, dst_tex->draw_tracker, src_tex->base_layer, src_tex->base_mipmap, dst_tex->base_layer, dst_tex->base_mipmap, p_discard_if_overwritten);
+@@ -3220,8 +3228 @@ RDD::RenderPassID RenderingDevice::_render_pass_create(RenderingDeviceDriver *p_
+-			} else if (p_attachments[i].usage_flags & TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT) {
+-				description.load_op = p_load_ops[i];
+-				description.store_op = p_store_ops[i];
+-				description.stencil_load_op = p_load_ops[i];
+-				description.stencil_store_op = p_store_ops[i];
+-				description.initial_layout = RDD::TEXTURE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+-				description.final_layout = RDD::TEXTURE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+-			} else if (p_attachments[i].usage_flags & TEXTURE_USAGE_DEPTH_RESOLVE_ATTACHMENT_BIT) {
++			} else if (p_attachments[i].usage_flags & (TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | TEXTURE_USAGE_DEPTH_RESOLVE_ATTACHMENT_BIT)) {
+@@ -3230,2 +3231,3 @@ RDD::RenderPassID RenderingDevice::_render_pass_create(RenderingDeviceDriver *p_
+-				description.stencil_load_op = p_load_ops[i];
+-				description.stencil_store_op = p_store_ops[i];
++				const bool has_stencil = format_has_stencil(description.format);
++				description.stencil_load_op = has_stencil ? p_load_ops[i] : RDD::ATTACHMENT_LOAD_OP_DONT_CARE;
++				description.stencil_store_op = has_stencil ? p_store_ops[i] : RDD::ATTACHMENT_STORE_OP_DONT_CARE;
 diff --git a/servers/rendering/rendering_device.h b/servers/rendering/rendering_device.h
 index 38c4b14..bf5fb18 100644
 --- a/servers/rendering/rendering_device.h
@@ -1294,3 +1438,321 @@ index dda5508..1025bc2 100644
 @@ -947 +957 @@ public:
 -	void add_texture_resolve(RDD::TextureID p_src, ResourceTracker *p_src_tracker, RDD::TextureID p_dst, ResourceTracker *p_dst_tracker, uint32_t p_src_layer, uint32_t p_src_mipmap, uint32_t p_dst_layer, uint32_t p_dst_mipmap);
 +	void add_texture_resolve(RDD::TextureID p_src, ResourceTracker *p_src_tracker, RDD::TextureID p_dst, ResourceTracker *p_dst_tracker, uint32_t p_src_layer, uint32_t p_src_mipmap, uint32_t p_dst_layer, uint32_t p_dst_mipmap, bool p_discard_if_overwritten);
+diff --git a/servers/rendering/renderer_rd/effects/ss_effects.cpp b/servers/rendering/renderer_rd/effects/ss_effects.cpp
+index 9ac2819..a53fd3a 100644
+--- a/servers/rendering/renderer_rd/effects/ss_effects.cpp
++++ b/servers/rendering/renderer_rd/effects/ss_effects.cpp
+@@ -37,0 +38,2 @@
++#include "servers/rendering/rendering_server_globals.h"
++#include "servers/rendering/storage/utilities.h"
+@@ -1559,0 +1562 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
++	RENDER_TIMESTAMP("SSR Hi-Z");
+@@ -1610,0 +1614 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
++	RENDER_TIMESTAMP("SSR Trace");
+@@ -1657,0 +1662 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
++	RENDER_TIMESTAMP("SSR Roughness Filter");
+@@ -1688,0 +1694 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
++		RENDER_TIMESTAMP("SSR Resolve");
+@@ -1727,0 +1734 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
++	RENDER_TIMESTAMP("SSR Complete");
+diff --git a/servers/rendering/renderer_rd/effects/tone_mapper.cpp b/servers/rendering/renderer_rd/effects/tone_mapper.cpp
+index 3ee5b78..c49356f 100644
+--- a/servers/rendering/renderer_rd/effects/tone_mapper.cpp
++++ b/servers/rendering/renderer_rd/effects/tone_mapper.cpp
+@@ -171,0 +172 @@ void ToneMapper::tonemapper(RID p_source_color, RID p_dst_framebuffer, const Ton
++	tonemap.push_constant.flags |= p_settings.use_shadow_grain ? TONEMAP_FLAG_USE_SHADOW_GRAIN : 0;
+diff --git a/servers/rendering/renderer_rd/effects/tone_mapper.h b/servers/rendering/renderer_rd/effects/tone_mapper.h
+index 68b6da1..be2ef3e 100644
+--- a/servers/rendering/renderer_rd/effects/tone_mapper.h
++++ b/servers/rendering/renderer_rd/effects/tone_mapper.h
+@@ -77,0 +78 @@ private:
++		TONEMAP_FLAG_USE_SHADOW_GRAIN = (1 << 7),
+@@ -209,0 +211 @@ public:
++		bool use_shadow_grain = false;
+diff --git a/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp b/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
+index fb4d422..ad6a661 100644
+--- a/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
++++ b/servers/rendering/renderer_rd/renderer_scene_render_rd.cpp
+@@ -375,0 +376,6 @@ void RendererSceneRenderRD::_render_buffers_copy_screen_texture(const RenderData
++	int mipmaps = int(rb->get_texture_format(RB_SCOPE_BUFFERS, texture_name).mipmaps);
++	const int max_mip_level = RendererRD::TextureStorage::get_singleton()->render_target_get_screen_texture_max_mip_level(rb->get_render_target());
++	if (max_mip_level >= 0) {
++		mipmaps = MIN(max_mip_level, mipmaps - 1) + 1;
++	}
++
+@@ -378 +383,0 @@ void RendererSceneRenderRD::_render_buffers_copy_screen_texture(const RenderData
+-		int mipmaps = int(rb->get_texture_format(RB_SCOPE_BUFFERS, texture_name).mipmaps);
+@@ -681,0 +687,2 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
++		tonemap.use_shadow_grain = using_hdr && can_use_storage && !using_scaling_pass && !use_smaa && !dest_is_msaa_2d &&
++				color_size == target_size && rb->get_view_count() == 1 && texture_storage->render_target_get_tonemap_shadow_grain(render_target);
+diff --git a/servers/rendering/renderer_rd/shaders/effects/tonemap.glsl b/servers/rendering/renderer_rd/shaders/effects/tonemap.glsl
+index 0d66592..fb956d5 100644
+--- a/servers/rendering/renderer_rd/shaders/effects/tonemap.glsl
++++ b/servers/rendering/renderer_rd/shaders/effects/tonemap.glsl
+@@ -64,0 +65 @@ layout(set = 3, binding = 0) uniform sampler3D source_color_correction;
++#define FLAG_USE_SHADOW_GRAIN (1 << 7)
+@@ -853,0 +855,21 @@ vec3 screen_space_dither(vec2 frag_coord, float bit_alignment_diviser) {
++vec3 apply_shadow_grain(vec3 color) {
++	// The Canvas pass sampled the RGBA16F render target after tonemap rounded the channels.
++	color.rg = unpackHalf2x16(packHalf2x16(color.rg));
++	color.b = unpackHalf2x16(packHalf2x16(vec2(color.b, 0.0))).x;
++
++	const vec3 LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
++	const float LINEAR_GRAIN_CUTOFF = 0.13286832;
++	const float GRAIN_CODE_LEVELS = 180.0;
++	float value = max(0.0, dot(color, LUMINANCE));
++	if (value >= LINEAR_GRAIN_CUTOFF) {
++		return color;
++	}
++
++	vec2 pixel = floor(gl_FragCoord.xy);
++	float grain = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) - 0.5;
++	float display_value = value <= 0.0031308 ? 12.92 * value : 1.055 * pow(value, 1.0 / 2.4) - 0.055;
++	float linear_per_code = display_value <= 0.04045 ? 1.0 / 12.92 : 2.4 * value / (display_value + 0.055);
++	float shadow = smoothstep(0.012, 0.06, display_value) * (1.0 - smoothstep(0.18, 0.40, display_value));
++	return color + vec3(grain * shadow * linear_per_code / GRAIN_CODE_LEVELS);
++}
++
+@@ -953,0 +976,3 @@ void main() {
++	if (bool(params.flags & FLAG_USE_SHADOW_GRAIN)) {
++		color = vec4(apply_shadow_grain(color.rgb), 1.0);
++	}
+diff --git a/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp b/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
+index 610ab92..a2a7793 100644
+--- a/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
++++ b/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.cpp
+@@ -192 +192,2 @@ void RenderSceneBuffersRD::configure(const RenderSceneBuffersConfiguration *p_co
+-	create_texture(RB_SCOPE_BUFFERS, RB_TEX_DEPTH, get_depth_format(resolve_target, false, can_be_storage), get_depth_usage_bits(resolve_target, false, can_be_storage));
++	const RD::DataFormat depth_format = resolve_target ? get_depth_format(true, false, can_be_storage) : get_depth_attachment_format(false, can_be_storage, false);
++	create_texture(RB_SCOPE_BUFFERS, RB_TEX_DEPTH, depth_format, get_depth_usage_bits(resolve_target, false, can_be_storage));
+@@ -200 +201 @@ void RenderSceneBuffersRD::configure(const RenderSceneBuffersConfiguration *p_co
+-		create_texture(RB_SCOPE_BUFFERS, RB_TEX_DEPTH_MSAA, get_depth_format(false, true, can_be_storage), get_depth_usage_bits(false, true, can_be_storage), texture_samples, Size2i(), 0, 1, true, true);
++		create_texture(RB_SCOPE_BUFFERS, RB_TEX_DEPTH_MSAA, get_depth_attachment_format(true, can_be_storage, false), get_depth_usage_bits(false, true, can_be_storage), texture_samples, Size2i(), 0, 1, true, true);
+@@ -681,0 +683,19 @@ RID RenderSceneBuffersRD::get_color_msaa_subsampled() {
++bool RenderSceneBuffersRD::ensure_stencil_attachment() {
++	const bool msaa = msaa_3d != RSE::VIEWPORT_MSAA_DISABLED;
++	const StringName name = msaa ? RB_TEX_DEPTH_MSAA : RB_TEX_DEPTH;
++	const NTKey key(RB_SCOPE_BUFFERS, name);
++	NamedTexture *depth = named_textures.getptr(key);
++	ERR_FAIL_NULL_V(depth, false);
++
++	if (depth->format.format != RD::DATA_FORMAT_D32_SFLOAT) {
++		return false;
++	}
++
++	// Keep stencil until the render buffers are reconfigured to avoid allocations at visibility boundaries.
++	const RD::DataFormat stencil_format = get_depth_format(false, msaa, can_be_storage);
++	free_named_texture(*depth);
++	named_textures.erase(key);
++	create_texture(RB_SCOPE_BUFFERS, name, stencil_format, get_depth_usage_bits(false, msaa, can_be_storage), texture_samples, Size2i(), 0, 1, true, msaa);
++	return true;
++}
++
+@@ -823,0 +844,10 @@ RD::DataFormat RenderSceneBuffersRD::get_depth_format(bool p_resolve, bool p_msa
++RD::DataFormat RenderSceneBuffersRD::get_depth_attachment_format(bool p_msaa, bool p_storage, bool p_stencil_required) {
++	const RD::DataFormat stencil_format = get_depth_format(false, p_msaa, p_storage);
++	if (!p_stencil_required && p_storage && stencil_format == RD::DATA_FORMAT_D32_SFLOAT_S8_UINT &&
++			RenderingServer::get_singleton()->get_current_rendering_driver_name() == "d3d12" &&
++			RD::get_singleton()->texture_is_format_supported_for_usage(RD::DATA_FORMAT_D32_SFLOAT, get_depth_usage_bits(false, p_msaa, p_storage))) {
++		return RD::DATA_FORMAT_D32_SFLOAT;
++	}
++	return stencil_format;
++}
++
+diff --git a/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h b/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
+index cae09e1..bb9686c 100644
+--- a/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
++++ b/servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h
+@@ -292,0 +293 @@ public:
++	bool ensure_stencil_attachment();
+@@ -351,0 +353 @@ public:
++	static RD::DataFormat get_depth_attachment_format(bool p_msaa, bool p_storage, bool p_stencil_required);
+diff --git a/servers/rendering/renderer_rd/storage_rd/texture_storage.cpp b/servers/rendering/renderer_rd/storage_rd/texture_storage.cpp
+index c22f96e..6abeb3d 100644
+--- a/servers/rendering/renderer_rd/storage_rd/texture_storage.cpp
++++ b/servers/rendering/renderer_rd/storage_rd/texture_storage.cpp
+@@ -4382,2 +4382,5 @@ void TextureStorage::_update_render_target(RenderTarget *rt) {
+-void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
+-	ERR_FAIL_COND(rt->backbuffer.is_valid());
++void TextureStorage::_ensure_render_target_backbuffer(RenderTarget *rt, bool p_mipmaps) {
++	const uint32_t mipmaps = p_mipmaps ? Image::get_image_required_mipmaps(rt->size.width, rt->size.height, Image::FORMAT_RGBA8) : 1;
++	if (rt->backbuffer.is_valid() && (mipmaps == 1 || !rt->backbuffer_mipmaps.is_empty())) {
++		return;
++	}
+@@ -4385 +4387,0 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
+-	uint32_t mipmaps_required = Image::get_image_required_mipmaps(rt->size.width, rt->size.height, Image::FORMAT_RGBA8);
+@@ -4391,2 +4393,2 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
+-	tf.usage_bits = RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+-	tf.mipmaps = mipmaps_required;
++	tf.usage_bits = RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
++	tf.mipmaps = mipmaps;
+@@ -4394,9 +4396,11 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
+-	rt->backbuffer = RD::get_singleton()->texture_create(tf, RD::TextureView());
+-	RD::get_singleton()->set_resource_name(rt->backbuffer, "Render Target Back Buffer");
+-	rt->backbuffer_mipmap0 = RD::get_singleton()->texture_create_shared_from_slice(RD::TextureView(), rt->backbuffer, 0, 0);
+-	RD::get_singleton()->set_resource_name(rt->backbuffer_mipmap0, "Back Buffer slice mipmap 0");
+-
+-	{
+-		Vector<RID> fb_tex;
+-		fb_tex.push_back(rt->backbuffer_mipmap0);
+-		rt->backbuffer_fb = RD::get_singleton()->framebuffer_create(fb_tex);
++	RD *rd = RD::get_singleton();
++	RID backbuffer = rd->texture_create(tf, RD::TextureView());
++	ERR_FAIL_COND(backbuffer.is_null());
++	if (rt->backbuffer.is_valid()) {
++		// A later screen reader must see the same snapshot as earlier readers in this Canvas pass.
++		const Error err = rd->texture_copy(rt->backbuffer, backbuffer, Vector3(), Vector3(), Vector3(tf.width, tf.height, 1), 0, 0, 0, 0);
++		if (err != OK) {
++			rd->free_rid(backbuffer);
++			ERR_FAIL_MSG("Failed to preserve the Canvas backbuffer while adding mipmaps.");
++		}
++		rd->free_rid(rt->backbuffer);
+@@ -4403,0 +4408,10 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
++	_set_render_target_backbuffer(rt, backbuffer, mipmaps);
++}
++
++void TextureStorage::_set_render_target_backbuffer(RenderTarget *rt, RID p_backbuffer, uint32_t p_mipmaps) {
++	RD *rd = RD::get_singleton();
++	rt->backbuffer = p_backbuffer;
++	rt->backbuffer_uniform_set = RID();
++	rd->set_resource_name(rt->backbuffer, "Render Target Back Buffer");
++	rt->backbuffer_mipmap0 = p_mipmaps == 1 ? p_backbuffer : rd->texture_create_shared_from_slice(RD::TextureView(), p_backbuffer, 0, 0);
++	rt->backbuffer_fb = rd->framebuffer_create(Vector<RID>{ rt->backbuffer_mipmap0 });
+@@ -4405,4 +4419,2 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
+-	if (rt->framebuffer_uniform_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(rt->framebuffer_uniform_set)) {
+-		//the new one will require the backbuffer.
+-		RD::get_singleton()->free_rid(rt->framebuffer_uniform_set);
+-		rt->framebuffer_uniform_set = RID();
++	if (rt->framebuffer_uniform_set.is_valid() && rd->uniform_set_is_valid(rt->framebuffer_uniform_set)) {
++		rd->free_rid(rt->framebuffer_uniform_set);
+@@ -4410,4 +4422 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
+-	//create mipmaps
+-	for (uint32_t i = 1; i < mipmaps_required; i++) {
+-		RID mipmap = RD::get_singleton()->texture_create_shared_from_slice(RD::TextureView(), rt->backbuffer, 0, i);
+-		RD::get_singleton()->set_resource_name(mipmap, "Back Buffer slice mip: " + itos(i));
++	rt->framebuffer_uniform_set = RID();
+@@ -4414,0 +4424,3 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
++	for (uint32_t i = 1; i < p_mipmaps; i++) {
++		RID mipmap = rd->texture_create_shared_from_slice(RD::TextureView(), rt->backbuffer, 0, i);
++		rd->set_resource_name(mipmap, "Back Buffer slice mip: " + itos(i));
+@@ -4462,0 +4475,24 @@ void TextureStorage::render_target_set_size(RID p_render_target, int p_width, in
++void TextureStorage::render_target_set_screen_texture_max_mip_level(RID p_render_target, int p_max_mip_level) {
++	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
++	ERR_FAIL_NULL(rt);
++	rt->screen_texture_max_mip_level = p_max_mip_level;
++}
++
++int TextureStorage::render_target_get_screen_texture_max_mip_level(RID p_render_target) const {
++	const RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
++	ERR_FAIL_NULL_V(rt, -1);
++	return rt->screen_texture_max_mip_level;
++}
++
++void TextureStorage::render_target_set_tonemap_shadow_grain(RID p_render_target, bool p_enabled) {
++	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
++	ERR_FAIL_NULL(rt);
++	rt->tonemap_shadow_grain = p_enabled;
++}
++
++bool TextureStorage::render_target_get_tonemap_shadow_grain(RID p_render_target) const {
++	const RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
++	ERR_FAIL_NULL_V(rt, false);
++	return rt->tonemap_shadow_grain;
++}
++
+@@ -4757,4 +4793 @@ RID TextureStorage::render_target_get_rd_backbuffer_framebuffer(RID p_render_tar
+-	if (!rt->backbuffer.is_valid()) {
+-		_create_render_target_backbuffer(rt);
+-	}
+-
++	_ensure_render_target_backbuffer(rt);
+@@ -5097,4 +5129,0 @@ void TextureStorage::render_target_copy_to_back_buffer(RID p_render_target, cons
+-	if (!rt->backbuffer.is_valid()) {
+-		_create_render_target_backbuffer(rt);
+-	}
+-
+@@ -5110,0 +5140,2 @@ void TextureStorage::render_target_copy_to_back_buffer(RID p_render_target, cons
++	_ensure_render_target_backbuffer(rt, p_gen_mipmaps);
++
+@@ -5155,4 +5186 @@ void TextureStorage::render_target_clear_back_buffer(RID p_render_target, const
+-	if (!rt->backbuffer.is_valid()) {
+-		_create_render_target_backbuffer(rt);
+-	}
+-
++	_ensure_render_target_backbuffer(rt);
+@@ -5184,4 +5211,0 @@ void TextureStorage::render_target_gen_back_buffer_mipmaps(RID p_render_target,
+-	if (!rt->backbuffer.is_valid()) {
+-		_create_render_target_backbuffer(rt);
+-	}
+-
+@@ -5196,0 +5221 @@ void TextureStorage::render_target_gen_back_buffer_mipmaps(RID p_render_target,
++	_ensure_render_target_backbuffer(rt, true);
+diff --git a/servers/rendering/renderer_rd/storage_rd/texture_storage.h b/servers/rendering/renderer_rd/storage_rd/texture_storage.h
+index d9e577d..0a0b93d 100644
+--- a/servers/rendering/renderer_rd/storage_rd/texture_storage.h
++++ b/servers/rendering/renderer_rd/storage_rd/texture_storage.h
+@@ -418,0 +419,2 @@ private:
++		int screen_texture_max_mip_level = -1;
++		bool tonemap_shadow_grain = false;
+@@ -503 +505,2 @@ private:
+-	void _create_render_target_backbuffer(RenderTarget *rt);
++	void _ensure_render_target_backbuffer(RenderTarget *p_target, bool p_mipmaps = false);
++	void _set_render_target_backbuffer(RenderTarget *p_target, RID p_backbuffer, uint32_t p_mipmaps);
+@@ -856,0 +860,4 @@ public:
++	void render_target_set_screen_texture_max_mip_level(RID p_render_target, int p_max_mip_level) override;
++	int render_target_get_screen_texture_max_mip_level(RID p_render_target) const;
++	void render_target_set_tonemap_shadow_grain(RID p_render_target, bool p_enabled) override;
++	bool render_target_get_tonemap_shadow_grain(RID p_render_target) const;
+diff --git a/servers/rendering/renderer_viewport.cpp b/servers/rendering/renderer_viewport.cpp
+index 8098fea..2c75954 100644
+--- a/servers/rendering/renderer_viewport.cpp
++++ b/servers/rendering/renderer_viewport.cpp
+@@ -1098,0 +1099,13 @@ void RendererViewport::viewport_set_scaling_3d_scale(RID p_viewport, float p_sca
++void RendererViewport::viewport_set_screen_texture_max_mip_level(RID p_viewport, int p_max_mip_level) {
++	ERR_FAIL_COND_MSG(p_max_mip_level < -1, "The maximum screen texture mip level must be nonnegative or -1 for the full chain.");
++	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
++	ERR_FAIL_NULL(viewport);
++	RSG::texture_storage->render_target_set_screen_texture_max_mip_level(viewport->render_target, p_max_mip_level);
++}
++
++void RendererViewport::viewport_set_tonemap_shadow_grain(RID p_viewport, bool p_enabled) {
++	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
++	ERR_FAIL_NULL(viewport);
++	RSG::texture_storage->render_target_set_tonemap_shadow_grain(viewport->render_target, p_enabled);
++}
++
+diff --git a/servers/rendering/renderer_viewport.h b/servers/rendering/renderer_viewport.h
+index 2c70de5..89c57a1 100644
+--- a/servers/rendering/renderer_viewport.h
++++ b/servers/rendering/renderer_viewport.h
+@@ -236,0 +237,2 @@ public:
++	void viewport_set_screen_texture_max_mip_level(RID p_viewport, int p_max_mip_level);
++	void viewport_set_tonemap_shadow_grain(RID p_viewport, bool p_enabled);
+diff --git a/servers/rendering/rendering_server.cpp b/servers/rendering/rendering_server.cpp
+index d2b235f..59c4d19 100644
+--- a/servers/rendering/rendering_server.cpp
++++ b/servers/rendering/rendering_server.cpp
+@@ -2863,0 +2864,2 @@ void RenderingServer::_bind_methods() {
++	ClassDB::bind_method(D_METHOD("viewport_set_screen_texture_max_mip_level", "viewport", "max_mip_level"), &RenderingServer::viewport_set_screen_texture_max_mip_level);
++	ClassDB::bind_method(D_METHOD("viewport_set_tonemap_shadow_grain", "viewport", "enabled"), &RenderingServer::viewport_set_tonemap_shadow_grain);
+diff --git a/servers/rendering/rendering_server.h b/servers/rendering/rendering_server.h
+index 4a5f852..611fc55 100644
+--- a/servers/rendering/rendering_server.h
++++ b/servers/rendering/rendering_server.h
+@@ -551,0 +552,2 @@ public:
++	virtual void viewport_set_screen_texture_max_mip_level(RID p_viewport, int p_max_mip_level) = 0;
++	virtual void viewport_set_tonemap_shadow_grain(RID p_viewport, bool p_enabled) = 0;
+diff --git a/servers/rendering/rendering_server_default.h b/servers/rendering/rendering_server_default.h
+index 30d52d8..46e39bc 100644
+--- a/servers/rendering/rendering_server_default.h
++++ b/servers/rendering/rendering_server_default.h
+@@ -750,0 +751,2 @@ public:
++	FUNC2(viewport_set_screen_texture_max_mip_level, RID, int)
++	FUNC2(viewport_set_tonemap_shadow_grain, RID, bool)
+diff --git a/servers/rendering/storage/texture_storage.h b/servers/rendering/storage/texture_storage.h
+index 243d973..7e168d7 100644
+--- a/servers/rendering/storage/texture_storage.h
++++ b/servers/rendering/storage/texture_storage.h
+@@ -158,0 +159,2 @@ public:
++	virtual void render_target_set_screen_texture_max_mip_level(RID p_render_target, int p_max_mip_level) {}
++	virtual void render_target_set_tonemap_shadow_grain(RID p_render_target, bool p_enabled) {}
