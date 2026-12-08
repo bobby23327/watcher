@@ -140,7 +140,7 @@ public partial class Ocean
         SetOffshoreRise(0f);
         if (RenderingServer.GetRenderingDevice() != null)
         {
-            InitializeFarSurface();
+            InitializeSpecializedSurfaces();
             _offshoreFoam = new OffshoreFoam { Name = "OffshoreFoam" };
             if (WaveProfile != null) _offshoreFoam.ConfigureLevels(WaveProfile.FoamCoverage, WaveProfile.DynamicContactFilm);
             AddChild(_offshoreFoam);

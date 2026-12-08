@@ -200,7 +200,7 @@ vec3 offshore_glint(vec3 ray, vec3 normal_ws, float foam, float roughness) {
 }
 
 vec3 water_sounding(vec2 coast_xz, out float shelf_coverage) {
-#ifdef OCEAN_FAR_SURFACE
+#ifdef OCEAN_OPEN_NEAR
 	// Tile eligibility proves both survey domains and the active shelf are disjoint.
 	shelf_coverage = 0.0;
 	return vec3(BED_DEPTH_RANGE_M.y, 0.0, -BED_DEPTH_RANGE_M.y);

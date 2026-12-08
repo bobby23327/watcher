@@ -114,6 +114,7 @@ internal sealed class OceanShaderParameters
         private readonly ShaderMaterial _destination;
         private readonly StringName[] _names;
         private readonly Variant[] _values;
+        private bool _synchronized;
 
         internal MaterialMirror(ShaderMaterial source, ShaderMaterial destination)
         {
@@ -138,7 +139,7 @@ internal sealed class OceanShaderParameters
             for (int i = 0; i < _names.Length; i++)
             {
                 var value = _source.GetShaderParameter(_names[i]);
-                if (EqualParameter(value, _values[i]))
+                if (_synchronized && EqualParameter(value, _values[i]))
                 {
                     value.Dispose();
                     continue;
@@ -147,16 +148,20 @@ internal sealed class OceanShaderParameters
                 _values[i].Dispose();
                 _values[i] = value;
             }
+            _synchronized = true;
         }
 
         internal void Clear()
         {
             for (int i = 0; i < _names.Length; i++)
             {
-                if (_values[i].VariantType == Variant.Type.Nil) continue;
-                _destination.SetShaderParameter(_names[i], default);
+                // A detached material can otherwise keep FFT and reflection textures alive past their owners.
+                if (_values[i].VariantType == Variant.Type.Object)
+                    _destination.SetShaderParameter(_names[i], default);
                 _values[i].Dispose();
+                _values[i] = default;
             }
+            _synchronized = false;
         }
 
         private static bool EqualParameter(Variant current, Variant previous)

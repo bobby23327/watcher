@@ -11,9 +11,7 @@ vec3 sightline = normalize(eye_to_surface);
 	}
 	vec3 wind_gains = vec3(surface_gains[0].x, surface_gains[1].x, surface_gains[2].x);
 	vec2 parcel_dx = dFdx(parcel), parcel_dy = dFdy(parcel);
-#ifndef OCEAN_FAR_SURFACE
 	WaveletInkFootprint ink_filter = ocean_wavelet_footprint();
-#endif
 	float pixel_span = sqrt(max(dot(parcel_dx, parcel_dx), dot(parcel_dy, parcel_dy)));
 	mat2 offshore_grad = ocean_projected_footprint(VERTEX, transpose(model) * mat3(INV_VIEW_MATRIX), PROJECTION_MATRIX, VIEWPORT_SIZE);
 	float offshore_pixel = sqrt(max(dot(offshore_grad[0], offshore_grad[0]), dot(offshore_grad[1], offshore_grad[1])));
@@ -41,11 +39,13 @@ vec3 sightline = normalize(eye_to_surface);
 	face_wave.zw = crest.xw;
 	WhirlpoolOptics wp_opt = empty_whirlpool_optics();
 	RogueWaveOptics rw_opt = empty_rogue_wave_optics();
+#ifndef OCEAN_DRY_SURFACE
 	if (surface_front && !hill_analysis && anomaly < 1.0) {
 		if (whirlpool_count > 0) wp_opt = sample_whirlpool_optics(water_position.xz, offshore_pixel, view_range);
 		if (rogue_wave_count > 0) rw_opt = sample_rogue_wave_optics(water_position.xz, offshore_pixel, view_range);
 		if (ring_wave_count > 0) add_ring_wave_optics(parcel, offshore_pixel, rw_opt);
 	}
+#endif
 	float coast_surf = surface_front ? voyage_coast_surf_foam(shelf_coverage, column_m, obstacle_water, view_range, offshore_pixel) : 0.0;
 	float obstacle_foam_keep = voyage_offshore_foam_keep(obstacle_water);
 	vec2 offshore_foam = vec2(0.0);
@@ -70,8 +70,13 @@ vec3 sightline = normalize(eye_to_surface);
 				wind_gains * optical_band_scale.yzw, slope_cache);
 		if (optical_weight > 0.0) {
 			float grid_span = swell_grid_span_at(parcel);
+#ifdef OCEAN_DRY_SURFACE
+			const WhirlpoolSurface wp_surf = WhirlpoolSurface(0.0, vec2(0.0), 1.0, vec2(0.0));
+			const vec4 breaking_wave = vec4(0.0, 0.0, 0.0, 1.0);
+#else
 			WhirlpoolSurface wp_surf = sample_whirlpool_surface(parcel, grid_span);
 			vec4 breaking_wave = sample_breaking_wave_surface(parcel, grid_span);
+#endif
 			vec4 amplitude = fft_band_gains() * (wave_gains.x * wp_surf.ambient_gain * breaking_wave.w) * vec4(1.0, wind_gains) * optical_band_scale;
 			if (amplitude.x > 0.0) amplitude.x *= offshore_swell_transmission(parcel);
 			vec3 optics = filtered_fft_optics_cached(fft_parcel, slope_footprint, view_range, 1.0, amplitude, slope_cache);
