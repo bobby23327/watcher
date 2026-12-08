@@ -121,11 +121,10 @@ float cumulus_density(vec3 p, float shape_lod, float bank) {
 	return cumulus_body(wind_sheared_shape(p, height), height, bank, shape_lod);
 }
 
-// The moisture mask at the point where the density field would read it.
-float sample_bank(vec3 p) {
-	float height = cloud_height(p.y);
-	if (height <= 0.0 || height >= 1.0) { return maritime_bank(p.xz); }
-	return maritime_bank(wind_sheared_shape(p, height).xz);
+float sample_bank(vec3 p, out CloudWindShear shear, out float height) {
+	height = cloud_height(p.y);
+	shear = height > 0.0 && height < 1.0 ? cloud_wind_shear(p, height) : CloudWindShear(p.xz, 0.0, 0.0);
+	return maritime_bank(shear.xz);
 }
 
 float ordinary_cloud_density(vec3 p, vec2 drift, float shape_lod) {
@@ -155,6 +154,17 @@ float cloud_density(vec3 p, vec2 drift, float shape_lod, float bank) {
 	float cover = mammatus_front(p.xz);
 	if (cover >= 1.0) { return mammatus_density(p); }
 	return with_mammatus(p, ordinary_cloud_density(p, drift, shape_lod, bank), cover);
+}
+
+float deck_density(vec3 p, vec2 drift, float shape_lod, float bank, CloudWindShear shear, float height) {
+	if (p.y < cumulus_heights_km().x) { return scud_density(p, scud_heights_km(), drift, shape_lod, bank); }
+	if (height <= 0.0 || height >= 1.0) { return 0.0; }
+	return cumulus_body(wind_sheared_shape(p.y, shear), height, bank, shape_lod);
+}
+
+float cloud_density(vec3 p, vec2 drift, float shape_lod, float bank, float cover, CloudWindShear shear, float height) {
+	if (cover >= 1.0) { return mammatus_density(p); }
+	return with_mammatus(p, deck_density(p, drift, shape_lod, bank, shear, height), cover);
 }
 
 float cloud_density(vec3 p, vec2 drift) {

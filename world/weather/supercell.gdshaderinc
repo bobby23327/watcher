@@ -8,6 +8,10 @@ const vec3 CELL_MIN = vec3(-31.0, 0.12, -26.0);
 const vec3 CELL_MAX = vec3(38.0, 17.8, 27.0);
 const float CELL_SKIN_KM = 0.24;
 const float CELL_MIN_STEP_KM = 0.095;
+const float CELL_LIGHT_MIN_STEP_KM = 0.32;
+const float SUPERCELL_FLOOR_KM = 0.30;
+const float CELL_BASE_EROSION_KM = 16.0;
+const float CELL_ANVIL_SPREAD_KM = 6.0;
 
 uniform vec4 hp_forward = vec4(5.8, -4.6, 9.5, 6.8);
 uniform vec4 hp_rear = vec4(-3.0, -7.0, 8.1, 5.7);
@@ -106,7 +110,8 @@ float collar_section(float radius, float altitude, float shoulder, vec2 thicknes
 vec3 rotating_inflow(vec3 p) {
 	// A bounded vertical twist keeps the rising stream coherent through a long passage.
 	float spin = cloud_clock * 0.0031 + p.y * 0.091 + 0.19 * sin(0.46 * p.y - cloud_clock * 0.029);
-	return vec3(cos(spin) * p.x - sin(spin) * p.z, p.y, sin(spin) * p.x + cos(spin) * p.z);
+	float c = cos(spin), s = sin(spin);
+	return vec3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
 }
 
 float shelf_distance(ConvectiveCell cell, vec3 p, float billow) {
@@ -128,15 +133,26 @@ float shelf_distance(ConvectiveCell cell, vec3 p, float billow) {
 	float mid = collar_section(mid_r, p.y - mid_y, 9.9 + 1.26 * sin(2.0 * mid_phase), vec2(8.1, 2.51 + 0.42 * feeder));
 	float base = joined_clouds(lo, mid, 0.78);
 	if (p.y < 3.3) {
-		vec2 eddy = underdraft(cell, p.xz);
-		base += (1.0 - smoothstep(12.0, 19.5, r)) * (0.72 * (eddy.x - 0.5) + 0.29 * (eddy.y - 0.5));
+		float mask = 1.0 - smoothstep(12.0, 19.5, r);
+		if (mask > 0.0) {
+			vec2 eddy = underdraft(cell, p.xz);
+			base += mask * (0.72 * (eddy.x - 0.5) + 0.29 * (eddy.y - 0.5));
+		}
 	}
 	return base - billow * mix(0.35, 0.095, inlet);
 }
 
+float tower_fraction(float altitude_km) {
+	return clamp((altitude_km - 1.0) / 11.0, 0.0, 1.0);
+}
+
+float tower_center_x(float height) {
+	return -4.1 + 6.9 * height * height;
+}
+
 float tower_distance(vec3 p, float billow) {
-	float h = clamp((p.y - 1.0) / 11.0, 0.0, 1.0);
-	vec2 q = p.xz - vec2(-4.1 + 6.9 * h * h, 1.6 * sin(h * PI));
+	float h = tower_fraction(p.y);
+	vec2 q = p.xz - vec2(tower_center_x(h), 1.6 * sin(h * PI));
 	float azimuth = atan(q.y, q.x + 0.00001);
 	float turn = cloud_clock * 0.011;
 	float helix = sin(p.y * 2.8 + azimuth * 2.0 + turn + 0.55 * sin(3.0 * azimuth));
@@ -171,21 +187,62 @@ float shower_distance(ConvectiveCell cell, vec3 p) {
 	return min(cloud, shaft + (1.0 - cell.evolution.z) * 1.75);
 }
 
-float cell_distance(ConvectiveCell cell, vec3 p) {
-	float scale = cell.evolution.x;
+vec3 cell_shape_position(vec3 p, float scale) {
 	if (scale < 1.0) {
 		vec3 cloud_base = vec3(0.0, 1.2, 0.0);
 		p = cloud_base + (p - cloud_base) / scale;
 	}
-	if (cell.compact) { return shower_distance(cell, p) * scale; }
+	return p;
+}
+
+float supercell_distance(ConvectiveCell cell, vec3 p) {
 	vec3 rising = rotating_inflow(p);
 	rising.y -= cloud_clock * 0.032;
 	vec3 ice = p - vec3(cell.slip.x, 0.0, cell.slip.y);
 	float billow = cell_billow(cell, rising);
 	float shelf = shelf_distance(cell, p, billow) + 4.5 * cell.evolution.w;
-	float base = joined_clouds(shelf, tower_distance(p, billow), 2.0) + 16.0 * cell.evolution.y;
-	float anvil = anvil_distance(p, cell_billow(cell, ice)) + 6.0 * cell.evolution.w;
-	return max(0.30 - p.y, joined_clouds(base, anvil, 2.0)) * scale;
+	float base = joined_clouds(shelf, tower_distance(p, billow), 2.0) + CELL_BASE_EROSION_KM * cell.evolution.y;
+	float anvil = anvil_distance(p, cell_billow(cell, ice)) + CELL_ANVIL_SPREAD_KM * cell.evolution.w;
+	return max(SUPERCELL_FLOOR_KM - p.y, joined_clouds(base, anvil, 2.0));
+}
+
+float cell_distance(ConvectiveCell cell, vec3 p) {
+	float scale = cell.evolution.x;
+	p = cell_shape_position(p, scale);
+	return (cell.compact ? shower_distance(cell, p) : supercell_distance(cell, p)) * scale;
+}
+
+bool saturated_supercell_core(ConvectiveCell cell, vec3 p, float scale) {
+	// RG8 billows bound the relief to ±1.96 km. Within the tower core |q| is below 4.68 km,
+	// which keeps the wall, base and top below -0.60 km even at their highest relief.
+	const vec2 tower_altitude_km = vec2(2.6, 10.9);
+	const vec2 tower_half_extent_km = vec2(3.1, 2.7);
+	const float tower_ceiling_km = -0.60;
+	float tower_bound = (tower_ceiling_km + CELL_BASE_EROSION_KM * cell.evolution.y) * scale;
+	if (tower_bound <= -CELL_SKIN_KM && p.y >= tower_altitude_km.x && p.y <= tower_altitude_km.y) {
+		vec2 from_center = p.xz - vec2(tower_center_x(tower_fraction(p.y)), 0.8);
+		if (all(lessThanEqual(abs(from_center), tower_half_extent_km))) { return true; }
+	}
+	// At the anvil core the perturbed ellipsoid has radius below 0.63, including the vertical billow shift.
+	const vec3 anvil_center_km = vec3(6.4, 12.35, -0.6);
+	const vec3 anvil_half_extent_km = vec3(6.0, 0.8, 4.0);
+	const float anvil_ceiling_km = -0.50;
+	float anvil_bound = (anvil_ceiling_km + CELL_ANVIL_SPREAD_KM * cell.evolution.w) * scale;
+	return anvil_bound <= -CELL_SKIN_KM && all(lessThanEqual(abs(p - anvil_center_km), anvil_half_extent_km));
+}
+
+float cell_march_field(ConvectiveCell cell, vec3 p, float remaining_km, float min_step_km) {
+	float scale = cell.evolution.x;
+	p = cell_shape_position(p, scale);
+	if (cell.compact) { return shower_distance(cell, p) * scale; }
+	if (scale > 0.0) {
+		float floor_field = (SUPERCELL_FLOOR_KM - p.y) * scale;
+		// An empty sample only has a known step when the remaining interval already clips it.
+		if (floor_field >= CELL_SKIN_KM && remaining_km <= min_step_km) { return CELL_SKIN_KM; }
+		// A fully saturated sample takes the original minimum step in both marches.
+		if (floor_field <= -CELL_SKIN_KM && saturated_supercell_core(cell, p, scale)) { return -CELL_SKIN_KM; }
+	}
+	return supercell_distance(cell, p) * scale;
 }
 
 const vec3 RAIN_CORE_KM = vec3(0.0, 1.40, -2.0);
@@ -196,9 +253,9 @@ float incoming_optical_depth(ConvectiveCell cell, vec3 p, vec3 toward) {
 	float t = bounds.x, optical = 0.0;
 	for (int i = 0; i < 48; i++) {
 		if (t >= bounds.y || optical > 7.0) { break; }
-		float field = cell_distance(cell, p + toward * t);
+		float field = cell_march_field(cell, p + toward * t, bounds.y - t, CELL_LIGHT_MIN_STEP_KM);
 		float density = 1.0 - smoothstep(-CELL_SKIN_KM, CELL_SKIN_KM, field);
-		float step_km = min(bounds.y - t, max(0.32 + 0.52 * density, (field - CELL_SKIN_KM) * 0.72));
+		float step_km = min(bounds.y - t, max(CELL_LIGHT_MIN_STEP_KM + 0.52 * density, (field - CELL_SKIN_KM) * 0.72));
 		optical += density * step_km * 1.16;
 		t += step_km;
 	}
@@ -232,8 +289,10 @@ float rain_lobe(vec2 p, vec4 lobe) {
 float hp_rain_density(ConvectiveCell cell, vec3 q) {
 	vec3 local = q * RAIN_AXES_KM + RAIN_CORE_KM;
 	float wet = max(rain_lobe(local.xz, cell.forward_rain), max(rain_lobe(local.xz, cell.rear_rain), rain_lobe(local.xz, cell.hook_rain)));
+	float below_cloud = 1.0 - smoothstep(3.0, 4.6, local.y);
+	if (wet <= 0.0 || below_cloud <= 0.0) { return 0.0; }
 	float streak = textureLod(vapor, local.xz * vec2(0.21, 0.079) + cloud_clock * vec2(0.0013, -0.00051), 0.0).r;
-	return wet * (1.0 - smoothstep(3.0, 4.6, local.y)) * mix(0.42, 1.9, smoothstep(0.28, 0.72, streak));
+	return wet * below_cloud * mix(0.42, 1.9, smoothstep(0.28, 0.72, streak));
 }
 
 // The offshore storm can still be visible beyond the background deck's draw distance.
@@ -285,6 +344,28 @@ vec3 cell_discharge_light(ConvectiveCell cell, vec3 p, vec3 ray) {
 }
 #endif
 
+struct CellViewStep {
+	float length_km;
+	float opacity;
+};
+
+CellViewStep cell_view_step(ConvectiveCell cell, vec3 p, float remaining_km, float opacity) {
+	float field = cell_march_field(cell, p, remaining_km, CELL_MIN_STEP_KM);
+	float step_km = min(remaining_km, max(CELL_MIN_STEP_KM, (field - CELL_SKIN_KM) * 0.62));
+	float density = 1.0 - smoothstep(-CELL_SKIN_KM, CELL_SKIN_KM, field);
+	float extinction = cell.compact ? mix(0.32, 6.5, smoothstep(0.98, 1.38, p.y)) : 6.5;
+	float weight = (1.0 - opacity) * (1.0 - exp(-density * extinction * step_km));
+	return CellViewStep(step_km, weight);
+}
+
+float cell_view_sample_km(int index, float distance_km, float end_km) {
+#ifdef CLOUD_COMPUTE
+	// The first density probe is jittered within the clipped step.
+	if (index == 0) { return distance_km + cloud_jitter * min(CELL_MIN_STEP_KM, end_km - distance_km); }
+#endif
+	return distance_km;
+}
+
 // Return an opacity-weighted first surface and optical coverage. Both renderers march the same skin.
 vec2 trace_cell_volume(ConvectiveCell cell, vec3 eye, vec3 ray, float limit_km, out vec3 flash) {
 	flash = vec3(0.0);
@@ -296,28 +377,20 @@ vec2 trace_cell_volume(ConvectiveCell cell, vec3 eye, vec3 ray, float limit_km, 
 	vec4 incident = vec4(0.0, 0.0, 0.0, -1.0);
 	for (int i = 0; i < 112; i++) {
 		if (distance_km >= end_km || opacity > 0.992) { break; }
-		float sample_km = distance_km;
-#ifdef CLOUD_COMPUTE
-		// Jitter the first density probe within a step while retaining the clipped path length.
-		if (i == 0) { sample_km += cloud_jitter * min(CELL_MIN_STEP_KM, end_km - distance_km); }
-#endif
+		float sample_km = cell_view_sample_km(i, distance_km, end_km);
 		vec3 p = eye + ray * sample_km;
-		float field = cell_distance(cell, p);
-		float step_km = min(end_km - distance_km, max(CELL_MIN_STEP_KM, (field - CELL_SKIN_KM) * 0.62));
-		float density = 1.0 - smoothstep(-CELL_SKIN_KM, CELL_SKIN_KM, field);
-		float extinction = cell.compact ? mix(0.32, 6.5, smoothstep(0.98, 1.38, p.y)) : 6.5;
-		float weight = (1.0 - opacity) * (1.0 - exp(-density * extinction * step_km));
+		CellViewStep step_sample = cell_view_step(cell, p, end_km - distance_km, opacity);
 #ifdef CLOUD_VIEW_LIGHTING
-		if (weight > 0.0001 && discharge_active()) {
+		if (step_sample.opacity > 0.0001 && discharge_active()) {
 			if (sample_km - incident.w > CELL_SKIN_KM) {
 				incident = vec4(cell_discharge_light(cell, p, ray), sample_km);
 			}
-			flash += weight * incident.rgb;
+			flash += step_sample.opacity * incident.rgb;
 		}
 #endif
-		depth += sample_km * weight;
-		opacity += weight;
-		distance_km += step_km;
+		depth += sample_km * step_sample.opacity;
+		opacity += step_sample.opacity;
+		distance_km += step_sample.length_km;
 	}
 	return vec2(depth / max(opacity, 0.00001), opacity * strength);
 }

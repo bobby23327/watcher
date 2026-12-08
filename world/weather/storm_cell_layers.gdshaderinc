@@ -49,12 +49,17 @@ vec3 paint_cell(ConvectiveCell cell, vec3 p, vec3 ray, float distance_km, vec3 s
 	return physical_atmosphere() ? lit : mix(light.haze, lit, haze);
 }
 
+float shaft_veil(vec2 q) {
+	float mask = smoothstep(0.26, 1.0, length(q));
+	if (mask <= 0.0) { return 0.0; }
+	float streak = textureLod(vapor, q * vec2(0.96, 0.41) + cloud_clock * vec2(0.00035, -0.00017), 0.0).r;
+	return smoothstep(0.17, 0.72, streak) * mask;
+}
+
 vec3 shaft_light(ConvectiveCell cell, vec3 p, vec3 ray, float opacity) {
 	vec3 world = cell_world_position(cell, p);
 	CloudLighting light = wall_filtered_cloud_lighting(cloud_lighting(ray), world, ray);
-	vec2 q = slant_to_core(p - RAIN_CORE_KM, core_tilt(cell)).xz;
-	float streak = textureLod(vapor, q * vec2(0.96, 0.41) + cloud_clock * vec2(0.00035, -0.00017), 0.0).r;
-	float veil = smoothstep(0.17, 0.72, streak) * smoothstep(0.26, 1.0, length(q));
+	float veil = shaft_veil(slant_to_core(p - RAIN_CORE_KM, core_tilt(cell)).xz);
 	float beam = incoming_light(cell, p, cell_frame(cell, light.source));
 	float through = (0.22 + 0.35 * veil + 0.43 * (1.0 - opacity)) * (0.38 + 0.62 * rain_forward_lobe(ray, light.source));
 	vec3 lit = light.ambient * (0.63 + 0.30 * veil) + 0.12 * light.haze + light.direct * (0.10 + through) * sqrt(beam);
@@ -77,7 +82,8 @@ struct StormLayer {
 
 vec4 shade_storm_layer(StormLayer layer, vec3 eye, vec3 ray) {
     ConvectiveCell cell = storm_at(layer.slot);
-    vec3 point = cell_eye(cell, eye + ray * layer.hit.x);
+    vec3 world = eye + ray * layer.hit.x;
+    vec3 point = cell_eye(cell, world);
     vec3 outer_discharge = begin_discharge_layer();
     vec3 radiance;
     if (layer.shaft) {
@@ -86,7 +92,6 @@ vec4 shade_storm_layer(StormLayer layer, vec3 eye, vec3 ray) {
         float optical = layer.hit.y / max(cell.location.z * (1.0 - anomaly), 0.00001);
         radiance = paint_cell(cell, point, ray, layer.hit.x, layer.scatter / max(optical, 0.00001));
     }
-    vec3 world = eye + ray * layer.hit.x;
     float aerial_transmission;
     vec3 shaded = weather_air_path(radiance, ray, layer.hit.x, aerial_transmission);
     scale_discharge(aerial_transmission);

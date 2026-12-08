@@ -58,6 +58,14 @@ const int SHAFT_STEPS = 8;
 const float SHAFT_RANGE_KM = 2.5;
 const float SHAFT_MEDIUM_TOP_KM = 0.24;
 
+float shaft_sample(vec3 p, CloudCascadeProjection near_projection, CloudCascadeProjection far_projection) {
+	vec3 surface = p / KM_PER_METRE;
+	float beam = cloud_wall_front.w > 0.0 ? wall_beam_transmission(surface, solar_direction) : 1.0;
+	if (beam <= 0.0) { return 0.0; }
+	vec2 light = daylight_cached_cloud_and_rain(surface, near_projection, far_projection).xy;
+	return (light.x * beam) * light.y * exp(-p.y * 13.0);
+}
+
 float cloud_shafts(vec3 eye, vec3 ray, float limit_km) {
 	if (sea_cloud_active <= 0.0 || view_lighting.y <= 0.0 || solar_direction.y <= 0.015 || eye.y < 0.0) {
 		return 0.0;
@@ -70,12 +78,14 @@ float cloud_shafts(vec3 eye, vec3 ray, float limit_km) {
 		end = min(end, max(span.x, span.y));
 	} else if (eye.y >= SHAFT_MEDIUM_TOP_KM) { return 0.0; }
 	if (end <= start) { return 0.0; }
+	// Keep each endpoint's projection fixed over the ray and preserve the atlas coordinate arithmetic at each tap.
+	CloudCascadeProjection near_projection = near_cloud_projection(solar_direction);
+	CloudCascadeProjection far_projection = far_cloud_projection(solar_direction);
 	float step_km = (end - start) / float(SHAFT_STEPS);
 	float integral = 0.0;
 	for (int i = 0; i < SHAFT_STEPS; i++) {
 		vec3 p = eye + ray * (start + (float(i) + cloud_jitter) * step_km);
-		vec2 light = solar_cloud_transmission_and_coverage(p / KM_PER_METRE, solar_direction);
-		integral += light.x * light.y * exp(-p.y * 13.0);
+		integral += shaft_sample(p, near_projection, far_projection);
 	}
 	float phase = cloud_hg(dot(ray, solar_direction), 0.63);
 	float horizon = smoothstep(0.015, 0.14, solar_direction.y);
@@ -187,9 +197,9 @@ bool phase_workgroup() {
 	return all(lessThan(tile + 1, ivec2(gl_NumWorkGroups.xy)));
 }
 
-ivec2 trace_pixel(bool full_trace) {
+ivec2 trace_pixel(bool tiled) {
 	// Full retraces and the partial edge groups use consecutive pixels to retain locality.
-	if (full_trace || !phase_workgroup()) { return ivec2(gl_GlobalInvocationID.xy); }
+	if (!tiled) { return ivec2(gl_GlobalInvocationID.xy); }
 	// One checkerboard phase per workgroup keeps the expensive marcher out of history-only waves.
 	ivec2 group = ivec2(gl_WorkGroupID.xy);
 	return (group & ~ivec2(1)) * ivec2(gl_WorkGroupSize.xy) + 2 * ivec2(gl_LocalInvocationID.xy) + (group & 1);
@@ -271,7 +281,7 @@ int group_slot(ivec2 local) {
 
 void share_fresh_sample(bool fresh, vec4 color) {
 	int slot = group_slot(ivec2(gl_LocalInvocationID.xy));
-	fresh_samples[slot] = to_ycocg(color);
+	if (fresh) { fresh_samples[slot] = to_ycocg(color); }
 	fresh_valid[slot] = fresh;
 }
 
@@ -421,36 +431,42 @@ vec4 accumulate_fresh(ivec2 pixel, ivec2 size, HalfPixelView view, vec4 fresh, i
 	return mix(clip_history(history, mean, deviation), fresh, weight);
 }
 
-bool reuse_pixel(int mode, ivec2 pixel, ivec2 size, HalfPixelView view, out vec4 color, out vec4 geometry) {
-	if (mode != TRACE_PROGRESSIVE) { return reuse_cloud(pixel, size, view, color, geometry); }
-	// A reset traces only this frame's phase, so a cut costs no more than an ordinary frame.
-	pending_pixel(PENDING_HISTORY_AGE, color, geometry);
-	return true;
+bool accumulates_fresh(int mode, bool tiled, ivec2 phase) {
+	if (mode != TRACE_CHECKERBOARD || history_control.z <= 0.5) { return false; }
+	// Tiled groups have a single phase. Edge groups must still publish validity for every lane.
+	return !tiled || all(equal(ivec2(gl_WorkGroupID.xy) & 1, phase));
 }
 
 void store_discharge(ivec2 pixel) {
 	imageStore(cloud_discharge, pixel, vec4(discharge_light, 1.0));
 }
 
+void sample_trace_pixel(ivec2 pixel, ivec2 size, int mode, bool phase_pixel,
+		out HalfPixelView view, out vec4 color, out vec4 geometry) {
+	if (mode == TRACE_PROGRESSIVE && !phase_pixel) {
+		pending_pixel(PENDING_HISTORY_AGE, color, geometry);
+		return;
+	}
+	view = half_pixel_view(pixel, size);
+	if (phase_pixel || !reuse_cloud(pixel, size, view, color, geometry)) {
+		trace_cloud(pixel, size, view, phase_pixel, color, geometry);
+	}
+}
+
 void main() {
 	int mode = trace_mode();
 	bool full_trace = mode == TRACE_FULL;
-	ivec2 pixel = trace_pixel(full_trace);
+	bool tiled = !full_trace && phase_workgroup();
+	ivec2 phase = checkerboard_offset();
+	ivec2 pixel = trace_pixel(tiled);
 	bool inside = all(lessThan(pixel, imageSize(cloud_color)));
-	bool phase_pixel = full_trace || all(equal(pixel & 1, checkerboard_offset()));
+	bool phase_pixel = full_trace || all(equal(pixel & 1, phase));
 	ivec2 size = ivec2(trace_depth_layout.xy);
 	HalfPixelView view;
 	vec4 color = vec4(0.0), geometry = vec4(0.0);
-	bool fresh = false;
-	if (inside) {
-		view = half_pixel_view(pixel, size);
-		fresh = phase_pixel || !reuse_pixel(mode, pixel, size, view, color, geometry);
-		// Discharge light is published on this frame's lattice and never enters history.
-		if (fresh) { trace_cloud(pixel, size, view, phase_pixel, color, geometry); }
-	}
-	if (mode == TRACE_CHECKERBOARD && history_control.z > 0.5) {
-		// Every invocation reaches the barrier because the clip box reads neighbouring fresh samples.
-		share_fresh_sample(fresh && phase_pixel, color);
+	if (inside) { sample_trace_pixel(pixel, size, mode, phase_pixel, view, color, geometry); }
+	if (accumulates_fresh(mode, tiled, phase)) {
+		share_fresh_sample(inside && phase_pixel, color);
 		memoryBarrierShared();
 		barrier();
 		if (inside && phase_pixel) { color = accumulate_fresh(pixel, size, view, color, geometry); }

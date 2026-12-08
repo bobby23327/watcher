@@ -59,15 +59,33 @@ struct CloudResolveSample {
 	float shafts;
 };
 
-CloudResolveSample cloud_at(ivec2 cell, float scene_km, float depth_scale, float spatial_weight) {
-	vec3 geometry = read_geometry(cell);
+#ifdef CLOUD_COMPACT_HISTORY
+#define ResolveGeometry uint
+#define ResolveGeometryTaps uvec4
+ResolveGeometry read_resolve_geometry(ivec2 pixel) { return texelFetch(history_geometry, pixel, 0).r; }
+vec3 resolve_geometry(ResolveGeometry code) { return decode_geometry(code); }
+float resolve_shafts(ivec2 pixel, ResolveGeometry code) { return read_shafts(pixel); }
+bool resolve_has_pending(ResolveGeometryTaps taps) { return any(greaterThanEqual(taps, uvec4(PENDING_HISTORY_START))); }
+#else
+#define ResolveGeometry vec4
+#define ResolveGeometryTaps mat4
+ResolveGeometry read_resolve_geometry(ivec2 pixel) { return texelFetch(history_geometry, pixel, 0); }
+vec3 resolve_geometry(ResolveGeometry geometry) { return geometry.xyz; }
+float resolve_shafts(ivec2 pixel, ResolveGeometry geometry) { return geometry.w; }
+bool resolve_has_pending(ResolveGeometryTaps taps) {
+	return any(lessThan(vec4(taps[0].z, taps[1].z, taps[2].z, taps[3].z), vec4(0.0)));
+}
+#endif
+
+CloudResolveSample cloud_at(ivec2 cell, ResolveGeometry raw, float scene_km, float depth_scale, float spatial_weight) {
+	vec3 geometry = resolve_geometry(raw);
 	float weight = cloud_resolve_weight(geometry, scene_km, depth_scale, spatial_weight);
 	if (weight <= 0.0) { return CloudResolveSample(vec4(0.0), 0.0, geometry.x, 0.0, 0.0); }
 	vec4 color = texelFetch(cloud_color, cell, 0);
 	bool rain = rain_history(geometry.z);
 	if (!rain && color.a > 0.002 && geometry.x > scene_km) { color = vec4(0.0); }
 	return CloudResolveSample(color * weight, weight, geometry.x,
-			(rain || wall_history(geometry.z)) ? 0.0 : color.a * weight, read_shafts(cell) * weight);
+			(rain || wall_history(geometry.z)) ? 0.0 : color.a * weight, resolve_shafts(cell, raw) * weight);
 }
 
 struct CloudFilter {
@@ -79,9 +97,9 @@ struct CloudFilter {
 	float shafts;
 };
 
-void add_cloud_tap(inout CloudFilter taps, ivec2 cell, float scene_km, float depth_scale, float spatial_weight) {
+void add_cloud_tap(inout CloudFilter taps, ivec2 cell, ResolveGeometry raw, float scene_km, float depth_scale, float spatial_weight) {
 	if (spatial_weight <= 0.0) { return; }
-	CloudResolveSample sample_cloud = cloud_at(cell, scene_km, depth_scale, spatial_weight);
+	CloudResolveSample sample_cloud = cloud_at(cell, raw, scene_km, depth_scale, spatial_weight);
 	if (sample_cloud.beam_opacity > taps.best_opacity) {
 		taps.front_km = sample_cloud.front_km;
 		taps.best_opacity = sample_cloud.beam_opacity;
@@ -92,8 +110,7 @@ void add_cloud_tap(inout CloudFilter taps, ivec2 cell, float scene_km, float dep
 	taps.shafts += sample_cloud.shafts;
 }
 
-// The half pixels traced this frame: every second one on the checkerboard phase, unless the view was retraced.
-struct FreshLattice {
+struct CloudLattice {
 	ivec2 base;
 	vec2 fraction;
 	ivec2 last;
@@ -101,56 +118,92 @@ struct FreshLattice {
 	ivec2 phase;
 };
 
-FreshLattice fresh_lattice(vec2 pixel, ivec2 half_size) {
+CloudLattice fresh_lattice(vec2 pixel, ivec2 half_size) {
 	int stride = trace_mode() == TRACE_FULL ? 1 : 2;
 	ivec2 phase = stride == 1 ? ivec2(0) : checkerboard_offset();
 	vec2 position = ((pixel - 1.5) * 0.5 - vec2(phase)) / float(stride);
-	return FreshLattice(ivec2(floor(position)), fract(position), (half_size - 1 - phase) / stride, stride, phase);
+	return CloudLattice(ivec2(floor(position)), fract(position), (half_size - 1 - phase) / stride, stride, phase);
 }
 
-ivec2 lattice_cell(FreshLattice lattice, ivec2 offset) {
+ivec2 lattice_cell(CloudLattice lattice, ivec2 offset) {
 	return clamp(lattice.base + offset, ivec2(0), lattice.last) * lattice.stride + lattice.phase;
 }
 
-float lattice_weight(FreshLattice lattice, ivec2 offset) {
+float lattice_weight(CloudLattice lattice, ivec2 offset) {
 	vec2 axis = mix(1.0 - lattice.fraction, lattice.fraction, vec2(offset));
 	return axis.x * axis.y;
 }
 
-// After a progressive reset, pending pixels are filled from this frame's lattice, which is always traced.
-void fill_pending(inout CloudFilter taps, vec2 pixel, ivec2 half_size, float scene_km, float depth_scale) {
-	FreshLattice lattice = fresh_lattice(pixel, half_size);
-	for (int i = 0; i < 4; i++) {
-		ivec2 offset = ivec2(i & 1, i >> 1);
-		add_cloud_tap(taps, lattice_cell(lattice, offset), scene_km, depth_scale, lattice_weight(lattice, offset));
+ResolveGeometryTaps read_lattice(CloudLattice lattice) {
+	return ResolveGeometryTaps(read_resolve_geometry(lattice_cell(lattice, ivec2(0, 0))),
+			read_resolve_geometry(lattice_cell(lattice, ivec2(1, 0))),
+			read_resolve_geometry(lattice_cell(lattice, ivec2(0, 1))),
+			read_resolve_geometry(lattice_cell(lattice, ivec2(1, 1))));
+}
+
+ResolveGeometryTaps read_adjacent_taps(CloudLattice lattice) {
+#ifdef CLOUD_COMPACT_HISTORY
+	// The clamp-to-edge sampler gives the same taps at the boundary as the integer lattice.
+	vec2 uv = vec2(lattice.base + 1) / vec2(lattice.last + 1);
+	return textureGather(history_geometry, uv, 0).wzxy;
+#else
+	return read_lattice(lattice);
+#endif
+}
+
+bool progressive_has_pending(CloudLattice lattice) {
+	// A progressive frame has a pending tap unless the footprint clamps to one fresh corner.
+	ivec2 lo = lattice_cell(lattice, ivec2(0));
+	ivec2 hi = lattice_cell(lattice, ivec2(1));
+	return any(notEqual(lo, hi)) || any(notEqual(lo & 1, checkerboard_offset()));
+}
+
+struct CloudFootprint {
+	CloudLattice lattice;
+	ResolveGeometryTaps geometry;
+	bool pending;
+};
+
+CloudFootprint cloud_footprint(vec2 pixel, ivec2 half_size) {
+	vec2 position = (pixel - 1.5) * 0.5;
+	CloudLattice lattice = CloudLattice(ivec2(floor(position)), fract(position), half_size - 1, 1, ivec2(0));
+	int mode = trace_mode();
+	if (mode == TRACE_PROGRESSIVE) {
+		bool pending = progressive_has_pending(lattice);
+		if (pending) { lattice = fresh_lattice(pixel, half_size); }
+		return CloudFootprint(lattice, read_lattice(lattice), pending);
 	}
+	// The gather stays in draw-uniform control flow, including on partial viewport edges.
+	ResolveGeometryTaps geometry = read_adjacent_taps(lattice);
+	if (mode == TRACE_CHECKERBOARD && resolve_has_pending(geometry)) {
+		lattice = fresh_lattice(pixel, half_size);
+		return CloudFootprint(lattice, read_lattice(lattice), true);
+	}
+	return CloudFootprint(lattice, geometry, false);
 }
 
 const float SKY_UPSAMPLE_SHARPNESS = 0.18;
 
-vec4 filter_cloud(vec2 pixel, float scene_km, out float front_km, out float beam_opacity) {
-	ivec2 half_size = textureSize(cloud_color, 0);
-	vec2 position = (pixel - 1.5) * 0.5;
-	float depth_scale = 4.0 / max(0.008, 0.08 * scene_km);
-	ivec2 base = ivec2(floor(position));
-	vec2 fraction = fract(position);
+CloudFilter filter_cloud_taps(CloudFootprint footprint, float scene_km, float depth_scale) {
+	vec2 fraction = footprint.lattice.fraction;
 	// Slightly steepening the interpolation curve on open-sky pixels recovers half-res edge crispness at zero tap cost.
-	vec2 sample_fraction = scene_km >= CLOUD_VISIBLE_KM
+	vec2 sample_fraction = !footprint.pending && scene_km >= CLOUD_VISIBLE_KM
 			? mix(fraction, fraction * fraction * (3.0 - 2.0 * fraction), SKY_UPSAMPLE_SHARPNESS)
 			: fraction;
 	CloudFilter taps = CloudFilter(vec4(0.0), 0.0, 0.0, CLOUD_VISIBLE_KM, 0.0, 0.0);
-	bool pending = false;
 	for (int i = 0; i < 4; i++) {
 		ivec2 offset = ivec2(i & 1, i >> 1);
-		ivec2 cell = clamp(base + offset, ivec2(0), half_size - 1);
-		pending = pending || pending_history(read_geometry(cell).z);
+		ivec2 cell = lattice_cell(footprint.lattice, offset);
 		vec2 weight = mix(1.0 - sample_fraction, sample_fraction, vec2(offset));
-		add_cloud_tap(taps, cell, scene_km, depth_scale, weight.x * weight.y);
+		add_cloud_tap(taps, cell, footprint.geometry[i], scene_km, depth_scale, weight.x * weight.y);
 	}
-	if (pending) {
-		taps = CloudFilter(vec4(0.0), 0.0, 0.0, CLOUD_VISIBLE_KM, 0.0, 0.0);
-		fill_pending(taps, pixel, half_size, scene_km, depth_scale);
-	}
+	return taps;
+}
+
+vec4 filter_cloud(vec2 pixel, float scene_km, out float front_km, out float beam_opacity) {
+	CloudFootprint footprint = cloud_footprint(pixel, textureSize(cloud_color, 0));
+	float depth_scale = 4.0 / max(0.008, 0.08 * scene_km);
+	CloudFilter taps = filter_cloud_taps(footprint, scene_km, depth_scale);
 #ifdef CLOUD_MSAA
 	const float min_valid_weight = 0.00001;
 #else
@@ -167,7 +220,7 @@ vec4 filter_cloud(vec2 pixel, float scene_km, out float front_km, out float beam
 // Rotating lights and flashes are reconstructed from the lattice traced this frame.
 vec3 filter_transient_light(vec2 pixel, float scene_km) {
 	if (!transient_light_published()) { return vec3(0.0); }
-	FreshLattice lattice = fresh_lattice(pixel, textureSize(cloud_color, 0));
+	CloudLattice lattice = fresh_lattice(pixel, textureSize(cloud_color, 0));
 	float depth_scale = 4.0 / max(0.008, 0.08 * scene_km);
 	vec3 sum = vec3(0.0);
 	float total = 0.0;
@@ -176,7 +229,7 @@ vec3 filter_transient_light(vec2 pixel, float scene_km) {
 		ivec2 cell = lattice_cell(lattice, offset);
 		vec3 geometry = read_geometry(cell);
 		float weight = cloud_resolve_weight(geometry, scene_km, depth_scale, lattice_weight(lattice, offset));
-		if (!rain_history(geometry.z) && geometry.x > scene_km) { weight = 0.0; }
+		if (weight <= 0.0 || (!rain_history(geometry.z) && geometry.x > scene_km)) { continue; }
 		sum += weight * texelFetch(cloud_discharge, cell, 0).rgb;
 		total += weight;
 	}

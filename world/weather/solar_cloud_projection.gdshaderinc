@@ -29,10 +29,21 @@ float cloud_projection_weight(vec2 uv, float edge_start) {
 	return 1.0 - smoothstep(edge_start, 0.5, max(offset.x, offset.y));
 }
 
-vec3 cloud_projected_sample_rb(sampler2D atlas, vec3 surface, vec2 center_xz, vec4 projection, float domain, float edge) {
-	vec2 receiver = surface.xz - center_xz;
-	if (projection.y > 0.0001) {
-		receiver -= (surface.y - projection.w) * projection.xz / projection.y;
+struct CloudProjection {
+	vec2 center;
+	vec4 light;
+	bool slanted;
+};
+
+CloudProjection cloud_projection(vec2 center, vec4 light, vec3 to_sun) {
+	if (light.y <= 0.0) { light = vec4(to_sun, 0.0); }
+	return CloudProjection(center, light, light.y > 0.0001);
+}
+
+vec3 cloud_projected_sample_rb(sampler2D atlas, vec3 surface, CloudProjection projection, float domain, float edge) {
+	vec2 receiver = surface.xz - projection.center;
+	if (projection.slanted) {
+		receiver -= (surface.y - projection.light.w) * projection.light.xz / projection.light.y;
 	}
 	vec2 uv = receiver / domain + 0.5;
 	float weight = cloud_projection_weight(uv, edge);
@@ -41,15 +52,19 @@ vec3 cloud_projected_sample_rb(sampler2D atlas, vec3 surface, vec2 center_xz, ve
 	return vec3(tex.r * weight, weight, tex.b * weight);
 }
 
-vec3 cloud_cascade_sample_rb(sampler2D earlier, sampler2D later, vec3 surface, vec3 to_sun,
-		vec2 old_center, vec2 new_center, vec4 old_projection, vec4 new_projection, float domain, float edge, float blend) {
+struct CloudCascadeProjection {
+	CloudProjection earlier;
+	CloudProjection later;
+	float blend;
+};
+
+vec3 cloud_cascade_sample_rb(sampler2D earlier, sampler2D later, vec3 surface,
+		CloudCascadeProjection projection, float domain, float edge) {
 	// Each buffer keeps its own ray and texel-snapped center during interpolation.
-	if (old_projection.y <= 0.0) { old_projection = vec4(to_sun, 0.0); }
-	if (new_projection.y <= 0.0) { new_projection = vec4(to_sun, 0.0); }
-	if (blend >= 1.0) { return cloud_projected_sample_rb(later, surface, new_center, new_projection, domain, edge); }
-	vec3 old_sample = cloud_projected_sample_rb(earlier, surface, old_center, old_projection, domain, edge);
-	if (blend <= 0.0) { return old_sample; }
-	return mix(old_sample, cloud_projected_sample_rb(later, surface, new_center, new_projection, domain, edge), blend);
+	if (projection.blend >= 1.0) { return cloud_projected_sample_rb(later, surface, projection.later, domain, edge); }
+	vec3 old_sample = cloud_projected_sample_rb(earlier, surface, projection.earlier, domain, edge);
+	if (projection.blend <= 0.0) { return old_sample; }
+	return mix(old_sample, cloud_projected_sample_rb(later, surface, projection.later, domain, edge), projection.blend);
 }
 
 vec2 cloud_far_earlier_center() {
@@ -60,32 +75,44 @@ vec2 cloud_far_later_center() {
 	return sea_cloud_has_far_centers ? sea_cloud_far_centers.zw : sea_cloud_center_xz;
 }
 
-vec3 cached_cloud_and_rain(vec3 surface, vec3 to_sun) {
-	vec2 far_old = cloud_far_earlier_center();
-	vec2 far_new = cloud_far_later_center();
-	if (sea_cloud_active <= 0.0 || to_sun.y <= 0.0) {
-		if (sea_rain_map_active <= 0.0) { return vec3(1.0, 0.0, 0.0); }
-		vec3 night_far = cloud_cascade_sample_rb(sea_cloud_earlier, sea_cloud_later, surface, vec3(0.0),
-				far_old, far_new, vec4(0.0), vec4(0.0), sea_cloud_domain_m, CLOUD_EDGE_START, sea_cloud_blend);
-		return vec3(1.0, 0.0, night_far.z);
-	}
+CloudCascadeProjection far_cloud_projection(vec3 to_sun) {
+	return CloudCascadeProjection(cloud_projection(cloud_far_earlier_center(), sea_cloud_earlier_projection, to_sun),
+			cloud_projection(cloud_far_later_center(), sea_cloud_later_projection, to_sun), sea_cloud_blend);
+}
+
+CloudCascadeProjection near_cloud_projection(vec3 to_sun) {
+	return CloudCascadeProjection(cloud_projection(sea_cloud_center_xz, sea_cloud_near_earlier_projection, to_sun),
+			cloud_projection(sea_cloud_center_xz, sea_cloud_near_later_projection, to_sun), sea_cloud_near_blend);
+}
+
+vec3 daylight_cached_cloud_and_rain(vec3 surface, CloudCascadeProjection near_projection, CloudCascadeProjection far_projection) {
 	vec3 near_cloud = vec3(0.0);
 	if (sea_cloud_near_active > 0.0) {
 		near_cloud = sea_cloud_near_active * cloud_cascade_sample_rb(sea_cloud_near_earlier, sea_cloud_near_later,
-				surface, to_sun, sea_cloud_center_xz, sea_cloud_center_xz,
-				sea_cloud_near_earlier_projection, sea_cloud_near_later_projection,
-				sea_cloud_near_domain_m, CLOUD_NEAR_EDGE_START, sea_cloud_near_blend);
+				surface, near_projection, sea_cloud_near_domain_m, CLOUD_NEAR_EDGE_START);
 	}
 	if (near_cloud.y >= 1.0) {
 		return vec3(mix(vec2(1.0, 0.0), near_cloud.xy, sea_cloud_active), near_cloud.z * sea_rain_map_active);
 	}
-	vec3 far_cloud = cloud_cascade_sample_rb(sea_cloud_earlier, sea_cloud_later, surface, to_sun,
-			far_old, far_new, sea_cloud_earlier_projection, sea_cloud_later_projection,
-			sea_cloud_domain_m, CLOUD_EDGE_START, sea_cloud_blend);
+	vec3 far_cloud = cloud_cascade_sample_rb(sea_cloud_earlier, sea_cloud_later, surface,
+			far_projection, sea_cloud_domain_m, CLOUD_EDGE_START);
 	// Uncovered pixels retain normal direct sunlight when neither projection covers their light ray.
 	vec3 combined = near_cloud + (1.0 - near_cloud.y) * far_cloud;
 	combined.x += 1.0 - combined.y;
 	return vec3(mix(vec2(1.0, 0.0), combined.xy, sea_cloud_active), combined.z * sea_rain_map_active);
+}
+
+vec3 cached_cloud_and_rain(vec3 surface, vec3 to_sun) {
+	if (sea_cloud_active > 0.0 && to_sun.y > 0.0) {
+		return daylight_cached_cloud_and_rain(surface, near_cloud_projection(to_sun), far_cloud_projection(to_sun));
+	}
+	if (sea_rain_map_active <= 0.0) { return vec3(1.0, 0.0, 0.0); }
+	CloudProjection earlier = CloudProjection(cloud_far_earlier_center(), vec4(0.0), false);
+	CloudProjection later = CloudProjection(cloud_far_later_center(), vec4(0.0), false);
+	CloudCascadeProjection projection = CloudCascadeProjection(earlier, later, sea_cloud_blend);
+	vec3 night_far = cloud_cascade_sample_rb(sea_cloud_earlier, sea_cloud_later, surface,
+			projection, sea_cloud_domain_m, CLOUD_EDGE_START);
+	return vec3(1.0, 0.0, night_far.z);
 }
 
 vec2 cached_cloud_transmission_and_coverage(vec3 surface, vec3 to_sun) {
