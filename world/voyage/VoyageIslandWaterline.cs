@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 
 internal sealed class VoyageIslandWaterline : IWaterlineSection
 {
@@ -10,6 +11,9 @@ internal sealed class VoyageIslandWaterline : IWaterlineSection
     private const int ContactTileCells = 16;
     private const float DistanceLimitMeters = 8f;
     private const float MinimumDistanceSlope = 0.05f;
+    private const int ChartProfileCapacity = 6;
+    private static readonly WaterlineProfileCache<Profile> BakedProfiles = new(ChartProfileCapacity);
+    private static readonly ConditionalWeakTable<Image, EmbeddedProfile> EmbeddedProfiles = new();
 
     private readonly byte[] _heights;
     private readonly Vector2I _size;
@@ -21,6 +25,28 @@ internal sealed class VoyageIslandWaterline : IWaterlineSection
 
     private readonly record struct Tile(Vector2I First, Vector2I End, float Low, float High);
     private readonly record struct Ground(float Height, Vector2 Slope);
+    private sealed record Profile(Vector2I Size, Image.Format Format, bool HasMipmaps, byte[] Heights, VoyageWreckWaterline Wreck)
+    {
+        internal static Profile Decode(Image image) => new(image.GetSize(), image.GetFormat(), image.HasMipmaps(),
+            image.GetData(), VoyageWreckWaterline.Read(image));
+    }
+
+    private sealed class EmbeddedProfile
+    {
+        private Profile _profile;
+
+        internal EmbeddedProfile(Image image) => image.Changed += Invalidate;
+
+        internal Profile Read(Image image)
+        {
+            lock (this) return _profile ??= Profile.Decode(image);
+        }
+
+        private void Invalidate()
+        {
+            lock (this) _profile = null;
+        }
+    }
 
     public Rect2 Bounds { get; }
 
@@ -53,17 +79,27 @@ internal sealed class VoyageIslandWaterline : IWaterlineSection
 
     private (byte[], VoyageWreckWaterline) ReadHeights(VoyageCoastDefinition coast, bool dedicated)
     {
-        using var baked = dedicated
-            ? ResourceLoader.Load<Image>(coast.WaterlineHeightPath, cacheMode: ResourceLoader.CacheMode.Ignore) : null;
-        var survey = dedicated ? baked : coast.Soundings;
         var format = dedicated ? Image.Format.Rh : Image.Format.Rgbah;
-        if (survey == null || survey.GetSize() != _size || survey.GetFormat() != format || survey.HasMipmaps() ||
-            _size.X < 2 || _size.Y < 2)
+        Profile survey = dedicated ? BakedProfiles.Get(coast.WaterlineHeightPath, ReadBaked) : ReadEmbedded(coast);
+        if (survey.Size != _size || survey.Format != format || survey.HasMipmaps || _size.X < 2 || _size.Y < 2)
             throw new InvalidDataException($"'{coast.Id}' needs a {format} waterline survey matching {_size}.");
-        var heights = survey.GetData();
+        var heights = survey.Heights;
         if (heights.Length != checked(_size.X * _size.Y * _texelBytes))
             throw new InvalidDataException($"'{coast.Id}' has an invalid waterline survey byte count.");
-        return (heights, VoyageWreckWaterline.Read(survey));
+        return (heights, survey.Wreck);
+    }
+
+    private static Profile ReadBaked(string path)
+    {
+        using var image = ResourceLoader.Load<Image>(path, cacheMode: ResourceLoader.CacheMode.Ignore)
+            ?? throw new InvalidDataException($"Missing island waterline survey at {path}.");
+        return Profile.Decode(image);
+    }
+
+    private static Profile ReadEmbedded(VoyageCoastDefinition coast)
+    {
+        var image = coast.Soundings ?? throw new InvalidDataException($"'{coast.Id}' has no surveyed soundings.");
+        return EmbeddedProfiles.GetValue(image, static source => new(source)).Read(image);
     }
 
     public float SignedAt(Vector2 point, float elevation)

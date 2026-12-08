@@ -4,6 +4,8 @@ using System;
 internal sealed class WaveBarrierSource(Node3D node, WaveBarrierEffects effects, Func<MeshInstance3D, bool> meshVisible) : IDisposable
 {
     private Resource _resource;
+    private CoastalMeshGeometry _meshFaces;
+    private CoastalMeshGeometry.Revision _meshRevision;
     private Vector3[] _triangles = [];
     private Transform3D _pose;
     private bool _geometryDirty;
@@ -37,11 +39,14 @@ internal sealed class WaveBarrierSource(Node3D node, WaveBarrierEffects effects,
 
     private bool ReadChangedFaces()
     {
-        if (!_geometryDirty) return false;
-        _geometryDirty = false;
-        var faces = _resource is Mesh mesh ? mesh.GetFaces() : CollisionShapeSurface.Faces((Shape3D)_resource);
+        var revision = _meshFaces?.Current;
+        if (!_geometryDirty && revision == _meshRevision) return false;
+        var faces = _resource is Mesh mesh ? revision.Read(mesh) : CollisionShapeSurface.Faces((Shape3D)_resource);
         if (_resource is Shape3D && faces.Length == 0)
             throw new InvalidOperationException($"Empty waterline collision shape at {node.GetPath()}.");
+        _meshRevision = revision;
+        _geometryDirty = false;
+        if (ReferenceEquals(_triangles, faces)) return false;
         if (_triangles.AsSpan().SequenceEqual(faces)) return false;
         _triangles = faces;
         return true;
@@ -57,9 +62,11 @@ internal sealed class WaveBarrierSource(Node3D node, WaveBarrierEffects effects,
     private void BindResource(Resource resource)
     {
         if (_resource == resource) return;
-        if (_resource != null) _resource.Changed -= InvalidateFaces;
+        if (_resource is Shape3D oldShape) oldShape.Changed -= InvalidateFaces;
         _resource = resource;
-        if (_resource != null) _resource.Changed += InvalidateFaces;
+        _meshFaces = resource is Mesh mesh ? CoastalMeshGeometry.For(mesh) : null;
+        _meshRevision = null;
+        if (_resource is Shape3D shape) shape.Changed += InvalidateFaces;
         InvalidateFaces();
     }
 

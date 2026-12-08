@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using BitOperations = System.Numerics.BitOperations;
 
@@ -7,6 +8,7 @@ internal sealed class OceanHillSnapshot
 {
     private const float HeightDatumMeters = 4f;
     internal const int BinSide = 32;
+    private const int WordsPerBin = 2;
     private const int CacheSize = 256;
     private const int CacheRowStride = 73;
     private const float FilterSubtexelsPerCell = 256f;
@@ -20,6 +22,28 @@ internal sealed class OceanHillSnapshot
     private readonly long _snapshot = Interlocked.Increment(ref _nextSnapshot);
     // Consecutive snapshots occupy separate halves. Reader threads never share writable cache entries.
     [ThreadStatic] private static NodeSample[] _nodes;
+    [ThreadStatic] private static BinCache _bins;
+    private readonly record struct BinRange(Vector2I First, Vector2I Last);
+    [InlineArray(OceanHillConfig.MaxHills)]
+    private struct BinRanges { private BinRange _first; }
+    private readonly BinRanges _ranges;
+
+    private sealed class BinCache
+    {
+        private readonly uint[][] _words = new uint[2][];
+        private readonly long[] _snapshots = new long[2];
+
+        internal uint[] Read(OceanHillSnapshot snapshot)
+        {
+            int slot = snapshot.Tick & 1;
+            var words = _words[slot] ??= new uint[BinSide * BinSide * WordsPerBin];
+            if (_snapshots[slot] == snapshot._snapshot) return words;
+            Array.Clear(words);
+            snapshot.FillBins(words);
+            _snapshots[slot] = snapshot._snapshot;
+            return words;
+        }
+    }
 
     internal int Tick { get; }
     internal float WaveSeconds => Tick / (float)OceanHillSystem.SnapshotHz;
@@ -28,7 +52,8 @@ internal sealed class OceanHillSnapshot
     internal OceanHillEntity[] LocalEvents { get; }
     internal Vector4[] RollingWaves { get; }
     internal int LocalEventCount { get; private set; }
-    internal uint[] Bins { get; } = new uint[BinSide * BinSide * 2];
+    // A delayed render dispatch can recover its exact endpoint after the simulation has published a new pair.
+    internal uint[] Bins => (_bins ??= new()).Read(this);
     internal float MaximumAbsoluteHeight { get; }
 
     internal OceanHillSnapshot(int tick, Vector4 field, OceanHillEntity[] entities, OceanHillEntity[] events,
@@ -39,9 +64,16 @@ internal sealed class OceanHillSnapshot
         Entities = entities;
         LocalEvents = events;
         RollingWaves = rollingWaves ?? Array.Empty<Vector4>();
+        if (entities.Length > OceanHillConfig.MaxHills)
+            throw new ArgumentOutOfRangeException(nameof(entities));
         Span<float> amplitudes = stackalloc float[BinSide * BinSide];
         amplitudes.Clear();
-        for (int i = 0; i < Entities.Length; i++) Register(i, amplitudes);
+        for (int i = 0; i < Entities.Length; i++)
+        {
+            if (Entities[i].Amplitude == 0f) continue;
+            _ranges[i] = RangeFor(Entities[i]);
+            RegisterAmplitude(_ranges[i], Mathf.Abs(Entities[i].Amplitude), amplitudes);
+        }
         float maxAmplitude = 0f;
         foreach (float sum in amplitudes) maxAmplitude = Mathf.Max(maxAmplitude, sum);
         foreach (var wave in RollingWaves) maxAmplitude += Mathf.Abs(wave.Z);
@@ -62,21 +94,34 @@ internal sealed class OceanHillSnapshot
         return Shear(amplitude * WarpX) * Shear(amplitude * ZAmplitude * WarpZ);
     }
 
-    private void Register(int index, Span<float> amplitudes)
+    private BinRange RangeFor(OceanHillEntity entity)
     {
-        var e = Entities[index];
-        if (e.Amplitude == 0f) return;
-        var extents = new Vector2(e.SupportAlong(Vector2.Right) + Field.X,
-            e.SupportAlong(Vector2.Down) + Field.X * ZAmplitude);
-        var lo = (Vector2I)((e.Center - extents) / BinMeters).Floor();
-        var hi = (Vector2I)((e.Center + extents) / BinMeters).Floor();
-        uint mask = 1u << (index & 31);
-        for (int z = lo.Y; z <= hi.Y; z++)
-        for (int x = lo.X; x <= hi.X; x++)
+        var extents = new Vector2(entity.SupportAlong(Vector2.Right) + Field.X,
+            entity.SupportAlong(Vector2.Down) + Field.X * ZAmplitude);
+        return new((Vector2I)((entity.Center - extents) / BinMeters).Floor(),
+            (Vector2I)((entity.Center + extents) / BinMeters).Floor());
+    }
+
+    private static void RegisterAmplitude(BinRange range, float amplitude, Span<float> amplitudes)
+    {
+        for (int z = range.First.Y; z <= range.Last.Y; z++)
+        for (int x = range.First.X; x <= range.Last.X; x++)
+            amplitudes[BinAt(x, z)] += amplitude;
+    }
+
+    private static int BinAt(int x, int z) => (x & (BinSide - 1)) + BinSide * (z & (BinSide - 1));
+
+    private void FillBins(uint[] bins)
+    {
+        for (int index = 0; index < Entities.Length; index++)
         {
-            int bin = (x & (BinSide - 1)) + BinSide * (z & (BinSide - 1));
-            Bins[2 * bin + (index >> 5)] |= mask;
-            amplitudes[bin] += Mathf.Abs(e.Amplitude);
+            if (Entities[index].Amplitude == 0f) continue;
+            var range = _ranges[index];
+            uint mask = 1u << (index & 31);
+            int word = index >> 5;
+            for (int z = range.First.Y; z <= range.Last.Y; z++)
+            for (int x = range.First.X; x <= range.Last.X; x++)
+                bins[WordsPerBin * BinAt(x, z) + word] |= mask;
         }
     }
 
@@ -128,19 +173,19 @@ internal sealed class OceanHillSnapshot
 
     private Vector3 SampleAnalyticField(Vector2 chart)
     {
-        const int binMask = BinSide - 1;
         var p = new Vector2(OceanHillSystem.Wrap(chart.X), OceanHillSystem.Wrap(chart.Y));
-        int bin = 2 * (((int)(p.X / BinMeters) & binMask) + ((int)(p.Y / BinMeters) & binMask) * BinSide);
-        bool hasEntities = (Bins[bin] | Bins[bin + 1]) != 0;
+        int bin = WordsPerBin * BinAt((int)(p.X / BinMeters), (int)(p.Y / BinMeters));
+        var bins = Bins;
+        bool hasEntities = (bins[bin] | bins[bin + 1]) != 0;
         bool hasRolling = HasActiveRollingWaves();
         if (!hasEntities && !hasRolling) return new(-Field.W, 0, 0);
         var warped = Warp(p, Field, out var shear);
         var total = hasRolling ? RollingField(warped) : Vector3.Zero;
         if (hasEntities)
         {
-            for (int word = 0; word < 2; word++)
+            for (int word = 0; word < WordsPerBin; word++)
             {
-                uint mask = Bins[bin + word];
+                uint mask = bins[bin + word];
                 while (mask != 0)
                 {
                     var entity = Entities[word * 32 + BitOperations.TrailingZeroCount(mask)];

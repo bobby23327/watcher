@@ -25,7 +25,6 @@ public partial class OffshoreFoam
             ClearContactFilm();
             return;
         }
-        _contactTargets ??= CreateContactTargets();
         OrderContactDependencies();
         var pass = _contactTargets.Begin();
         pass.Set(Previous, _contactHistory);

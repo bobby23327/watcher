@@ -28,7 +28,7 @@ internal sealed class ShoreBreakerChart
     private readonly record struct GridStart(int Vertex, int Triangle);
     private readonly record struct Section(Vector2 Position, float Age, float Weight, Vector2 Travel = default,
         ShoreCrestEnds.Crossing Edge = default);
-    private readonly ShoreCrestEnds _ends = new();
+    private ShoreCrestEnds _standaloneEnds;
     private readonly record struct PhaseStencil(Vector2I AcrossX, Vector2I AcrossZ, Vector2 InverseSpan);
     private readonly GridStart[] _gridStarts = new GridStart[GridSide * GridSide + 1];
     private ulong _drawNumber;
@@ -124,7 +124,8 @@ internal sealed class ShoreBreakerChart
         return index;
     }
 
-    internal int Draw(MultiMesh mesh, CrestFrontField foam, Vector2 eye, double seconds, float tide, float forcing, Vector2 heading)
+    internal int Draw(MultiMesh mesh, CrestFrontField foam, Vector2 eye, double seconds, float tide, float forcing,
+        Vector2 heading, ShoreCrestEnds ends = null)
     {
         if (forcing <= 0) return 0;
         _drawNumber++;
@@ -136,7 +137,8 @@ internal sealed class ShoreBreakerChart
             for (int i = _gridStarts[row + survey.Position.X].Vertex; i < _gridStarts[row + survey.End.X].Vertex; i++)
                 PrepareVertex(i, eye, seconds, tide, forcing, heading);
         }
-        return DrawContours(mesh, foam, GridBounds(eye, MaximumDrawDistanceM + WaveParticlesField.CellMeters));
+        return DrawContours(mesh, foam, GridBounds(eye, MaximumDrawDistanceM + WaveParticlesField.CellMeters),
+            ends ?? (_standaloneEnds ??= new()));
     }
 
     private static Rect2I GridBounds(Vector2 eye, float radius)
@@ -150,9 +152,9 @@ internal sealed class ShoreBreakerChart
         return new(start, end - start);
     }
 
-    private int DrawContours(MultiMesh mesh, CrestFrontField foam, Rect2I bounds)
+    private int DrawContours(MultiMesh mesh, CrestFrontField foam, Rect2I bounds, ShoreCrestEnds ends)
     {
-        _ends.Begin();
+        ends.Begin();
         int count = 0;
         for (int z = bounds.Position.Y; z < bounds.End.Y; z++)
         {
@@ -161,10 +163,10 @@ internal sealed class ShoreBreakerChart
             {
                 var tri = _triangles[i];
                 if (((_states[tri.X] | _states[tri.Y] | _states[tri.Z]) & SampleState.MayBreak) == 0) continue;
-                if (Contour(tri, out var a, out var b) && Emit(foam, a, b)) count++;
+                if (Contour(tri, out var a, out var b) && Emit(foam, ends, a, b)) count++;
             }
         }
-        _ends.Publish(mesh);
+        ends.Publish(mesh);
         return count;
     }
 
@@ -282,7 +284,7 @@ internal sealed class ShoreBreakerChart
         return new Vector2(_cycles[x.Y] - _cycles[x.X], _cycles[z.Y] - _cycles[z.X]) * scale;
     }
 
-    private bool Emit(CrestFrontField foam, Section a, Section b)
+    private static bool Emit(CrestFrontField foam, ShoreCrestEnds ends, Section a, Section b)
     {
         Vector2 half = (b.Position - a.Position) * 0.5f;
         if (half.LengthSquared() < 0.000001f || Mathf.Max(a.Weight, b.Weight) < 0.01f) return false;
@@ -292,7 +294,7 @@ internal sealed class ShoreBreakerChart
         // MultiMesh colours carry both unit headings in [0,1] alongside the four age and energy channels.
         var headings = new Color(0.5f + 0.5f * a.Travel.X, 0.5f + 0.5f * a.Travel.Y,
             0.5f + 0.5f * b.Travel.X, 0.5f + 0.5f * b.Travel.Y);
-        _ends.Add(new(basis, new(center.X, 0, center.Y)), a.Edge, b.Edge, headings, new(a.Weight, b.Weight, a.Age, b.Age));
+        ends.Add(new(basis, new(center.X, 0, center.Y)), a.Edge, b.Edge, headings, new(a.Weight, b.Weight, a.Age, b.Age));
         float age = (a.Age + b.Age) * 0.5f;
         float impact = Mathf.SmoothStep(0.48f, 0.68f, age) * (1 - Mathf.SmoothStep(0.74f, 0.96f, age));
         float breaking = Mathf.SmoothStep(SpillFormationAge.X, SpillFormationAge.Y, age)

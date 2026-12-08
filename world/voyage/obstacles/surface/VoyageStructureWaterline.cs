@@ -14,6 +14,9 @@ internal sealed class VoyageStructureWaterline : IWaterlineSection
     internal const string ProfileDirectory = "res://world/voyage/obstacles/surface/profiles";
     internal const string CornerMetadata = "local_xz_corner";
     private const int MinimumSliceSide = 3;
+    private const int ShippedProfileCapacity = 10;
+    private static readonly WaterlineProfileCache<Profile> Profiles = new(ShippedProfileCapacity);
+    private sealed record Profile(Vector2I Resolution, Rect2 Bounds, byte[] Pixels);
 
     private readonly byte[] _pixels;
     private VoyageStructureWaterlineContacts _contacts;
@@ -23,7 +26,12 @@ internal sealed class VoyageStructureWaterline : IWaterlineSection
     internal Vector2I Resolution { get; }
     internal Texture2D Texture => _texture ??= Upload();
 
-    internal VoyageStructureWaterline(Image atlas)
+    internal VoyageStructureWaterline(Image atlas) : this(Decode(atlas)) { }
+
+    private VoyageStructureWaterline(Profile profile) =>
+        (Resolution, Bounds, _pixels) = (profile.Resolution, profile.Bounds, profile.Pixels);
+
+    private static Profile Decode(Image atlas)
     {
         ArgumentNullException.ThrowIfNull(atlas);
         var size = atlas.GetSize();
@@ -34,19 +42,22 @@ internal sealed class VoyageStructureWaterline : IWaterlineSection
         var corner = atlas.GetMeta(CornerMetadata);
         if (corner.VariantType != Variant.Type.Vector2 || !corner.AsVector2().IsFinite())
             throw new InvalidDataException("Invalid megastructure waterline atlas origin.");
-        Resolution = new Vector2I(size.X, size.Y / LayerCount);
-        Bounds = new Rect2(corner.AsVector2(), (Vector2)Resolution * CellMeters);
-        _pixels = atlas.GetData();
-        if (_pixels.Length != checked(size.X * size.Y))
+        var resolution = new Vector2I(size.X, size.Y / LayerCount);
+        var bounds = new Rect2(corner.AsVector2(), (Vector2)resolution * CellMeters);
+        byte[] pixels = atlas.GetData();
+        if (pixels.Length != checked(size.X * size.Y))
             throw new InvalidDataException("Invalid megastructure waterline atlas data length.");
+        return new(resolution, bounds, pixels);
     }
 
-    internal static VoyageStructureWaterline Load(VoyageObstacle obstacle)
+    internal static VoyageStructureWaterline Load(VoyageObstacle obstacle) =>
+        new(Profiles.Get(ProfilePath(obstacle), ReadProfile));
+
+    private static Profile ReadProfile(string path)
     {
-        string path = ProfilePath(obstacle);
         using var atlas = ResourceLoader.Load<Image>(path, cacheMode: ResourceLoader.CacheMode.Ignore)
             ?? throw new FileNotFoundException($"Missing megastructure waterline atlas at {path}.", path);
-        return new VoyageStructureWaterline(atlas);
+        return Decode(atlas);
     }
 
     internal static string ProfilePath(VoyageObstacle obstacle)
@@ -110,5 +121,48 @@ internal sealed class VoyageStructureWaterline : IWaterlineSection
         using var atlas = Image.CreateFromData(Resolution.X, Resolution.Y * LayerCount, false, Image.Format.R8, _pixels);
         return ImageTexture.CreateFromImage(atlas)
             ?? throw new InvalidOperationException("Cannot upload the megastructure waterline atlas.");
+    }
+}
+
+internal sealed class WaterlineProfileCache<T>(int capacity)
+{
+    private readonly record struct Entry(string Path, Lazy<T> Profile);
+    private readonly Entry[] _entries = new Entry[capacity];
+    private int _next;
+
+    internal T Get(string path, Func<string, T> load)
+    {
+        var profile = FindOrReserve(path, load);
+        bool loaded = false;
+        try
+        {
+            T value = profile.Value;
+            loaded = true;
+            return value;
+        }
+        finally
+        {
+            if (!loaded) Remove(profile);
+        }
+    }
+
+    private Lazy<T> FindOrReserve(string path, Func<string, T> load)
+    {
+        lock (_entries)
+        {
+            foreach (var entry in _entries)
+                if (entry.Path == path) return entry.Profile;
+            var profile = new Lazy<T>(() => load(path));
+            _entries[_next] = new(path, profile);
+            _next = (_next + 1) % _entries.Length;
+            return profile;
+        }
+    }
+
+    private void Remove(Lazy<T> profile)
+    {
+        lock (_entries)
+            for (int i = 0; i < _entries.Length; i++)
+                if (ReferenceEquals(_entries[i].Profile, profile)) _entries[i] = default;
     }
 }

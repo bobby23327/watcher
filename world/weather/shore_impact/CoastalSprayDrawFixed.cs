@@ -14,6 +14,7 @@ internal sealed class CoastalSprayDrawFixed : IDisposable
     private uint[] _parts = [];
     private Row[] _rows = [];
     private uint[] _masks = [], _nextMasks = [];
+    private int _rowCount, _visibleCount;
     private readonly record struct Row(Vector2 Position, CoastalImpactKind Kind, int Start, int End, uint All);
 
     internal CoastalSprayDrawFixed(Surf owner, Mesh cutout, Aabb bounds)
@@ -27,20 +28,25 @@ internal sealed class CoastalSprayDrawFixed : IDisposable
     internal void Rebuild(CoastalImpactCell[] cells, bool includeMist)
     {
         _layout = CoastalSprayDrawCells.Layout(cells, includeMist);
-        _visible = [];
-        _parts = new uint[_layout.Length / Stride];
-        _rows = BuildRows(cells, includeMist);
-        _masks = new uint[_rows.Length];
-        _nextMasks = new uint[_rows.Length];
-        _mesh = CoastalSprayDrawCells.CreateBatch(_cutout, _bounds, 0);
+        int instances = _layout.Length / Stride;
+        if (_parts.Length < instances) _parts = new uint[instances];
+        BuildRows(cells, includeMist);
+        if (_masks.Length < _rowCount)
+        {
+            _masks = new uint[_rowCount];
+            _nextMasks = new uint[_rowCount];
+        }
+        else Array.Clear(_masks, 0, _rowCount);
+        _mesh ??= CoastalSprayDrawCells.CreateBatch(_cutout, _bounds, 0);
         _mesh.VisibleInstanceCount = 0;
-        _owner.Multimesh = _mesh;
+        if (_owner.Multimesh != _mesh) _owner.Multimesh = _mesh;
         _visibleCount = 0;
     }
 
-    private Row[] BuildRows(CoastalImpactCell[] cells, bool includeMist)
+    private void BuildRows(CoastalImpactCell[] cells, bool includeMist)
     {
-        var rows = new System.Collections.Generic.List<Row>();
+        if (_rows.Length < cells.Length) _rows = new Row[cells.Length];
+        _rowCount = 0;
         int start = 0;
         foreach (var cell in cells)
         {
@@ -53,10 +59,9 @@ internal sealed class CoastalSprayDrawFixed : IDisposable
                 _parts[i / Stride] = part;
                 all |= part;
             }
-            rows.Add(new(cell.Position, cell.Kind, start, end, all));
+            _rows[_rowCount++] = new(cell.Position, cell.Kind, start, end, all);
             start = end;
         }
-        return rows.ToArray();
     }
 
     internal void Prepare(float activity, CoastalSprayEnvelope envelope)
@@ -69,11 +74,9 @@ internal sealed class CoastalSprayDrawFixed : IDisposable
         }
         _observers.Prepare();
         BuildMasks(envelope);
-        if (!_nextMasks.AsSpan().SequenceEqual(_masks)) PackVisibleInstances();
+        if (!_nextMasks.AsSpan(0, _rowCount).SequenceEqual(_masks.AsSpan(0, _rowCount))) PackVisibleInstances();
         else if (_mesh.VisibleInstanceCount == 0) _mesh.VisibleInstanceCount = _visibleCount;
     }
-
-    private int _visibleCount;
 
     private void BuildMasks(CoastalSprayEnvelope envelope)
     {
@@ -81,7 +84,7 @@ internal sealed class CoastalSprayDrawFixed : IDisposable
         bool supportsBounds = envelope.Bounded && basis.Y.IsEqualApprox(Vector3.Up) && basis.Scale.IsEqualApprox(Vector3.One);
         Span<CoastalSprayFootprint> footprints = stackalloc CoastalSprayFootprint[(int)CoastalSprayPart.Count];
         for (int i = 0; i < footprints.Length; i++) footprints[i] = CoastalSprayFootprint.For((CoastalSprayPart)i, envelope);
-        for (int i = 0; i < _rows.Length; i++)
+        for (int i = 0; i < _rowCount; i++)
             _nextMasks[i] = supportsBounds ? VisibleParts(_rows[i], footprints, envelope) : _rows[i].All;
     }
 
@@ -102,9 +105,9 @@ internal sealed class CoastalSprayDrawFixed : IDisposable
     private void PackVisibleInstances()
     {
         int count = CountVisibleInstances();
-        ResizeVisibleBuffer(count);
+        EnsureVisibleCapacity(count);
         int offset = 0;
-        for (int i = 0; i < _rows.Length; i++)
+        for (int i = 0; i < _rowCount; i++)
         {
             var row = _rows[i];
             uint mask = _nextMasks[i];
@@ -125,7 +128,7 @@ internal sealed class CoastalSprayDrawFixed : IDisposable
     private int CountVisibleInstances()
     {
         int count = 0;
-        for (int i = 0; i < _rows.Length; i++)
+        for (int i = 0; i < _rowCount; i++)
         {
             uint mask = _nextMasks[i];
             if (mask == 0) continue;
@@ -136,13 +139,12 @@ internal sealed class CoastalSprayDrawFixed : IDisposable
         return count;
     }
 
-    private void ResizeVisibleBuffer(int count)
+    private void EnsureVisibleCapacity(int count)
     {
         int capacity = _visible.Length / Stride;
-        if (count <= capacity && (count == 0 || count > capacity / 4)) return;
+        if (count <= capacity) return;
         int blocks = (count + InstanceBlock - 1) / InstanceBlock;
-        int next = Math.Min(_parts.Length, blocks * InstanceBlock);
-        if (next == capacity) return;
+        int next = Math.Min(_layout.Length / Stride, blocks * InstanceBlock);
         _mesh.VisibleInstanceCount = 0;
         _mesh.InstanceCount = next;
         _visible = new float[next * Stride];

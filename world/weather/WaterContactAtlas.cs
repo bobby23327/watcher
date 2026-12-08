@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
@@ -57,6 +58,8 @@ internal sealed class WaterContactAtlas
         _drawn.AddRange(bodies);
         if (bodies.Count == 0)
         {
+            _top.Release();
+            _bottom.Release();
             Upper.RenderTargetUpdateMode = Lower.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
             return;
         }
@@ -121,12 +124,17 @@ internal sealed class WaterContactAtlas
 
     private sealed class HeightDraw
     {
+        private const int InitialVertices = 256;
+        private const int LargestPooledProjection = 16384;
+        private const int RetainedProjections = 4;
+        private static readonly ArrayPool<Vector2> Vectors = ArrayPool<Vector2>.Create(LargestPooledProjection, RetainedProjections);
+        private static readonly ArrayPool<int> Indices = ArrayPool<int>.Create(LargestPooledProjection, RetainedProjections);
         private readonly SubViewport _view;
         private readonly bool _mirrorVertically;
         private readonly Node2D _canvas;
-        private readonly List<Vector2> _pixels = [];
-        private readonly List<Vector2> _heights = [];
+        private Vector2[] _pixels = [], _heights = [];
         private int[] _indices = [];
+        private int _count, _capacity;
 
         internal HeightDraw(SubViewport view, ShaderMaterial material, bool mirrorVertically)
         {
@@ -135,13 +143,10 @@ internal sealed class WaterContactAtlas
             _canvas = new Node2D { Material = material };
             _canvas.Draw += Submit;
             view.AddChild(_canvas);
+            view.TreeExiting += Release;
         }
 
-        internal void Reset()
-        {
-            _pixels.Clear();
-            _heights.Clear();
-        }
+        internal void Reset() => _count = 0;
 
         internal void QueueRedraw() => _canvas.QueueRedraw();
 
@@ -149,23 +154,44 @@ internal sealed class WaterContactAtlas
         {
             var pixel = tile + new Vector2(vertex.X, vertex.Z) * TileSide;
             if (_mirrorVertically) pixel.Y = _view.Size.Y - pixel.Y;
-            _pixels.Add(pixel);
-            _heights.Add(new(0.5f + vertex.Y, 0f));
+            if (_count == _capacity) Grow();
+            _pixels[_count] = pixel;
+            _heights[_count++] = new(0.5f + vertex.Y, 0f);
+        }
+
+        private void Grow()
+        {
+            int capacity = Math.Max(InitialVertices, checked(_capacity * 2));
+            var pixels = Vectors.Rent(capacity);
+            var heights = Vectors.Rent(capacity);
+            var indices = Indices.Rent(capacity);
+            _pixels.AsSpan(0, _count).CopyTo(pixels);
+            _heights.AsSpan(0, _count).CopyTo(heights);
+            for (int i = 0; i < capacity; i++) indices[i] = i;
+            ReturnStorage();
+            (_pixels, _heights, _indices, _capacity) = (pixels, heights, indices, capacity);
+        }
+
+        internal void Release()
+        {
+            ReturnStorage();
+            (_pixels, _heights, _indices, _capacity, _count) = ([], [], [], 0, 0);
+        }
+
+        private void ReturnStorage()
+        {
+            if (_capacity == 0) return;
+            Vectors.Return(_pixels);
+            Vectors.Return(_heights);
+            Indices.Return(_indices);
         }
 
         private void Submit()
         {
-            if (_pixels.Count == 0) return;
-            int count = _pixels.Count;
-            if (_indices.Length < count)
-            {
-                int previous = _indices.Length;
-                Array.Resize(ref _indices, Math.Max(count, previous * 2));
-                for (int i = previous; i < _indices.Length; i++) _indices[i] = i;
-            }
-            RenderingServer.CanvasItemAddTriangleArray(_canvas.GetCanvasItem(), _indices.AsSpan(0, count), CollectionsMarshal.AsSpan(_pixels),
-                ReadOnlySpan<Color>.Empty, CollectionsMarshal.AsSpan(_heights), ReadOnlySpan<int>.Empty, ReadOnlySpan<float>.Empty,
-                default, count / 3);
+            if (_count == 0) return;
+            RenderingServer.CanvasItemAddTriangleArray(_canvas.GetCanvasItem(), _indices.AsSpan(0, _count), _pixels.AsSpan(0, _count),
+                ReadOnlySpan<Color>.Empty, _heights.AsSpan(0, _count), ReadOnlySpan<int>.Empty, ReadOnlySpan<float>.Empty,
+                default, _count / 3);
         }
     }
 }
