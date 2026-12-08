@@ -43,6 +43,8 @@ struct SeaRefractionView {
 };
 
 float sea_refraction_weight(float range_m, vec2 view_and_column_m, float cover, float incidence) {
+	if (range_m >= REFRACTION_VIEW_RANGE_M.y || view_and_column_m.y >= REFRACTION_COLUMN_RANGE_M.y
+			|| view_and_column_m.x >= REFRACTION_PATH_RANGE_M.y) return 0.0;
 	return (1.0 - smoothstep(REFRACTION_VIEW_RANGE_M.x, REFRACTION_VIEW_RANGE_M.y, range_m))
 			* (1.0 - smoothstep(REFRACTION_PATH_RANGE_M.x, REFRACTION_PATH_RANGE_M.y, view_and_column_m.x))
 			* (1.0 - smoothstep(REFRACTION_COLUMN_RANGE_M.x, REFRACTION_COLUMN_RANGE_M.y, view_and_column_m.y))

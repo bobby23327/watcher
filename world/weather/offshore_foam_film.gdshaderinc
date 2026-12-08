@@ -119,7 +119,8 @@ float offshore_meso_wall(vec2 axes, mat2 wind_grad, float macro) {
 
 OffshoreFilmState offshore_film_state(vec2 p, vec2 parcel, float column_m) {
 	vec4 outer = offshore_foam_domain.w > 0.0 ? offshore_foam_domain : offshore_foam_near_domain;
-	if (outer.w <= 0.0 || column_m <= 0.04) return OffshoreFilmState(0.0, 0.0, 0.0);
+	if (outer.w <= 0.0 || column_m <= 0.04 || (!offshore_contact_active && column_m <= OFFSHORE_WHITECAP_DEPTH_M.x))
+		return OffshoreFilmState(0.0, 0.0, 0.0);
 	vec2 centered = (p - outer.xy) * outer.z;
 	float edge = max(abs(centered.x), abs(centered.y));
 	if (edge >= OFFSHORE_FILM_EDGE_UV.y) return OffshoreFilmState(0.0, 0.0, 0.0);
@@ -142,6 +143,8 @@ OffshoreFilmState offshore_film_state(vec2 p, vec2 parcel, float column_m) {
 
 float offshore_surface_cover(vec2 parcel, mat2 parcel_grad, vec2 axes, mat2 wind_grad,
 		float pixel_m, float density, float fresh, float macro, float far_unresolved) {
+	float active = smoothstep(OFFSHORE_FILM_ACTIVE_RANGE.x, OFFSHORE_FILM_ACTIVE_RANGE.y, density);
+	if (far_unresolved >= 1.0) return active * active * density * OFFSHORE_FILM_MEAN_WALL;
 	float fine_wall = offshore_foam_pattern(parcel, parcel_grad, pixel_m, fresh);
 	float meso_onset = mix(0.06, 0.12, fresh);
 	float meso_full = mix(0.22, OFFSHORE_FILM_FILTER_M.y, fresh);
@@ -149,7 +152,6 @@ float offshore_surface_cover(vec2 parcel, mat2 parcel_grad, vec2 axes, mat2 wind
 	float meso_wall = meso_weight > 0.0 ? offshore_meso_wall(axes, wind_grad, macro) : OFFSHORE_FILM_MEAN_WALL;
 	// Replace Scale 1's constant far mean with wind-stretched meso veins so 1.25 m history cells break into organic rivers.
 	float wall = clamp(mix(OFFSHORE_FILM_MEAN_WALL, meso_wall, meso_weight) + (fine_wall - OFFSHORE_FILM_MEAN_WALL), 0.0, 1.0);
-	float active = smoothstep(OFFSHORE_FILM_ACTIVE_RANGE.x, OFFSHORE_FILM_ACTIVE_RANGE.y, density);
 	float density_ramp = clamp((density - OFFSHORE_FILM_ACTIVE_RANGE.x) / (0.72 - OFFSHORE_FILM_ACTIVE_RANGE.x), 0.0, 1.0);
 	// Preserve dark water cells inside dense trailing foam so oil-paint filtering reads reticulated lace instead of snowbanks.
 	float threshold = mix(0.86, 0.28, density_ramp);
@@ -162,7 +164,7 @@ float offshore_surface_cover(vec2 parcel, mat2 parcel_grad, vec2 axes, mat2 wind
 }
 
 vec2 offshore_surface_foam_layers(vec2 p, vec2 parcel, mat2 parcel_grad, float pixel_m, float column_m, float crest) {
-	if (anomaly >= 1.0) return vec2(0.0);
+	if (anomaly >= 1.0 || whitecap_strength == 0.0) return vec2(0.0);
 	OffshoreFilmState film = offshore_film_state(p, parcel, column_m);
 	float density = max(film.surface, crest);
 	float bubble_envelope = max(film.subsurface, 0.65 * crest);

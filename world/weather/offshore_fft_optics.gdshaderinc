@@ -34,17 +34,18 @@ vec3 crossing_ripple_grain(vec2 parcel, mat2 gradient, vec2 bearing, vec2 origin
 }
 
 vec3 calm_short_ripple_face(vec2 parcel, mat2 gradient, vec2 short_slope, float clock, float column_m) {
+	if (fft_band_contributions.w <= 0.0 || column_m <= 0.25) return vec3(0.0);
 	// Feed the sub-metre normals only from the incoming swell energy left in the finest FFT band.
 	float total = max(0.0, fft_detail_rms_m.y);
 	float wind = fft_sea_gains.y * FFT_DETAIL_GAIN_RATIO.y;
 	// Subtract a tenth of a millimetre of RMS in quadrature so float rounding of pure wind never wakes these samples.
 	const float ROUNDING_ENERGY_M2 = 0.00000001;
 	float energy = (total - wind) * (total + wind) - ROUNDING_ENERGY_M2;
-	if (energy <= 0.0 || fft_band_contributions.w <= 0.0 || column_m <= 0.25
-			|| !fft_has_detail_bands(textureSize(fft_sea_field, 0))) return vec3(0.0);
+	if (energy <= 0.0 || !fft_has_detail_bands(textureSize(fft_sea_field, 0))) return vec3(0.0);
 	float steepness = sqrt(energy) * fft_band_contributions.w * TAU / fft_detail_scale_m.w;
 	float exposure = smoothstep(0.25, 2.5, column_m) * mix(0.76, 1.16, smoothstep(0.02, 0.22, length(short_slope)));
 	float gain = min(MAX_CROSS_RIPPLE_GAIN, CROSS_RIPPLE_SLOPE_GAIN * steepness) * exposure;
+	if (gain == 0.0) return vec3(0.0);
 	vec2 travel = CROSS_RIPPLE_TRAVEL_MPS * clock;
 	vec3 first = crossing_ripple_grain(parcel, gradient, vec2(0.8, 0.6), vec2(0.14, 0.38), CROSS_RIPPLE_TILE_M.x, travel.x);
 	vec3 second = crossing_ripple_grain(parcel, gradient, vec2(-0.6, 0.8), vec2(0.67, 0.19), CROSS_RIPPLE_TILE_M.y, travel.y);
@@ -90,6 +91,60 @@ struct FftOpticalSlopes {
 FftOpticalSlopes unused_fft_slopes() {
 	return FftOpticalSlopes(vec2(0.0), vec2(0.0), vec2(0.0), vec2(0.0), 0u);
 }
+
+#ifdef OCEAN_HILL_COUPLING
+WaveOrbitBand sample_nominal_crest_cascade(vec2 parcel, float domain, float row, vec3 amplitude,
+		out float curvature, out vec2 optical_slope) {
+	vec2 uv = fft_tile_uv(parcel, domain, row);
+	float blend = fft_snapshot_timing.x;
+	vec2 layer_step = fft_layer_step();
+	vec4 node = fft_interpolated_texel(uv, blend);
+	vec4 east = fft_interpolated_texel(uv + layer_step, blend);
+	vec3 dx = east.rgb * amplitude;
+	vec3 dz = fft_interpolated_field(uv + 2.0 * layer_step, blend) * amplitude;
+	optical_slope = east.ga;
+	curvature = node.a * amplitude.y;
+	return WaveOrbitBand(node.rgb * amplitude, vec2(dx.y, dz.y), mat2(1.0) + mat2(dx.xz, dz.xz));
+}
+
+void accumulate_nominal_crest_wind(vec2 parcel, float domain, float row, vec3 axes, float gain,
+		vec3 local_gain, uint bit, inout uint mask, inout WaveOrbitBand band, out float curvature, out vec2 optical_slope) {
+	curvature = 0.0;
+	optical_slope = vec2(0.0);
+	if (gain * local_gain.x <= 0.0) return;
+	WaveOrbitBand wave = sample_nominal_crest_cascade(parcel, domain, row, axes * gain, curvature, optical_slope);
+	mask |= bit;
+	if (local_gain.x < 1.0) {
+		apply_local_fft_gain(local_gain, wave.displacement, wave.slope, wave.mapping);
+		curvature *= local_gain.x;
+	}
+	band.displacement += wave.displacement;
+	band.slope += wave.slope;
+	band.mapping += wave.mapping - mat2(1.0);
+}
+
+BandedWaveOrbit sample_nominal_crest_orbits(vec2 parcel, float span, float choppiness, mat3 wind_gains,
+		out vec4 curvature, inout FftOpticalSlopes cache) {
+	// The crest resample only runs at nominal frequency, with crossing-swell carriers absent.
+	vec4 gains = fft_band_gains() * (1.0 - smoothstep(FFT_LOD_PHASE_STEP.x, FFT_LOD_PHASE_STEP.y, span * fft_peak_wavenumbers()));
+	vec3 axes = vec3(choppiness, 1.0, choppiness);
+	BandedWaveOrbit bands = empty_banded_wave_orbit();
+	curvature = vec4(0.0);
+	if (gains.x > 0.0) {
+		bands.swell = sample_nominal_crest_cascade(parcel, FFT_DOMAIN_M.x, 0.0, axes * gains.x, curvature.x, cache.swell);
+		cache.mask |= 1u;
+		curvature.x *= shelter_offshore_swell(swell_shelter_field, swell_shelter_blend, parcel, true,
+				bands.swell.displacement, bands.swell.slope, bands.swell.mapping);
+	}
+	accumulate_nominal_crest_wind(parcel, FFT_DOMAIN_M.y, FFT_TILE_ROWS, axes, gains.y, wind_gains[0], 2u,
+			cache.mask, bands.wind, curvature.y, cache.wind);
+	accumulate_nominal_crest_wind(parcel, fft_detail_scale_m.x, 2.0 * FFT_TILE_ROWS, axes, gains.z, wind_gains[1], 4u,
+			cache.mask, bands.detail, curvature.z, cache.chop);
+	accumulate_nominal_crest_wind(parcel, fft_detail_scale_m.y, 3.0 * FFT_TILE_ROWS, axes, gains.w, wind_gains[2], 8u,
+			cache.mask, bands.detail, curvature.w, cache.ripple);
+	return bands;
+}
+#endif
 
 vec2 cached_fft_slope(vec2 parcel, float domain_m, float row, float blend,
 		bool shared, uint bit, inout uint mask, inout vec2 sample_value) {
