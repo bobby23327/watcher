@@ -42,6 +42,7 @@ internal sealed class PrecipitationCover : IDisposable
         var camera = new Camera3D { CullMask = layer, PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off,
             Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color },
             Compositor = new Compositor { CompositorEffects = [effect] } };
+        RenderingServer.ViewportSetDisable2D(viewport.GetViewportRid(), true);
         camera.SetOrthogonal(Span, Near, Far);
         viewport.AddChild(camera);
         owner.AddChild(viewport);

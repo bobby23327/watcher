@@ -35,6 +35,9 @@
 [sub_resource type="ShaderMaterial" id="Limewash"]
 shader = ExtResource("2_plaster")
 
+[sub_resource type="BoxOccluder3D" id="ShaftWallOccluder"]
+size = Vector3(1.56, 8, 0.1)
+
 [sub_resource type="ShaderMaterial" id="Glazing"]
 shader = ExtResource("9_glazing")
 render_priority = 1
@@ -78,6 +81,27 @@ unique_name_in_owner = true
 [node name="Shaft" type="MeshInstance3D" parent="." groups=["rain_exterior", "sea_reflection_occluder"]]
 mesh = ExtResource("1_wall")
 material_override = SubResource("Limewash")
+
+; These sections sit between the inner and outer masonry, clear of all openings.
+[node name="SoutheastMasonryOccluder" type="OccluderInstance3D" parent="Shaft"]
+position = Vector3(2.468, 5, 2.468)
+rotation = Vector3(0, 0.7853982, 0)
+occluder = SubResource("ShaftWallOccluder")
+
+[node name="NortheastMasonryOccluder" type="OccluderInstance3D" parent="Shaft"]
+position = Vector3(2.468, 5, -2.468)
+rotation = Vector3(0, 2.3561945, 0)
+occluder = SubResource("ShaftWallOccluder")
+
+[node name="NorthwestMasonryOccluder" type="OccluderInstance3D" parent="Shaft"]
+position = Vector3(-2.468, 5, -2.468)
+rotation = Vector3(0, -2.3561945, 0)
+occluder = SubResource("ShaftWallOccluder")
+
+[node name="WestMasonryOccluder" type="OccluderInstance3D" parent="Shaft"]
+position = Vector3(-3.49, 5, 0)
+rotation = Vector3(0, -1.5707963, 0)
+occluder = SubResource("ShaftWallOccluder")
 
 [node name="Walls" type="StaticBody3D" parent="Shaft"]
 [node name="StoneEnvelope" type="CollisionShape3D" parent="Shaft/Walls"]

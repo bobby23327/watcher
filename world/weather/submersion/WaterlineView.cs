@@ -10,6 +10,7 @@ public partial class WaterlineView : CanvasLayer
     private const float NativeExitMeters = 0.60f;
     private const float SecondsBeforeNative = 0.10f;
     private const float PrepareAboveWaterMeters = 1.25f;
+    private const float PrepareLeadSeconds = 0.25f;
     private const float CaptureStandbySeconds = 1f;
     private const float FogRefreshDistanceMeters = 1.0f;
     private const float FogRefreshAngleRadians = 0.10f;
@@ -30,12 +31,14 @@ public partial class WaterlineView : CanvasLayer
     private readonly Viewport3DSuspension _airDrawSuspension = new();
     private float _coveredSeconds;
     private float _splitIdleSeconds;
+    private DryEye? _previousDryEye;
     private Transform3D _lastAirPose;
     private Projection _lastProjection;
     private Vector2I _lastResolution;
     private ulong _lastAirTime;
 
     internal readonly record struct Contact(Vector4 Depths, float EyeDepth, bool CoversView);
+    private readonly record struct DryEye(float Height, float Immersion);
     internal bool UsesSpectralFog => _optics != null;
     internal bool RendersFullResolution => _nativeTarget != null;
     internal bool AirViewCovered { get; private set; }
@@ -51,6 +54,7 @@ public partial class WaterlineView : CanvasLayer
         _sea = sea;
         _air = air;
         _capture = GetNode<SubViewport>("Capture");
+        RenderingServer.ViewportSetDisable2D(_capture.GetViewportRid(), true);
         _camera = _capture.GetNode<Camera3D>("Camera");
         _fogHistory = _capture.GetNode<FogHistoryCamera>("FogHistory");
         _fogHistory.Bind(station);
@@ -72,6 +76,7 @@ public partial class WaterlineView : CanvasLayer
 
     internal void Draw(Camera3D eye, Contact contact, float seconds, Godot.Environment water, CoastalWaterOptics.Medium medium)
     {
+        _previousDryEye = null;
         _sea.PublishSurfaceView(eye.GetCameraTransform().Origin, contact.Depths);
         AirViewCovered = contact.CoversView;
         bool native = UseNativeView(contact, seconds);
@@ -144,11 +149,24 @@ public partial class WaterlineView : CanvasLayer
     internal bool DrawAir(Camera3D eye, float immersion, float seconds)
     {
         StopCapture();
-        _sea.PublishSurfaceView(eye.GetCameraTransform().Origin, -Vector4.One);
+        var origin = eye.GetCameraTransform().Origin;
+        _sea.PublishSurfaceView(origin, -Vector4.One);
+        var dryEye = new DryEye(origin.Y, immersion);
+        bool approaching = _previousDryEye is { } previous && ApproachingWater(previous, dryEye, seconds);
+        _previousDryEye = dryEye;
         bool nearSurface = immersion >= -PrepareAboveWaterMeters;
         if (nearSurface) _splitIdleSeconds = 0f;
         else RetireIdleCapture(seconds);
-        return nearSurface && _capture.Size != TargetSize(eye.GetViewport());
+        return nearSurface && approaching && _capture.Size != TargetSize(eye.GetViewport());
+    }
+
+    private static bool ApproachingWater(DryEye previous, DryEye current, float seconds)
+    {
+        float descent = previous.Height - current.Height;
+        float approach = current.Immersion - previous.Immersion;
+        // A passing crest can close the gap while the eye is level or rising on dry ground.
+        float closing = Mathf.Min(descent, approach);
+        return seconds > 0f && closing > 0f && closing * PrepareLeadSeconds >= -current.Immersion * seconds;
     }
 
     private void RetireIdleCapture(float seconds)
@@ -163,6 +181,7 @@ public partial class WaterlineView : CanvasLayer
 
     public void EndCapture()
     {
+        _previousDryEye = null;
         StopCapture();
         _sea.ClearSurfaceView();
     }
