@@ -4,11 +4,13 @@
 
 ## 启动与会话
 
-正式 F5 先进入 `startup.tscn`。加载界面异步读取主场景，在主线程实例化 `main.tscn` 并启用站点分区流送。首次巡视优先准备内港，续航根据落点准备岸区或先恢复可直接驾驶的外海存档。`Main` 继承 `IslandVisit`，持有会话与输入控制权。`IslandVisit` 装配 `WatchStation` 和共享基础合成器，`Main` 再绑定玩家、设置、风暴交互及 `VoyageRuntime`。[加载脚本](../../game/startup.gd) · [正式场景](../../game/main.tscn) · [会话](../../game/Main.cs) · [访问装配](../../game/IslandVisit.cs)
+F5 与 Windows Release 均进入 `startup.tscn`，由 `game/startup.gd` 异步预载资源，在主线程实例化 `main.tscn`，启用分区流送与撤离战役。有存档时，航程按存档落点选择岸区、灯塔或外海落位。无存档时，`VoyageOpeningPlan.CreateEvacuationOpening` 选择 `Offshore`，让玩家在海图 `(-420, 680)` 从工作艇驾驶位接手，初速 `4.5 m/s`，测向 `WATCH`。`PlayerStart` 是主场景初始标记，也是 `PlayerPatrol` 等无战役内港夹具的入口。撤离开局由 `VoyageRuntime` 接管落位。[启动脚本](../../game/startup.gd) · [开局计划](../../game/voyage/VoyageOpeningPlan.cs) · [主场景](../../game/main.tscn)
+
+`IslandVisit` 装配 `WatchStation` 和基础合成器。继承它的 `Main` 持有会话与输入控制权，并绑定玩家、设置、风暴交互和航程。落位、辅助视口和主视口准备完成后撤下加载罩，将输入交给玩家，睁眼效果并行播放。Windows Voyage 的原生启动状态栏覆盖发行包的 D3D12 着色器与管线准备阶段。[会话](../../game/Main.cs) · [开局交接](../../game/Main.Opening.cs) · [访问装配](../../game/IslandVisit.cs) · [发行开场](../guides/performance.md#release-正式开场)
 
 ```mermaid
 flowchart TD
-    Startup["startup.tscn · 加载正式巡视"] --> Main["Main / IslandVisit · 会话、站点与合成器"]
+    Startup["startup.tscn · 撤离开局或续档"] --> Main["Main / IslandVisit · 会话、站点与合成器"]
     Main --> Player["PatrolPlayer · 移动、接触、交互与视点"]
     Main --> Voyage["VoyageRuntime · 船艇、航行与续玩"]
     Main --> Station["WatchStation · 设备与环境装配"]
@@ -35,13 +37,19 @@ flowchart TD
 
 | 领域模块 | 规则与接入位置 |
 | --- | --- |
-| `Stations` | 设施 ID 校验，为同一个站点提供稳定查找键。[设施规则](../../architecture/Watcher.Domain/Stations/) |
-| `Locomotion` | 输入、步态、步泳状态和承托判断，由角色控制器及身体姿态读取。[移动规则](../../architecture/Watcher.Domain/Locomotion/) |
-| `Routes`、`Bridges` | 交会测点、栏杆净空、桥板和扶栏条件，为烘焙及桥体接触提供规则。[路线](../../architecture/Watcher.Domain/Routes/) · [桥梁](../../architecture/Watcher.Domain/Bridges/) |
-| `Equipment` | 海况对应的设备响应，由站点设备配置使用。[设备规则](../../architecture/Watcher.Domain/Equipment/) |
-| `Weather` | 阶段时间线、大气演化和锋面采样，由天气调度驱动。[天气规则](../../architecture/Watcher.Domain/Weather/) |
+| `Acoustics` | 声部选择与波前传播，由声场和声音调度使用。[声学规则](../../architecture/Watcher.Domain/Acoustics/) |
+| `Bridges` | 桥板和扶栏条件，供桥体配置与接触使用。[桥梁规则](../../architecture/Watcher.Domain/Bridges/) |
 | `Coast` | 浅水环流、运行水域、潮池、岸边水量与坐标规则，由海岸和海面模块使用。[海岸规则](../../architecture/Watcher.Domain/Coast/) |
 | `Environment` | 剧情时钟、表面饱和及海鸥飞行规则，由时钟、环境和鸟群模块使用。[环境规则](../../architecture/Watcher.Domain/Environment/) |
+| `Equipment` | 海况对应的设备响应，由站点设备配置使用。[设备规则](../../architecture/Watcher.Domain/Equipment/) |
+| `Investigation` | 叙事目录、目标表、事实前置与日志快照校验。航程校验通过 `InvestigationJournal.ValidateSnapshot(..., enforcePrerequisites: true)` 检查前置是否齐备。[调查规则](../../architecture/Watcher.Domain/Investigation/) |
+| `Keeper` | 生命、伤害、自然回血和紧张度，由角色、会话和表现层读取。[守望员规则](../../architecture/Watcher.Domain/Keeper/) |
+| `Locomotion` | 输入、步态、步泳状态和承托判断，由角色控制器及身体姿态读取。[移动规则](../../architecture/Watcher.Domain/Locomotion/) |
+| `Magnetic` | 磁场累积、磁针、万向架和方位圈计算，供船载及手持仪表使用。[磁场规则](../../architecture/Watcher.Domain/Magnetic/) |
+| `Routes` | 路线剖面、交会测点和栏杆净空，为烘焙与场景装配提供规则。[路线规则](../../architecture/Watcher.Domain/Routes/) |
+| `Stations` | 设施 ID 与塔灯复明时序，由站点索引和供电演出使用。[站点规则](../../architecture/Watcher.Domain/Stations/) |
+| `Voyage` | 驾驶输入与操舵、船海状态和海险数学，`HazardLifecycle` 负责海险强度随起势、持续和衰减的变化。[航程规则](../../architecture/Watcher.Domain/Voyage/) |
+| `Weather` | 阶段时间线、大气演化和锋面采样，由天气调度驱动。[天气规则](../../architecture/Watcher.Domain/Weather/) |
 
 纯规则用单元测试检查，运行层用正式入口与场景夹具确认节点装配、碰撞、生命周期和共享状态。[领域测试项目](../../architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj) · [构建与验证](../validation.md)
 
@@ -67,6 +75,8 @@ Debug 控制台服务同一巡视会话，可选择天气、天光和海况，�
 
 ## 导出、性能与验收
 
-`Windows Voyage` 按当前配置包含海图以路径引用的资源，确保开场、外岛、代理与船舶可装配。启用选择性导出时要显式核对这些依赖。运行以分帧流送、有限缓存、远景代理、近场特效分档和按需视口控制负载。画质和性能验收比较同场景、机位、分辨率、天气、时钟及渲染设置；帧时间用墙钟测量，像素对照使用固定模拟步进。[导出预设](../../export_presets.cfg) · [航行导出](../guides/voyage.md#导出预设) · [性能复测](../guides/performance.md)
+`Windows Voyage` 使用定制发行模板和资源清单，保留海图按路径加载的正式开局、外岛及船舶依赖，显式纳入 WATCH 布局、叙事表与油画默认配置。C# 使用 `ExportRelease`，制作和测试代码默认排除，显式留用仍被运行时引用的地形和管线类型及发行审计夹具。资源保留与 C# 编译由各自配置管理。[导出预设](../../export_presets.cfg) · [编译与资源边界](../project.md#资源与版本控制) · [航行导出](../guides/voyage.md#导出预设)
 
-按改动选构建、领域规则、无图形场景、Forward+ 图像或性能回放。核心流程的集成范围包含内港启动、站点走查、登船与仪表、跨岛与原点迁移、存读及暴雨和水线。文档改动运行文档检查脚本，相关夹具入口集中在各专题。[验证矩阵](../validation.md#按改动选用例) · [验证工具](../../tools/validate.ps1)
+运行以分帧流送、有限缓存、远景代理、近场特效分档和按需视口控制负载。画质和性能验收使用同场景、机位、分辨率、天气、时钟与设置。帧时间用墙钟测量，像素对照使用固定模拟步进。[性能复测](../guides/performance.md)
+
+按改动选领域规则、无头场景、Forward+ 图像或性能回放。撤离集成由 `EvacuationRunTest` 覆盖正式外海开局到尾声，`PlayerPatrol` 覆盖无战役内港走查。登船、仪表、跨岛、原点迁移、存读与暴雨水线另有专项。文档校验使用 `tools/check_docs.ps1`。[巡视回归](../guides/runtime.md#回归) · [验证矩阵](../validation.md#按改动选用例)

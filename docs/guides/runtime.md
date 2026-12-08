@@ -13,15 +13,18 @@
 
 | 要改的行为 | 从这里开始 |
 | --- | --- |
-| 启动画面、异步加载、巡视首帧 | [startup.tscn](../../game/startup.tscn) 是项目主场景。后台读取报告百分比。Windows D3D12 发行入口用独立状态栏显示着色器编译、管线创建和已用时间。F5 显示开局预热状态。主线程装配 [main.tscn](../../game/main.tscn)，先给辅助视口绘制机会，再绘主视口。落位和主视口准备后撤去加载层并开放控制。[发行模板与回归](performance.md#release-正式开场) |
-| 出生点、输入、暂停和镜头交接 | 在 [main.tscn](../../game/main.tscn) 移动或旋转 `PlayerStart`（局部 −Z 指向出生视线）。步速、快走、灵敏度和基础视野角在 [player.tscn](../../game/player.tscn)。[Main](../../game/Main.cs) 交接玩家输入、调试相机和鼠标捕获。 |
+| 启动画面、异步加载、巡视首帧 | F5 与 Release 从 `startup.tscn` 进入，`game/startup.gd` 默认启用撤离战役。主线程装配 `main.tscn`，落位完成，辅助及主视口就绪后撤去加载罩并开放控制。F5 显示预热进度，Windows D3D12 发行入口另有原生状态栏显示着色器编译、管线创建与耗时。[启动脚本](../../game/startup.gd) · [发行开场](performance.md#release-正式开场) |
+| 正式开局与续档落位 | 已有存档按存档落点恢复。无存档时由 `VoyageOpeningPlan.CreateEvacuationOpening` 进入 `Offshore`，玩家在海图 `(-420, 680)` 的工作艇驾驶位，初速 `4.5 m/s`，测向 `WATCH`。航程接管撤离开局落位。主场景 `PlayerStart` 用作初始标记和 `PlayerPatrol` 等无战役内港夹具的入口，局部 −Z 指向初始视线。[开局计划](../../game/voyage/VoyageOpeningPlan.cs) · [主场景](../../game/main.tscn) |
+| 输入、暂停和镜头交接 | 步速、快走、灵敏度和基础视野角在 `player.tscn`。`Main` 交接玩家输入、调试相机和鼠标捕获。[玩家场景](../../game/player.tscn) · [会话](../../game/Main.cs) |
 | 站点、合成器和控制台 | [IslandVisit](../../game/IslandVisit.cs) 持有 [WatchStation](../../world/watch_station.tscn) 和基础合成器。Debug 控制台与调试相机由当前 `Main` 按需装配。 |
 | 调试机位 | [viewpoints.tscn](../../game/debug/camera/viewpoints.tscn) 中的 `Facility` 相对站点，`EyeMarker`、`TargetMarker` 相对设施。显式标记应指向不同的 `Marker3D`。 |
 | 站点设备、风雨、暴露区和海岸 | [WatchStation](../../world/WatchStation.cs) 持有设备索引、天气入口和时钟，[站点场景](../../world/watch_station.tscn) 装配接收者。 |
-| 纯 .NET 领域规则与边界 | [Watcher.Domain](../../architecture/Watcher.Domain/) 保存纯 .NET 规则（`Stations`、`Locomotion`、`Routes`、`Bridges`、`Equipment`、`Magnetic`、`Weather`、`Coast`、`Environment`）。在游戏边界转换 Godot 状态，播放状态、事件订阅和缓存按实例持有。 |
+| 纯 .NET 领域规则与边界 | `Watcher.Domain` 的 13 个目录为 `Acoustics`、`Bridges`、`Coast`、`Environment`、`Equipment`、`Investigation`、`Keeper`、`Locomotion`、`Magnetic`、`Routes`、`Stations`、`Voyage` 和 `Weather`。在游戏边界转换 Godot 状态，播放状态、事件订阅和运行缓存按实例持有。[领域项目](../../architecture/Watcher.Domain/) · [各目录职责](../gdd/architecture.md#领域规则与引擎边界) |
 | 行走、游泳、脚步与受力 | [玩家接触接口](../../game/PlayerContact.cs) 从实际滑动碰撞取得接触；由形状优先接收，否则交给物理体。表面声学与搁浅承托见 [GroundSurface](../../world/interaction/GroundSurface.cs)，可变形跨度与桥面承托见 [FlexibleSpan](../../world/interaction/FlexibleSpan.cs)、[桥体](../../world/island/rope_bridge/CoastalRopeBridge.cs)。[接触与承托](../tasks/refactor-character-contacts.md) |
 | 通行度量白盒（Gym） | [3C_Metrics_Gym.tscn](../../game/gym/3C_Metrics_Gym.tscn) 用于独立度量楼段、阶梯高度与扶手净空，不接入正式岛屿流程。 |
 | 画质设置和独立预览 | [画质配置](../../game/settings/RenderQuality.cs) 设置正式场景，[LighthousePreview](../../game/settings/LighthousePreview.cs) 按变动绘制共享世界的子视口。暂停会话锁存完整世界帧后挂起主 3D。画质预览按窗口上限 960×540 分配，重绘后保留画面。 |
+
+`Voyage.HazardLifecycle` 提供海险的起势、持续、衰减和提前退场强度。`InvestigationJournal.ValidateSnapshot(..., enforcePrerequisites)` 校验事实 ID、来源、时刻与重复项，航程存档传 `true` 以同时校验前置齐备。[海险生命周期](../../architecture/Watcher.Domain/Voyage/HazardLifecycle.cs) · [调查快照](../../architecture/Watcher.Domain/Investigation/InvestigationJournal.cs) · [航程校验](../../game/voyage/persistence/VoyageJournalState.cs)
 
 ### 正式暂停与安全回泊
 
@@ -29,11 +32,15 @@
 
 抓帧失败时以海墨背景打开同一暂停菜单，恢复界面提示并将焦点交给「继续」。渲染线程回收本次失败分配，下一次暂停可以重新抓帧。[暂停会话](../../game/Main.Presentation.cs) · [故障回归](../../tests/PatrolPauseCaptureFailureTest.cs)
 
-常规巡视、无目标甲板和自由驾驶默认保持低打扰界面：真实目标出现微点或手势，主动使用胸钩与驾驶台时显示对应反馈；开启「按键提示」时，右下角以低不透明度细体仅列出当前上下文可用的精简操作（如手持物品、收放/放下、胸钩、攀梯、游泳或操舵），并在暂停、胸钩检视、驾驶台面板或右下角存在临时航行提示时自动让位隐藏。首次启动提供语言、文字大小、镜头减晕和关键字幕，可直接跳过。暂停的界面与辅助页还提供垂直 FOV、镜头稳定、中心点、字幕大小与背景、必要声音字幕和闪光减弱。[首次设置](../../game/StartupSetup.cs) · [界面装配](../../game/ui/UiPresentationHub.cs) · [右下角操作提示](../../game/ui/ActionHintsHud.cs)
+撤离 HUD 左上角跟踪当前主目标，目标表含 7 项主目标及三岛取数的 3 项子目标。右上角显示操作提示和新值班簿记录，中心按实际聚焦显示微点、手势或候选。开启「按键提示」时，右下角最多显示 5 行当前可用操作，暂停、胸钩检视、驾驶台面板和临时航行提示会使其让位。[界面装配](../../game/ui/UiPresentationHub.cs) · [叙事目标表](narrative-data.md#objectivescsv)
 
-WATCH 值班台的机械打卡机提供继续游玩时的手动保存，成功后扣一张卡。暂停菜单的「保存并退出」和关窗共享免费退出保存流程。当交互或落位还在过渡，或者文件写入失败时，玩家可重试、回到游戏，或明确选择不保存退出。主动回泊仍单独确认，加载超时或落脚处受阻时可以继续原航程或重试。[打卡机](../../world/quarters/SavePunchClock.cs) · [退出菜单](../../game/Main.VoyageExit.cs) · [航行与回泊](../../game/voyage/VoyageRuntime.Persistence.cs)
+首次启动可选语言、文字大小、镜头减晕和关键字幕，也可跳过。暂停设置还提供垂直 FOV、镜头稳定、中心点、字幕大小与背景、必要声音字幕和闪光减弱。[首次设置](../../game/StartupSetup.cs)
 
-Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回窗口时恢复该尺寸。设置中的窗口切换需在 15 秒内确认，超时、返回或原显示区域不可用时回退。返回设置上一级时，未提交的草稿可保存、放弃或继续编辑。损坏的本地设置可从最近可读副本恢复。[首次设置回归](../../tests/StartupSetupTest.cs) · [原生窗口回归](../../tests/PatrolSettingsTest.cs) · [配置读写](../../game/settings/SettingsStorage.cs)
+WATCH 值班台打卡成功后扣一张卡，同时保存航程并更新检查点。正常游玩会话中，暂停菜单的「保存并退出」与关窗都调用 `SaveForExit` 免费保存。加载遮罩仍在、`Session.Opening` 落位未完成，或守望员已倒地或仍在 `Session.KeeperDefeat` 时，关窗直接退出并保留已有存档。进入游玩后若保存受落位过渡或写入错误阻塞，可重试、返回或选择不保存退出。主动回泊需单独确认，超时或落脚处受阻时可继续原航程或重试。[打卡机](../../world/quarters/SavePunchClock.cs) · [退出流程](../../game/Main.VoyageExit.cs) · [航行与回泊](../../game/voyage/VoyageRuntime.Persistence.cs)
+
+Windows 在普通窗口中记录新尺寸，从最大化或全屏切回窗口时恢复该尺寸。设置中的窗口切换需在 15 秒内确认，超时、返回或原显示区域不可用时回退。未提交的设置可保存、放弃或继续编辑。损坏的 `user://settings.cfg` 使用校验通过的 `settings.cfg.bak` 恢复。D3D12 读取旧 `Adaptive` 垂直同步时迁移为 `Enabled`，确认显示设置时写回迁移后的值。[配置读写](../../game/settings/SettingsStorage.cs) · [显示迁移](../../game/settings/DisplaySettingsPage.cs)
+
+损坏或不完整的 `user://oil-paint.cfg` 会记录显式错误并恢复默认油画参数。Debug 使用工程预设，Release 读取包内的 `release-default.cfg`。用户配置文件缺失时直接走同一默认路径。[油画配置加载](../../game/IslandVisit.cs) · [发行默认配置](../../world/materials/oil_paint/release-default.cfg)
 
 设置确认、回泊、重新开始及保存退出受阻使用同一个液态海墨弹窗。弹窗持有鼠标和导航输入，展开到可交互阶段后把焦点交给默认选项。可取消时按 Esc、Start 或 B 返回，关闭会交还原界面的焦点。保存退出等待落位时仍可取消或直接退出，等待结束后才重新启用重试。[画面与着色器](../rendering.md#海墨界面与画质预览) · [输入与界面所有者](../../game/ui/liquid_modal/LiquidPrompt.cs)
 
@@ -41,17 +48,25 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 ### 生命值与紧张度
 
-[KeeperVitals](../../architecture/Watcher.Domain/Keeper/KeeperVitals.cs) 持有 0 到 100 的生命值。正式巡视步行 2.35 m/s、疾跑 6.16 m/s（[player.tscn](../../game/player.tscn)）；从已有滑动接触取落地前相对速度，陆地和浅水触底统一在约 7.78 m/s（`5.5 × √2 m/s`，约 3.09 m 落差）以上开始扣血，伤害按原斜率减半，约 24.78 m/s（约 31.3 m 落差）达到一次扣满的上限。受伤后连续 30 秒真实游玩时间未再受伤且未倒地时，按 [IslandClock](../../world/weather/IslandClock.cs) 游戏时间每游戏小时静默恢复 5 点生命（1× 时钟下约 10 点/真实分钟），不弹出左下角短时血量读数，受伤或读档会重置 30 秒冷却。指定安全点在 WATCH 值班室床铺上。港边旧箱的急救敷料恢复 25 点生命并消耗一件，具体治疗量由物品配置。[玩家接触](../../game/PlayerContact.cs) · [玩家状态接入](../../game/PatrolPlayer.Vitals.cs) · [坠落与自然回血回归](../../tests/KeeperRegenerationTest.cs)
+`KeeperVitals` 持有 0 到 100 的生命值。正式巡视步行 2.35 m/s、疾跑 6.16 m/s。陆地落地和浅水触底按接触面的相对速度结算，约 7.78 m/s 起扣血，约 24.78 m/s 可一次扣满。[移动参数](../../game/player.tscn) · [玩家接触](../../game/PlayerContact.cs) · [生命值规则](../../architecture/Watcher.Domain/Keeper/KeeperVitals.cs)
+
+每次受伤重置 30 秒真实游玩时间的自然回血等待。等待结束后按游戏时间每小时静默恢复 5 点（1× 岛时约每真实分钟恢复 10 点）。普通续档沿用 `KeeperSecondsSinceDamage`，缺字段的旧档才从零计时。检查点复活直接恢复满血并重置计时。WATCH 值班室床铺可休息回满，港边旧箱的急救敷料按物品配置恢复 25 点并消耗一件。[玩家状态接入](../../game/PatrolPlayer.Vitals.cs) · [航程恢复](../../game/voyage/VoyageRuntime.Persistence.cs) · [自然回血回归](../../tests/KeeperRegenerationTest.cs)
 
 [KeeperTension](../../architecture/Watcher.Domain/Keeper/KeeperTension.cs) 汇总伤势下限、落水余波和剧情输入，输出归一化强度与主因。伤势在 60% 生命以下逐渐增加紧张度，25% 及以下保持拉满。重复落水刷新短暂余波。剧情可以调用 `SetStoryLevel` 设置持续压力。自语按主因选词并沿用原有冷却，持物动作读取强度。[自语](../../game/narrative/PlayerRemarks.cs) · [手部表现](../../game/keeper/KeeperHandMotion.cs)
 
-[KeeperHealthOverlay](../../game/ui/injury/KeeperHealthOverlay.cs) 在健康安静时关闭绘制，受伤时使用一个无需读取屏幕的边缘遮罩。短时血量读数与暂停页采用相同百分比。独立的 [EyeTransition](../../game/ui/injury/EyeTransition.cs) 采用非线性曲线驱动闭眼、纯黑保持和睁眼：睁眼从漆黑细缝缓慢掀开后加速展开，闭眼先沉重坠落再缓缓合拢最后一线微光；正式开局撤去加载层后即以纯黑起势并从黑色中睁眼，且不阻塞玩家控制与输入释放，睁眼期间窗口失焦时冻结黑幕待焦点恢复后续播，暂停或抓帧时隐藏不遮挡界面。归零后镜头跟随布娃娃头部移动，用已有的碰撞扫描避开场景几何，跟随转角限制在 12° 内；开启减晕时镜头沿同一路径移动并保持倒地前朝向。倒地时世界音效与电台对白采用与暂停一致的渐弱曲线淡出至静音，同时非剧情配乐继续循环播放不被打断。闭眼完成后恢复到最近一次检查点（撤离战役开局为阶段 1 海上开场检查点，此后每次音乐转阶段自动免费保存并更新检查点，值班室打卡机同样会更新检查点），满血并在睁眼期间平滑淡回世界声场；若落脚点受阻则经液态海墨弹窗提供重试，倒地期间关闭窗口保留已有检查点存档，而暂停菜单与尾声中的「重新开始」仍会清空存档并经 [startup.tscn](../../game/startup.tscn) 从头重开。[倒地重生流程](../../game/Main.KeeperVitals.cs) · [正式流程回归](../../tests/KeeperDefeatTest.cs) · [开局与非线性睁闭眼回归](../../tests/EyeTransitionTest.cs)
+`KeeperHealthOverlay` 在受伤时绘制边缘遮罩，短时读数与暂停页采用相同百分比。正式开局撤下加载罩后，`EyeTransition` 保持纯黑 `0.16 s`，再用 `1.05 s` 非线性睁眼，与开放控制并行。失焦时冻结，复焦后继续，暂停或抓帧时隐藏。[伤势界面](../../game/ui/injury/KeeperHealthOverlay.cs) · [睁闭眼过渡](../../game/ui/injury/EyeTransition.cs) · [睁眼回归](../../tests/EyeTransitionTest.cs)
+
+归零后，镜头跟随布娃娃倒地 `0.65 s`，再闭眼 `0.58 s`。镜头沿碰撞扫描避开场景几何，转角限制在 12° 内，减晕模式保持倒地前朝向。世界音效与电台对白淡出，非剧情配乐继续循环。闭眼后恢复最近检查点并回满，落位就绪时睁眼并淡回世界声场。检查点来自撤离外海开局、剧情或配乐阶段的免费保存，以及值班室打卡。落位受阻时允许重试。只有在暂停菜单或尾声主动选择「重新开始」才清空存档并返回 `startup.tscn`。[倒地重生流程](../../game/Main.KeeperVitals.cs) · [检查点存取](../../game/voyage/VoyageRuntime.Persistence.cs) · [倒地回归](../../tests/KeeperDefeatTest.cs)
 
 ### 玩家交互
 
-默认点按 `F` 执行交互栈首项。按住约 0.22 秒可用鼠标滚轮选择，松开时复核并执行所选目标。附近有可操作目标时，准星过渡成小手，下方显示候选数量，选择时显示当前位置和相邻选项。目标离开可操作范围或被卸载后取消当前确认。打开菜单、设置或调试面板也会取消选择，返回巡视后须松键再按。[交互栈](../../game/PatrolInteraction.Selection.cs) · [准星](../../game/ui/InteractionStackHud.cs)
+默认 `F`（手柄 `X`）执行首要交互。键盘点按 `F` 确认交互栈首项，按住约 `0.22 s` 后可滚轮切换候选，松键时按物理步复核并执行。手柄 `Y` 抓梯。保留默认 `F` 且 `E` 未被其他动作占用时，`E` 作为直接交互和持键操作的兼容键。发报是持续交互，满足工况时从按下开始计时，松键归零。[交互栈](../../game/PatrolInteraction.Selection.cs) · [默认与兼容绑定](../../game/settings/ControlBindingRuntime.cs)
 
-默认配置也接受 `E` 直接交互和持键操作。`F` 确认风门后推进动作，离开可操作范围会停止。对准锚机点按 `F` 或点按驾驶台船锚图标键后，锚机会自行完成收放。驾驶中不弹出 `F` 交互栈，可通过 `B` 或驾驶台实体按钮切换测向，通过驾驶台顶部实体离舵键起身。工位接触只占一只手，越过臂展或腕部允许的姿势时会松开。 [玩家交互](../../game/PatrolInteraction.cs) · [船上交互](../../game/voyage/VoyageRuntime.Interaction.cs) · [工位](../../world/island/window_facilities/FacilityBench.cs)
+中心准星按实际聚焦显示手势和候选信息。离开触达范围、目标卸载，或菜单、设置、调试接管时撤销选择，返回后须重新按键。工位、锈箱、拾取物和补给箱使用 `InteractionRay.Cast` 以玩家碰撞遮罩查最近命中，排除玩家自身，墙和其他碰撞体会阻挡视线。手柄断连撤销该设备的等待输入及持键，其他设备仍持键时保留操作，最后一个来源断开则释放工位抓握。[准星](../../game/ui/InteractionStackHud.cs) · [玩家交互](../../game/PatrolInteraction.cs) · [遮挡射线](../../world/interaction/InteractionRay.cs) · [工位触达](../../world/island/window_facilities/FacilityBench.cs)
+
+望远镜从开始使用到完全落镜都暂停世界交互。期间清除等待执行的选择和持键，停止工位拖动，隐藏候选与工位提示。落镜后重新计算聚焦，须新按一次才能操作。打开菜单等失去控制的情况会撤销持物使用。[交互门禁](../../game/PatrolInteraction.Selection.cs) · [持物状态](../../game/PatrolPlayer.HeldItems.cs) · [输入回归](../../tests/KeeperInteractionRegressionTest.cs)
+
+`F` 确认风门后推进，离开范围会停止。锚机经交互或实体面板的船锚按钮触发后自行收放。驾驶时按住 `Tab`（手柄 `Back`）打开面板，按钮由独立的 `voyage_panel_press` 操作（默认鼠标左键 / 手柄 `A`）。在驾驶位用 `B`（手柄 `LB`）或面板按钮切换测向，点顶部离舵键起身。工位接触只占用一只手，越过臂展或腕部角度时松开。[驾驶台输入](../../game/PatrolPlayer.HelmPanel.cs) · [船上交互](../../game/voyage/VoyageRuntime.Interaction.cs)
 
 正式玩家使用已绑骨的 Tripo 守望员。制服、左右手套、头和雨帽各自装配。头和雨帽的可见网格随头骨旋转，使用第一人称镜头排除的第 18 层。头和雨帽共用一个随头骨旋转的低模投影代理，位于世界层，只绘制阴影。正式场景与灰模预览共用骨架和模型。[正式装配](../../game/keeper/keeper.tscn) · [投影烘焙](../../game/keeper/authoring/bake_keeper_shadows.gd) · [阴影回归](../../tests/KeeperHeadShadow.gd) · [分件与制作记录](../../prototypes/keeper_models/README.md)
 
@@ -114,7 +129,7 @@ Windows 正常窗口改变尺寸时记录新尺寸，最大化或全屏后切回
 
 物镜和目镜使用独立光学玻璃材质，曲面嵌在开放的压圈内。贴眼时巡逻相机通过剔除层移开镜筒、手套和袖口，外部机位和影子保留角色姿势。伸筒、落位和对焦复用近身机械音，贴眼收尾轻抬后回正。举镜或切换近远焦时短暂柔焦，举镜期间每约 85 毫秒最多做一次 80 米测距。目镜从一份画面拷贝模拟光阑、出瞳、边缘畸变和色散。冷风或强雨在边缘积成薄雾，举镜时呼气会周期性带走薄雾，寒湿持续时镜缘会重新凝结。镜头稳定模式保留倍率和分划，关闭新增的过冲和动态光学变化。[望远镜光学状态](../../game/keeper/items/TelescopeOptics.cs) · [目镜光路](../../game/keeper/items/telescope_view.gdshader)
 
-主岛港口补给栈桥一侧放着一只锈箱。手持撬扳并站到双手够得到盖沿的位置，按 `E` 楔入盖沿，双手握杆分三次发力。移动、移开视线或失去控制会归还撬扳，封条已弹开时保留开箱结果。开箱后对准看得见的物资，按 `E` 即刻取得并播放短动作。物资先到空手，双手满时进首个空钩。空手可暂持物资，收起的旧装备继续留在原挂具。[锈箱](../../world/interaction/rusted_box/RustedBox.cs) · [取物接入](../../game/PatrolInteraction.Boxes.cs) · [用例](../../tests/KeeperRustedBoxTest.cs)
+主岛港口补给栈桥一侧放着一只锈箱。手持撬扳并站到双手够得到盖沿的位置，用默认交互键楔入盖沿，双手握杆分三次发力。移动、移开视线或失去控制会归还撬扳，封条已弹开时保留开箱结果。开箱后对准可见的物资再交互，物资优先进入空手，双手满时进首个空钩。收起的装备留在原挂具。[锈箱](../../world/interaction/rusted_box/RustedBox.cs) · [取物接入](../../game/PatrolInteraction.Boxes.cs) · [用例](../../tests/KeeperRustedBoxTest.cs)
 
 持有备用阀芯、保险丝盒、活动扳手或压缩饼干罐时，对应手的收纳键长按 0.5 秒再松开即可放下。它们会实际下落并浮在海面。站在地面或甲板上可直接取得近处物资，游在水面时可捞入空胸钩。箱体、装备与掉落物随航程保存。[物资与续档](voyage.md#航程存档)
 
@@ -148,7 +163,7 @@ Debug 巡视按反引号打开侧栏，Ctrl+K 聚焦搜索。结果显示分类�
 
 首次打开镜头面板时，地点目录在后台读取站点及航程近景场景中的标记数据。场景装卸由原有的流送流程处理。已保存的标记在所属场景卸载后仍可传送，使用场景里保存的眼位。场景加载后优先使用标记的实时位置。运行时动态创建的标记随节点进出显示。[地点标记](../../game/debug/DebugLocationMarker.cs) · [场景地点目录](../../game/debug/DebugSceneLocationIndex.cs)
 
-程序生成的地形可导出名为 `TerrainLayout` 的布局资源属性。生成器和地点目录读取该资源指向的同一份 JSON。地点只需在 `debug_locations` 里写 `id`、`title`、路线键 `route` 和从零开始的测点索引 `point`。目录从测点算出眼位，沿相邻线段确定朝向，并在地形实例化前把地点加入同一个传送列表。守望站的潮汐通道入口和登塔步道入口采用这条路径。[布局资源](../../world/island/TerrainLayout.cs) · [守望站布局](../../prototypes/twin_review/layouts/window.json)
+程序生成的地形可导出名为 `TerrainLayout` 的布局资源属性。生成器和地点目录读取该资源指向的同一份 JSON。地点只需在 `debug_locations` 里写 `id`、`title`、路线键 `route` 和从零开始的测点索引 `point`。目录从测点算出眼位，沿相邻线段确定朝向，并在地形实例化前把地点加入同一个传送列表。守望站的潮汐通道入口和登塔步道入口采用这条路径。[布局资源](../../world/island/TerrainLayout.cs) · [守望站布局](../../world/island/window_station/window_layout.json)
 
 ## 玩法接入
 
@@ -183,17 +198,21 @@ float height = station.SeaHeightAt(new Vector2(12, 30));
 
 ## 回归
 
-构建后选用下列无图形脚本，调用方式见[构建与验证](../validation.md)。纯领域规则运行 `dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj`。
+构建后，场景与状态回归可用 `--headless`。首绘、抓帧、像素读回及图形性能模式需要 Forward+，原生窗口模式需要单独窗口。纯领域规则运行 `dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj`。[构建与验证](../validation.md)
 
 | 改动 | 用例 |
 | --- | --- |
-| 正式加载界面与巡视首帧交接 | Forward+ 运行 [StartupTiming.gd](../../tests/StartupTiming.gd)，检查辅助视口先于主视口绘制、首帧仍被加载层覆盖及随后的撤场。 |
+| 正式外海冷开局、三岛取数、返航与尾声 | 无头运行 `EvacuationRunTest` 做战役端到端回归，可在图形模式加 `'--' --capture` 留样。[撤离战役回归](../../tests/EvacuationRunTest.cs) |
+| 正式加载界面与巡视首帧交接 | Forward+ 运行 `StartupTiming.gd`，检查辅助视口先于主视口绘制、首帧仍被加载层覆盖及随后的撤场。`EyeTransitionTest` 可无头验证过渡状态，纯黑首帧取样需要图形设备。[加载时序](../../tests/StartupTiming.gd) · [开局睁眼](../../tests/EyeTransitionTest.cs) |
 | 巡视、设置、控制台与镜头交接 | [RuntimeDebugConsoleTest](../../tests/RuntimeDebugConsoleTest.cs) · [PlayerPatrol](../../tests/PlayerPatrol.cs) · [StationSmoke](../../tests/StationSmoke.cs) · [PatrolSettingsTest](../../tests/PatrolSettingsTest.cs) · [PatrolGymRoute](../../tests/PatrolGymRoute.cs) |
+| Wave 1-A 视线、手柄断连与举镜门禁 | 无头验证隔墙不聚焦、断连撤销等待按键与抓握、举镜前已排队输入被取消、落镜后新按可交互。[KeeperInteractionRegressionTest](../../tests/KeeperInteractionRegressionTest.cs) |
+| Wave 1-B 开局关窗、设置恢复与镜头水滴 | `Wave1BRegressionTest` 支持无头检查开局关窗与设置恢复。D3D12 原生窗口验证 Adaptive 迁移及确认后写盘，`Wave1BOpticsTest` 需要 Forward+ 检查镜头拷贝。[会话回归](../../tests/Wave1BRegressionTest.cs) · [镜头回归](../../tests/Wave1BOpticsTest.cs) |
+| Wave 1-C 领域契约与航程恢复 | 领域单测覆盖海险生命周期、事实快照前置与自然回血等待。无头航程回归验证存档字段、版本和坏档恢复。[领域测试](../../architecture/Watcher.Domain.Tests/) · [VoyageStorageRecoveryTest](../../tests/VoyageStorageRecoveryTest.cs) |
 | 镜头惯性、视野与光学交接 | [PatrolCameraMotionTest](../../tests/PatrolCameraMotionTest.cs) · [KeeperChestHooksTest](../../tests/KeeperChestHooksTest.cs) · [KeeperTelescopeTest](../../tests/KeeperTelescopeTest.cs) · 发行用例 `release-camera-presentation` 记录首次举镜、入座、湿窗和驾驶台。[用例清单](../../tests/playthrough_audit.json) |
 | 码头梯、艇梯、锚机、门及工位的输入选择 | [WatchPlayerInteractionTest](../../tests/WatchPlayerInteractionTest.cs) · [WatchHarbourPassage](../../tests/WatchHarbourPassage.cs) · [WatchWindowPatrol](../../tests/WatchWindowPatrol.cs) · [ActionHintsHudTest](../../tests/ActionHintsHudTest.cs) |
 | 正式暂停、失焦、手柄确认、保存和回泊重试 | [PatrolPauseTest](../../tests/PatrolPauseTest.cs) · [回泊失败及重试](../../tests/PatrolPauseTest.Recovery.cs) · [VoyagePatrol](../../tests/VoyagePatrol.cs) |
 | 暂停抓帧失败与重试 | Forward+ 运行 [PatrolPauseCaptureFailureTest](../../tests/PatrolPauseCaptureFailureTest.cs)，验证缺少 HDR 与 GPU 绑定失败后的菜单、继续巡视和下一次抓帧。[PauseFrameCaptureTest](../../tests/PauseFrameCaptureTest.cs) 检查失败与取消后的纹理占用。 |
-| 海墨界面、值班室接收机和首次发现存档 | [SeaInkPatrolTest](../../tests/SeaInkPatrolTest.cs) · [StationRadioTest](../../tests/StationRadioTest.cs) · [图形与性能复测](../rendering.md#海墨界面与画质预览) |
+| 海墨界面、值班室接收机和首次发现存档 | `SeaInkPatrolTest` 与 `StationRadioTest` 可无头验证交互，海墨取样或预览测时使用 Forward+。[界面回归](../../tests/SeaInkPatrolTest.cs) · [接收机回归](../../tests/StationRadioTest.cs) · [图形与性能复测](../rendering.md#海墨界面与画质预览) |
 | 双站点设备、时钟、材料、变换及重入 | [StationConfigurationTest](../../tests/StationConfigurationTest.cs) · [集成验收](../tasks/station-architecture-integration.md) |
 | 旧 WATCH 潮池首帧与蓄排、现行 WATCH 潮洞测绘和实景对位 | [FormerWatchTidePoolTest](../../tests/FormerWatchTidePoolTest.cs) · [WatchCoastSurveyTest](../../tests/WatchCoastSurveyTest.cs) · [现行测绘校验](../../world/weather/window_coast/verify_survey.gd) |
 | 移动、落脚、承托与水陆切换 | [PatrolLocomotionTest](../../tests/PatrolLocomotionTest.cs) · [PlayerContactTest](../../tests/PlayerContactTest.cs) · [SceneContacts](../../tests/SceneContacts.cs) · [CrossingGeometry](../../tests/CrossingGeometry.cs) · [CoastalTraversal](../../tests/CoastalTraversal.cs) · [KeeperImpactTest](../../tests/KeeperImpactTest.cs) · [KeeperRegenerationTest](../../tests/KeeperRegenerationTest.cs) |
@@ -201,6 +220,10 @@ float height = station.SeaHeightAt(new Vector2(12, 30));
 | 挂钩、暂持、锈箱触达、防风灯光学与物资续档 | [KeeperHookHardwareTest](../../tests/KeeperHookHardwareTest.cs) · [KeeperInventoryTest](../../tests/KeeperInventoryTest.cs) · [KeeperLanternTest](../../tests/KeeperLanternTest.cs) · [KeeperRustedBoxTest](../../tests/KeeperRustedBoxTest.cs) · [KeeperSalvageVoyageTest](../../tests/KeeperSalvageVoyageTest.cs) |
 | 手持指南针、船载罗盘与统一 3D 磁场 | [KeeperCompassTest](../../tests/KeeperCompassTest.cs) · [BoatCabinReadoutsTest](../../tests/BoatCabinReadoutsTest.cs) · [VoyageMagneticInstrumentsTest](../../tests/VoyageMagneticInstrumentsTest.cs) · 领域单测 [MagneticFieldTests](../../architecture/Watcher.Domain.Tests/MagneticFieldTests.cs) |
 
-`PlayerPatrol` 完整模式从正式启动场景进入，等待塔区及其碰撞就绪后检查门槛、跳步和螺旋楼梯，再验证风暴过桥、水陆切换及四类脚步声。`--daylight-only` 专测剧情时钟与镜头交接。
+`PlayerPatrol` 经启动场景关闭战役并进入内港夹具。完整模式等塔区碰撞就绪后检查门槛、跳步和螺旋楼梯，再验证风暴过桥、水陆切换和四类脚步声。`--daylight-only` 检查剧情时钟与镜头交接。
+
+```powershell
+& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/Wave1BRegressionTest.cs '--' --close-during-opening
+```
 
 背景和专项实测见[巡视与站点任务索引](../tasks/index/runtime.md)。
