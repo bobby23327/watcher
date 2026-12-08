@@ -8,13 +8,14 @@ public partial class Ocean
 {
     internal const string FarSurfaceShaderPath = "res://world/weather/ocean_far.gdshader";
     internal const string OpenNearShaderPath = "res://world/weather/ocean_open_near.gdshader";
+    internal const string OpenNearReflectionsShaderPath = "res://world/weather/ocean_open_near_reflections.gdshader";
     internal const string CoastalAirShaderPath = "res://world/weather/ocean_coastal_air.gdshader";
     private const float SurfaceEdgeTolerance = -0.00001f;
     private const int AdjacentSurfaceWalkSteps = 2;
     private const int SurfaceTriangleWalkSteps = 28;
     private const float RockClimbBoundM = 0.074f, SurfaceFootprintRingBoundM = 0.036f;
     private const float VertexHeightGuardM = 0.05f;
-    private const float DryEyeClearanceM = 0.25f, FarProofGuardM = 1f;
+    private const float FarProofGuardM = 1f, UnsurveyedBedDepthM = 48f, OffshoreOpticsDepthEndM = 24f;
     private const float LaunchBowReachM = 20f, TileTierSortStepM = 0.01f;
     private const float MinCoastReflectionSlope = 0.0039f;
     private const float SplitEyeToleranceM = 0.001f;
@@ -66,7 +67,7 @@ public partial class Ocean
         [
             CreateTileSurface(OceanTileTier.CoastalAir, "CoastalAirSurface", CoastalAirShaderPath),
             CreateTileSurface(OceanTileTier.OpenNear, "OpenNearSurface", OpenNearShaderPath),
-            CreateTileSurface(OceanTileTier.OpenNearReflections, "OpenNearReflectionSurface", FarSurfaceShaderPath),
+            CreateTileSurface(OceanTileTier.OpenNearReflections, "OpenNearReflectionSurface", OpenNearReflectionsShaderPath),
             CreateTileSurface(OceanTileTier.Far, "FarSurface", FarSurfaceShaderPath)
         ];
     }
@@ -167,7 +168,7 @@ public partial class Ocean
         }
         var pose = GetGlobalTransformInterpolated();
         var heights = TileHeightRange(out float lowestWater);
-        var routing = SurfaceTileRouting(camera, pose, heights.Y, lowestWater);
+        var routing = SurfaceTileRouting(camera, pose, lowestWater);
         _tileBatch.Cull(camera, pose, viewportSize, ShoreDisplacementFields(), heights, routing);
         if (routing == null) return;
         foreach (var surface in _specializedSurfaces)
@@ -201,13 +202,27 @@ public partial class Ocean
         if (source.AsVector4() != destination.AsVector4()) surface.SetInstanceShaderParameter(name, source);
     }
 
-    private OceanTileBatch.Routing? SurfaceTileRouting(Camera3D camera, Transform3D pose, float upperWater, float lowestWater)
+    private OceanTileBatch.Routing? SurfaceTileRouting(Camera3D camera, Transform3D pose, float lowestWater)
     {
-        if (!CanUseSpecializedSurface(camera) || !IsDryTileView(camera, pose, upperWater)) return null;
+        if (!CanUseSpecializedSurface(camera) || !IsDryTileView(camera)) return null;
         if (!TryGetFarCoastalDomains(out var survey, out var shelf)
             || !TryGetFarLaunchDomains(pose, out var hull, out var wake, out var bow)) return null;
         bool hasOpenWaterDomains = TryGetOpenNearDomains(lowestWater, out var shoreEffects, out var reflectionReach);
-        return new OceanTileBatch.Routing(survey, shelf, shoreEffects, reflectionReach, wake, bow, pose, hull, hasOpenWaterDomains);
+        bool canUseFar = UnsurveyedBedDepthM + LowestOpenWaterElevation() >= OffshoreOpticsDepthEndM;
+        return new OceanTileBatch.Routing(survey, shelf, shoreEffects, reflectionReach, wake, bow, pose, hull,
+            hasOpenWaterDomains, canUseFar);
+    }
+
+    private float LowestOpenWaterElevation()
+    {
+        float fftY = _oceanFft.PublishedDisplacementBound().Y;
+        float wave = HillSurfaceActive
+            ? _hillSystem.MaximumDepression * _hillStrength
+                + fftY * _hillConfig.WaveAmpScale * (1f + _hillConfig.CrestCouplingStrength)
+            : fftY;
+        float eventDepth = _whirlpoolVerticalBound + _rogueWaveVerticalBound + _ringWaveVerticalBound + _ringWaveBoostBound * wave;
+        float reflected = Mathf.Abs(_obstacleReturnPrimary.W) + Mathf.Abs(_obstacleReturnSecondary.W);
+        return Mathf.Min(TideLevel, WaveEnvelope) - (wave + eventDepth + reflected + RockClimbBoundM + SurfaceFootprintRingBoundM + VertexHeightGuardM);
     }
 
     private bool CanUseSpecializedSurface(Camera3D camera)
@@ -229,11 +244,11 @@ public partial class Ocean
             && SurfaceParameter<int>(RingWaveUniform.Count) == _ringWaveCount;
     }
 
-    private bool IsDryTileView(Camera3D camera, Transform3D pose, float upperWater)
+    private bool IsDryTileView(Camera3D camera)
     {
+        // When split_eye is Dry at the current eye with all-negative corner depths,
+        // hidden_by_view_medium in ocean.gdshader reduces identically to !FRONT_FACING.
         var eye = camera.GetCameraTransform().Origin;
-        // The detailed shader owns coverage where a nearby crest can reach the eye's near plane.
-        if (!((pose.AffineInverse() * eye).Y > upperWater + Mathf.Max(DryEyeClearanceM, camera.Near))) return false;
         using var published = GetInstanceShaderParameter(SurfaceViewEye);
         var split = published.AsVector4();
         if (split.W != (float)SurfaceViewMode.Dry || new Vector3(split.X, split.Y, split.Z).DistanceTo(eye) >= SplitEyeToleranceM)

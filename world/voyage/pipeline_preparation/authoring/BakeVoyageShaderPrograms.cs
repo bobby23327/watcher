@@ -20,6 +20,7 @@ public partial class BakeVoyageShaderPrograms : AsyncSceneTest
     [
         Ocean.FarSurfaceShaderPath,
         Ocean.OpenNearShaderPath,
+        Ocean.OpenNearReflectionsShaderPath,
         Ocean.CoastalAirShaderPath,
         VoyageStructureReflection.CaptureShaderPath,
         VoyagePipelineMaterials.Runoff,

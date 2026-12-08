@@ -119,7 +119,8 @@ internal sealed class OceanTileBatch
         new(bounds.Position.X, bounds.Position.Z, bounds.Size.X, bounds.Size.Z);
 
     internal readonly record struct Routing(Rect2 Survey, Rect2 Shelf, Rect2 ShoreEffects, Rect2 ReflectionReach,
-        Rect2 Wake, Rect2 Bow, Transform3D OceanPose, Transform3D? OceanToHull, bool HasOpenWaterDomains)
+        Rect2 Wake, Rect2 Bow, Transform3D OceanPose, Transform3D? OceanToHull, bool HasOpenWaterDomains,
+        bool CanUseFar)
     {
         private const float MinDistanceSquared = (DetailFadeEndM + FarDomainGuardM) * (DetailFadeEndM + FarDomainGuardM);
 
@@ -128,7 +129,7 @@ internal sealed class OceanTileBatch
             if (HitsLaunch(bounds)) return OceanTileTier.Coastal;
             if (!HasOpenWaterDomains || Hits(footprint, Survey) || Hits(footprint, Shelf) || Hits(footprint, ShoreEffects))
                 return OceanTileTier.CoastalAir;
-            if (DistanceSquared(eye, bounds) > MinDistanceSquared) return OceanTileTier.Far;
+            if (CanUseFar && DistanceSquared(eye, bounds) > MinDistanceSquared) return OceanTileTier.Far;
             return Hits(footprint, ReflectionReach) ? OceanTileTier.OpenNearReflections : OceanTileTier.OpenNear;
         }
 

@@ -199,7 +199,10 @@ internal sealed class SeaReflectionRaster : IDisposable
             var atlas = new Atlas(layers, regions);
             try
             {
-                foreach (var (key, sources) in inputs)
+                var ordered = new List<KeyValuePair<Vector2I, List<ElevationTiles>>>(inputs);
+                // Keep spatially adjacent regions in the same 4-region occlusion group so distant structures stay tight.
+                ordered.Sort(static (a, b) => CompareRegionOrder(a.Key, b.Key));
+                foreach (var (key, sources) in ordered)
                 {
                     cancellation.ThrowIfCancellationRequested();
                     Layer prior = null;
@@ -215,6 +218,28 @@ internal sealed class SeaReflectionRaster : IDisposable
             {
                 if (!built) atlas.RecycleExcept(previous);
             }
+        }
+
+        private static int CompareRegionOrder(Vector2I a, Vector2I b)
+        {
+            const int Offset = 0x4000;
+            uint codeA = MortonCode((uint)(a.X + Offset), (uint)(a.Y + Offset));
+            uint codeB = MortonCode((uint)(b.X + Offset), (uint)(b.Y + Offset));
+            int order = codeA.CompareTo(codeB);
+            return order != 0 ? order : a.X != b.X ? a.X.CompareTo(b.X) : a.Y.CompareTo(b.Y);
+        }
+
+        private static uint MortonCode(uint x, uint y)
+        {
+            static uint Spread(uint v)
+            {
+                v &= 0xFFFFu;
+                v = (v | (v << 8)) & 0x00FF00FFu;
+                v = (v | (v << 4)) & 0x0F0F0F0Fu;
+                v = (v | (v << 2)) & 0x33333333u;
+                return (v | (v << 1)) & 0x55555555u;
+            }
+            return Spread(x) | (Spread(y) << 1);
         }
 
         internal void RecycleExcept(Atlas retained)

@@ -40,6 +40,14 @@ internal sealed partial class OceanHillSystem
             return Mathf.Max(pair.Previous.MaximumAbsoluteHeight, pair.Next.MaximumAbsoluteHeight);
         }
     }
+    internal float MaximumDepression
+    {
+        get
+        {
+            var pair = Volatile.Read(ref _published);
+            return Mathf.Max(pair.Previous.MaximumDepression, pair.Next.MaximumDepression);
+        }
+    }
 
     internal OceanHillSystem(OceanHillConfig config) => Reconfigure(config, 0);
 

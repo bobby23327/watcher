@@ -55,6 +55,7 @@ internal sealed class OceanHillSnapshot
     // A delayed render dispatch can recover its exact endpoint after the simulation has published a new pair.
     internal uint[] Bins => (_bins ??= new()).Read(this);
     internal float MaximumAbsoluteHeight { get; }
+    internal float MaximumDepression { get; }
 
     internal OceanHillSnapshot(int tick, Vector4 field, OceanHillEntity[] entities, OceanHillEntity[] events,
         Vector4[] rollingWaves = null)
@@ -68,19 +69,34 @@ internal sealed class OceanHillSnapshot
             throw new ArgumentOutOfRangeException(nameof(entities));
         Span<float> amplitudes = stackalloc float[BinSide * BinSide];
         amplitudes.Clear();
+        Span<float> depressions = stackalloc float[BinSide * BinSide];
+        depressions.Clear();
         for (int i = 0; i < Entities.Length; i++)
         {
             if (Entities[i].Amplitude == 0f) continue;
             _ranges[i] = RangeFor(Entities[i]);
             RegisterAmplitude(_ranges[i], Mathf.Abs(Entities[i].Amplitude), amplitudes);
+            if (Entities[i].Amplitude < 0f)
+                RegisterAmplitude(_ranges[i], -Entities[i].Amplitude, depressions);
         }
-        float maxAmplitude = 0f;
+        float maxAmplitude = 0f, maxDepression = 0f;
         foreach (float sum in amplitudes) maxAmplitude = Mathf.Max(maxAmplitude, sum);
-        foreach (var wave in RollingWaves) maxAmplitude += Mathf.Abs(wave.Z);
-        foreach (var e in LocalEvents) maxAmplitude += Mathf.Abs(e.Amplitude);
+        foreach (float sum in depressions) maxDepression = Mathf.Max(maxDepression, sum);
+        foreach (var wave in RollingWaves)
+        {
+            float abs = Mathf.Abs(wave.Z);
+            maxAmplitude += abs;
+            maxDepression += abs;
+        }
+        foreach (var e in LocalEvents)
+        {
+            maxAmplitude += Mathf.Abs(e.Amplitude);
+            if (e.Amplitude < 0f) maxDepression += -e.Amplitude;
+        }
         for (int i = 0; i < events.Length; i++)
             if (events[i].Amplitude != 0f) LocalEventCount = i + 1;
         MaximumAbsoluteHeight = maxAmplitude + Mathf.Abs(Field.W) + 0.02f;
+        MaximumDepression = maxDepression + Mathf.Max(0f, -Field.W) + 0.02f;
     }
 
     internal static Vector4 WarpParameters(float amplitude, double seconds) => new(amplitude,

@@ -11,7 +11,9 @@ vec3 sightline = normalize(eye_to_surface);
 	}
 	vec3 wind_gains = vec3(surface_gains[0].x, surface_gains[1].x, surface_gains[2].x);
 	vec2 parcel_dx = dFdx(parcel), parcel_dy = dFdy(parcel);
+#ifndef OCEAN_FAR_SURFACE
 	WaveletInkFootprint ink_filter = ocean_wavelet_footprint();
+#endif
 	float pixel_span = sqrt(max(dot(parcel_dx, parcel_dx), dot(parcel_dy, parcel_dy)));
 	mat2 offshore_grad = ocean_projected_footprint(VERTEX, transpose(model) * mat3(INV_VIEW_MATRIX), PROJECTION_MATRIX, VIEWPORT_SIZE);
 	float offshore_pixel = sqrt(max(dot(offshore_grad[0], offshore_grad[0]), dot(offshore_grad[1], offshore_grad[1])));
