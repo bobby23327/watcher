@@ -19,6 +19,10 @@ public partial class BakeVoyageShaderPrograms : AsyncSceneTest
     private static readonly string[] RenderEffects =
     [
         VoyageStructureReflection.CaptureShaderPath,
+        VoyagePipelineMaterials.Runoff,
+        VoyagePipelineMaterials.Searchlight,
+        VoyageLeviathanVisuals.SkinShader,
+        VoyageLeviathanVisuals.SplashShader,
         "res://world/voyage/obstacles/surface/voyage_structure_impact.gdshader",
         "res://game/voyage/whirlpools/whirlpool_mist.gdshader",
         "res://game/voyage/whirlpools/whirlpool_splash.gdshader",
@@ -38,39 +42,20 @@ public partial class BakeVoyageShaderPrograms : AsyncSceneTest
 
     protected override Task RunTest()
     {
-        var programs = new ResourcePreloader { Name = "VoyageShaderPrograms" };
-        try
+        using var programs = new ShaderProgramBake("VoyageShaderPrograms");
+        foreach (string path in PaintedSurfaces)
+            programs.AddPaint(Path.GetFileNameWithoutExtension(path), ShaderProgramBake.Require<Shader>(path).Code, path,
+                skinUv: false, required: true);
+        foreach (string path in RenderEffects)
         {
-            foreach (string path in PaintedSurfaces) Add(programs, path, paint: true);
-            foreach (string path in RenderEffects) Add(programs, path, paint: false);
-            Save(programs);
+            var shader = ShaderProgramBake.Require<Shader>(path);
+            programs.AddShader(Path.GetFileNameWithoutExtension(path), shader);
+            programs.AddPaint($"{path}/ModelPaint", shader.Code, path, skinUv: false);
         }
-        finally { programs.Free(); }
+        VoyagePipelineSources.ReadPrograms(VoyagePipelineSources.Route.Sailing, programs.Observe);
+        programs.Save(Destination);
         Quit();
         return Task.CompletedTask;
-    }
-
-    private static void Add(ResourcePreloader programs, string path, bool paint)
-    {
-        var source = GD.Load<Shader>(path) ?? throw new FileNotFoundException($"Missing voyage shader {path}.", path);
-        var shader = source;
-        if (paint)
-        {
-            if (!ModelPaintShaderSource.TryCompose(source.Code, path, useUv: false, out string painted))
-                throw new InvalidDataException($"The rigid voyage surface no longer uses ModelPaint: {path}.");
-            shader = new Shader { Code = painted };
-        }
-        programs.AddResource(Path.GetFileNameWithoutExtension(path), new ShaderMaterial { Shader = shader });
-    }
-
-    private static void Save(ResourcePreloader programs)
-    {
-        // Shader Baker visits the stored materials during export. Gameplay paints the original resources.
-        using var packed = new PackedScene();
-        if (packed.Pack(programs) != Error.Ok) throw new InvalidDataException("Cannot pack voyage shader programs.");
-        var error = ResourceSaver.Save(packed, Destination, ResourceSaver.SaverFlags.Compress);
-        if (error != Error.Ok) throw new IOException($"Cannot save {Destination}: {error}.");
-        GD.Print($"Saved {programs.GetResourceList().Length} voyage shader programs to {Destination}.");
     }
 }
 #endif

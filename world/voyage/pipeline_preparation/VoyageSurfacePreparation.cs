@@ -1,18 +1,23 @@
 using Godot;
 using System;
+using System.IO;
+using System.Linq;
 
 internal partial class VoyageSurfacePreparation : Node
 {
     internal const string ResourceKey = "VoyageSurfaces";
     internal const string ScenePath = "res://world/voyage/pipeline_preparation/voyage_surfaces.scn";
     internal const string ReflectionSample = "StructureReflection";
-    private const int SamplesPerDraw = 8;
+    internal const string SearchlightSample = "SearchlightFog";
+    internal const string HelmSamplePrefix = "Helm";
+    internal const string LegacySamplePrefix = "Legacy";
     private static readonly Aabb SampleBounds = new(-Vector3.One, 2f * Vector3.One);
     private ResourcePreloader _catalog;
     private string[] _samples;
     private int _nextSample;
-    private SubViewport _view;
-    private Node3D _batch;
+    private RegionalGraphicsProbe _probe;
+    private SubViewport _reflection;
+    private ModelPaintPrograms.Retention _backgroundPrograms;
 
     internal static bool Supported => RegionalGraphicsWarmup.Supported &&
         RenderingServer.GetCurrentRenderingDriverName() == "d3d12";
@@ -25,7 +30,7 @@ internal partial class VoyageSurfacePreparation : Node
         var root = patrol.GetTree().Root;
         var preparation = new VoyageSurfacePreparation { Name = "VoyageSurfacePreparation" };
         var probe = new RegionalGraphicsProbe(root, new RegionalGraphicsSources(), patrol.Player.Lens);
-        preparation._view = probe.View;
+        preparation._probe = probe;
         probe.View.Name = "PlayerSurfaceSamples";
         preparation.AddChild(probe.View);
         preparation._catalog = samples.Instantiate<ResourcePreloader>();
@@ -38,22 +43,70 @@ internal partial class VoyageSurfacePreparation : Node
         return preparation;
     }
 
-    internal void DrawNextBatch()
+    internal static void StartUncoveredPatrol(Main patrol)
     {
-        _batch?.Free();
-        _batch = new Node3D();
-        _view.AddChild(_batch);
-        for (int i = 0; i < SamplesPerDraw && HasPending; i++)
-        {
-            // Instantiating a MeshInstance registers geometry even before it enters the scene tree.
-            string key = _samples[_nextSample++];
-            var sample = VoyageOpeningPlan.Require<PackedScene>(_catalog, key).Instantiate<Node3D>();
-            if (key == ReflectionSample) VoyageStructureReflection.DrawWarmup(this, (MeshInstance3D)sample);
-            else _batch.AddChild(sample);
-        }
-        _view.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        if (!Supported || !patrol.IsInsideTree() || patrol.IsQueuedForDeletion() || !patrol.OpeningComplete) return;
+        var catalog = GD.Load<PackedScene>(ScenePath) ?? throw new FileNotFoundException($"Missing {ScenePath}.", ScenePath);
+        var preparation = Start(patrol, catalog);
+        preparation._samples = preparation._samples.Where(IsBackgroundSample).ToArray();
+        if (preparation.HasPending) preparation.DrawDuringPatrol();
+        else preparation.QueueFree();
     }
 
-    internal void RetainDrawnPrograms(ModelPaint paint, ModelPaintPrograms.Retention retention) =>
-        paint.RetainBoundPrograms(_batch, retention);
+    private static bool IsBackgroundSample(string key) => key == SearchlightSample ||
+        key.StartsWith(HelmSamplePrefix, StringComparison.Ordinal) || key.StartsWith(LegacySamplePrefix, StringComparison.Ordinal);
+
+    private async void DrawDuringPatrol()
+    {
+        var paint = GetNode<ModelPaint>("/root/ModelPaint");
+        _backgroundPrograms = paint.CreateProgramRetention();
+        var tree = GetTree();
+        while (HasPending)
+        {
+            await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            if (!IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion()) return;
+            if (!RegionalStreamFrameBudget.TryClaim(this, RegionalStreamLane.VoyageObstacle)) continue;
+            _probe.View.Msaa3D = tree.Root.Msaa3D;
+            DrawNextBatch();
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            if (!IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion()) return;
+            RetainDrawnPrograms(paint, _backgroundPrograms);
+        }
+        _catalog.QueueFree();
+        _probe.View.QueueFree();
+        _probe = null;
+    }
+
+    public override void _ExitTree()
+    {
+        _backgroundPrograms?.Dispose();
+        _backgroundPrograms = null;
+    }
+
+    internal void DrawNextBatch()
+    {
+        if (!HasPending) throw new InvalidOperationException("The voyage surface catalog has finished drawing.");
+        _probe.ClearMeshes();
+        _reflection?.QueueFree();
+        _reflection = null;
+        // A single material/layout can create several D3D12 pipelines for the current attachments.
+        string key = _samples[_nextSample++];
+        var sample = VoyageOpeningPlan.Require<PackedScene>(_catalog, key).Instantiate<Node3D>();
+        if (key.StartsWith(ReflectionSample, StringComparison.Ordinal))
+        {
+            _reflection = VoyageStructureReflection.DrawWarmup(this, (MeshInstance3D)sample);
+            return;
+        }
+        if (key == SearchlightSample) _probe.DrawFog((FogVolume)sample);
+        else
+        {
+            _probe.AddGeometry(sample);
+            _probe.View.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        }
+    }
+
+    internal void RetainDrawnPrograms(ModelPaint paint, ModelPaintPrograms.Retention retention)
+    {
+        if (_probe.Meshes is { } meshes) paint.RetainBoundPrograms(meshes, retention);
+    }
 }

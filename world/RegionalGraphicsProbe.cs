@@ -52,6 +52,7 @@ internal sealed class RegionalGraphicsProbe
         var attachments = new CompositorEffect
         {
             NeedsNormalRoughness = environment?.SsaoEnabled == true || environment?.SsilEnabled == true || environment?.SsrEnabled == true,
+            NeedsSeparateSpecular = environment?.SsrEnabled == true,
             NeedsMotionVectors = root.UseTaa || root.Scaling3DMode is Viewport.Scaling3DModeEnum.Fsr2 or Viewport.Scaling3DModeEnum.MetalfxTemporal
         };
         RequireCompositorAttachments(active?.Compositor, attachments);
@@ -94,16 +95,29 @@ internal sealed class RegionalGraphicsProbe
         View.RemoveChild(_batch);
         _batch.QueueFree();
         _batch = null;
+        if (_camera.Environment.VolumetricFogEnabled) _camera.Environment.VolumetricFogEnabled = false;
     }
 
-    internal void AddMesh(RegionalGraphicsSources.MeshSource source, int start, int count)
+    internal Node3D Meshes => _batch;
+
+    internal void AddMesh(RegionalGraphicsSources.MeshSource source, int start, int count) =>
+        AddGeometry(source.CreateProbe(start, count));
+
+    internal void AddGeometry(Node3D sample)
     {
         if (_batch == null)
         {
             _batch = new Node3D { Name = "Meshes" };
             View.AddChild(_batch);
         }
-        _batch.AddChild(source.CreateProbe(start, count));
+        _batch.AddChild(sample);
+    }
+
+    internal void DrawFog(FogVolume volume)
+    {
+        _camera.Environment.VolumetricFogEnabled = true;
+        AddGeometry(volume);
+        View.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 
     internal void AddVolume(RegionalGraphicsSources.Volume source)

@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Route')] [string] $Id,
     [Parameter(Mandatory, ParameterSetName = 'RuntimeCatalog')] [switch] $RuntimeCatalog,
     [Parameter(Mandatory)] [string] $OutputDirectory,
+    [Parameter(ParameterSetName = 'Route')] [string] $Manifest = (Join-Path $PSScriptRoot '../tests/playthrough_audit.json'),
     [Parameter(ParameterSetName = 'Route')] [string] $StartupFixtureDirectory,
     [switch] $ObserveHost,
     [switch] $RequireBaked
@@ -64,12 +65,13 @@ $identity = Get-OpeningBuildIdentity $release
 $arguments = if ($RuntimeCatalog) {
     New-OpeningCatalogAudit $release $output $identity
 } else {
-    $matrix = Get-Content -LiteralPath (Join-Path $project 'tests/playthrough_audit.json') -Raw | ConvertFrom-Json
+    $routeManifest = (Resolve-Path -LiteralPath $Manifest).ProviderPath
+    $matrix = Get-Content -LiteralPath $routeManifest -Encoding UTF8 -Raw | ConvertFrom-Json
     $selected = @($matrix | Where-Object { $_.id -ceq $Id -and $_.phase -ceq 'release' })
     if ($selected.Count -ne 1) {
-        throw [ArgumentException]::new("Choose one Release case from tests/playthrough_audit.json.", 'Id')
+        throw [ArgumentException]::new("Choose one Release case from '$routeManifest'.", 'Id')
     }
-    @{ Id = $Id; ReleaseExecutable = Join-Path $release $openingExecutableName }
+    @{ Id = $Id; Manifest = $routeManifest; ReleaseExecutable = Join-Path $release $openingExecutableName }
 }
 $arguments.OutputDirectory = $output
 $arguments.ObserveHost = $ObserveHost
@@ -92,13 +94,13 @@ $record = [ordered]@{
     audit = $audit
     containers = @(Get-OpeningCacheInventory $cache)
 }
-$manifest = Join-Path $output $openingCaptureName
-Write-OpeningJson $manifest $record
+$receiptPath = Join-Path $output $openingCaptureName
+Write-OpeningJson $receiptPath $record
 if ($RequireBaked) {
     $stdout = Join-Path $output $audit.stdout
     $miss = Select-String -LiteralPath $stdout -Pattern '^Shader cache miss for ' -Quiet
     if ($record.containers.Count -ne 0 -or $miss) {
-        throw [IO.InvalidDataException]::new("Release audit '$($audit.id)' found D3D12 ShaderRD misses. See '$manifest' and '$stdout'.")
+        throw [IO.InvalidDataException]::new("Release audit '$($audit.id)' found D3D12 ShaderRD misses. See '$receiptPath' and '$stdout'.")
     }
 }
-"Recorded $($record.containers.Count) ShaderRD containers in $manifest"
+"Recorded $($record.containers.Count) ShaderRD containers in $receiptPath"

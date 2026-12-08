@@ -4,16 +4,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading.Tasks;
 
 public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
 {
     private const string Destination = "res://world/voyage/pipeline_preparation/voyage_surfaces.scn";
     private const string ReferenceOption = "--catalog-reference=";
-    private const int MaximumSamples = 16;
-    private const int MaximumBytes = 12 * 1024;
+    private const int MaximumSamples = 96;
+    private const int MaximumBytes = 96 * 1024;
     private const int Transform2DFloats = 8, Transform3DFloats = 12, ColorFloats = 4;
     private static readonly StringName DitherProgress = "hlod_progress";
     private readonly VoyagePipelineMaterials _materials = new();
@@ -23,15 +21,21 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
     private readonly record struct SampleKey(string Material, VoyagePipelineMesh.Layout Layout,
         VoyagePipelineMesh.Layout? Shadow, bool Skinned, bool Fade, bool Transparent,
         MultiMesh.TransformFormatEnum? Batch, bool Colors, bool CustomData,
-        GeometryInstance3D.ShadowCastingSetting CastShadow, GeometryInstance3D.GIModeEnum GI);
+        GeometryInstance3D.ShadowCastingSetting CastShadow, GeometryInstance3D.GIModeEnum GI,
+        VoyagePipelineSources.Attachment Target);
 
     protected override Task RunTest()
     {
         try
         {
-            VoyagePipelineSources.Read(Add);
-            if (!_keys.Select(key => key.Material).ToHashSet().SetEquals(VoyagePipelineMaterials.Shaders))
-                throw new InvalidDataException("The surveyed voyage sources require all selected shaders.");
+            VoyagePipelineSources.ReadSamples(Add);
+            var surveyed = _keys.Select(key => key.Material).ToHashSet(StringComparer.Ordinal);
+            if (!surveyed.IsSupersetOf(VoyagePipelineMaterials.RequiredShaders))
+                throw new InvalidDataException($"Missing voyage samples: {string.Join(", ", VoyagePipelineMaterials.RequiredShaders.Except(surveyed))}.");
+            var fog = VoyagePipelineSources.ReadSearchlight();
+            fog.Name = VoyageSurfacePreparation.SearchlightSample;
+            fog.Material = _materials.Seed(fog.Material);
+            AddEntry(fog);
             ReportCoverage("Sources", _keys);
             string reference = OS.GetCmdlineUserArgs().SingleOrDefault(arg => arg.StartsWith(ReferenceOption, StringComparison.Ordinal));
             if (reference != null) CompareReference(reference[ReferenceOption.Length..]);
@@ -42,7 +46,7 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
         finally { _catalog.Free(); }
     }
 
-    private void Add(VoyagePipelineSources.Source source, Mesh mesh, int surface, ShaderMaterial material)
+    private void Add(VoyagePipelineSources.Source source, Mesh mesh, int surface, Material material)
     {
         var key = Describe(source, mesh, surface, material);
         if (!_keys.Add(key)) return;
@@ -53,21 +57,46 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
         var instance = source.Batch != null ? Batch(sample, source.Batch) : new MeshInstance3D { Mesh = sample };
         Configure(instance, source, materialSeed);
         var entry = source.Skinned ? Skinned((MeshInstance3D)instance) : instance;
-        entry.Name = key.Material == VoyageStructureReflection.CaptureShaderPath ? VoyageSurfacePreparation.ReflectionSample
-            : $"Surface{_keys.Count:D2}_{Path.GetFileNameWithoutExtension(key.Material)}";
+        entry.Name = SampleName(key, source.Scope);
         GD.Print($"{entry.Name}: {source.Location}/{source.Geometry.Name} surface {surface}, " +
             $"{key.Material}, layout 0x{(ulong)key.Layout.Format:X}, shadows {key.CastShadow}, batch {key.Batch?.ToString() ?? "none"}.");
         AddEntry(entry);
     }
 
-    private static SampleKey Describe(VoyagePipelineSources.Source source, Mesh mesh, int surface, ShaderMaterial material)
+    private string SampleName(SampleKey key, VoyagePipelineSources.SampleScope scope)
+    {
+        string label = Path.GetFileNameWithoutExtension(key.Material);
+        if (key.Target == VoyagePipelineSources.Attachment.StructureReflection)
+            return _catalog.HasResource(VoyageSurfacePreparation.ReflectionSample)
+                ? $"{VoyageSurfacePreparation.ReflectionSample}_{_keys.Count:D2}" : VoyageSurfacePreparation.ReflectionSample;
+        if (key.Material.StartsWith("Standard/", StringComparison.Ordinal)) label = "Standard";
+        string prefix = scope switch
+        {
+            VoyagePipelineSources.SampleScope.Helm => VoyageSurfacePreparation.HelmSamplePrefix,
+            VoyagePipelineSources.SampleScope.Legacy => VoyageSurfacePreparation.LegacySamplePrefix,
+            _ => "Surface"
+        };
+        return $"{prefix}{_keys.Count:D2}_{label}";
+    }
+
+    private static SampleKey Describe(VoyagePipelineSources.Source source, Mesh mesh, int surface, Material material)
     {
         var shadow = (mesh as ArrayMesh)?.ShadowMesh;
         var shadowLayout = shadow != null ? VoyagePipelineMesh.ReadLayout(shadow, surface) : (VoyagePipelineMesh.Layout?)null;
         var batch = source.Batch;
-        return new(material.Shader.ResourcePath, VoyagePipelineMesh.ReadLayout(mesh, surface), shadowLayout,
+        return new(VoyagePipelineMaterials.Signature(material), ReadLayout(mesh, surface), shadowLayout,
             source.Skinned, source.Fade, source.Transparent, batch?.TransformFormat, batch?.UseColors == true,
-            batch?.UseCustomData == true, source.CastShadow, source.GI);
+            batch?.UseCustomData == true, source.CastShadow, source.GI, source.Target);
+    }
+
+    private static VoyagePipelineMesh.Layout ReadLayout(Mesh mesh, int surface)
+    {
+        if (mesh is not PrimitiveMesh primitive) return VoyagePipelineMesh.ReadLayout(mesh, surface);
+        // PrimitiveMesh builds its arrays without a RenderingDevice, unlike the headless mesh RID.
+        using var arrays = primitive.GetMeshArrays();
+        using var actual = new ArrayMesh();
+        actual.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return VoyagePipelineMesh.ReadLayout(actual, surface);
     }
 
     private void AddEntry(Node3D entry)
@@ -106,6 +135,7 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
         {
             var sourceBuffer = source.Buffer;
             if (sourceBuffer.Length >= buffer.Length) Array.Copy(sourceBuffer, customStart, buffer, customStart, ColorFloats);
+            else buffer[customStart] = 1f;
         }
         return buffer;
     }
@@ -123,7 +153,7 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
         return skeleton;
     }
 
-    private static void Configure(GeometryInstance3D sample, VoyagePipelineSources.Source source, ShaderMaterial material)
+    private static void Configure(GeometryInstance3D sample, VoyagePipelineSources.Source source, Material material)
     {
         // Register the material when this sample is instantiated by the opening batch.
         sample.MaterialOverride = material;
@@ -136,7 +166,7 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
             sample.VisibilityRangeEnd = 16f;
             sample.VisibilityRangeEndMargin = 2f;
         }
-        if (material.Shader.ResourcePath == VoyagePipelineMaterials.HlodDither)
+        if (material is ShaderMaterial { Shader.ResourcePath: VoyagePipelineMaterials.HlodDither })
             sample.SetInstanceShaderParameter(DitherProgress, 0.5f);
     }
 
@@ -153,7 +183,7 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
         var contents = reloaded.Instantiate<ResourcePreloader>();
         try { Check(contents); }
         finally { contents.Free(); }
-        GD.Print($"Voyage pipeline catalog: {_keys.Count} samples, {bytes} bytes.");
+        GD.Print($"Voyage pipeline catalog: {_keys.Count} surface samples and one helm fog sample, {bytes} bytes.");
     }
 
     private void Check(ResourcePreloader contents)
@@ -163,17 +193,7 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
         foreach (var name in names)
         {
             var entry = ((PackedScene)contents.GetResource(name)).Instantiate<Node3D>();
-            try
-            {
-                var sample = CheckSample(entry);
-                if (sample.Mesh.SurfaceGetMaterial(0) != null || sample.Mesh.ShadowMesh?.SurfaceGetMaterial(0) != null)
-                    throw new InvalidDataException($"Voyage pipeline entry {name} binds material before instance registration.");
-                if (sample.Draw.MaterialOverride is not ShaderMaterial material || !VoyagePipelineMaterials.Contains(material))
-                    throw new InvalidDataException($"Voyage pipeline entry {name} requires a selected shader.");
-                var key = Describe(CatalogSource(sample.Draw), sample.Mesh, 0, material);
-                CheckReefFinish(key, material);
-                if (!reloaded.Add(key)) throw new InvalidDataException($"Duplicate reloaded voyage pipeline entry {name}.");
-            }
+            try { CheckEntry(entry, reloaded); }
             finally { entry.Free(); }
         }
         if (!reloaded.SetEquals(_keys)) throw new InvalidDataException("Reloaded voyage pipeline catalog has different coverage.");
@@ -183,10 +203,31 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
             GD.Print($"  {group.Key}: {group.Count()} samples");
     }
 
-    private static void CheckDependencies()
+    private static void CheckEntry(Node3D entry, HashSet<SampleKey> reloaded)
     {
+        if (entry.Name == VoyageSurfacePreparation.SearchlightSample)
+        {
+            if (entry is not FogVolume { Material: ShaderMaterial { Shader.ResourcePath: VoyagePipelineMaterials.Searchlight } })
+                throw new InvalidDataException("The reloaded helm fog sample requires the production searchlight shader.");
+            return;
+        }
+        var sample = CheckSample(entry);
+        if (sample.Mesh.SurfaceGetMaterial(0) != null || sample.Mesh.ShadowMesh?.SurfaceGetMaterial(0) != null)
+            throw new InvalidDataException($"Voyage pipeline entry {entry.Name} binds material before instance registration.");
+        var material = sample.Draw.MaterialOverride;
+        if (!VoyagePipelineMaterials.Contains(material))
+            throw new InvalidDataException($"Voyage pipeline entry {entry.Name} needs a render material.");
+        var key = Describe(CatalogSource(sample.Draw, material), sample.Mesh, 0, material);
+        if (material is ShaderMaterial shader) CheckReefFinish(key, shader);
+        if (!reloaded.Add(key)) throw new InvalidDataException($"Duplicate reloaded voyage pipeline entry {entry.Name}.");
+    }
+
+    private void CheckDependencies()
+    {
+        var shaders = _keys.Select(key => key.Material).Where(path => path.StartsWith("res://", StringComparison.Ordinal))
+            .Append(VoyagePipelineMaterials.Searchlight).Distinct(StringComparer.Ordinal).ToArray();
         var dependencies = ResourceLoader.GetDependencies(Destination);
-        if (dependencies.Length != VoyagePipelineMaterials.Shaders.Count || VoyagePipelineMaterials.Shaders.Any(shader =>
+        if (dependencies.Length != shaders.Length || shaders.Any(shader =>
             !dependencies.Any(dependency => dependency.EndsWith(shader, StringComparison.Ordinal))))
             throw new InvalidDataException($"Expected only the selected shader dependencies, found {string.Join(", ", dependencies)}.");
     }
@@ -225,20 +266,25 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
 
     private static void ReadReference(Node3D entry, HashSet<SampleKey> prior)
     {
+        if (entry is FogVolume) return;
         var sample = CheckSample(entry);
         var legacyMaterial = sample.Draw.MaterialOverride ?? sample.Mesh.SurfaceGetMaterial(0);
-        if (legacyMaterial is not ShaderMaterial material || !VoyagePipelineMaterials.Contains(material)) return;
-        var key = Describe(CatalogSource(sample.Draw), sample.Mesh, 0, material);
+        if (!VoyagePipelineMaterials.Contains(legacyMaterial)) return;
+        var key = Describe(CatalogSource(sample.Draw, legacyMaterial), sample.Mesh, 0, legacyMaterial);
         if (!prior.Add(key)) throw new InvalidDataException($"Duplicate sample {entry.Name} in reference catalog.");
     }
 
-    private static VoyagePipelineSources.Source CatalogSource(GeometryInstance3D draw) =>
-        new(draw.SceneFilePath, draw, (draw as MultiMeshInstance3D)?.Multimesh, draw.GetParent() is Skeleton3D);
+    private static VoyagePipelineSources.Source CatalogSource(GeometryInstance3D draw, Material material)
+    {
+        var target = material is ShaderMaterial { Shader.ResourcePath: VoyageStructureReflection.CaptureShaderPath }
+            ? VoyagePipelineSources.Attachment.StructureReflection : VoyagePipelineSources.Attachment.Player;
+        return new(draw.SceneFilePath, draw, (draw as MultiMeshInstance3D)?.Multimesh, draw.GetParent() is Skeleton3D, target);
+    }
 
     private static void ReportCoverage(string name, HashSet<SampleKey> keys)
     {
         string signatures = string.Join('\n', keys.Select(key => key.ToString()).Order(StringComparer.Ordinal));
-        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(signatures)));
+        string hash = ShaderProgramBake.Hash(signatures);
         GD.Print($"{name} voyage pipeline coverage: {keys.Count} signatures, SHA-256 {hash}.");
     }
 
