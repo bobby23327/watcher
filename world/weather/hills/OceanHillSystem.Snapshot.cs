@@ -59,7 +59,7 @@ internal sealed class OceanHillSnapshot
     internal uint[] Bins => (_bins ??= new()).Read(this);
     internal float MaximumAbsoluteHeight { get; }
     internal float MaximumDepression { get; }
-    private readonly float[] _cellMinHeight;
+    private float[] _cellMinHeight;
     private readonly float _localDepression;
 
     internal OceanHillSnapshot(int tick, Vector4 field, OceanHillEntity[] entities, OceanHillEntity[] events,
@@ -104,10 +104,7 @@ internal sealed class OceanHillSnapshot
         for (int i = 0; i < events.Length; i++)
             if (events[i].Amplitude != 0f) LocalEventCount = i + 1;
         MaximumAbsoluteHeight = maxAmplitude + Mathf.Abs(Field.W) + 0.02f;
-        float coarseDepression = maxDepression + Mathf.Max(0f, Field.W) + 0.02f;
-        _cellMinHeight = new float[BoundGridSide * BoundGridSide];
-        float tightDepression = TightBaseDepression() + localDepression + 0.02f;
-        MaximumDepression = Mathf.Min(coarseDepression, tightDepression);
+        MaximumDepression = maxDepression + Mathf.Max(0f, Field.W) + 0.02f;
     }
 
     internal float MaximumDepressionInChartRect(Rect2 chartRect)
@@ -120,6 +117,7 @@ internal sealed class OceanHillSnapshot
         int maxZ = Mathf.FloorToInt(chartRect.End.Y / BoundCellMeters);
         if (maxX - minX + 1 >= BoundGridSide || maxZ - minZ + 1 >= BoundGridSide)
             return MaximumDepression;
+        var cells = _cellMinHeight ??= BuildCellMinHeights();
         float minHeight = float.PositiveInfinity;
         const int mask = BoundGridSide - 1;
         for (int z = minZ; z <= maxZ; z++)
@@ -127,31 +125,99 @@ internal sealed class OceanHillSnapshot
             int row = (z & mask) * BoundGridSide;
             for (int x = minX; x <= maxX; x++)
             {
-                float cell = _cellMinHeight[row + (x & mask)];
+                float cell = cells[row + (x & mask)];
                 if (cell < minHeight) minHeight = cell;
             }
         }
         return Mathf.Min(MaximumDepression, Mathf.Max(0f, -minHeight) + _localDepression + 0.02f);
     }
 
-    private float TightBaseDepression()
+    private float[] BuildCellMinHeights()
     {
+        var cells = new float[BoundGridSide * BoundGridSide];
         float rx = BoundHalfCellMeters * (1f + Field.X * WarpX);
         float ry = BoundHalfCellMeters + ZAmplitude * Field.X * WarpZ * rx;
-        float minHeight = float.PositiveInfinity;
+        Span<float> rowDx = stackalloc float[BoundGridSide];
+        FillRollingCellMins(cells, rowDx, rx, ry);
+        AccumulateEntityCellMins(cells, rowDx, rx, ry);
+        return cells;
+    }
+
+    private void FillRollingCellMins(float[] cells, Span<float> rowDx, float rx, float ry)
+    {
         for (int gz = 0; gz < BoundGridSide; gz++)
         {
             float cz = (gz + 0.5f) * BoundCellMeters;
+            float dx = Field.X * MathF.Sin(WarpX * cz + Field.Y);
+            rowDx[gz] = dx;
             int row = gz * BoundGridSide;
             for (int gx = 0; gx < BoundGridSide; gx++)
             {
-                var wc = Warp(new((gx + 0.5f) * BoundCellMeters, cz), Field, out _);
-                float cellMin = RollingIntervalMin(wc, rx, ry) + EntityIntervalMin(wc, rx, ry) - Field.W;
-                _cellMinHeight[row + gx] = cellMin;
-                if (cellMin < minHeight) minHeight = cellMin;
+                float cx = (gx + 0.5f) * BoundCellMeters;
+                float wx = cx + dx;
+                float wy = cz + ZAmplitude * Field.X * MathF.Sin(WarpZ * wx + Field.Z);
+                cells[row + gx] = RollingIntervalMin(new(wx, wy), rx, ry) - Field.W;
             }
         }
-        return Mathf.Max(0f, -minHeight);
+    }
+
+    private void AccumulateEntityCellMins(float[] cells, ReadOnlySpan<float> rowDx, float rx, float ry)
+    {
+        const int mask = BoundGridSide - 1;
+        float warpPadX = Field.X + BoundHalfCellMeters;
+        float warpPadZ = ZAmplitude * Field.X + BoundHalfCellMeters;
+        for (int i = 0; i < Entities.Length; i++)
+        {
+            var e = Entities[i];
+            float amp = e.Amplitude;
+            if (amp == 0f || (amp > 0f && e.Shape > 3f)) continue;
+            float reachX = e.SupportAlong(Vector2.Right) + warpPadX + rx;
+            float reachZ = e.SupportAlong(Vector2.Down) + warpPadZ + ry;
+            int minX = Mathf.FloorToInt((e.Center.X - reachX) / BoundCellMeters);
+            int maxX = Mathf.FloorToInt((e.Center.X + reachX) / BoundCellMeters);
+            int minZ = Mathf.FloorToInt((e.Center.Y - reachZ) / BoundCellMeters);
+            int maxZ = Mathf.FloorToInt((e.Center.Y + reachZ) / BoundCellMeters);
+            var axis = new Vector2(e.Data1.X, e.Data1.Y);
+            var side = new Vector2(-axis.Y, axis.X);
+            float uReach = (MathF.Abs(axis.X) * rx + MathF.Abs(axis.Y) * ry) * e.Data0.Z;
+            float vReach = (MathF.Abs(side.X) * rx + MathF.Abs(side.Y) * ry) * e.Data0.W;
+            for (int z = minZ; z <= maxZ; z++)
+            {
+                int gz = z & mask;
+                float cz = (gz + 0.5f) * BoundCellMeters;
+                float dx = rowDx[gz];
+                int row = gz * BoundGridSide;
+                for (int x = minX; x <= maxX; x++)
+                {
+                    int gx = x & mask;
+                    float wx = (gx + 0.5f) * BoundCellMeters + dx;
+                    float wy = cz + ZAmplitude * Field.X * MathF.Sin(WarpZ * wx + Field.Z);
+                    cells[row + gx] += EntityIntervalContribution(e, new(wx, wy), axis, side, uReach, vReach);
+                }
+            }
+        }
+    }
+
+    private static float EntityIntervalContribution(OceanHillEntity e, Vector2 wc, Vector2 axis, Vector2 side,
+        float uReach, float vReach)
+    {
+        var d = OceanHillSystem.NearestImage(wc - e.Center);
+        float uCenter = MathF.Abs(d.Dot(axis)) * e.Data0.Z;
+        float vCenter = MathF.Abs(d.Dot(side)) * e.Data0.W;
+        if (e.Amplitude < 0f)
+        {
+            float u = MathF.Max(0f, uCenter - uReach), v = MathF.Max(0f, vCenter - vReach);
+            float t = u * u + v * v;
+            if (t >= 1f) return 0f;
+            float peak = e.Shape <= 3f ? t : MathF.Max(t, (e.Shape - 3f) / (4f * e.Shape));
+            float q = 1f - peak;
+            return e.Amplitude * q * q * q * (1f + e.Shape * peak);
+        }
+        float uMax = uCenter + uReach, vMax = vCenter + vReach;
+        float tMax = uMax * uMax + vMax * vMax;
+        if (tMax >= 1f) return 0f;
+        float qMax = 1f - tMax;
+        return e.Amplitude * qMax * qMax * qMax * (1f + e.Shape * tMax);
     }
 
     private float RollingIntervalMin(Vector2 wc, float rx, float ry)
@@ -167,41 +233,6 @@ internal sealed class OceanHillSnapshot
                 sum += wave.Z * (absTheta + delta >= MathF.PI ? -1f : MathF.Cos(absTheta + delta));
             else
                 sum += wave.Z * (absTheta <= delta ? 1f : MathF.Cos(absTheta - delta));
-        }
-        return sum;
-    }
-
-    private float EntityIntervalMin(Vector2 wc, float rx, float ry)
-    {
-        float sum = 0f;
-        for (int i = 0; i < Entities.Length; i++)
-        {
-            var e = Entities[i];
-            float amp = e.Amplitude;
-            if (amp == 0f) continue;
-            var d = OceanHillSystem.NearestImage(wc - e.Center);
-            if (MathF.Abs(d.X) > e.Radius + rx || MathF.Abs(d.Y) > e.Radius + ry) continue;
-            var axis = new Vector2(e.Data1.X, e.Data1.Y);
-            var side = new Vector2(-axis.Y, axis.X);
-            float uReach = (MathF.Abs(axis.X) * rx + MathF.Abs(axis.Y) * ry) * e.Data0.Z;
-            float vReach = (MathF.Abs(side.X) * rx + MathF.Abs(side.Y) * ry) * e.Data0.W;
-            float uCenter = MathF.Abs(d.Dot(axis)) * e.Data0.Z;
-            float vCenter = MathF.Abs(d.Dot(side)) * e.Data0.W;
-            if (amp < 0f)
-            {
-                float u = MathF.Max(0f, uCenter - uReach), v = MathF.Max(0f, vCenter - vReach);
-                float t = u * u + v * v;
-                if (t >= 1f) continue;
-                float peak = e.Shape <= 3f ? t : MathF.Max(t, (e.Shape - 3f) / (4f * e.Shape));
-                float q = 1f - peak;
-                sum += amp * q * q * q * (1f + e.Shape * peak);
-            }
-            else if (e.Shape <= 3f)
-            {
-                float u = uCenter + uReach, v = vCenter + vReach;
-                float t = u * u + v * v;
-                if (t < 1f) { float q = 1f - t; sum += amp * q * q * q * (1f + e.Shape * t); }
-            }
         }
         return sum;
     }

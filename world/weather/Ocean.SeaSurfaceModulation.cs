@@ -97,7 +97,17 @@ internal sealed class OceanShaderParameters
     private static readonly ConditionalWeakTable<ShaderMaterial, OceanShaderParameters> Materials = new();
     private readonly ShaderMaterial _material;
     private readonly Dictionary<StringName, Entry> _values = [];
-    private ulong _revision;
+    private readonly Dictionary<StringName, int> _mirrorIndices = [];
+    private readonly List<MirrorSlot> _mirrorSlots = [];
+    private ulong _revision, _mirrorRevision;
+
+    private sealed class MirrorSlot(StringName name)
+    {
+        internal readonly StringName Name = name;
+        internal Variant Value;
+        internal ulong Revision;
+        internal bool Valid;
+    }
 
     private OceanShaderParameters(ShaderMaterial material) => _material = material;
 
@@ -106,70 +116,125 @@ internal sealed class OceanShaderParameters
 
     internal bool Owns(ShaderMaterial material) => _material == material;
 
-    internal MaterialMirror MirrorTo(ShaderMaterial destination) => new(_material, destination);
+    internal MaterialMirror MirrorTo(ShaderMaterial destination) => new(this, destination);
+
+    private int RegisterMirrorUniform(StringName name)
+    {
+        if (_mirrorIndices.TryGetValue(name, out int index)) return index;
+        index = _mirrorSlots.Count;
+        _mirrorSlots.Add(new(name));
+        _mirrorIndices[name] = index;
+        return index;
+    }
+
+    internal void PollMirrors()
+    {
+        // Read each shared uniform from ShaderMaterial once per render pass across all specialized tiers.
+        for (int i = 0; i < _mirrorSlots.Count; i++)
+        {
+            var slot = _mirrorSlots[i];
+            var current = _material.GetShaderParameter(slot.Name);
+            if (slot.Valid && EqualParameter(current, slot.Value))
+            {
+                current.Dispose();
+                continue;
+            }
+            slot.Value.Dispose();
+            slot.Value = current;
+            slot.Valid = true;
+            slot.Revision = ++_mirrorRevision;
+        }
+    }
+
+    internal void ClearMirrorCache()
+    {
+        for (int i = 0; i < _mirrorSlots.Count; i++)
+        {
+            _mirrorSlots[i].Value.Dispose();
+            _mirrorSlots[i].Value = default;
+            _mirrorSlots[i].Valid = false;
+            _mirrorSlots[i].Revision = 0;
+        }
+    }
+
+    private static bool EqualParameter(Variant current, Variant previous)
+    {
+        if (current.VariantType != previous.VariantType) return false;
+        return current.VariantType switch
+        {
+            Variant.Type.Nil => true,
+            Variant.Type.Bool => current.AsBool() == previous.AsBool(),
+            Variant.Type.Int => current.AsInt64() == previous.AsInt64(),
+            Variant.Type.Float => BitConverter.DoubleToInt64Bits(current.AsDouble()) == BitConverter.DoubleToInt64Bits(previous.AsDouble()),
+            Variant.Type.Vector2 => current.AsVector2() == previous.AsVector2(),
+            Variant.Type.Vector3 => current.AsVector3() == previous.AsVector3(),
+            Variant.Type.Vector4 => current.AsVector4() == previous.AsVector4(),
+            Variant.Type.Color => current.AsColor() == previous.AsColor(),
+            Variant.Type.Vector2I => current.AsVector2I() == previous.AsVector2I(),
+            Variant.Type.Vector3I => current.AsVector3I() == previous.AsVector3I(),
+            Variant.Type.Vector4I => current.AsVector4I() == previous.AsVector4I(),
+            Variant.Type.Object => ReferenceEquals(current.AsGodotObject(), previous.AsGodotObject()),
+            _ => NativeVariantEquals(current, previous)
+        };
+    }
+
+    private static bool NativeVariantEquals(Variant current, Variant previous)
+    {
+        using var a = current.CopyNativeVariant();
+        using var b = previous.CopyNativeVariant();
+        return NativeFuncs.godotsharp_variant_equals(a, b).ToBool();
+    }
 
     internal sealed class MaterialMirror
     {
-        private readonly ShaderMaterial _source;
+        private readonly OceanShaderParameters _owner;
         private readonly ShaderMaterial _destination;
-        private readonly StringName[] _names;
-        private readonly Variant[] _values;
+        private readonly int[] _slots;
+        private ulong _syncedRevision;
         private bool _synchronized;
 
-        internal MaterialMirror(ShaderMaterial source, ShaderMaterial destination)
+        internal MaterialMirror(OceanShaderParameters owner, ShaderMaterial destination)
         {
-            _source = source;
+            _owner = owner;
             _destination = destination;
             using var uniforms = destination.Shader.GetShaderUniformList();
             if (uniforms.Count == 0) throw new InvalidOperationException("The secondary ocean shader has no uniforms.");
-            _names = new StringName[uniforms.Count];
-            _values = new Variant[uniforms.Count];
+            _slots = new int[uniforms.Count];
             for (int i = 0; i < uniforms.Count; i++)
             {
                 using var entry = uniforms[i];
                 using var fields = entry.AsGodotDictionary();
                 using var name = fields["name"];
-                _names[i] = name.AsStringName();
+                _slots[i] = owner.RegisterMirrorUniform(name.AsStringName());
             }
         }
 
         internal void Sync()
         {
-            // ShaderMaterial's parameter cache also contains writes from external producers.
-            for (int i = 0; i < _names.Length; i++)
+            if (_synchronized && _syncedRevision == _owner._mirrorRevision) return;
+            var slots = _owner._mirrorSlots;
+            for (int i = 0; i < _slots.Length; i++)
             {
-                var value = _source.GetShaderParameter(_names[i]);
-                if (_synchronized && EqualParameter(value, _values[i]))
-                {
-                    value.Dispose();
-                    continue;
-                }
-                _destination.SetShaderParameter(_names[i], value);
-                _values[i].Dispose();
-                _values[i] = value;
+                var slot = slots[_slots[i]];
+                if (_synchronized && slot.Revision <= _syncedRevision) continue;
+                _destination.SetShaderParameter(slot.Name, slot.Value);
             }
+            _syncedRevision = _owner._mirrorRevision;
             _synchronized = true;
         }
 
         internal void Clear()
         {
-            for (int i = 0; i < _names.Length; i++)
+            var slots = _owner._mirrorSlots;
+            for (int i = 0; i < _slots.Length; i++)
             {
+                var slot = slots[_slots[i]];
                 // A detached material can otherwise keep FFT and reflection textures alive past their owners.
-                if (_values[i].VariantType == Variant.Type.Object)
-                    _destination.SetShaderParameter(_names[i], default);
-                _values[i].Dispose();
-                _values[i] = default;
+                if (slot.Valid && slot.Value.VariantType == Variant.Type.Object)
+                    _destination.SetShaderParameter(slot.Name, default);
             }
+            _syncedRevision = 0;
             _synchronized = false;
-        }
-
-        private static bool EqualParameter(Variant current, Variant previous)
-        {
-            if (current.VariantType != previous.VariantType) return false;
-            using var a = current.CopyNativeVariant();
-            using var b = previous.CopyNativeVariant();
-            return NativeFuncs.godotsharp_variant_equals(a, b).ToBool();
         }
     }
 

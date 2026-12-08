@@ -156,6 +156,7 @@ public partial class Ocean
         _tileBatch.SubmitBeforeDraw(false);
         if (_specializedSurfaces == null) return;
         foreach (var surface in _specializedSurfaces) surface.Parameters.Clear();
+        WaterParameters.ClearMirrorCache();
     }
 
     private void CullSurfaceTiles()
@@ -174,6 +175,7 @@ public partial class Ocean
         var routing = SurfaceTileRouting(camera, pose, lowestWater);
         _tileBatch.Cull(camera, pose, viewportSize, ShoreDisplacementFields(), heights, routing);
         if (routing == null) return;
+        WaterParameters.PollMirrors();
         foreach (var surface in _specializedSurfaces)
             if (_tileBatch.Draws(surface.Tier)) PublishTileSurface(surface);
     }
