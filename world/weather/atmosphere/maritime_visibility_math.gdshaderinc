@@ -6,6 +6,11 @@ const float MARITIME_LOG_TEN = 2.302585093;
 const float MARITIME_BROAD_DENSITY = 0.2;
 const float MARITIME_COAST_SCALE_KM = 0.18;
 const float MARITIME_COAST_MIN_DELTA = 0.001;
+const float MARITIME_SPRAY_SCALE_KM = 0.018;
+const vec2 MARITIME_SPRAY_EXTINCTION_RANGE = vec2(0.28, 0.58);
+const float MARITIME_SPRAY_EXTINCTION_PER_KM = 0.38;
+const vec3 MARITIME_SPRAY_AIRLIGHT_BOOST = vec3(1.16, 1.18, 1.20);
+const float MARITIME_MIN_OPTICAL_DEPTH = 0.0001;
 const vec2 MARITIME_WALL_DEPTH_KM = vec2(0.1, 1.5);
 const vec2 MARITIME_FRONT_VEIL_KM = vec2(-4.5, 7.0);
 const float MARITIME_FRONT_VEIL_TOP_KM = 16.0;
@@ -21,9 +26,9 @@ const vec2 MARITIME_AIRLIGHT_WET_EXTINCTION = vec2(0.23, 0.58);
 const vec3 MARITIME_SUNWARD_COLOR_OFFSET = vec3(0.24, -0.04, -0.23);
 const vec3 MARITIME_ANTISOLAR_COLOR_OFFSET = vec3(-0.18, 0.025, 0.25);
 
-float maritime_coastal_length(float length_km, vec2 heights_km) {
-	float low = min(heights_km.x, heights_km.y) / MARITIME_COAST_SCALE_KM;
-	float high = max(heights_km.x, heights_km.y) / MARITIME_COAST_SCALE_KM;
+float maritime_exponential_length(float length_km, vec2 heights_km, float scale_km) {
+	float low = min(heights_km.x, heights_km.y) / scale_km;
+	float high = max(heights_km.x, heights_km.y) / scale_km;
 	float delta = high - low;
 	if (high <= 0.0) { return length_km; }
 	// The exponential difference loses precision for nearly level rays.
@@ -31,8 +36,31 @@ float maritime_coastal_length(float length_km, vec2 heights_km) {
 		return length_km * exp(-max(0.0, 0.5 * (low + high)));
 	}
 	float below_sea = max(-low, 0.0);
-	float coastal = exp(-max(low, 0.0)) - exp(-high);
-	return length_km * (below_sea + coastal) / delta;
+	float layer = exp(-max(low, 0.0)) - exp(-high);
+	return length_km * (below_sea + layer) / delta;
+}
+
+float maritime_coastal_length(float length_km, vec2 heights_km) {
+	return maritime_exponential_length(length_km, heights_km, MARITIME_COAST_SCALE_KM);
+}
+
+float maritime_spray_load(float extinction_per_km) {
+	return smoothstep(MARITIME_SPRAY_EXTINCTION_RANGE.x, MARITIME_SPRAY_EXTINCTION_RANGE.y, extinction_per_km);
+}
+
+// Integrates broad coastal haze plus the wave-hugging marine spray sub-layer (x: total depth, y: spray depth).
+vec2 maritime_ambient_optical_depth(vec3 eye_km, vec3 ray, vec2 span_km, float extinction, float profile_extinction,
+		float sea_level_km) {
+	if (extinction <= 0.0 || span_km.y <= span_km.x) { return vec2(0.0); }
+	float length_km = span_km.y - span_km.x;
+	vec2 heights_km = eye_km.y - sea_level_km + ray.y * span_km;
+	float coastal_length_km = maritime_coastal_length(length_km, heights_km);
+	float depth = extinction * mix(coastal_length_km, length_km, MARITIME_BROAD_DENSITY);
+	float spray_load = maritime_spray_load(profile_extinction);
+	if (spray_load <= 0.0) { return vec2(depth, 0.0); }
+	float spray_length_km = maritime_exponential_length(length_km, heights_km, MARITIME_SPRAY_SCALE_KM);
+	float spray_depth = spray_load * MARITIME_SPRAY_EXTINCTION_PER_KM * spray_length_km;
+	return vec2(depth + spray_depth, spray_depth);
 }
 
 vec2 maritime_clip_slab(vec2 span_km, float offset_km, float slope, vec2 slab_km) {
@@ -95,18 +123,17 @@ vec4 maritime_visibility_segment(vec3 eye_km, vec3 ray, vec2 span_km, vec4 profi
 	if (profile.w <= 0.0 || span_km.y <= span_km.x) { return vec4(0.0, 0.0, 0.0, 1.0); }
 	float fair_extinction = physical ? MARITIME_LOG_TEN / MARITIME_PHYSICAL_BASE_VISIBILITY_KM : 0.0;
 	float extinction = max(0.0, profile.w - fair_extinction);
+	vec2 ambient = maritime_ambient_optical_depth(eye_km, ray, span_km, extinction, profile.w, sea_level_km);
 	float wall_depth = maritime_wall_optical_depth(eye_km, ray, span_km, sea_level_km, front);
-	float optical_depth = wall_depth;
-	if (extinction > 0.0) {
-		float length_km = span_km.y - span_km.x;
-		vec2 heights_km = eye_km.y - sea_level_km + ray.y * span_km;
-		float coastal_length_km = maritime_coastal_length(length_km, heights_km);
-		optical_depth += extinction * mix(coastal_length_km, length_km, MARITIME_BROAD_DENSITY);
-	}
+	float optical_depth = ambient.x + wall_depth;
 	float transmittance = exp(-optical_depth * optical_depth_scale);
 	vec3 tint = maritime_visibility_airlight(profile, ray, sun, physical);
+	float safe_depth = max(optical_depth, MARITIME_MIN_OPTICAL_DEPTH);
+	if (ambient.y > 0.0) {
+		tint = mix(tint, tint * MARITIME_SPRAY_AIRLIGHT_BOOST, ambient.y / safe_depth);
+	}
 	if (wall_depth > 0.0) {
-		tint = mix(tint, maritime_wall_airlight(profile.rgb), wall_depth / optical_depth);
+		tint = mix(tint, maritime_wall_airlight(profile.rgb), wall_depth / safe_depth);
 	}
 	return vec4(tint * (1.0 - transmittance), transmittance);
 }

@@ -14,19 +14,44 @@ uniform bool track_contact_orbits = false;
 uniform bool separate_band_history = false;
 
 const float FILM_DECAY_PER_SECOND = 0.88;
+const float PLUNGING_FILM_DECAY_PER_SECOND = 0.24;
 const float FILM_SUPPLY_PER_SECOND = 2.2;
+const float PLUNGING_FILM_SUPPLY_PER_SECOND = 3.4;
 const float LEE_FILM_DECAY_PER_SECOND = 1.2;
+const vec2 PLUNGING_WAVE_SCALE_RANGE = vec2(1.30, 2.50);
+const float WIND_SKIN_DRIFT_MPS = 0.62;
+const float STRETCH_DIFFUSION_CELLS = 0.95;
+const float STRETCH_DIFFUSION_PER_SECOND = 2.2;
+const float MAX_STRETCH_DIFFUSION_WEIGHT = 0.24;
 
-float advected_film(vec2 p, vec2 parcel, vec2 texel) {
+float bubble_plume_turbulence() {
+	// Deeply plunged air in energetic seas resurfaces slowly, sustaining trailing foam rivers.
+	// When anomaly reaches 1 (dead calm or source-free decay checks), plume persistence vanishes cleanly.
+	return (1.0 - anomaly) * smoothstep(PLUNGING_WAVE_SCALE_RANGE.x, PLUNGING_WAVE_SCALE_RANGE.y, wave_scale);
+}
+
+float sample_stretched_film(sampler2D field, vec2 uv, vec2 margin, vec2 step_uv, float weight) {
+	float center = textureLod(field, uv, 0.0).r;
+	if (weight <= 0.0) return center;
+	vec2 ahead = clamp(uv + step_uv, margin, 1.0 - margin);
+	vec2 behind = clamp(uv - step_uv, margin, 1.0 - margin);
+	float wings = 0.5 * (textureLod(field, ahead, 0.0).r + textureLod(field, behind, 0.0).r);
+	return mix(center, wings, weight);
+}
+
+float advected_film(vec2 p, vec2 parcel, vec2 texel, float cell_m, float turbulence) {
 	vec2 margin = 0.5 * texel;
 	if (previous_domain.w <= 0.0 && coarse_previous_domain.w <= 0.0) return 0.0;
-	vec2 drift = shoal_current(p) * step_seconds;
+	vec2 wind = normalize(ocean_wind);
+	vec2 drift = (shoal_current(p) + wind * (WIND_SKIN_DRIFT_MPS * turbulence)) * step_seconds;
+	float weight = min(MAX_STRETCH_DIFFUSION_WEIGHT, STRETCH_DIFFUSION_PER_SECOND * step_seconds * turbulence);
+	vec2 step_m = wind * (STRETCH_DIFFUSION_CELLS * cell_m);
 	vec2 back;
 	if (offshore_previous_uv(p, parcel, drift, margin, previous_foam, previous_domain, back))
-		return textureLod(previous_foam, back, 0.0).r;
+		return sample_stretched_film(previous_foam, back, margin, step_m * previous_domain.z, weight);
 	// Newly exposed fine texels inherit the same parcel from the coarser field at the previous time.
 	if (offshore_previous_uv(p, parcel, drift, margin, coarse_previous_foam, coarse_previous_domain, back))
-		return textureLod(coarse_previous_foam, back, 0.0).r;
+		return sample_stretched_film(coarse_previous_foam, back, margin, step_m * coarse_previous_domain.z, weight);
 	return 0.0;
 }
 
@@ -50,11 +75,13 @@ void fragment() {
 		float birth = surface_breaking(surface, depth_m);
 		if (!separate_band_history) birth = max(birth, breaking_band_source(surface, cell_m));
 		float erosion = offshore_erosion(surface.source, cell_m);
+		float turbulence = bubble_plume_turbulence();
 		birth *= keep * deep * (1.0 - anomaly) * mix(0.78, 1.0, erosion);
-		float supply = FILM_SUPPLY_PER_SECOND * birth;
-		float loss = FILM_DECAY_PER_SECOND * mix(0.83, 1.17, erosion) + LEE_FILM_DECAY_PER_SECOND * shelter.r;
-		float film = integrate_offshore_film(advected_film(p, surface.source, SCREEN_PIXEL_SIZE), supply, loss);
-		COLOR = vec4(film, grid_orbit, birth);
+		float supply = mix(FILM_SUPPLY_PER_SECOND, PLUNGING_FILM_SUPPLY_PER_SECOND, turbulence) * birth;
+		float decay = mix(FILM_DECAY_PER_SECOND, PLUNGING_FILM_DECAY_PER_SECOND, turbulence);
+		float loss = decay * mix(0.83, 1.17, erosion) + LEE_FILM_DECAY_PER_SECOND * shelter.r;
+		float advected = advected_film(p, surface.source, SCREEN_PIXEL_SIZE, cell_m, turbulence);
+		COLOR = vec4(integrate_offshore_film(advected, supply, loss), grid_orbit, birth);
 	} else if (track_contact_orbits) {
 		vec3 orbit;
 		vec2 gradient;

@@ -9,7 +9,7 @@ uniform sampler2D offshore_foam_band_history : hint_default_transparent, repeat_
 #include "res://world/weather/offshore_foam_band_response.gdshaderinc"
 
 const vec2 NEAR_FILM_EDGE_UV = vec2(0.35, 0.49);
-const float INDIVIDUAL_BAND_FILM_GAIN = 0.26;
+const float INDIVIDUAL_BAND_FILM_GAIN = 0.36;
 
 vec3 offshore_level_film(sampler2D field, vec2 uv, bool fine) {
 	vec2 wave = textureLod(field, uv, 0.0).ra;

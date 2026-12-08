@@ -24,10 +24,21 @@ float draw_random(inout uint state) {
 	return float(state >> 8u) / 16777216.0;
 }
 
+const float WIND_PATCH_REACH_M = 116.0;
+const vec2 PATCH_REACH_WIND_MPS = vec2(10.0, 24.0);
+const vec2 PATCH_FORWARD_WEIGHTS = vec2(0.45, 0.55);
+const float PATCH_BEHIND_OFFSET_M = 2.0;
+const vec2 PATCH_LATERAL_SPREAD = vec2(6.0, 0.60);
+
 vec2 candidate_site(vec2 observer, uint cluster, vec2 jitter) {
 	float forward = draw_random(cluster);
-	float distance_m = forward * PATCH_REACH_M - 2.0;
-	float lateral = (draw_random(cluster) * 2.0 - 1.0) * (6.0 + 0.60 * distance_m);
+	float open_wind = voyage_open_water
+			? smoothstep(PATCH_REACH_WIND_MPS.x, PATCH_REACH_WIND_MPS.y, length(air_velocity)) : 0.0;
+	// Open-ocean swells break across a wider field than a narrow coastal surf belt; bias near while reaching midground swells.
+	float reach_m = mix(PATCH_REACH_M, WIND_PATCH_REACH_M, open_wind);
+	float dist_t = mix(forward, forward * (PATCH_FORWARD_WEIGHTS.x + PATCH_FORWARD_WEIGHTS.y * forward), open_wind);
+	float distance_m = dist_t * reach_m - PATCH_BEHIND_OFFSET_M;
+	float lateral = (draw_random(cluster) * 2.0 - 1.0) * (PATCH_LATERAL_SPREAD.x + PATCH_LATERAL_SPREAD.y * distance_m);
 	vec2 cross_heading = vec2(-observer_heading.y, observer_heading.x);
 	return observer + distance_m * observer_heading + lateral * cross_heading + jitter;
 }

@@ -7,21 +7,21 @@ const float GRAVITY_MPS2 = 9.81;
 const float SLOPE_SECOND_MOMENT_RANGE = 0.25;
 const vec2 SHORT_RIPPLE_TILE_M = vec2(5.8, 1.85);
 const vec2 SHORT_RIPPLE_DRIFT_MPS = vec2(1.10, 0.54);
-const float RIPPLE_SLOPE_RATIO = 0.26;
-const float GALE_CAPILLARY_SLOPE_RATIO = 0.46;
-const float SHORT_CHOP_SLOPE_GAIN = 0.68;
-const float RESIDUAL_TRAIN_VISUAL_SCALE = 0.54;
+const float RIPPLE_SLOPE_RATIO = 0.30;
+const float GALE_CAPILLARY_SLOPE_RATIO = 0.58;
+const float SHORT_CHOP_SLOPE_GAIN = 0.86;
+const float RESIDUAL_TRAIN_VISUAL_SCALE = 0.58;
 const vec2 WINDROW_TILE_M = vec2(92.0, 8.6);
 // The baked tile contains sixteen cells per axis. Each strand spans metres along the wind and centimetres across it.
 const vec2 WINDROW_FILAMENT_TILE_M = vec2(39.0, 5.2);
 const vec2 WINDROW_BREAKUP_TILE_M = vec2(9.7, 2.1);
-const vec2 WINDROW_CROSS_PIXEL_FADE_M = vec2(0.12, 0.43);
+const vec2 WINDROW_CROSS_PIXEL_FADE_M = vec2(0.14, 0.52);
 const vec2 WINDROW_ONSET_MPS = vec2(12.0, 18.0);
 const float WINDROW_DRIFT_MPS = 0.34;
-const float MAX_WINDROW_COVER = 0.042;
+const float MAX_WINDROW_COVER = 0.075;
 const float CALM_WATER_ROUGHNESS = 0.038;
-const float MIN_WATER_ROUGHNESS = 0.062;
-const vec2 VOYAGE_RIPPLE_FADE_M = vec2(50.0, 120.0);
+const float MIN_WATER_ROUGHNESS = 0.056;
+const vec2 VOYAGE_RIPPLE_FADE_M = vec2(60.0, 210.0);
 const vec2 FILTER_PHASE_RAD = vec2(1.1, 3.14);
 const vec3 WIND_TRAIN_STEEPNESS = vec3(0.135, 0.11, 0.080);
 // Half the squared sinusoid amplitude, averaged over the 0.60 + 0.40 sin(group phase) envelope.
@@ -55,11 +55,11 @@ float wind_face_roughness(WindFace face, float macro_variance, out float glint_v
 }
 
 float wind_ripple_tone(vec2 slope, vec2 wind, float foam) {
-	const float RIPPLE_TONE_SLOPE = 0.18;
-	const float MAX_RIPPLE_TONE = 0.10;
-	// Keep capillary tone subtle so fine ripples do not paint muddy bands across clean wave faces.
+	const float RIPPLE_TONE_SLOPE = 0.16;
+	const float MAX_RIPPLE_TONE = 0.22;
+	// Modulate windward vs leeward micro-facets so choppy waves retain tactile tonal carving under diffuse sky.
 	float facet = clamp(dot(slope, wind) / RIPPLE_TONE_SLOPE, -1.0, 1.0);
-	return 1.0 + MAX_RIPPLE_TONE * facet * (1.0 - smoothstep(0.03, 0.45, foam));
+	return 1.0 + MAX_RIPPLE_TONE * facet * (1.0 - smoothstep(0.05, 0.52, foam));
 }
 
 mat2 wind_frame(vec2 direction) {
@@ -82,10 +82,11 @@ float windrow_cover(vec2 parcel, vec2 heading, float clock) {
 	vec2 seams = vec2(axes.x, axes.y + 0.045 * axes.x) / WINDROW_BREAKUP_TILE_M;
 	float fragments = texture(breakup, seams + vec2(0.37, 0.23)).r;
 	float height = 0.72 * wall + 0.28 * fragments;
-	float threshold = mix(1.08, 0.67, smoothstep(0.46, 0.75, convergence));
+	float threshold = mix(1.06, 0.56, smoothstep(0.42, 0.74, convergence));
 	// A distant convergence zone can span several pixels after its individual filaments disappear.
 	float resolved = 1.0 - smoothstep(WINDROW_CROSS_PIXEL_FADE_M.x, WINDROW_CROSS_PIXEL_FADE_M.y, fwidth(axes.y));
-	return smoothstep(threshold - 0.045, threshold + 0.045, height) * resolved;
+	// Feather edges and break streaks along the wind so Kuwahara does not sharpen windrows into solid tape bands.
+	return smoothstep(threshold - 0.14, threshold + 0.18, height) * mix(0.42, 1.0, fragments) * resolved;
 }
 
 float windrow_forcing(float wind_speed_mps) {
@@ -163,14 +164,23 @@ float voyage_wind_detail_weight(float range_m) {
 }
 
 vec4 sample_voyage_wind_grain(vec2 parcel, vec2 heading, float clock, mat2 gradient) {
-	const float WIND_GRAIN_UV_PER_M = 0.56;
-	vec2 uv = parcel * WIND_GRAIN_UV_PER_M - heading * (clock * 0.042);
+	const float WIND_GRAIN_UV_PER_M = 0.46;
+	vec2 uv = parcel * WIND_GRAIN_UV_PER_M - heading * (clock * 0.046);
 	return textureGrad(wind_sea_detail, uv, gradient[0] * WIND_GRAIN_UV_PER_M, gradient[1] * WIND_GRAIN_UV_PER_M);
 }
 
+vec4 sample_voyage_wind_chop(vec2 parcel, vec2 heading, float clock, mat2 gradient) {
+	// Secondary oblique metre-scale chop octave breaks smooth distant wave flanks into crisp liquid facets.
+	const float WIND_CHOP_UV_PER_M = 0.145;
+	mat2 cross_frame = wind_frame(vec2(0.848, -0.530)) * transpose(wind_frame(normalize(heading)));
+	vec2 uv = (cross_frame * parcel) * WIND_CHOP_UV_PER_M - vec2(clock * 0.068, -clock * 0.024) + vec2(0.37, 0.61);
+	mat2 grad = cross_frame * gradient * WIND_CHOP_UV_PER_M;
+	return textureGrad(wind_sea_detail, uv, grad[0], grad[1]);
+}
+
 WindFace voyage_wind_face(vec4 grain, float resolved, float storm, float amplitude, float heading_blend, vec2 exposure) {
-	vec3 slope = filtered_wind_slopes(grain, 0.095 + 0.115 * storm);
+	vec3 slope = filtered_wind_slopes(grain, 0.165 + 0.215 * storm);
 	float variance = slope.z + dot(slope.xy, slope.xy) * (1.0 - resolved * resolved);
 	float local_amplitude = amplitude * mix(exposure.x, exposure.y, heading_blend);
-	return driven_wind_face(vec3(slope.xy * resolved, variance), 0.078 + 0.095 * storm, local_amplitude);
+	return driven_wind_face(vec3(slope.xy * resolved, variance), 0.068 + 0.082 * storm, local_amplitude);
 }

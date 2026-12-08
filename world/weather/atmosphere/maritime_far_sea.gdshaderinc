@@ -42,7 +42,7 @@ float maritime_far_sea_weight(float range_km) {
 }
 
 vec3 maritime_far_sea_radiance(vec3 ray, vec2 point_km, float storm, float calm) {
-	const vec3 horizon_sea_tint = vec3(0.86, 0.93, 0.96);
+	const vec3 horizon_sea_tint = vec3(0.84, 0.90, 0.94);
 	return horizon_sea_tint * horizon_light(ray, storm, calm) * wall_sky_transmission(point_km);
 }
 

@@ -7,9 +7,12 @@ render_mode skip_vertex_transform, cull_disabled, shadows_disabled, ambient_ligh
 instance uniform vec3 spray_sky_fill = vec3(0.31, 0.39, 0.43);
 const int MIST_SAMPLES = 4;
 const int RETURN_SPLASH_BEADS = 4;
-const vec3 WIND_TRAIL_INITIAL_RADIUS_M = vec3(0.74, 0.18, 0.11);
-const vec3 WIND_TRAIL_FINAL_RADIUS_M = vec3(2.25, 0.46, 0.27);
-const float WIND_TRAIL_OPACITY = 0.78;
+const vec3 WIND_TRAIL_INITIAL_RADIUS_M = vec3(1.18, 0.28, 0.24);
+const vec3 WIND_TRAIL_FINAL_RADIUS_M = vec3(3.85, 0.90, 0.68);
+const float WIND_TRAIL_OPACITY = 0.88;
+const vec2 MIST_REACH_M = vec2(0.65, 1.30);
+const vec2 MIST_EXTINCTION = vec2(1.12, 0.38);
+const vec3 MIST_ALBEDO = vec3(0.85, 0.90, 0.93);
 const vec3 RETURN_SPLASH_MIN_RADIUS_M = vec3(0.22, 0.16, 0.22);
 const vec3 RETURN_SPLASH_MAX_RADIUS_M = vec3(0.40, 0.27, 0.40);
 const vec2 WAVELET_DRAW_DISTANCE_M = vec2(16.0, 24.0);
@@ -27,9 +30,9 @@ vec3 parcel_radii(float size, float age) {
 	if (is_return_splash(size)) return mix(RETURN_SPLASH_MIN_RADIUS_M, RETURN_SPLASH_MAX_RADIUS_M, spray_size(size));
 	if (is_wind_trail(size)) return mix(WIND_TRAIL_INITIAL_RADIUS_M, WIND_TRAIL_FINAL_RADIUS_M, age) * mix(0.65, 1.0, spray_size(size));
 	if (size >= 0.0) return vec3(mix(0.050, 0.105, size));
-	float reach = mix(0.50, 0.92, -size);
-	// The particle's first axis follows the wind. The cloud expands sideways as the atomized sheet mixes with air.
-	return reach * vec3(0.65 + 1.37 * age, 0.15 + 0.33 * age, 0.19 + 0.43 * age);
+	float reach = mix(MIST_REACH_M.x, MIST_REACH_M.y, -size);
+	// The particle's first axis follows the wind. Starting compact at the crest and expanding downwind preserves depth bounds while billowing out.
+	return reach * vec3(0.45 + 1.57 * age, 0.15 + 0.33 * age, 0.19 + 0.43 * age);
 }
 
 vec3 parcel_proxy(vec2 corner, vec3 center, vec3 radius, mat3 flight, mat4 projection, float near_z) {
@@ -109,7 +112,7 @@ float integrate_mist(vec3 origin, vec3 direction, vec2 span) {
 		density += mist_density(point);
 		point += direction * step_m;
 	}
-	float extinction = mix(0.83, 0.29, life);
+	float extinction = mix(MIST_EXTINCTION.x, MIST_EXTINCTION.y, life);
 	return 1.0 - exp(-extinction * density * step_m);
 }
 
@@ -180,7 +183,7 @@ void fragment() {
 		first = span.x;
 		ALPHA = opacity * integrate_mist(origin, direction, span);
 		NORMAL = mat3(VIEW_MATRIX) * vec3(0.0, 1.0, 0.0);
-		ALBEDO = vec3(0.81, 0.88, 0.90);
+		ALBEDO = MIST_ALBEDO;
 		ROUGHNESS = 0.92;
 		SPECULAR = 0.08;
 	} else {

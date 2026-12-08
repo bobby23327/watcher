@@ -7,7 +7,10 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     public const float MaxHeightM = 62.0f;
     public const float MinHeightM = -4.0f;
     public const float MaxSurveyRadiusM = 320.0f;
-    private static readonly Vector2 VoyageSprayRatio = new(0.125f, 0.30f);
+    private static readonly Vector2 VoyageSprayRatio = new(0.18f, 0.85f);
+    private const float WindForcingStartMps = 10f;
+    private const float WindForcingFullMps = 24f;
+    private const float SprayHorizontalHalfExtentM = 176f;
     private const float CalmSprayCutoff = 0.99f;
     private const float SpumeSquallThreshold = 0.30f;
     private const float FoamStrippingOnsetMps = 13f, FullFoamStrippingMps = 26f;
@@ -20,6 +23,8 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     private static readonly StringName AirVelocity = "air_velocity";
     private static readonly StringName ObserverHeading = "observer_heading";
     private static readonly StringName VoyageShelf = "voyage_shelf";
+    private static readonly StringName PaneCount = "pane_count";
+    private static readonly StringName WorldToGlass = "world_to_glass";
     public enum Observation { CoastalSurvey, Voyage }
     private float _environmentRate = 1;
     private float _coastAmountRatio;
@@ -36,8 +41,11 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     public override void _Ready()
     {
         _spume = GetNode<GpuParticles3D>("Spume");
-        _sprayBounds = VisibilityAabb;
-        _spumeBounds = _spume.VisibilityAabb;
+        // Cover wind-extended spray reach (up to 128 m forward plus lateral spread and drift) before hill expansion.
+        _sprayBounds = EnsureHorizontalReach(VisibilityAabb, SprayHorizontalHalfExtentM);
+        VisibilityAabb = _sprayBounds;
+        _spumeBounds = EnsureHorizontalReach(_spume.VisibilityAabb, SprayHorizontalHalfExtentM);
+        _spume.VisibilityAabb = _spumeBounds;
         _sea = GetParent() as Ocean;
         _sea?.BindHillMaterial((ShaderMaterial)ProcessMaterial);
         _sea?.BindHillMaterial(SpumeMaterial);
@@ -106,24 +114,32 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     {
         if (!(water != null && water.Shader != null))
             throw new InvalidOperationException("Breaking spray requires a water shader material.");
+        var sprayMaterial = (ShaderMaterial)ProcessMaterial;
         float calm = water.GetShaderParameter(Calm).AsSingle();
-        float storm = Mathf.Max(water.GetShaderParameter(Storm).AsSingle(), _wallSpray);
+        float forcing = SprayForcing(water, sprayMaterial);
         bool seaView = calm < CalmSprayCutoff && _sea?.HillMacroOnly != true && CanSeeSea(observer, meanHeight);
         bool coastalView = seaView && WithinCoastalSurvey(observer);
         bool voyage = observation == Observation.Voyage;
-        bool gale = coastalView && storm > SpumeSquallThreshold && CanStripFoam();
+        // Coastal spume stays active when sheltered so gale flecks still strike the lantern glazing.
+        bool gale = (coastalView || (voyage && seaView && !sheltered)) && forcing > SpumeSquallThreshold && CanStripFoam();
         bool spray = (coastalView || (voyage && seaView)) && !sheltered;
-        float ratio = coastalView || !voyage ? _coastAmountRatio : Mathf.Lerp(VoyageSprayRatio.X, VoyageSprayRatio.Y, storm);
+        float ratio = coastalView || !voyage ? _coastAmountRatio : Mathf.Lerp(VoyageSprayRatio.X, VoyageSprayRatio.Y, forcing);
         if (AmountRatio != ratio) AmountRatio = ratio;
         Visible = spray || gale;
-        if (spray || gale) SyncSurface(water, gale ? SpumeMaterial : null, spray ? (ShaderMaterial)ProcessMaterial : null);
-        if (voyage && spray) SyncVoyageSurface(water, (ShaderMaterial)ProcessMaterial);
+        if (spray || gale) SyncSurface(water, gale ? SpumeMaterial : null, spray ? sprayMaterial : null);
+        if (voyage && spray) SyncVoyageSurface(water, sprayMaterial);
         if (voyage && gale) SyncVoyageSurface(water, SpumeMaterial);
         UpdateSpume(gale);
         if (Visible) FollowObserver(observer, voyage ? meanHeight : GetParentNode3D().GlobalPosition.Y);
-        if (spray)
-            ((ShaderMaterial)ProcessMaterial).SetShaderParameter(SeaActivity, 1.0f - calm);
+        if (spray) sprayMaterial.SetShaderParameter(SeaActivity, 1.0f - calm);
         ShowDroplets(spray, gale);
+    }
+
+    private float SprayForcing(ShaderMaterial water, ShaderMaterial sprayMaterial)
+    {
+        float storm = Mathf.Max(water.GetShaderParameter(Storm).AsSingle(), _wallSpray);
+        float windSpeed = sprayMaterial.GetShaderParameter(AirVelocity).AsVector2().Length();
+        return Mathf.Max(storm, Mathf.SmoothStep(WindForcingStartMps, WindForcingFullMps, windSpeed));
     }
 
     internal void RestartVoyageSpray()
@@ -134,7 +150,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
 
     private bool CanStripFoam() =>
         SpumeMaterial.GetShaderParameter(WindCell).AsSingle() > 0 ||
-        SpumeMaterial.GetShaderParameter(AirVelocity).AsVector2().LengthSquared() > 13 * 13;
+        SpumeMaterial.GetShaderParameter(AirVelocity).AsVector2().LengthSquared() > FoamStrippingOnsetMps * FoamStrippingOnsetMps;
 
     private void ShowDroplets(bool spray, bool gale)
     {
@@ -156,15 +172,27 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
 
     private void UpdateSpume(bool active)
     {
-        if (active && IsInstanceValid(_glazing) && _glassPose != _glazing.GlobalTransform)
-        {
-            _glassPose = _glazing.GlobalTransform;
-            SpumeMaterial.SetShaderParameter("world_to_glass", _glassPose.Value.AffineInverse());
-        }
+        if (active) SyncGlassPose();
         if (_spume.Visible == active) return;
         _spume.Visible = _spume.Emitting = active;
         _spume.SpeedScale = active ? _environmentRate : 0;
         if (active) _spume.Restart();
+    }
+
+    private void SyncGlassPose()
+    {
+        if (IsInstanceValid(_glazing))
+        {
+            if (!_glazing.IsInsideTree() || _glassPose == _glazing.GlobalTransform) return;
+            _glassPose = _glazing.GlobalTransform;
+            SpumeMaterial.SetShaderParameter(WorldToGlass, _glassPose.Value.AffineInverse());
+            return;
+        }
+        if (_glazing == null) return;
+        // Clear unloaded summit glazing so voyage origin rebasing cannot place open sea over stale pane coordinates.
+        _glazing = null;
+        _glassPose = null;
+        SpumeMaterial.SetShaderParameter(PaneCount, 0);
     }
 
     internal void SetHillCullingMargin(float heightBound)
@@ -173,6 +201,15 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         float relativeHeight = 2f * heightBound;
         VisibilityAabb = ExpandVertically(_sprayBounds, relativeHeight);
         _spume.VisibilityAabb = ExpandVertically(_spumeBounds, relativeHeight);
+    }
+
+    private static Aabb EnsureHorizontalReach(Aabb bounds, float halfExtent)
+    {
+        float minX = Mathf.Min(bounds.Position.X, -halfExtent);
+        float minZ = Mathf.Min(bounds.Position.Z, -halfExtent);
+        float maxX = Mathf.Max(bounds.End.X, halfExtent);
+        float maxZ = Mathf.Max(bounds.End.Z, halfExtent);
+        return new(new Vector3(minX, bounds.Position.Y, minZ), new Vector3(maxX - minX, bounds.Size.Y, maxZ - minZ));
     }
 
     private static Aabb ExpandVertically(Aabb bounds, float margin) =>

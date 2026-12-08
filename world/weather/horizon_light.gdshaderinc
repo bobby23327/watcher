@@ -4,6 +4,13 @@ uniform vec3 solar_direction = vec3(0.0, 0.358, 0.934);
 #include "res://world/weather/cloud_wall_lighting.gdshaderinc"
 
 const vec3 TWILIGHT_DIFFUSE_HORIZON = vec3(0.153, 0.191, 0.241);
+const vec3 SQUALL_RAIN_SHADOW_HORIZON = vec3(0.21, 0.245, 0.275);
+const vec3 SQUALL_LOW_SUN_OPENING = vec3(1.02, 0.86, 0.66);
+const vec3 SQUALL_HIGH_SUN_OPENING = vec3(0.54, 0.59, 0.63);
+const vec3 OVERCAST_ZENITH_BASE = vec3(0.068, 0.084, 0.102);
+const vec3 OVERCAST_DAY_ZENITH = vec3(0.064, 0.078, 0.095);
+const float FAIR_HORIZON_FALLOFF = 6.4;
+const float OVERCAST_HORIZON_FALLOFF = 8.8;
 
 float sky_daylight() {
 	return smoothstep(-0.18, 0.24, solar_direction.y);
@@ -28,12 +35,11 @@ float squall_daylight(float squall) {
 }
 
 vec3 squall_horizon(vec3 ray) {
-	const vec3 rain_shadow = vec3(0.105, 0.140, 0.166);
-	// A low sun lights a narrow opening under the deck. A high sun reaches the rain as diffuse skylight.
+	// A low sun lights a narrow opening under the deck. A high sun reaches the rain as luminous diffuse silver mist.
 	float high_sun = smoothstep(0.12, 0.85, solar_direction.y);
-	vec3 opening = mix(vec3(1.02, 0.86, 0.66), vec3(0.42, 0.48, 0.51), high_sun);
+	vec3 opening = mix(SQUALL_LOW_SUN_OPENING, SQUALL_HIGH_SUN_OPENING, high_sun);
 	float facing = sunward_horizon(ray);
-	return mix(rain_shadow, opening, mix(facing * facing, 0.16 + 0.55 * facing, high_sun));
+	return mix(SQUALL_RAIN_SHADOW_HORIZON, opening, mix(facing * facing, 0.16 + 0.55 * facing, high_sun));
 }
 
 vec3 twilight_horizon(float facing) {
@@ -91,10 +97,12 @@ vec3 painted_atmosphere(vec3 ray, float storm, float calm) {
 	float fair = (1.0 - storm) * (1.0 - calm);
 	vec3 rim = painted_horizon(ray, storm, calm);
 	vec3 zenith = mix(vec3(0.0028, 0.006, 0.017), vec3(0.035, 0.12, 0.28), day);
-	zenith = mix(zenith, vec3(0.09, 0.125, 0.16) * (0.12 + 0.88 * day), storm * 0.85);
+	zenith = mix(zenith, OVERCAST_ZENITH_BASE * (0.12 + 0.88 * day), storm * 0.85);
 	zenith = mix(zenith, vec3(0.091, 0.173, 0.19) * (0.10 + 0.90 * day), calm * 0.79);
-	zenith = mix(zenith, vec3(0.091, 0.124, 0.158), squall_daylight(storm));
-	vec3 air = mix(zenith, rim, exp(-height * 6.4));
+	zenith = mix(zenith, OVERCAST_DAY_ZENITH, squall_daylight(storm));
+	// Tighten the overcast vertical falloff so luminous horizon mist stays low beneath the dark slate ceiling.
+	float horizon_falloff = mix(FAIR_HORIZON_FALLOFF, OVERCAST_HORIZON_FALLOFF, storm);
+	vec3 air = mix(zenith, rim, exp(-height * horizon_falloff));
 	vec3 day_sky = mix(vec3(0.041, 0.111, 0.225), vec3(0.176, 0.298, 0.40), exp(-height * 3.1));
 	day_sky = mix(day_sky, rim, exp(-height * 9.5));
 	air = mix(air, day_sky, fair * day);

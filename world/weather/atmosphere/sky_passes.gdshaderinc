@@ -26,6 +26,34 @@ vec3 maritime_far_sea_sun_glint(vec3 ray, float distance_km, float visibility, f
 	return solar_tint() * (intensity * lobe * daylight * visibility);
 }
 
+vec3 maritime_horizon_veil_color(vec3 eye_km, vec3 ray) {
+	const float horizon_mist_sky_blend = 0.14;
+	const vec2 horizon_mist_daylight_range = vec2(0.0, 0.12);
+	float altitude_km = eye_km.y - maritime_sea_level_km;
+	float tangent = maritime_tangent_km(altitude_km);
+	vec2 span_km = vec2(maritime_native_fog_km, tangent);
+	bool physical = physical_atmosphere();
+	float optical = maritime_wall_optical_depth(eye_km, ray, span_km, maritime_sea_level_km, cloud_wall_front);
+	vec3 tint = maritime_visibility_airlight(maritime_visibility_profile, ray, solar_direction, physical);
+	float spray_load = maritime_spray_load(maritime_visibility_profile.w);
+	if (spray_load > 0.0) {
+		float fair_extinction = physical ? MARITIME_LOG_TEN / MARITIME_PHYSICAL_BASE_VISIBILITY_KM : 0.0;
+		float extinction = max(0.0, maritime_visibility_profile.w - fair_extinction);
+		vec3 horizon_ray = vec3(ray.x, maritime_horizon_tangent_y(altitude_km), ray.z);
+		vec2 ambient = maritime_ambient_optical_depth(eye_km, horizon_ray, span_km, extinction,
+				maritime_visibility_profile.w, maritime_sea_level_km);
+		float spray_fraction = ambient.y / max(ambient.x, MARITIME_MIN_OPTICAL_DEPTH);
+		tint = mix(tint, tint * MARITIME_SPRAY_AIRLIGHT_BOOST, spray_fraction);
+		vec3 sky_mist = wall_twilight_radiance(horizon_light(ray, squall, anomaly), eye_km, ray)
+				* wall_sky_transmission(eye_km.xz);
+		// Tie the storm horizon veil to both spray-boosted fog and luminous horizon mist
+		// so the ocean-mesh handoff and analytic far sea dissolve into the sky with no seam.
+		float mist_daylight = smoothstep(horizon_mist_daylight_range.x, horizon_mist_daylight_range.y, solar_direction.y);
+		tint = mix(tint, sky_mist, horizon_mist_sky_blend * spray_load * mist_daylight);
+	}
+	return mix(maritime_wall_airlight(maritime_visibility_profile.rgb), tint, exp(-optical));
+}
+
 vec3 maritime_view_background(vec3 eye_km, vec3 ray) {
 	float sea_km;
 	vec3 radiance;
@@ -49,12 +77,7 @@ vec3 maritime_view_background(vec3 eye_km, vec3 ray) {
 	}
 	float veil = maritime_horizon_veil(eye_km, ray.y, squall);
 	if (veil <= 0.0) { return radiance; }
-	float tangent = maritime_tangent_km(eye_km.y - maritime_sea_level_km);
-	float optical = maritime_wall_optical_depth(eye_km, ray, vec2(maritime_native_fog_km, tangent),
-			maritime_sea_level_km, cloud_wall_front);
-	vec3 tint = maritime_visibility_airlight(maritime_visibility_profile, ray, solar_direction, physical_atmosphere());
-	vec3 horizon = mix(maritime_wall_airlight(maritime_visibility_profile.rgb), tint, exp(-optical));
-	return mix(radiance, horizon, veil);
+	return mix(radiance, maritime_horizon_veil_color(eye_km, ray), veil);
 }
 
 void sky() {

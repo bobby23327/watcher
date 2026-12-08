@@ -35,7 +35,7 @@ WATCH 门槛与相邻铺面的实验湿度图覆盖 4 × 4 m，格距 0.25 m。�
 | 系统 | 触发、计算与分辨率路径 |
 | --- | --- |
 | 拍岸水柱与余雾 | GPU 按测绘候选位置决定撞击时机，水柱、白沫补给和湿润共享撞击数据。近景水片的细丝按图集光流移动，水核呈现微法线高光和逆光透色。启用 Froxel 时，连续浪头的薄雾与余雾累加到局部三维密度场，接收崖壁阴影、天光和近处聚光。沙湾白沫平推，陡礁更显垂直水柱，细桩偏低矮绕流。[GPU 拍岸](../../world/weather/shore_impact/coastal_impact.glsl) · [液丝与水核](../../world/weather/shore_impact/coastal_spray_detail.gdshaderinc) · [岸雾](../../world/weather/shore_impact/coastal_froxel_mist.gdshader) |
-| 浪尖飞沫 | `Spindrift` 从实时破浪面释放水珠和细雾。风暴中强风将部分雾沫沿风向拉成长尾。下坠够快的水珠碰到海面后，原槽位短暂续绘随浪升降的小溅花。每槽用双三角面覆盖原粒子包围盒的投影，逐像素解析其体积和场景遮挡。[飞沫与回落](../../world/weather/spindrift_process.gdshader) · [绘制代理](../../world/weather/spindrift_draw.gdshader) · [渲染回归](../../tests/SpindriftRender.gd) |
+| 浪尖飞沫 | `Spindrift` 从实时破浪面释放水珠、细雾与风撕泡絮（`Spume`），近岸聚焦 53 m 碎浪带，远海航行时随物理风速（10–24 m/s）连续开放发射比例（0.18–0.85）、延展采样射程至 116 m（并同步扩展水平包围盒至 176 m）且启用开阔海域游离泡絮。强风将部分雾沫沿风向拉成长尾，下坠够快的水珠碰到海面后在原槽位短暂续绘随浪升降的小溅花。每槽用双三角面覆盖原粒子包围盒的投影，逐像素解析其体积和场景遮挡。[飞沫控制](../../world/weather/Spindrift.cs) · [飞沫与回落](../../world/weather/spindrift_process.gdshader) · [绘制代理](../../world/weather/spindrift_draw.gdshader) · [渲染回归](../../tests/SpindriftRender.gd) |
 | 交叉小浪溅花 | 普通海风下，短浪和细浪的凸脊在两个方向同时收紧、横向压缩刚越过门槛时，可以用浪尖粒子的空余槽位生成一簇低矮碎滴。强一点的交汇会带起短暂的薄水舌。水膜在弯曲表面采样现有碎浪图集，根部随实时水面升降，侧看逐渐变薄。相机前 24 m 内分格稀疏采样，接近距离边界时渐隐，共用原有粒子网格和深度遮挡。[发射判据](../../world/weather/spindrift_wavelets.gdshaderinc) · [水膜着色](../../world/weather/spindrift_wavelet_shape.gdshaderinc) |
 | 飞沫分辨率 | 默认全分辨率，半分模式在共享子视口捕获岸边水帘和工作艇大水束的 HDR 与深度，按同帧主场景深度合成。船边水束根部和细水珠保持全分辨率。D3D12 用 MultiMesh 提交水帘，其他支持后端由 GPU 填充 indirect 批次。[模式入口](../../world/weather/Surf.cs) · [固定批次](../../world/weather/shore_impact/CoastalSprayDrawFixed.cs) · [半分合成](../../world/weather/shore_impact/ShoreSprayResolveEffect.cs) |
 

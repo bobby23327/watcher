@@ -11,10 +11,10 @@ vec3 hill_water_tint() {
 	// Keep directional hill-slope relief legible under overcast storm decks while strengthening it in direct sun.
 	float face = -dot(hill_face.yz, normalize(sea_scatter_to_sun).xz);
 	float bands = smoothstep(-0.26, -0.08, face) + smoothstep(-0.07, 0.07, face) + smoothstep(0.08, 0.26, face) - 1.5;
-	float light_relief = mix(0.32, 1.0, hill_direct_light());
-	float shade = 1.0 + light_relief * (0.32 * face + 0.15 * hill_optical_controls.w * bands);
-	vec3 body = mix(vec3(1.0), vec3(0.30, 0.43, 0.78), valley);
-	body = mix(body, vec3(1.08, 1.13, 1.12), 0.55 * crest);
+	float light_relief = mix(0.52, 1.0, hill_direct_light());
+	float shade = 1.0 + light_relief * (0.38 * face + 0.16 * hill_optical_controls.w * bands);
+	vec3 body = mix(vec3(1.0), vec3(0.12, 0.19, 0.29), valley);
+	body = mix(body, vec3(1.05, 1.09, 1.10), 0.55 * crest);
 	return shade * body;
 }
 

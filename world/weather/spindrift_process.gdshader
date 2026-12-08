@@ -22,8 +22,8 @@ const vec2 MIST_DRAG_PER_SECOND = vec2(4.2, 7.0);
 const float MAX_MIST_FRACTION = 0.44;
 const vec2 WIND_TRAIL_SPEED_MPS = vec2(11.0, 18.0);
 const vec2 STORM_SPRAY_BLEND = vec2(0.40, 0.85);
-const vec2 WIND_TRAIL_LIFETIME_S = vec2(0.92, 1.17);
-const float WIND_TRAIL_DETACHMENT_M = 0.13;
+const vec2 WIND_TRAIL_LIFETIME_S = vec2(1.15, 1.60);
+const float WIND_TRAIL_DETACHMENT_M = 0.20;
 const float WIND_TRAIL_MAX_SHARE = 0.68;
 const vec2 RETURN_IMPACT_SPEED_MPS = vec2(0.65, 2.50);
 const vec2 RETURN_SPLASH_LIFETIME_S = vec2(0.24, 0.38);
@@ -59,7 +59,8 @@ void release_spray(SurfaceParcel parcel, vec2 wind, float size, float kick, inou
 
 void start() {
 	uint seed = mix_bits(NUMBER + RANDOM_SEED);
-	float weather = mix(max(squall, wall_spray), 1.0, 0.17 * driving_rain);
+	float wind_forcing = smoothstep(PATCH_REACH_WIND_MPS.x, PATCH_REACH_WIND_MPS.y, length(air_velocity));
+	float weather = mix(max(max(squall, wall_spray), wind_forcing), 1.0, 0.17 * driving_rain);
 	float chance = mix(FAIR_STORM_EMISSION_CHANCE.x, FAIR_STORM_EMISSION_CHANCE.y, weather) * sea_activity;
 	ACTIVE = draw_random(seed) < chance;
 	if (ACTIVE) {
