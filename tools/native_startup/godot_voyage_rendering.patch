@@ -1439,21 +1439,28 @@ index dda5508..1025bc2 100644
 -	void add_texture_resolve(RDD::TextureID p_src, ResourceTracker *p_src_tracker, RDD::TextureID p_dst, ResourceTracker *p_dst_tracker, uint32_t p_src_layer, uint32_t p_src_mipmap, uint32_t p_dst_layer, uint32_t p_dst_mipmap);
 +	void add_texture_resolve(RDD::TextureID p_src, ResourceTracker *p_src_tracker, RDD::TextureID p_dst, ResourceTracker *p_dst_tracker, uint32_t p_src_layer, uint32_t p_src_mipmap, uint32_t p_dst_layer, uint32_t p_dst_mipmap, bool p_discard_if_overwritten);
 diff --git a/servers/rendering/renderer_rd/effects/ss_effects.cpp b/servers/rendering/renderer_rd/effects/ss_effects.cpp
-index 9ac2819..a53fd3a 100644
+index 9ac2819..e85e547 100644
 --- a/servers/rendering/renderer_rd/effects/ss_effects.cpp
 +++ b/servers/rendering/renderer_rd/effects/ss_effects.cpp
 @@ -37,0 +38,2 @@
 +#include "servers/rendering/rendering_server_globals.h"
 +#include "servers/rendering/storage/utilities.h"
-@@ -1559,0 +1562 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
+@@ -326 +328,5 @@ SSEffects::SSEffects() {
+-			ssr_filter_modes.push_back("\n");
++			const uint64_t subgroup_required = RD::SUBGROUP_BASIC_BIT | RD::SUBGROUP_VOTE_BIT;
++			const uint64_t subgroup_operations = RD::get_singleton()->limit_get(RD::LIMIT_SUBGROUP_OPERATIONS);
++			const uint64_t subgroup_stages = RD::get_singleton()->limit_get(RD::LIMIT_SUBGROUP_IN_SHADERS);
++			const bool use_subgroup_vote = (subgroup_operations & subgroup_required) == subgroup_required && (subgroup_stages & RD::SHADER_STAGE_COMPUTE_BIT);
++			ssr_filter_modes.push_back(use_subgroup_vote ? "\n#define USE_SUBGROUP_VOTE\n" : "\n");
+@@ -1559,0 +1566 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 +	RENDER_TIMESTAMP("SSR Hi-Z");
-@@ -1610,0 +1614 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
+@@ -1610,0 +1618 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 +	RENDER_TIMESTAMP("SSR Trace");
-@@ -1657,0 +1662 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
+@@ -1657,0 +1666 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 +	RENDER_TIMESTAMP("SSR Roughness Filter");
-@@ -1688,0 +1694 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
+@@ -1688,0 +1698 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 +		RENDER_TIMESTAMP("SSR Resolve");
-@@ -1727,0 +1734 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
+@@ -1727,0 +1738 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 +	RENDER_TIMESTAMP("SSR Complete");
 diff --git a/servers/rendering/renderer_rd/effects/tone_mapper.cpp b/servers/rendering/renderer_rd/effects/tone_mapper.cpp
 index 3ee5b78..c49356f 100644
@@ -1756,3 +1763,199 @@ index 243d973..7e168d7 100644
 @@ -158,0 +159,2 @@ public:
 +	virtual void render_target_set_screen_texture_max_mip_level(RID p_render_target, int p_max_mip_level) {}
 +	virtual void render_target_set_tonemap_shadow_grain(RID p_render_target, bool p_enabled) {}
+diff --git a/servers/rendering/renderer_rd/effects/bokeh_dof.cpp b/servers/rendering/renderer_rd/effects/bokeh_dof.cpp
+index b7b7870..d6849e9 100644
+--- a/servers/rendering/renderer_rd/effects/bokeh_dof.cpp
++++ b/servers/rendering/renderer_rd/effects/bokeh_dof.cpp
+@@ -138,0 +139 @@ void BokehDOF::bokeh_dof_compute(const BokehBuffers &p_buffers, RID p_camera_att
++	const bool exact_half_size = p_buffers.base_texture_size.x % 2 == 0 && p_buffers.base_texture_size.y % 2 == 0;
+@@ -182,0 +184 @@ void BokehDOF::bokeh_dof_compute(const BokehBuffers &p_buffers, RID p_camera_att
++		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 2, u_base_texture), 2);
+@@ -215,0 +218 @@ void BokehDOF::bokeh_dof_compute(const BokehBuffers &p_buffers, RID p_camera_att
++			bokeh.push_constant.skip_unread_bokeh = exact_half_size;
+@@ -218,0 +222 @@ void BokehDOF::bokeh_dof_compute(const BokehBuffers &p_buffers, RID p_camera_att
++			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 2, u_secondary_texture), 2);
+@@ -263,0 +268 @@ void BokehDOF::bokeh_dof_compute(const BokehBuffers &p_buffers, RID p_camera_att
++		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader, 2, u_base_texture), 2);
+@@ -267,0 +273 @@ void BokehDOF::bokeh_dof_compute(const BokehBuffers &p_buffers, RID p_camera_att
++		bokeh.push_constant.skip_unread_bokeh = exact_half_size;
+diff --git a/servers/rendering/renderer_rd/effects/bokeh_dof.h b/servers/rendering/renderer_rd/effects/bokeh_dof.h
+index b1f79dd..667c782 100644
+--- a/servers/rendering/renderer_rd/effects/bokeh_dof.h
++++ b/servers/rendering/renderer_rd/effects/bokeh_dof.h
+@@ -71 +71,2 @@ private:
+-		uint32_t pad[2];
++		uint32_t skip_unread_bokeh;
++		uint32_t pad;
+diff --git a/servers/rendering/renderer_rd/shaders/effects/bokeh_dof.glsl b/servers/rendering/renderer_rd/shaders/effects/bokeh_dof.glsl
+index 48c1b0a..450ed0a 100644
+--- a/servers/rendering/renderer_rd/shaders/effects/bokeh_dof.glsl
++++ b/servers/rendering/renderer_rd/shaders/effects/bokeh_dof.glsl
+@@ -17,0 +18 @@ layout(set = 1, binding = 0) uniform sampler2D color_texture;
++layout(set = 2, binding = 0) uniform sampler2D full_size_coc;
+@@ -29,0 +31,24 @@ layout(set = 1, binding = 0) uniform sampler2D source_bokeh;
++#ifndef MODE_GEN_BLUR_SIZE
++bool has_only_nonnegative_coc() {
++	return params.blur_far_active && !params.blur_near_active && params.blur_size_far >= 0.0;
++}
++#endif
++
++#if defined(MODE_BOKEH_BOX) || defined(MODE_BOKEH_HEXAGONAL) || defined(MODE_BOKEH_CIRCULAR)
++bool has_bokeh_consumer(ivec2 pos) {
++	// With exact 2x upsampling, the bilinear footprint spans full-size pixels [2 * pos - 1, 2 * pos + 2].
++	vec2 full_pixel_size = 0.5 / vec2(params.size);
++	vec2 uv = vec2(pos) / vec2(params.size);
++	vec4 top_left = textureGather(full_size_coc, uv, 3);
++	vec4 top_right = textureGather(full_size_coc, uv + vec2(2.0, 0.0) * full_pixel_size, 3);
++	vec4 bottom_left = textureGather(full_size_coc, uv + vec2(0.0, 2.0) * full_pixel_size, 3);
++	vec4 bottom_right = textureGather(full_size_coc, uv + vec2(2.0) * full_pixel_size, 3);
++	return any(notEqual(top_left, vec4(0.0))) || any(notEqual(top_right, vec4(0.0))) ||
++			any(notEqual(bottom_left, vec4(0.0))) || any(notEqual(bottom_right, vec4(0.0)));
++}
++
++bool should_skip_bokeh(ivec2 pos, float center_coc) {
++	return params.skip_unread_bokeh && center_coc == 0.0 && has_only_nonnegative_coc() && !has_bokeh_consumer(pos);
++}
++#endif
++
+@@ -72 +97 @@ float get_blur_size(float depth) {
+-vec4 weighted_filter_dir(vec2 dir, vec2 uv, vec2 pixel_size) {
++vec4 weighted_filter_dir(vec2 dir, vec2 uv, vec2 pixel_size, vec4 color) {
+@@ -74 +98,0 @@ vec4 weighted_filter_dir(vec2 dir, vec2 uv, vec2 pixel_size) {
+-	vec4 color = texture(color_texture, uv);
+@@ -119 +143 @@ void main() {
+-	if (any(greaterThan(pos, params.size))) { //too large, do nothing
++	if (any(greaterThanEqual(pos, params.size))) {
+@@ -137 +161 @@ void main() {
+-#ifdef MODE_BOKEH_BOX
++#if defined(MODE_BOKEH_BOX) || defined(MODE_BOKEH_HEXAGONAL)
+@@ -139 +162,0 @@ void main() {
+-	//pixel_size*=0.5; //resolution is doubled
+@@ -146,15 +169,4 @@ void main() {
+-	vec2 dir = (params.second_pass ? vec2(0.0, 1.0) : vec2(1.0, 0.0));
+-
+-	vec4 color = weighted_filter_dir(dir, uv, pixel_size);
+-
+-	imageStore(bokeh_image, pos, color);
+-
+-#endif
+-
+-#ifdef MODE_BOKEH_HEXAGONAL
+-
+-	//pixel_size*=0.5; //resolution is doubled
+-	if (params.second_pass || !params.half_size) {
+-		uv += pixel_size * 0.5; //half pixel to read centers
+-	} else {
+-		uv += pixel_size * 0.25; //half pixel to read centers from full res
++	vec4 center = texture(color_texture, uv);
++	if (should_skip_bokeh(pos, center.a)) {
++		imageStore(bokeh_image, pos, vec4(0.0));
++		return;
+@@ -162,0 +175,4 @@ void main() {
++#ifdef MODE_BOKEH_BOX
++	vec2 dir = (params.second_pass ? vec2(0.0, 1.0) : vec2(1.0, 0.0));
++	vec4 color = weighted_filter_dir(dir, uv, pixel_size, center);
++#else
+@@ -165 +181 @@ void main() {
+-	vec4 color = weighted_filter_dir(dir, uv, pixel_size);
++	vec4 color = weighted_filter_dir(dir, uv, pixel_size, center);
+@@ -170 +186 @@ void main() {
+-		vec4 color2 = weighted_filter_dir(dir, uv, pixel_size);
++		vec4 color2 = weighted_filter_dir(dir, uv, pixel_size, center);
+@@ -174,0 +191 @@ void main() {
++#endif
+@@ -188,0 +206,4 @@ void main() {
++	if (should_skip_bokeh(pos, color.a)) {
++		imageStore(bokeh_image, pos, vec4(0.0));
++		return;
++	}
+@@ -215,0 +237,4 @@ void main() {
++	// Positive far blur cannot bleed onto pixels whose own circle of confusion is zero.
++	if (color.a == 0.0 && has_only_nonnegative_coc()) {
++		return;
++	}
+diff --git a/servers/rendering/renderer_rd/shaders/effects/bokeh_dof_inc.glsl b/servers/rendering/renderer_rd/shaders/effects/bokeh_dof_inc.glsl
+index 4a2b0ed..320b8f9 100644
+--- a/servers/rendering/renderer_rd/shaders/effects/bokeh_dof_inc.glsl
++++ b/servers/rendering/renderer_rd/shaders/effects/bokeh_dof_inc.glsl
+@@ -28 +28,2 @@ layout(push_constant, std430) uniform Params {
+-	uint pad[2];
++	bool skip_unread_bokeh;
++	uint pad;
+diff --git a/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_filter.glsl b/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_filter.glsl
+index 6ca626e..2048840 100644
+--- a/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_filter.glsl
++++ b/servers/rendering/renderer_rd/shaders/effects/screen_space_reflection_filter.glsl
+@@ -6,0 +7,5 @@
++#ifdef USE_SUBGROUP_VOTE
++#extension GL_KHR_shader_subgroup_basic : require
++#extension GL_KHR_shader_subgroup_vote : require
++#endif
++
+@@ -8,0 +14,4 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
++#ifdef USE_SUBGROUP_VOTE
++shared uint nonempty_subgroups[gl_WorkGroupSize.x * gl_WorkGroupSize.y];
++#endif
++
+@@ -107,0 +117,42 @@ vec4 get_sample(ivec2 pixel_pos) {
++#ifdef USE_SUBGROUP_VOTE
++bool filter_tile_has_reflections() {
++	for (uint i = 0; i < gl_NumSubgroups; ++i) {
++		if (nonempty_subgroups[i] != 0u) {
++			return true;
++		}
++	}
++	return false;
++}
++#endif
++
++bool cache_filter_tile(ivec2 global, ivec2 local) {
++	ivec2 source_pos = global + local - 4;
++	vec4 c00 = get_sample(source_pos);
++	vec4 c10 = get_sample(source_pos + ivec2(1, 0));
++	vec4 c01 = get_sample(source_pos + ivec2(0, 1));
++	vec4 c11 = get_sample(source_pos + ivec2(1, 1));
++
++	cache[local.x * 2][local.y * 2] = c00;
++	cache[local.x * 2 + 1][local.y * 2] = c10;
++	cache[local.x * 2][local.y * 2 + 1] = c01;
++	cache[local.x * 2 + 1][local.y * 2 + 1] = c11;
++
++#ifdef USE_SUBGROUP_VOTE
++	// Alpha alone cannot identify black taps after the trace color has been quantized.
++	bool nonempty = any(notEqual(c00, vec4(0.0))) || any(notEqual(c10, vec4(0.0))) ||
++			any(notEqual(c01, vec4(0.0))) || any(notEqual(c11, vec4(0.0)));
++	uint subgroup_nonempty = uint(subgroupAny(nonempty));
++	if (subgroupElect()) {
++		nonempty_subgroups[gl_SubgroupID] = subgroup_nonempty;
++	}
++#endif
++	memoryBarrierShared();
++	barrier();
++
++#ifdef USE_SUBGROUP_VOTE
++	return filter_tile_has_reflections();
++#else
++	return true;
++#endif
++}
++
+@@ -111,8 +162,7 @@ void main() {
+-
+-	cache[local.x * 2 + 0][local.y * 2 + 0] = get_sample(global + local - 4 + ivec2(0, 0));
+-	cache[local.x * 2 + 1][local.y * 2 + 0] = get_sample(global + local - 4 + ivec2(1, 0));
+-	cache[local.x * 2 + 0][local.y * 2 + 1] = get_sample(global + local - 4 + ivec2(0, 1));
+-	cache[local.x * 2 + 1][local.y * 2 + 1] = get_sample(global + local - 4 + ivec2(1, 1));
+-
+-	memoryBarrierShared();
+-	barrier();
++	bool in_bounds = all(lessThan(global, params.screen_size));
++	if (!cache_filter_tile(global, local)) {
++		if (in_bounds) {
++			imageStore(dest, global, vec4(0.0));
++		}
++		return;
++	}
+@@ -126 +176 @@ void main() {
+-	if (any(greaterThanEqual(global, params.screen_size))) {
++	if (!in_bounds) {
