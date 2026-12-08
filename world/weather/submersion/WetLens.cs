@@ -3,6 +3,17 @@ using System;
 
 public partial class WetLens : CanvasLayer
 {
+    private static readonly StringName WaterDistortionParameter = "water_distortion";
+    private static readonly StringName WetHistoryParameter = "wet_history";
+    private static readonly StringName ShowWaterlineParameter = "show_waterline";
+    private static readonly StringName PlungingParameter = "plunging";
+    private static readonly StringName WetMapParameter = "wet_map";
+    private static readonly StringName CornerDepthMParameter = "corner_depth_m";
+    private static readonly StringName PatternSeedParameter = "pattern_seed";
+    private static readonly StringName CoverageParameter = "coverage";
+    private static readonly StringName BuoyancyScreenParameter = "buoyancy_screen";
+    private static readonly StringName FilmAgeParameter = "film_age";
+    private static readonly StringName DryFractionParameter = "dry_fraction";
     internal const float MeniscusMarginMeters = 0.012f;
     private const float GrazingPlungeSeconds = 0.28f, FullPlungeSeconds = 0.82f;
     private const float ReducedWaterDistortion = 0.20f;
@@ -13,17 +24,15 @@ public partial class WetLens : CanvasLayer
     private float _plungeAge, _plungeDuration, _pattern;
     private LensForces _forces = new(Vector2.Down, Vector2.Zero, 0, 16f / 9f);
     private Basis _lastBasis;
-    private bool _hasPose, _freshPlunge, _pendingSplash;
+    private bool _hasPose, _freshPlunge;
     private float _rate = 1;
     internal void SetDrivingRain(float rain) => _history.DrivingRain = rain;
     internal void SetReducedMotion(bool reduced) =>
-        _glass.SetShaderParameter("water_distortion", reduced ? ReducedWaterDistortion : 1f);
+        _glass.SetShaderParameter(WaterDistortionParameter, reduced ? ReducedWaterDistortion : 1f);
 
     internal void Splash(Vector2 centre, float strength)
     {
-        if (strength <= 0f) return;
-        _history.Splash(centre, strength);
-        _pendingSplash = true;
+        if (strength > 0f) _history.Splash(centre, strength);
     }
 
     public override void _Ready()
@@ -52,11 +61,11 @@ public partial class WetLens : CanvasLayer
     public void ClearFilm()
     {
         _history.Clear();
-        _observed = _hasPose = _line = _pendingSplash = false;
+        _observed = _hasPose = _line = false;
         _plungeAge = _plungeDuration = 0;
-        _glass.SetShaderParameter("wet_history", false);
-        _glass.SetShaderParameter("show_waterline", false);
-        _glass.SetShaderParameter("plunging", false);
+        _glass.SetShaderParameter(WetHistoryParameter, false);
+        _glass.SetShaderParameter(ShowWaterlineParameter, false);
+        _glass.SetShaderParameter(PlungingParameter, false);
         UpdateVisibility();
     }
 
@@ -65,7 +74,7 @@ public partial class WetLens : CanvasLayer
         _rate = Mathf.Min(2, (float)weather.Clock.RateMultiplier);
         bool contact = LensHistory.Min(depths) < MeniscusMarginMeters && (LensHistory.Max(depths) >= -MeniscusMarginMeters ||
             (_observed && LensHistory.Max(_depths) >= 0));
-        if (_pendingSplash || _history.Active || _history.DrivingRain > 0 || _plungeDuration > 0 || contact)
+        if (_history.HasSplash || _history.Active || _history.DrivingRain > 0 || _plungeDuration > 0 || contact)
             SampleForces(camera, weather, seconds);
         else _hasPose = false;
         SetWaterline(depths, seconds);
@@ -97,13 +106,12 @@ public partial class WetLens : CanvasLayer
         _depths = depths;
         _observed = true;
         if (_history.Step(before, depths, elapsed, seconds > 0, _forces))
-            _glass.SetShaderParameter("wet_map", _history.Texture);
-        if (seconds > 0) _pendingSplash = false;
-        if (active != _history.Active) _glass.SetShaderParameter("wet_history", _history.Active);
+            _glass.SetShaderParameter(WetMapParameter, _history.Texture);
+        if (active != _history.Active) _glass.SetShaderParameter(WetHistoryParameter, _history.Active);
         bool line = LensHistory.Min(depths) <= MeniscusMarginMeters && LensHistory.Max(depths) >= -MeniscusMarginMeters;
         if ((changed || active != _history.Active) && (line || _history.Active))
-            _glass.SetShaderParameter("corner_depth_m", depths);
-        if (line != _line) _glass.SetShaderParameter("show_waterline", line);
+            _glass.SetShaderParameter(CornerDepthMParameter, depths);
+        if (line != _line) _glass.SetShaderParameter(ShowWaterlineParameter, line);
         _line = line;
         AdvancePlunge(elapsed);
         UpdateVisibility();
@@ -124,12 +132,12 @@ public partial class WetLens : CanvasLayer
         _plungeDuration = submerged ? Mathf.Lerp(GrazingPlungeSeconds, FullPlungeSeconds, strength) : 0;
         _plungeAge = 0;
         _freshPlunge = submerged;
-        _glass.SetShaderParameter("plunging", submerged);
+        _glass.SetShaderParameter(PlungingParameter, submerged);
         if (submerged)
         {
             _pattern = Mathf.PosMod(_pattern + 17.31f, 251f);
-            _glass.SetShaderParameter("pattern_seed", _pattern);
-            _glass.SetShaderParameter("coverage", strength);
+            _glass.SetShaderParameter(PatternSeedParameter, _pattern);
+            _glass.SetShaderParameter(CoverageParameter, strength);
         }
         UpdateVisibility();
     }
@@ -142,11 +150,11 @@ public partial class WetLens : CanvasLayer
         if (_plungeAge >= _plungeDuration)
         {
             _plungeDuration = 0;
-            _glass.SetShaderParameter("plunging", false);
+            _glass.SetShaderParameter(PlungingParameter, false);
             return;
         }
-        _glass.SetShaderParameter("buoyancy_screen", -_forces.Gravity);
-        _glass.SetShaderParameter("film_age", _plungeAge);
-        _glass.SetShaderParameter("dry_fraction", _plungeAge / _plungeDuration);
+        _glass.SetShaderParameter(BuoyancyScreenParameter, -_forces.Gravity);
+        _glass.SetShaderParameter(FilmAgeParameter, _plungeAge);
+        _glass.SetShaderParameter(DryFractionParameter, _plungeAge / _plungeDuration);
     }
 }

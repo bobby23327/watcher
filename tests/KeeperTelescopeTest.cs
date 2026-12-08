@@ -11,6 +11,7 @@ public partial class KeeperTelescopeTest : WatchStartupTest
     private Vector3 Dock => Game.Voyage.Chart.HomeBerth.Land + Vector3.Up * .07f;
     private TelescopeItem _scope;
     private float _baseFov;
+    private float _near;
 
     protected override async Task RunTest()
     {
@@ -40,6 +41,7 @@ public partial class KeeperTelescopeTest : WatchStartupTest
             await CheckDebugFlight();
             await CheckLower();
             CheckRestoreFilter();
+            await CheckRightHand();
             await CheckFocusSweep();
         }
         finally { await ClosePatrol(); }
@@ -62,7 +64,9 @@ public partial class KeeperTelescopeTest : WatchStartupTest
         _scope = Hands.OnHook(ChestHook.MiddleLeft) as TelescopeItem;
         Require(_scope != null, "The starting telescope is not on the middle-left hook.");
         await Frames(10);
-        _baseFov = Player.Lens.Fov;
+        _baseFov = Player.BaseVerticalFov;
+        _near = Player.Lens.Near;
+        CheckKeeperVisibility(true);
         Require(_scope.Magnification == 1 && Player.HeldMagnification == 1 && !_scope.ViewVisible,
             "A hooked telescope must not magnify or show its eyepiece.");
     }
@@ -85,8 +89,9 @@ public partial class KeeperTelescopeTest : WatchStartupTest
         await Frames(45);
         Require(!_scope.IsUsing && Hands.HookPickupContact(Left) == null, "A use press caught the telescope before regrasp finished.");
         Use(false);
-        Require(_scope.Magnification == 1 && Mathf.Abs(Player.Lens.Fov - _baseFov) < FovTolerance && !_scope.ViewVisible,
-            $"A lowered telescope changed the view: x{_scope.Magnification}, {Player.Lens.Fov} vs {_baseFov}.");
+        Require(_scope.Magnification == 1 && Player.HeldMagnification == 1 && !_scope.ViewVisible,
+            "A lowered telescope magnified the view or exposed its eyepiece.");
+        await CheckUnmagnifiedFov();
         Require(!((IKeeperItemInput)_scope).ReceiveItemInput(Wheel(MouseButton.WheelUp), Left) &&
             !Player.ReceiveInteractionInput(Wheel(MouseButton.WheelUp), true) && _scope.Filter == TelescopeFilter.Clear,
             "The wheel turned the ring of a lowered telescope.");
@@ -98,8 +103,9 @@ public partial class KeeperTelescopeTest : WatchStartupTest
         try
         {
             await Frames(24);
-            Require(Player.InteractionFocus.Kind == PatrolInteractionKind.None && Player.HeldMagnification == 1f
-                && Mathf.Abs(Player.Lens.Fov - _baseFov) < FovTolerance, "Holding empty E changed the camera before raising the telescope.");
+            Require(Player.InteractionFocus.Kind == PatrolInteractionKind.None && Player.HeldMagnification == 1f,
+                "Holding empty E changed the interaction or magnification before raising the telescope.");
+            await CheckUnmagnifiedFov();
             await CheckRaise();
         }
         finally { SendKey(Key.E, pressed: false); }
@@ -127,6 +133,19 @@ public partial class KeeperTelescopeTest : WatchStartupTest
         Require(_scope.ViewVisible, "The eyepiece overlay is hidden while raised.");
         var housing = _scope.GetNode<MeshInstance3D>("Model/Housing");
         Require(housing.Layers == 1u << 17, "The raised tube must leave the lens so it cannot clip the near plane.");
+        CheckKeeperVisibility(false);
+    }
+
+    private void CheckKeeperVisibility(bool expected)
+    {
+        var rig = Player.GetNode<Skeleton3D>("Keeper/Model/Skeleton3D");
+        foreach (string name in new[] { "Uniform", "LeftGlove", "RightGlove" })
+        {
+            var mesh = rig.GetNode<MeshInstance3D>(name);
+            Require(mesh.Visible && ((mesh.Layers & Player.Lens.CullMask) != 0) == expected,
+                $"{name} has the wrong coverage in the patrol lens (expected visible: {expected}).");
+        }
+        Require(Player.Lens.Near == _near, "The telescope moved the near plane of the world camera.");
     }
 
     private void CheckPolarizer()
@@ -181,10 +200,25 @@ public partial class KeeperTelescopeTest : WatchStartupTest
         Use(false);
         await Frames(30);
         Require(!_scope.IsUsing && _scope.Magnification == 1 && Player.HeldMagnification == 1, "Releasing use left the lens magnified.");
-        Require(Mathf.Abs(Player.Lens.Fov - _baseFov) < FovTolerance, $"Lowered FOV {Player.Lens.Fov} did not return to {_baseFov}.");
+        await CheckUnmagnifiedFov();
         Require(!_scope.ViewVisible, "The eyepiece overlay stayed after lowering.");
+        CheckKeeperVisibility(true);
         Require(!Player.ReceiveInteractionInput(Wheel(MouseButton.WheelUp), true) && _scope.Filter == TelescopeFilter.Polarized,
             "A lowered telescope still consumed the wheel.");
+    }
+
+    private async Task CheckUnmagnifiedFov()
+    {
+        // Remove the independent patrol FOV animation for the projection assertion.
+        var comfort = Player.Comfort;
+        Player.ApplyCameraComfort(comfort with { ReducedMotion = true });
+        try
+        {
+            await Frames(2);
+            Require(Mathf.Abs(Player.Lens.Fov - _baseFov) < FovTolerance,
+                $"Unmagnified FOV {Player.Lens.Fov} differs from the configured FOV {_baseFov}.");
+        }
+        finally { Player.ApplyCameraComfort(comfort); }
     }
 
     private async Task CheckDebugFlight()
@@ -193,6 +227,7 @@ public partial class KeeperTelescopeTest : WatchStartupTest
         SendKey(Key.F6, pressed: false);
         Require(Player.IsDebugFlying && !_scope.IsUsing && !_scope.ViewVisible && Mathf.Abs(Player.Lens.Fov - _baseFov) < FovTolerance,
             "F6 inherited the magnified patrol projection or kept the eyepiece.");
+        CheckKeeperVisibility(true);
         SendKey(Key.F6, pressed: true);
         SendKey(Key.F6, pressed: false);
         await Frames(8);
@@ -213,15 +248,29 @@ public partial class KeeperTelescopeTest : WatchStartupTest
             "Restoring a filter must seat the ring without raising the telescope.");
     }
 
+    private async Task CheckRightHand()
+    {
+        Hands.SwapHands();
+        await Until(() => Hands.GetHeld(KeeperHand.Right) == _scope, "The right hand never received the telescope.");
+        Use(true, hand: KeeperHand.Right);
+        await Frames(30);
+        Require(_scope.ViewVisible && Player.HeldMagnification == Magnified, "The right hand did not seat the telescope.");
+        CheckKeeperVisibility(false);
+        Use(false, hand: KeeperHand.Right);
+        await Frames(30);
+        Require(!_scope.ViewVisible && Player.HeldMagnification == 1f, "The right hand did not lower the telescope.");
+        CheckKeeperVisibility(true);
+    }
+
     private void SendKey(Key key, bool pressed)
     {
         using var input = new InputEventKey { PhysicalKeycode = key, Keycode = key, Pressed = pressed };
         Root.PushInput(input);
     }
 
-    private void Use(bool down, Vector2? pointer = null)
+    private void Use(bool down, Vector2? pointer = null, KeeperHand hand = Left)
     {
-        using var input = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = down,
+        using var input = new InputEventMouseButton { ButtonIndex = hand == Left ? MouseButton.Left : MouseButton.Right, Pressed = down,
             Position = pointer ?? Root.GetVisibleRect().GetCenter() };
         Root.PushInput(input, true);
     }

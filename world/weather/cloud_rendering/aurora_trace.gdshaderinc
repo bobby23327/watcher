@@ -49,6 +49,13 @@ bool aurora_occluded_by_clouds(ivec2 full_pixel) {
 	return true;
 }
 
+bool aurora_occluded_by_geometry(ivec2 pixel) {
+	if (trace_depth_layout.z <= 0.5) return opaque_depth(pixel) > 0.0;
+	int mask = int(opaque_depth(pixel / 2));
+	int bit = (pixel.x & 1) + 2 * (pixel.y & 1);
+	return (mask & (1 << bit)) != 0;
+}
+
 float aurora_horizon_veil(vec3 eye_km, float ray_y, float squall_weight) {
 	float altitude_km = eye_km.y - maritime_sea_level_km;
 	if (altitude_km < AURORA_MIN_AIR_EYE_KM || maritime_visibility_profile.w <= 0.0) { return 0.0; }
@@ -153,9 +160,9 @@ void main() {
 		imageStore(aurora_output, pixel, vec4(0.0));
 		return;
 	}
-	// Reverse-Z: opaque_depth > 0 means every MSAA sample at this full-res pixel is solid geometry.
+	// Only reject a pixel when all of its depth samples are solid geometry.
 	// Skip cloud early-out during progressive resets so stale cloud alpha from the previous view never masks new sky.
-	if (opaque_depth(pixel) > 0.0 || (!full_trace && trace_mode() == TRACE_CHECKERBOARD && aurora_occluded_by_clouds(pixel))) {
+	if (aurora_occluded_by_geometry(pixel) || (!full_trace && trace_mode() == TRACE_CHECKERBOARD && aurora_occluded_by_clouds(pixel))) {
 		imageStore(aurora_output, pixel, vec4(0.0));
 		return;
 	}

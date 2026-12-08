@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 1,
+  "records": [
+    {
+      "id": "record.watch_default",
+      "titleKey": "STORY_RECORD_HARBOUR_WALTZ",
+      "audioPath": "res://world/soundscape/music/records/watch_default_mono.wav",
+      "diegeticSource": "gramophone",
+      "unlockLocation": "watch_station",
+      "status": "planned"
+    },
+    {
+      "id": "record.tide_cave",
+      "titleKey": "STORY_RECORD_ON_THE_EBB",
+      "audioPath": "res://world/soundscape/music/records/tide_cave_mono.wav",
+      "diegeticSource": "gramophone",
+      "unlockLocation": "watch_station",
+      "status": "planned"
+    },
+    {
+      "id": "record.legacy_cello",
+      "titleKey": "STORY_RECORD_LOW_WINTER_LIGHT",
+      "audioPath": "res://world/soundscape/music/records/legacy_cello_mono.wav",
+      "diegeticSource": "gramophone",
+      "unlockLocation": "legacy_watch",
+      "status": "planned"
+    },
+    {
+      "id": "record.wrack_ballad",
+      "titleKey": "STORY_RECORD_WRACK_BALLAD",
+      "audioPath": "res://world/soundscape/music/records/wrack_ballad_mono.wav",
+      "diegeticSource": "gramophone",
+      "unlockLocation": "wrack_cove",
+      "status": "planned"
+    }
+  ],
+  "stems": [
+    {
+      "id": "stem.theme_meridian",
+      "trigger": "story.epilogue",
+      "audioPath": "res://world/soundscape/music/stems/theme_meridian.ogg",
+      "loop": false,
+      "fadeInSeconds": 2,
+      "fadeOutSeconds": 5,
+      "status": "planned"
+    },
+    {
+      "id": "stem.open_sea",
+      "trigger": "voyage.open_sea",
+      "audioPath": "res://world/soundscape/music/stems/open_sea.ogg",
+      "loop": true,
+      "fadeInSeconds": 6,
+      "fadeOutSeconds": 6,
+      "status": "planned"
+    },
+    {
+      "id": "stem.black_reef",
+      "trigger": "voyage.black_reef",
+      "audioPath": "res://world/soundscape/music/stems/black_reef.ogg",
+      "loop": true,
+      "fadeInSeconds": 3,
+      "fadeOutSeconds": 5,
+      "status": "planned"
+    },
+    {
+      "id": "stem.aurora_substorm",
+      "trigger": "weather.aurora_substorm",
+      "audioPath": "res://world/soundscape/music/stems/aurora_substorm.ogg",
+      "loop": true,
+      "fadeInSeconds": 5,
+      "fadeOutSeconds": 7,
+      "status": "planned"
+    },
+    {
+      "id": "stem.dead_calm",
+      "trigger": "weather.dead_calm",
+      "audioPath": "res://world/soundscape/music/stems/dead_calm.ogg",
+      "loop": true,
+      "fadeInSeconds": 3,
+      "fadeOutSeconds": 5,
+      "status": "planned"
+    },
+    {
+      "id": "stem.cloudwall_approach",
+      "trigger": "weather.cloudwall_approach",
+      "audioPath": "res://world/soundscape/music/stems/cloudwall_approach.ogg",
+      "loop": true,
+      "fadeInSeconds": 5,
+      "fadeOutSeconds": 7,
+      "status": "planned"
+    },
+    {
+      "id": "stem.stinger_fact",
+      "trigger": "story.fact_discovered",
+      "audioPath": "res://world/soundscape/music/stems/stinger_fact.ogg",
+      "loop": false,
+      "fadeInSeconds": 0.08,
+      "fadeOutSeconds": 0.5,
+      "status": "planned"
+    },
+    {
+      "id": "stem.stinger_echo",
+      "trigger": "story.double_echo",
+      "audioPath": "res://world/soundscape/music/stems/stinger_echo.ogg",
+      "loop": false,
+      "fadeInSeconds": 0.1,
+      "fadeOutSeconds": 0.6,
+      "status": "planned"
+    },
+    {
+      "id": "stem.stinger_resonance",
+      "trigger": "story.resonance_measured",
+      "audioPath": "res://world/soundscape/music/stems/stinger_resonance.ogg",
+      "loop": false,
+      "fadeInSeconds": 0.12,
+      "fadeOutSeconds": 0.9,
+      "status": "planned"
+    },
+    {
+      "id": "stem.stinger_resolution",
+      "trigger": "story.cloudwall_resolved",
+      "audioPath": "res://world/soundscape/music/stems/stinger_resolution.ogg",
+      "loop": false,
+      "fadeInSeconds": 0.15,
+      "fadeOutSeconds": 2,
+      "status": "planned"
+    },
+    {
+      "id": "stem.evac_stage1_dark_harbour",
+      "trigger": "evac.stage1_dark_harbour",
+      "audioPath": "res://world/soundscape/music/evac/stage1_dark_harbour.ogg",
+      "loop": true,
+      "fadeInSeconds": 2.5,
+      "fadeOutSeconds": 2.4,
+      "status": "in_use"
+    },
+    {
+      "id": "stem.evac_stage2_midnight_voyage",
+      "trigger": "evac.stage2_midnight_voyage",
+      "audioPath": "res://world/soundscape/music/evac/stage2_midnight_voyage.ogg",
+      "loop": true,
+      "fadeInSeconds": 3.5,
+      "fadeOutSeconds": 4.0,
+      "status": "in_use"
+    },
+    {
+      "id": "stem.evac_stage3_closing_storm",
+      "trigger": "evac.stage3_closing_storm",
+      "audioPath": "res://world/soundscape/music/evac/stage3_closing_storm.ogg",
+      "loop": true,
+      "fadeInSeconds": 5.5,
+      "fadeOutSeconds": 3.5,
+      "status": "in_use"
+    },
+    {
+      "id": "stem.evac_stage4_race_to_watch",
+      "trigger": "evac.stage4_race_to_watch",
+      "audioPath": "res://world/soundscape/music/evac/stage4_race_to_watch.ogg",
+      "loop": true,
+      "fadeInSeconds": 3.5,
+      "fadeOutSeconds": 0.45,
+      "status": "in_use"
+    },
+    {
+      "id": "stem.evac_stage5_blackout_eight_seconds",
+      "trigger": "evac.stage5_blackout_eight_seconds",
+      "audioPath": "res://world/soundscape/music/evac/stage5_blackout_eight_seconds.ogg",
+      "loop": true,
+      "fadeInSeconds": 3.0,
+      "fadeOutSeconds": 0.05,
+      "status": "in_use"
+    },
+    {
+      "id": "stem.evac_stinger_beacon_ignition",
+      "trigger": "evac.stinger_beacon_ignition",
+      "audioPath": "res://world/soundscape/music/evac/stinger_beacon_ignition.ogg",
+      "loop": false,
+      "fadeInSeconds": 0.05,
+      "fadeOutSeconds": 0.8,
+      "status": "in_use"
+    },
+    {
+      "id": "stem.evac_stinger_blackout_drop",
+      "trigger": "evac.stinger_blackout_drop",
+      "audioPath": "res://world/soundscape/music/evac/stinger_blackout_drop.ogg",
+      "loop": false,
+      "fadeInSeconds": 0.02,
+      "fadeOutSeconds": 0.8,
+      "status": "in_use"
+    }
+  ]
+}

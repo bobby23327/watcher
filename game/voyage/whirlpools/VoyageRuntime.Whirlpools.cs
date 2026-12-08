@@ -15,6 +15,7 @@ internal sealed partial class VoyageRuntime
     private VoyageWhirlpoolVisuals _whirlpoolVisuals;
     private VoyageWhirlpoolAudio _whirlpoolAudio;
     private VoyageSurfaceCurrentMap _whirlpoolCurrentMap;
+    private Func<Vector2, float> _meanSeaLevelAtChart;
 
     private float _boatCoreDwellSeconds;
     private float _boatCoreSlamCooldown;
@@ -35,8 +36,9 @@ internal sealed partial class VoyageRuntime
             seed ^= (ulong)Random.Shared.NextInt64(1, long.MaxValue);
 
         _whirlpools = new VoyageWhirlpoolDirector(Sea, placement, seed);
-        _whirlpoolVisuals = new VoyageWhirlpoolVisuals(this);
+        _whirlpoolVisuals = new VoyageWhirlpoolVisuals(this, Sea);
         _whirlpoolAudio = new VoyageWhirlpoolAudio(this, _station.Audio);
+        _meanSeaLevelAtChart = Sea.MeanVoyageSurfaceLevelAtChart;
         Sea.WhirlpoolController = _whirlpools;
         _player.ConfigureWaterCurrent(SamplePlayerWaterCurrent);
     }
@@ -81,11 +83,11 @@ internal sealed partial class VoyageRuntime
         Vector3 eyePos = camera.GlobalPosition;
         var slots = _whirlpools.Slots;
 
-        _whirlpoolAudio.Update(slots, _frame.Origin, seaLevelY, eyePos, _hydrophoneDeployed);
+        _whirlpoolAudio.Update(slots, _frame.Origin, seaLevelY, eyePos, _hydrophoneDeployed, seaLevelAtChart: _meanSeaLevelAtChart);
         if (slots.Length == 0)
         {
             _whirlpoolVisuals.Present(slots, _whirlpools, _frame.Origin, seaLevelY, eyePos, Sea.VoyageWaveSeconds,
-                Vector3.One, Vector3.One, Vector3.Up, 1f, _whirlpools.DebugRingsVisible);
+                Vector3.One, Vector3.One, Vector3.Up, 1f, _whirlpools.DebugRingsVisible, _meanSeaLevelAtChart);
             return;
         }
 
@@ -93,7 +95,7 @@ internal sealed partial class VoyageRuntime
         var (skyFill, sunDir, sunIrradiance) = Sea.ScatteringLight;
 
         _whirlpoolVisuals.Present(slots, _whirlpools, _frame.Origin, seaLevelY, eyePos, Sea.VoyageWaveSeconds,
-            skyFill, sunIrradiance, sunDir, qualityScale, _whirlpools.DebugRingsVisible);
+            skyFill, sunIrradiance, sunDir, qualityScale, _whirlpools.DebugRingsVisible, _meanSeaLevelAtChart);
     }
 
     private void RebaseWhirlpools(Vector3 shift)
@@ -144,7 +146,8 @@ internal sealed partial class VoyageRuntime
     private void StepBoatWhirlpoolInteraction(float delta)
     {
         _boatCoreSlamCooldown = Mathf.Max(0f, _boatCoreSlamCooldown - delta);
-        _boatCoreStallCooldown = Mathf.Max(0f, _boatCoreStallCooldown - delta);
+        bool engineFaultsEnabled = _boat.UsesSpeedModifier(BoatSpeedModifiers.EngineFaults);
+        if (engineFaultsEnabled) _boatCoreStallCooldown = Mathf.Max(0f, _boatCoreStallCooldown - delta);
         _boatCoreEscapeCooldown = Mathf.Max(0f, _boatCoreEscapeCooldown - delta);
         _whirlpoolSprayCooldown = Mathf.Max(0f, _whirlpoolSprayCooldown - delta);
         _whirlpoolKickCooldown = Mathf.Max(0f, _whirlpoolKickCooldown - delta);
@@ -189,12 +192,13 @@ internal sealed partial class VoyageRuntime
         if (_boatCoreSlamCooldown <= 0f)
         {
             float slamStrength = Mathf.Clamp(0.79f + 0.19f * flow.CoreFactor * flow.HazardSeverity, 0.79f, 0.98f);
-            _boat.ApplyWaveSlamWear(slamStrength, SoundBoatDepth(Xz(boatPos)));
+            if (_boat.UsesSpeedModifier(BoatSpeedModifiers.HullDamage))
+                _boat.ApplyWaveSlamWear(slamStrength, SoundBoatDepth(Xz(boatPos)));
             if (near && _playerActive) _player.FeelBowImpact(slamStrength * 0.85f);
             _boatCoreSlamCooldown = CoreSlamIntervalSeconds;
         }
 
-        if (flow.CoreFactor > 0.55f && _boatCoreStallCooldown <= 0f && _boat.TryTriggerWhirlpoolStall())
+        if (engineFaultsEnabled && flow.CoreFactor > 0.55f && _boatCoreStallCooldown <= 0f && _boat.TryTriggerWhirlpoolStall())
         {
             _boatCoreStallCooldown = CoreStallCooldownSeconds;
         }

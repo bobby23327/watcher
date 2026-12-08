@@ -100,11 +100,13 @@ function Read-ExternalAudio([string]$Text) {
 }
 
 function Read-ResourceReferences([string]$Text, [string]$Property, [string]$Kind) {
-    $arrayPattern = '(?ms)^\s*' + $Property + '\s*=\s*Array\[[^\]\r\n]+\]\s*\(\s*\[(.*?)\]\s*\)'
+    $itemsPattern = '\[(?<items>[^\]]*)\]'
+    $typedPattern = 'Array\[[^\]\r\n]+\]\s*\(\s*' + $itemsPattern + '\s*\)'
+    $arrayPattern = '(?m)^\s*' + $Property + '\s*=\s*(?:' + $typedPattern + '|' + $itemsPattern + ')\s*$'
     $array = [regex]::Match($Text, $arrayPattern)
     if (!$array.Success) { throw "Missing acoustic bank array: $Property" }
     $referencePattern = $Kind + '\(\s*"([^"]+)"\s*\)'
-    foreach ($entry in $array.Groups[1].Value.Split(',')) {
+    foreach ($entry in $array.Groups['items'].Value.Split(',')) {
         $reference = [regex]::Match($entry.Trim(), '^' + $referencePattern + '$')
         if (!$reference.Success) { throw "Invalid $Property reference: $entry" }
         $reference.Groups[1].Value

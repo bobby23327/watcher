@@ -1,0 +1,5351 @@
+{
+  "schemaVersion": 1,
+  "defaultVoiceLocale": "en",
+  "transmissions": [
+    {
+      "id": "station-07.radio-check",
+      "act": 1,
+      "channel": "station_radio",
+      "speakerKey": "UI_STATION_SEVEN",
+      "factOnComplete": "station-07.callsign",
+      "sourceId": "watch-04.receiver",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/station_seven_en.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.23,
+              "endSeconds": 3.86,
+              "textKey": "RADIO_STATION_07_RADIO_CHECK"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.stn07.act1_routine",
+      "act": 1,
+      "channel": "station_radio",
+      "speakerKey": "UI_STATION_SEVEN",
+      "factOnComplete": null,
+      "sourceId": "watch-04.receiver",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_stn07_act1_routine.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.95,
+              "textKey": "TX_STN07_ACT1_ROUTINE_01"
+            },
+            {
+              "startSeconds": 4.27,
+              "endSeconds": 8.42,
+              "textKey": "TX_STN07_ACT1_ROUTINE_02"
+            },
+            {
+              "startSeconds": 8.74,
+              "endSeconds": 12.04,
+              "textKey": "TX_STN07_ACT1_ROUTINE_03"
+            },
+            {
+              "startSeconds": 12.36,
+              "endSeconds": 15.21,
+              "textKey": "TX_STN07_ACT1_ROUTINE_04"
+            },
+            {
+              "startSeconds": 15.53,
+              "endSeconds": 17.48,
+              "textKey": "TX_STN07_ACT1_ROUTINE_05"
+            },
+            {
+              "startSeconds": 17.8,
+              "endSeconds": 20.2,
+              "textKey": "TX_STN07_ACT1_ROUTINE_06"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.stn07.act2_platform_bleed",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "UI_STATION_SEVEN",
+      "factOnComplete": null,
+      "sourceId": "platform-01.radio-pocket",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_stn07_act2_platform_bleed.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.05,
+              "textKey": "TX_STN07_ACT2_PLATFORM_BLEED_01"
+            },
+            {
+              "startSeconds": 3.35,
+              "endSeconds": 6.2,
+              "textKey": "TX_STN07_ACT2_PLATFORM_BLEED_02"
+            },
+            {
+              "startSeconds": 6.5,
+              "endSeconds": 10.75,
+              "textKey": "TX_STN07_ACT2_PLATFORM_BLEED_03"
+            },
+            {
+              "startSeconds": 11.05,
+              "endSeconds": 15.3,
+              "textKey": "TX_STN07_ACT2_PLATFORM_BLEED_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.stn07.act3_fortress_echo",
+      "act": 3,
+      "channel": "handheld_radio",
+      "speakerKey": "UI_STATION_SEVEN",
+      "factOnComplete": null,
+      "sourceId": "fortress-01.lee-water",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_stn07_act3_fortress_echo.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.3,
+              "textKey": "TX_STN07_ACT3_FORTRESS_ECHO_01"
+            },
+            {
+              "startSeconds": 4.2,
+              "endSeconds": 7.3,
+              "textKey": "TX_STN07_ACT3_FORTRESS_ECHO_02"
+            },
+            {
+              "startSeconds": 7.64,
+              "endSeconds": 10.74,
+              "textKey": "TX_STN07_ACT3_FORTRESS_ECHO_03"
+            },
+            {
+              "startSeconds": 11.08,
+              "endSeconds": 14.63,
+              "textKey": "TX_STN07_ACT3_FORTRESS_ECHO_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.stn07.act3_legacy_archive",
+      "act": 3,
+      "channel": "station_radio",
+      "speakerKey": "UI_STATION_SEVEN",
+      "factOnComplete": null,
+      "sourceId": "legacy.subisland-lookout",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_stn07_act3_legacy_archive.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.7,
+              "textKey": "TX_STN07_ACT3_LEGACY_ARCHIVE_01"
+            },
+            {
+              "startSeconds": 4.08,
+              "endSeconds": 8.53,
+              "textKey": "TX_STN07_ACT3_LEGACY_ARCHIVE_02"
+            },
+            {
+              "startSeconds": 8.91,
+              "endSeconds": 13.81,
+              "textKey": "TX_STN07_ACT3_LEGACY_ARCHIVE_03"
+            },
+            {
+              "startSeconds": 14.19,
+              "endSeconds": 18.64,
+              "textKey": "TX_STN07_ACT3_LEGACY_ARCHIVE_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.stn07.act4_aurora_drift",
+      "act": 4,
+      "channel": "handheld_radio",
+      "speakerKey": "UI_STATION_SEVEN",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_stn07_act4_aurora_drift.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.05,
+              "textKey": "TX_STN07_ACT4_AURORA_DRIFT_01"
+            },
+            {
+              "startSeconds": 4.37,
+              "endSeconds": 7.77,
+              "textKey": "TX_STN07_ACT4_AURORA_DRIFT_02"
+            },
+            {
+              "startSeconds": 8.09,
+              "endSeconds": 11.49,
+              "textKey": "TX_STN07_ACT4_AURORA_DRIFT_03"
+            },
+            {
+              "startSeconds": 11.81,
+              "endSeconds": 15.66,
+              "textKey": "TX_STN07_ACT4_AURORA_DRIFT_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.stn07.act4_dead_calm",
+      "act": 4,
+      "channel": "handheld_radio",
+      "speakerKey": "UI_STATION_SEVEN",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_stn07_act4_dead_calm.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.65,
+              "textKey": "TX_STN07_ACT4_DEAD_CALM_01"
+            },
+            {
+              "startSeconds": 5.07,
+              "endSeconds": 9.02,
+              "textKey": "TX_STN07_ACT4_DEAD_CALM_02"
+            },
+            {
+              "startSeconds": 9.44,
+              "endSeconds": 12.94,
+              "textKey": "TX_STN07_ACT4_DEAD_CALM_03"
+            },
+            {
+              "startSeconds": 13.36,
+              "endSeconds": 18.26,
+              "textKey": "TX_STN07_ACT4_DEAD_CALM_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.stn07.act4_boundary_warning",
+      "act": 4,
+      "channel": "handheld_radio",
+      "speakerKey": "UI_STATION_SEVEN",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_stn07_act4_boundary_warning.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.8,
+              "textKey": "TX_STN07_ACT4_BOUNDARY_WARNING_01"
+            },
+            {
+              "startSeconds": 4.1,
+              "endSeconds": 8.6,
+              "textKey": "TX_STN07_ACT4_BOUNDARY_WARNING_02"
+            },
+            {
+              "startSeconds": 8.9,
+              "endSeconds": 12.5,
+              "textKey": "TX_STN07_ACT4_BOUNDARY_WARNING_03"
+            },
+            {
+              "startSeconds": 12.8,
+              "endSeconds": 16.4,
+              "textKey": "TX_STN07_ACT4_BOUNDARY_WARNING_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.stn07.act5_cloudwall_final",
+      "act": 5,
+      "channel": "station_radio",
+      "speakerKey": "UI_STATION_SEVEN",
+      "factOnComplete": null,
+      "sourceId": "watch-04.lantern-room",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_stn07_act5_cloudwall_final.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.25,
+              "textKey": "TX_STN07_ACT5_CLOUDWALL_FINAL_01"
+            },
+            {
+              "startSeconds": 5.63,
+              "endSeconds": 9.23,
+              "textKey": "TX_STN07_ACT5_CLOUDWALL_FINAL_02"
+            },
+            {
+              "startSeconds": 9.61,
+              "endSeconds": 13.21,
+              "textKey": "TX_STN07_ACT5_CLOUDWALL_FINAL_03"
+            },
+            {
+              "startSeconds": 13.59,
+              "endSeconds": 18.64,
+              "textKey": "TX_STN07_ACT5_CLOUDWALL_FINAL_04"
+            },
+            {
+              "startSeconds": 19.02,
+              "endSeconds": 24.07,
+              "textKey": "TX_STN07_ACT5_CLOUDWALL_FINAL_05"
+            },
+            {
+              "startSeconds": 24.45,
+              "endSeconds": 28.75,
+              "textKey": "TX_STN07_ACT5_CLOUDWALL_FINAL_06"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.stn07.act5_epilogue_response",
+      "act": 5,
+      "channel": "station_radio",
+      "speakerKey": "UI_STATION_SEVEN",
+      "factOnComplete": null,
+      "sourceId": "watch-04.lantern-room",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_stn07_act5_epilogue_response.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.25,
+              "textKey": "TX_STN07_ACT5_EPILOGUE_RESPONSE_01"
+            },
+            {
+              "startSeconds": 3.63,
+              "endSeconds": 5.73,
+              "textKey": "TX_STN07_ACT5_EPILOGUE_RESPONSE_02"
+            },
+            {
+              "startSeconds": 6.11,
+              "endSeconds": 10.11,
+              "textKey": "TX_STN07_ACT5_EPILOGUE_RESPONSE_03"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.holt.01_tide_cave",
+      "act": 1,
+      "channel": "field_tape",
+      "speakerKey": "STORY_SPEAKER_HOLT",
+      "factOnComplete": null,
+      "sourceId": "watch-04.tide-cave-case",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_holt_01_tide_cave.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "TX_HOLT_01_TIDE_CAVE_01"
+            },
+            {
+              "startSeconds": 3.84,
+              "endSeconds": 10.09,
+              "textKey": "TX_HOLT_01_TIDE_CAVE_02"
+            },
+            {
+              "startSeconds": 10.53,
+              "endSeconds": 15.78,
+              "textKey": "TX_HOLT_01_TIDE_CAVE_03"
+            },
+            {
+              "startSeconds": 16.22,
+              "endSeconds": 23.47,
+              "textKey": "TX_HOLT_01_TIDE_CAVE_04"
+            },
+            {
+              "startSeconds": 23.91,
+              "endSeconds": 31.66,
+              "textKey": "TX_HOLT_01_TIDE_CAVE_05"
+            },
+            {
+              "startSeconds": 32.1,
+              "endSeconds": 38.35,
+              "textKey": "TX_HOLT_01_TIDE_CAVE_06"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.holt.02_spit_buoy",
+      "act": 2,
+      "channel": "field_tape",
+      "speakerKey": "STORY_SPEAKER_HOLT",
+      "factOnComplete": null,
+      "sourceId": "spit.stranded-buoy",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_holt_02_spit_buoy.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.85,
+              "textKey": "TX_HOLT_02_SPIT_BUOY_01"
+            },
+            {
+              "startSeconds": 6.25,
+              "endSeconds": 13.4,
+              "textKey": "TX_HOLT_02_SPIT_BUOY_02"
+            },
+            {
+              "startSeconds": 13.8,
+              "endSeconds": 18.45,
+              "textKey": "TX_HOLT_02_SPIT_BUOY_03"
+            },
+            {
+              "startSeconds": 18.85,
+              "endSeconds": 27,
+              "textKey": "TX_HOLT_02_SPIT_BUOY_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.holt.03_kittiwake",
+      "act": 2,
+      "channel": "field_tape",
+      "speakerKey": "STORY_SPEAKER_HOLT",
+      "factOnComplete": null,
+      "sourceId": "kittiwake.lookout-desk",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_holt_03_kittiwake.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.8,
+              "textKey": "TX_HOLT_03_KITTIWAKE_01"
+            },
+            {
+              "startSeconds": 5.19,
+              "endSeconds": 12.29,
+              "textKey": "TX_HOLT_03_KITTIWAKE_02"
+            },
+            {
+              "startSeconds": 12.68,
+              "endSeconds": 19.28,
+              "textKey": "TX_HOLT_03_KITTIWAKE_03"
+            },
+            {
+              "startSeconds": 19.67,
+              "endSeconds": 25.77,
+              "textKey": "TX_HOLT_03_KITTIWAKE_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.holt.04_legacy_optics",
+      "act": 3,
+      "channel": "field_tape",
+      "speakerKey": "STORY_SPEAKER_HOLT",
+      "factOnComplete": null,
+      "sourceId": "legacy.subisland-lookout",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_holt_04_legacy_optics.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.55,
+              "textKey": "TX_HOLT_04_LEGACY_OPTICS_01"
+            },
+            {
+              "startSeconds": 5.03,
+              "endSeconds": 10.98,
+              "textKey": "TX_HOLT_04_LEGACY_OPTICS_02"
+            },
+            {
+              "startSeconds": 11.46,
+              "endSeconds": 17.41,
+              "textKey": "TX_HOLT_04_LEGACY_OPTICS_03"
+            },
+            {
+              "startSeconds": 17.89,
+              "endSeconds": 23.84,
+              "textKey": "TX_HOLT_04_LEGACY_OPTICS_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.holt.05_wrack_magnet",
+      "act": 3,
+      "channel": "field_tape",
+      "speakerKey": "STORY_SPEAKER_HOLT",
+      "factOnComplete": null,
+      "sourceId": "wrack.buoy-graveyard",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_holt_05_wrack_magnet.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.8,
+              "textKey": "TX_HOLT_05_WRACK_MAGNET_01"
+            },
+            {
+              "startSeconds": 5.22,
+              "endSeconds": 11.07,
+              "textKey": "TX_HOLT_05_WRACK_MAGNET_02"
+            },
+            {
+              "startSeconds": 11.49,
+              "endSeconds": 17.34,
+              "textKey": "TX_HOLT_05_WRACK_MAGNET_03"
+            },
+            {
+              "startSeconds": 17.76,
+              "endSeconds": 22.76,
+              "textKey": "TX_HOLT_05_WRACK_MAGNET_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.holt.06_deep_trough",
+      "act": 4,
+      "channel": "field_tape",
+      "speakerKey": "STORY_SPEAKER_HOLT",
+      "factOnComplete": null,
+      "sourceId": "east-trough.hydrophone",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_holt_06_deep_trough.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 7.05,
+              "textKey": "TX_HOLT_06_DEEP_TROUGH_01"
+            },
+            {
+              "startSeconds": 7.51,
+              "endSeconds": 14.91,
+              "textKey": "TX_HOLT_06_DEEP_TROUGH_02"
+            },
+            {
+              "startSeconds": 15.37,
+              "endSeconds": 20.17,
+              "textKey": "TX_HOLT_06_DEEP_TROUGH_03"
+            },
+            {
+              "startSeconds": 20.63,
+              "endSeconds": 28.88,
+              "textKey": "TX_HOLT_06_DEEP_TROUGH_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.holt.07_black_reef",
+      "act": 4,
+      "channel": "field_tape",
+      "speakerKey": "STORY_SPEAKER_HOLT",
+      "factOnComplete": null,
+      "sourceId": "magnetite.field-survey",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_holt_07_black_reef.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 8.4,
+              "textKey": "TX_HOLT_07_BLACK_REEF_01"
+            },
+            {
+              "startSeconds": 8.81,
+              "endSeconds": 17.01,
+              "textKey": "TX_HOLT_07_BLACK_REEF_02"
+            },
+            {
+              "startSeconds": 17.42,
+              "endSeconds": 23.62,
+              "textKey": "TX_HOLT_07_BLACK_REEF_03"
+            },
+            {
+              "startSeconds": 24.03,
+              "endSeconds": 30.23,
+              "textKey": "TX_HOLT_07_BLACK_REEF_04"
+            },
+            {
+              "startSeconds": 30.64,
+              "endSeconds": 38.34,
+              "textKey": "TX_HOLT_07_BLACK_REEF_05"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.holt.08_final_handoff",
+      "act": 4,
+      "channel": "field_tape",
+      "speakerKey": "STORY_SPEAKER_HOLT",
+      "factOnComplete": null,
+      "sourceId": "wreck-01.blackbox",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_holt_08_final_handoff.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.9,
+              "textKey": "TX_HOLT_08_FINAL_HANDOFF_01"
+            },
+            {
+              "startSeconds": 6.42,
+              "endSeconds": 14.32,
+              "textKey": "TX_HOLT_08_FINAL_HANDOFF_02"
+            },
+            {
+              "startSeconds": 14.84,
+              "endSeconds": 23.34,
+              "textKey": "TX_HOLT_08_FINAL_HANDOFF_03"
+            },
+            {
+              "startSeconds": 23.86,
+              "endSeconds": 30.66,
+              "textKey": "TX_HOLT_08_FINAL_HANDOFF_04"
+            },
+            {
+              "startSeconds": 31.18,
+              "endSeconds": 36.88,
+              "textKey": "TX_HOLT_08_FINAL_HANDOFF_05"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.boundary_calm",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_boundary_calm.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.8,
+              "textKey": "UI_KEEPER_REMARK_BOUNDARY_CALM"
+            },
+            {
+              "startSeconds": 3.4,
+              "endSeconds": 5.6,
+              "textKey": "UI_KEEPER_REMARK_BOUNDARY_CALM_2"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_boundary_calm.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.8,
+              "textKey": "UI_KEEPER_REMARK_BOUNDARY_CALM"
+            },
+            {
+              "startSeconds": 3.4,
+              "endSeconds": 5.6,
+              "textKey": "UI_KEEPER_REMARK_BOUNDARY_CALM_2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.boundary_urgent",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_boundary_urgent.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.6,
+              "textKey": "UI_KEEPER_REMARK_BOUNDARY_HURT"
+            },
+            {
+              "startSeconds": 3.2,
+              "endSeconds": 6.2,
+              "textKey": "UI_KEEPER_REMARK_BOUNDARY_STORY"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_boundary_urgent.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.6,
+              "textKey": "UI_KEEPER_REMARK_BOUNDARY_HURT"
+            },
+            {
+              "startSeconds": 3.2,
+              "endSeconds": 6.2,
+              "textKey": "UI_KEEPER_REMARK_BOUNDARY_STORY"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.magnetic_first",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_magnetic_first.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.2,
+              "textKey": "STORY_REMARK_MAGNETIC_CALM"
+            },
+            {
+              "startSeconds": 2.8,
+              "endSeconds": 5.4,
+              "textKey": "STORY_REMARK_MAGNETIC_CALM_2"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_magnetic_first.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.2,
+              "textKey": "STORY_REMARK_MAGNETIC_CALM"
+            },
+            {
+              "startSeconds": 2.8,
+              "endSeconds": 5.4,
+              "textKey": "STORY_REMARK_MAGNETIC_CALM_2"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.magnetic_heavy",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_magnetic_heavy.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.4,
+              "textKey": "STORY_REMARK_MAGNETIC_HURT"
+            },
+            {
+              "startSeconds": 3,
+              "endSeconds": 4.9,
+              "textKey": "STORY_REMARK_MAGNETIC_STORY"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_magnetic_heavy.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.4,
+              "textKey": "STORY_REMARK_MAGNETIC_HURT"
+            },
+            {
+              "startSeconds": 3,
+              "endSeconds": 4.9,
+              "textKey": "STORY_REMARK_MAGNETIC_STORY"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.dead_calm",
+      "act": 4,
+      "channel": "keeper_remark",
+      "speakerKey": "STORY_SPEAKER_KEEPER",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_dead_calm.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.35,
+              "textKey": "STORY_REMARK_DEAD_CALM"
+            },
+            {
+              "startSeconds": 3.99,
+              "endSeconds": 7.14,
+              "textKey": "STORY_REMARK_DEAD_CALM_STORY"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.cloudwall",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_cloudwall.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.3,
+              "textKey": "STORY_REMARK_CLOUDWALL_CALM"
+            },
+            {
+              "startSeconds": 2.9,
+              "endSeconds": 4.6,
+              "textKey": "STORY_REMARK_CLOUDWALL_STORY"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_cloudwall.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.3,
+              "textKey": "STORY_REMARK_CLOUDWALL_CALM"
+            },
+            {
+              "startSeconds": 2.9,
+              "endSeconds": 4.6,
+              "textKey": "STORY_REMARK_CLOUDWALL_STORY"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.wall_inbound",
+      "act": 1,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_wall_inbound.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 6.3,
+              "textKey": "EVAC_ALERT_WALL_INBOUND"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_wall_inbound.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.91,
+              "textKey": "EVAC_ALERT_WALL_INBOUND"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.anomaly_detected",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_anomaly_detected.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.41,
+              "textKey": "EVAC_ALERT_ANOMALY_DETECTED"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_anomaly_detected.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.15,
+              "textKey": "EVAC_ALERT_ANOMALY_DETECTED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.bearing_lost",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_bearing_lost.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.69,
+              "textKey": "EVAC_ALERT_BEARING_LOST"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_bearing_lost.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.28,
+              "textKey": "EVAC_ALERT_BEARING_LOST"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.tower_offline",
+      "act": 1,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_tower_offline.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 6.01,
+              "textKey": "EVAC_ALERT_TOWER_OFFLINE"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_tower_offline.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 6.24,
+              "textKey": "EVAC_ALERT_TOWER_OFFLINE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.clutch_engaged",
+      "act": 1,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_clutch_engaged.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.7,
+              "textKey": "EVAC_ALERT_CLUTCH_ENGAGED"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_clutch_engaged.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.09,
+              "textKey": "EVAC_ALERT_CLUTCH_ENGAGED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.core_synced",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_core_synced.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.51,
+              "textKey": "EVAC_ALERT_CORE_SYNCED"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_core_synced.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.96,
+              "textKey": "EVAC_ALERT_CORE_SYNCED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.overload_trip",
+      "act": 4,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_overload_trip.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 6.01,
+              "textKey": "EVAC_ALERT_OVERLOAD_TRIP"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_overload_trip.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.68,
+              "textKey": "EVAC_ALERT_OVERLOAD_TRIP"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.alert.warning_sent",
+      "act": 4,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_ALERT",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_alert_warning_sent.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.54,
+              "textKey": "EVAC_ALERT_WARNING_SENT"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_alert_warning_sent.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.34,
+              "textKey": "EVAC_ALERT_WARNING_SENT"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.evac.wake_brief",
+      "act": 1,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_DISPATCH",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_evac_wake_brief.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.9,
+              "textKey": "TX_EVAC_WAKE_BRIEF_01"
+            },
+            {
+              "startSeconds": 3.9,
+              "endSeconds": 6.1,
+              "textKey": "TX_EVAC_WAKE_BRIEF_02"
+            },
+            {
+              "startSeconds": 6.1,
+              "endSeconds": 10.6,
+              "textKey": "TX_EVAC_WAKE_BRIEF_03"
+            },
+            {
+              "startSeconds": 10.6,
+              "endSeconds": 13.78,
+              "textKey": "TX_EVAC_WAKE_BRIEF_04"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_evac_wake_brief.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.8,
+              "textKey": "TX_EVAC_WAKE_BRIEF_01"
+            },
+            {
+              "startSeconds": 3.8,
+              "endSeconds": 5.9,
+              "textKey": "TX_EVAC_WAKE_BRIEF_02"
+            },
+            {
+              "startSeconds": 5.9,
+              "endSeconds": 10.4,
+              "textKey": "TX_EVAC_WAKE_BRIEF_03"
+            },
+            {
+              "startSeconds": 10.4,
+              "endSeconds": 13.51,
+              "textKey": "TX_EVAC_WAKE_BRIEF_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.evac.core_locked",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "STORY_SPEAKER_KEEPER",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_evac_core_locked.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.27,
+              "textKey": "TX_EVAC_CORE_LOCKED"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_evac_core_locked.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.16,
+              "textKey": "TX_EVAC_CORE_LOCKED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.evac.race_home",
+      "act": 3,
+      "channel": "keeper_remark",
+      "speakerKey": "STORY_SPEAKER_KEEPER",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_evac_race_home.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.68,
+              "textKey": "TX_EVAC_RACE_HOME"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_evac_race_home.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.8,
+              "textKey": "TX_EVAC_RACE_HOME"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.evac.broadcast",
+      "act": 4,
+      "channel": "station_radio",
+      "speakerKey": "STORY_SPEAKER_KEEPER",
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_evac_broadcast.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.55,
+              "textKey": "TX_EVAC_BROADCAST_01"
+            },
+            {
+              "startSeconds": 2.55,
+              "endSeconds": 4.05,
+              "textKey": "TX_EVAC_BROADCAST_02"
+            },
+            {
+              "startSeconds": 4.05,
+              "endSeconds": 6.45,
+              "textKey": "TX_EVAC_BROADCAST_03"
+            },
+            {
+              "startSeconds": 6.45,
+              "endSeconds": 7.84,
+              "textKey": "TX_EVAC_BROADCAST_04"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_evac_broadcast.wav",
+          "status": "in_use",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.55,
+              "textKey": "TX_EVAC_BROADCAST_01"
+            },
+            {
+              "startSeconds": 2.55,
+              "endSeconds": 4.05,
+              "textKey": "TX_EVAC_BROADCAST_02"
+            },
+            {
+              "startSeconds": 4.05,
+              "endSeconds": 6.45,
+              "textKey": "TX_EVAC_BROADCAST_03"
+            },
+            {
+              "startSeconds": 6.45,
+              "endSeconds": 7.84,
+              "textKey": "TX_EVAC_BROADCAST_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act0.wall_inbound",
+      "act": 1,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_LENA",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act0_wall_inbound.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.1,
+              "textKey": "EVAC_ACT0_WALL_INBOUND_01"
+            },
+            {
+              "startSeconds": 3.35,
+              "endSeconds": 6.85,
+              "textKey": "EVAC_ACT0_WALL_INBOUND_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act0_wall_inbound.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.1,
+              "textKey": "EVAC_ACT0_WALL_INBOUND_01"
+            },
+            {
+              "startSeconds": 3.35,
+              "endSeconds": 6.85,
+              "textKey": "EVAC_ACT0_WALL_INBOUND_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act0.debris_sight",
+      "act": 1,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act0_debris_sight.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.2,
+              "textKey": "EVAC_ACT0_DEBRIS_SIGHT"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act0_debris_sight.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.2,
+              "textKey": "EVAC_ACT0_DEBRIS_SIGHT"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act0.debris_hit",
+      "act": 1,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act0_debris_hit.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "EVAC_ACT0_DEBRIS_HIT"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act0_debris_hit.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "EVAC_ACT0_DEBRIS_HIT"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act0.skua_first",
+      "act": 1,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_CALLUM",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act0_skua_first.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.9,
+              "textKey": "EVAC_ACT0_SKUA_FIRST"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act0_skua_first.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.9,
+              "textKey": "EVAC_ACT0_SKUA_FIRST"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act1.harbour_dark",
+      "act": 1,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act1_harbour_dark.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.8,
+              "textKey": "EVAC_ACT1_HARBOUR_DARK"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act1_harbour_dark.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.8,
+              "textKey": "EVAC_ACT1_HARBOUR_DARK"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act1.tower_offline",
+      "act": 1,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_LENA",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act1_tower_offline.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.8,
+              "textKey": "EVAC_ACT1_TOWER_OFFLINE_01"
+            },
+            {
+              "startSeconds": 4.05,
+              "endSeconds": 7.85,
+              "textKey": "EVAC_ACT1_TOWER_OFFLINE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act1_tower_offline.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.8,
+              "textKey": "EVAC_ACT1_TOWER_OFFLINE_01"
+            },
+            {
+              "startSeconds": 4.05,
+              "endSeconds": 7.85,
+              "textKey": "EVAC_ACT1_TOWER_OFFLINE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act1.diesel_locked",
+      "act": 1,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act1_diesel_locked.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.1,
+              "textKey": "EVAC_ACT1_DIESEL_LOCKED"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act1_diesel_locked.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.1,
+              "textKey": "EVAC_ACT1_DIESEL_LOCKED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act1.clutch_engaged",
+      "act": 1,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act1_clutch_engaged.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.7,
+              "textKey": "EVAC_ACT1_CLUTCH_ENGAGED"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act1_clutch_engaged.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.7,
+              "textKey": "EVAC_ACT1_CLUTCH_ENGAGED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act1.beacon_lit",
+      "act": 1,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act1_beacon_lit.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3,
+              "textKey": "EVAC_ACT1_BEACON_LIT"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act1_beacon_lit.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3,
+              "textKey": "EVAC_ACT1_BEACON_LIT"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act1.wake_brief",
+      "act": 1,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_LENA",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act1_wake_brief.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5,
+              "textKey": "EVAC_ACT1_WAKE_BRIEF_01"
+            },
+            {
+              "startSeconds": 5.2,
+              "endSeconds": 10.9,
+              "textKey": "EVAC_ACT1_WAKE_BRIEF_02"
+            },
+            {
+              "startSeconds": 11.1,
+              "endSeconds": 16.8,
+              "textKey": "EVAC_ACT1_WAKE_BRIEF_03"
+            },
+            {
+              "startSeconds": 17.1,
+              "endSeconds": 18.6,
+              "textKey": "EVAC_ACT1_WAKE_BRIEF_04"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act1_wake_brief.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5,
+              "textKey": "EVAC_ACT1_WAKE_BRIEF_01"
+            },
+            {
+              "startSeconds": 5.2,
+              "endSeconds": 10.9,
+              "textKey": "EVAC_ACT1_WAKE_BRIEF_02"
+            },
+            {
+              "startSeconds": 11.1,
+              "endSeconds": 16.8,
+              "textKey": "EVAC_ACT1_WAKE_BRIEF_03"
+            },
+            {
+              "startSeconds": 17.1,
+              "endSeconds": 18.6,
+              "textKey": "EVAC_ACT1_WAKE_BRIEF_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act1.rdf_hint",
+      "act": 1,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act1_rdf_hint.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.6,
+              "textKey": "EVAC_ACT1_RDF_HINT"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act1_rdf_hint.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.6,
+              "textKey": "EVAC_ACT1_RDF_HINT"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.anomaly_enter",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_LENA",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_anomaly_enter.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.5,
+              "textKey": "EVAC_ACT2_ANOMALY_ENTER"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_anomaly_enter.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.5,
+              "textKey": "EVAC_ACT2_ANOMALY_ENTER"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.bearing_lost",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_bearing_lost.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.6,
+              "textKey": "EVAC_ACT2_BEARING_LOST"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_bearing_lost.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.6,
+              "textKey": "EVAC_ACT2_BEARING_LOST"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.legacy_approach",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_legacy_approach.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.3,
+              "textKey": "EVAC_ACT2_LEGACY_APPROACH"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_legacy_approach.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.3,
+              "textKey": "EVAC_ACT2_LEGACY_APPROACH"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.legacy_bridge",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_legacy_bridge.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.7,
+              "textKey": "EVAC_ACT2_LEGACY_BRIDGE"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_legacy_bridge.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.7,
+              "textKey": "EVAC_ACT2_LEGACY_BRIDGE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.legacy_core",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_legacy_core.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.9,
+              "textKey": "EVAC_ACT2_LEGACY_CORE"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_legacy_core.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.9,
+              "textKey": "EVAC_ACT2_LEGACY_CORE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.kittiwake_approach",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_kittiwake_approach.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.3,
+              "textKey": "EVAC_ACT2_KITTIWAKE_APPROACH"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_kittiwake_approach.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.3,
+              "textKey": "EVAC_ACT2_KITTIWAKE_APPROACH"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.kittiwake_core",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_kittiwake_core.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.6,
+              "textKey": "EVAC_ACT2_KITTIWAKE_CORE"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_kittiwake_core.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.6,
+              "textKey": "EVAC_ACT2_KITTIWAKE_CORE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.spit_approach",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_spit_approach.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.6,
+              "textKey": "EVAC_ACT2_SPIT_APPROACH"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_spit_approach.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.6,
+              "textKey": "EVAC_ACT2_SPIT_APPROACH"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.spit_core",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_spit_core.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.3,
+              "textKey": "EVAC_ACT2_SPIT_CORE"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_spit_core.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.3,
+              "textKey": "EVAC_ACT2_SPIT_CORE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.progress_1of3",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_LENA",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_progress_1of3.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.6,
+              "textKey": "EVAC_ACT2_PROGRESS_1OF3_01"
+            },
+            {
+              "startSeconds": 4.85,
+              "endSeconds": 9.55,
+              "textKey": "EVAC_ACT2_PROGRESS_1OF3_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_progress_1of3.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.6,
+              "textKey": "EVAC_ACT2_PROGRESS_1OF3_01"
+            },
+            {
+              "startSeconds": 4.85,
+              "endSeconds": 9.55,
+              "textKey": "EVAC_ACT2_PROGRESS_1OF3_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.skua_mid",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_CALLUM",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_skua_mid.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "EVAC_ACT2_SKUA_MID_01"
+            },
+            {
+              "startSeconds": 3.65,
+              "endSeconds": 6.35,
+              "textKey": "EVAC_ACT2_SKUA_MID_02"
+            },
+            {
+              "startSeconds": 6.6,
+              "endSeconds": 9.9,
+              "textKey": "EVAC_ACT2_SKUA_MID_03"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_skua_mid.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "EVAC_ACT2_SKUA_MID_01"
+            },
+            {
+              "startSeconds": 3.65,
+              "endSeconds": 6.35,
+              "textKey": "EVAC_ACT2_SKUA_MID_02"
+            },
+            {
+              "startSeconds": 6.6,
+              "endSeconds": 9.9,
+              "textKey": "EVAC_ACT2_SKUA_MID_03"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.progress_2of3",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_LENA",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_progress_2of3.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5,
+              "textKey": "EVAC_ACT2_PROGRESS_2OF3_01"
+            },
+            {
+              "startSeconds": 5.25,
+              "endSeconds": 10.1,
+              "textKey": "EVAC_ACT2_PROGRESS_2OF3_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_progress_2of3.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5,
+              "textKey": "EVAC_ACT2_PROGRESS_2OF3_01"
+            },
+            {
+              "startSeconds": 5.25,
+              "endSeconds": 10.1,
+              "textKey": "EVAC_ACT2_PROGRESS_2OF3_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.wall_pressure",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_LENA",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_wall_pressure.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.4,
+              "textKey": "EVAC_ACT2_WALL_PRESSURE"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_wall_pressure.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.4,
+              "textKey": "EVAC_ACT2_WALL_PRESSURE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.sys.radio_check_repeat",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_LENA",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_sys_radio_check_repeat.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.2,
+              "textKey": "EVAC_SYS_RADIO_REPEAT"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_sys_radio_check_repeat.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.2,
+              "textKey": "EVAC_SYS_RADIO_REPEAT"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act3.all_cores_cutoff",
+      "act": 3,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_LENA",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act3_all_cores_cutoff.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.3,
+              "textKey": "EVAC_ACT3_ALL_CORES_01"
+            },
+            {
+              "startSeconds": 3.55,
+              "endSeconds": 8,
+              "textKey": "EVAC_ACT3_ALL_CORES_02"
+            },
+            {
+              "startSeconds": 8.25,
+              "endSeconds": 12.7,
+              "textKey": "EVAC_ACT3_ALL_CORES_03"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act3_all_cores_cutoff.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.3,
+              "textKey": "EVAC_ACT3_ALL_CORES_01"
+            },
+            {
+              "startSeconds": 3.55,
+              "endSeconds": 8,
+              "textKey": "EVAC_ACT3_ALL_CORES_02"
+            },
+            {
+              "startSeconds": 8.25,
+              "endSeconds": 12.7,
+              "textKey": "EVAC_ACT3_ALL_CORES_03"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act3.race_home",
+      "act": 3,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act3_race_home.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.3,
+              "textKey": "EVAC_ACT3_RACE_HOME"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act3_race_home.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 5.3,
+              "textKey": "EVAC_ACT3_RACE_HOME"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act3.skua_urgent",
+      "act": 3,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_CALLUM",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act3_skua_urgent.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "EVAC_ACT3_SKUA_URGENT_01"
+            },
+            {
+              "startSeconds": 3.6,
+              "endSeconds": 6.2,
+              "textKey": "EVAC_ACT3_SKUA_URGENT_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act3_skua_urgent.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "EVAC_ACT3_SKUA_URGENT_01"
+            },
+            {
+              "startSeconds": 3.6,
+              "endSeconds": 6.2,
+              "textKey": "EVAC_ACT3_SKUA_URGENT_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act3.harbour_flicker",
+      "act": 3,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act3_harbour_flicker.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.2,
+              "textKey": "EVAC_ACT3_HARBOUR_FLICKER"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act3_harbour_flicker.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.2,
+              "textKey": "EVAC_ACT3_HARBOUR_FLICKER"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act4.blackout_trip",
+      "act": 4,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act4_blackout_trip.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.9,
+              "textKey": "EVAC_ACT4_BLACKOUT_TRIP"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act4_blackout_trip.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.9,
+              "textKey": "EVAC_ACT4_BLACKOUT_TRIP"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act4.need_lantern",
+      "act": 4,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act4_need_lantern.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "EVAC_ACT4_NEED_LANTERN"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act4_need_lantern.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "EVAC_ACT4_NEED_LANTERN"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act4.bypass_closed",
+      "act": 4,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act4_bypass_closed.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.7,
+              "textKey": "EVAC_ACT4_BYPASS_CLOSED"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act4_bypass_closed.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.7,
+              "textKey": "EVAC_ACT4_BYPASS_CLOSED"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act4.telegraph_ready",
+      "act": 4,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act4_telegraph_ready.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.2,
+              "textKey": "EVAC_ACT4_TELEGRAPH_READY"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act4_telegraph_ready.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.2,
+              "textKey": "EVAC_ACT4_TELEGRAPH_READY"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act4.telegraph_abort",
+      "act": 4,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act4_telegraph_abort.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "EVAC_ACT4_TELEGRAPH_ABORT"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act4_telegraph_abort.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "EVAC_ACT4_TELEGRAPH_ABORT"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act4.broadcast_final",
+      "act": 4,
+      "channel": "station_radio",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act4_broadcast_final.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.9,
+              "textKey": "EVAC_ACT4_BROADCAST_01"
+            },
+            {
+              "startSeconds": 2.05,
+              "endSeconds": 3.95,
+              "textKey": "EVAC_ACT4_BROADCAST_02"
+            },
+            {
+              "startSeconds": 4.1,
+              "endSeconds": 5.95,
+              "textKey": "EVAC_ACT4_BROADCAST_03"
+            },
+            {
+              "startSeconds": 6.1,
+              "endSeconds": 7.75,
+              "textKey": "EVAC_ACT4_BROADCAST_04"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act4_broadcast_final.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.9,
+              "textKey": "EVAC_ACT4_BROADCAST_01"
+            },
+            {
+              "startSeconds": 2.05,
+              "endSeconds": 3.95,
+              "textKey": "EVAC_ACT4_BROADCAST_02"
+            },
+            {
+              "startSeconds": 4.1,
+              "endSeconds": 5.95,
+              "textKey": "EVAC_ACT4_BROADCAST_03"
+            },
+            {
+              "startSeconds": 6.1,
+              "endSeconds": 7.75,
+              "textKey": "EVAC_ACT4_BROADCAST_04"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act4.post_silence",
+      "act": 4,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act4_post_silence.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.2,
+              "textKey": "EVAC_ACT4_POST_SILENCE"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act4_post_silence.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.2,
+              "textKey": "EVAC_ACT4_POST_SILENCE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.wave_slam_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_wave_slam_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.3,
+              "textKey": "KEEPER_REMARK_WAVE_SLAM_NORMAL_01"
+            },
+            {
+              "startSeconds": 1.9,
+              "endSeconds": 3.5,
+              "textKey": "KEEPER_REMARK_WAVE_SLAM_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_wave_slam_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.3,
+              "textKey": "KEEPER_REMARK_WAVE_SLAM_NORMAL_01"
+            },
+            {
+              "startSeconds": 1.9,
+              "endSeconds": 3.5,
+              "textKey": "KEEPER_REMARK_WAVE_SLAM_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.wave_slam_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_wave_slam_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.7,
+              "textKey": "KEEPER_REMARK_WAVE_SLAM_TENSE_01"
+            },
+            {
+              "startSeconds": 2.3,
+              "endSeconds": 4.1,
+              "textKey": "KEEPER_REMARK_WAVE_SLAM_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_wave_slam_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.7,
+              "textKey": "KEEPER_REMARK_WAVE_SLAM_TENSE_01"
+            },
+            {
+              "startSeconds": 2.3,
+              "endSeconds": 4.1,
+              "textKey": "KEEPER_REMARK_WAVE_SLAM_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.bilge_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_bilge_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.9,
+              "textKey": "KEEPER_REMARK_BILGE_NORMAL_01"
+            },
+            {
+              "startSeconds": 3.5,
+              "endSeconds": 5.8,
+              "textKey": "KEEPER_REMARK_BILGE_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_bilge_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.9,
+              "textKey": "KEEPER_REMARK_BILGE_NORMAL_01"
+            },
+            {
+              "startSeconds": 3.5,
+              "endSeconds": 5.8,
+              "textKey": "KEEPER_REMARK_BILGE_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.bilge_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_bilge_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "KEEPER_REMARK_BILGE_TENSE_01"
+            },
+            {
+              "startSeconds": 2.4,
+              "endSeconds": 5,
+              "textKey": "KEEPER_REMARK_BILGE_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_bilge_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "KEEPER_REMARK_BILGE_TENSE_01"
+            },
+            {
+              "startSeconds": 2.4,
+              "endSeconds": 5,
+              "textKey": "KEEPER_REMARK_BILGE_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.shallow_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_shallow_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.7,
+              "textKey": "KEEPER_REMARK_SHALLOW_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.3,
+              "endSeconds": 4,
+              "textKey": "KEEPER_REMARK_SHALLOW_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_shallow_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.7,
+              "textKey": "KEEPER_REMARK_SHALLOW_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.3,
+              "endSeconds": 4,
+              "textKey": "KEEPER_REMARK_SHALLOW_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.shallow_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_shallow_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.5,
+              "textKey": "KEEPER_REMARK_SHALLOW_TENSE_01"
+            },
+            {
+              "startSeconds": 2.1,
+              "endSeconds": 3.5,
+              "textKey": "KEEPER_REMARK_SHALLOW_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_shallow_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.5,
+              "textKey": "KEEPER_REMARK_SHALLOW_TENSE_01"
+            },
+            {
+              "startSeconds": 2.1,
+              "endSeconds": 3.5,
+              "textKey": "KEEPER_REMARK_SHALLOW_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.engine_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_engine_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.2,
+              "textKey": "KEEPER_REMARK_ENGINE_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.8,
+              "endSeconds": 4.1,
+              "textKey": "KEEPER_REMARK_ENGINE_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_engine_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.2,
+              "textKey": "KEEPER_REMARK_ENGINE_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.8,
+              "endSeconds": 4.1,
+              "textKey": "KEEPER_REMARK_ENGINE_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.engine_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_engine_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "KEEPER_REMARK_ENGINE_TENSE_01"
+            },
+            {
+              "startSeconds": 2.4,
+              "endSeconds": 4,
+              "textKey": "KEEPER_REMARK_ENGINE_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_engine_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "KEEPER_REMARK_ENGINE_TENSE_01"
+            },
+            {
+              "startSeconds": 2.4,
+              "endSeconds": 4,
+              "textKey": "KEEPER_REMARK_ENGINE_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.anchor_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_anchor_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.4,
+              "textKey": "KEEPER_REMARK_ANCHOR_NORMAL_01"
+            },
+            {
+              "startSeconds": 2,
+              "endSeconds": 3.2,
+              "textKey": "KEEPER_REMARK_ANCHOR_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_anchor_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.4,
+              "textKey": "KEEPER_REMARK_ANCHOR_NORMAL_01"
+            },
+            {
+              "startSeconds": 2,
+              "endSeconds": 3.2,
+              "textKey": "KEEPER_REMARK_ANCHOR_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.anchor_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_anchor_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.5,
+              "textKey": "KEEPER_REMARK_ANCHOR_TENSE_01"
+            },
+            {
+              "startSeconds": 2.1,
+              "endSeconds": 3.6,
+              "textKey": "KEEPER_REMARK_ANCHOR_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_anchor_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.5,
+              "textKey": "KEEPER_REMARK_ANCHOR_TENSE_01"
+            },
+            {
+              "startSeconds": 2.1,
+              "endSeconds": 3.6,
+              "textKey": "KEEPER_REMARK_ANCHOR_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.weather_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_weather_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "KEEPER_REMARK_WEATHER_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.4,
+              "endSeconds": 3.9,
+              "textKey": "KEEPER_REMARK_WEATHER_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_weather_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "KEEPER_REMARK_WEATHER_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.4,
+              "endSeconds": 3.9,
+              "textKey": "KEEPER_REMARK_WEATHER_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.weather_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_weather_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.3,
+              "textKey": "KEEPER_REMARK_WEATHER_TENSE_01"
+            },
+            {
+              "startSeconds": 2.9,
+              "endSeconds": 5,
+              "textKey": "KEEPER_REMARK_WEATHER_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_weather_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.3,
+              "textKey": "KEEPER_REMARK_WEATHER_TENSE_01"
+            },
+            {
+              "startSeconds": 2.9,
+              "endSeconds": 5,
+              "textKey": "KEEPER_REMARK_WEATHER_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.thunder_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_thunder_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.6,
+              "textKey": "KEEPER_REMARK_THUNDER_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.2,
+              "endSeconds": 3.1,
+              "textKey": "KEEPER_REMARK_THUNDER_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_thunder_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.6,
+              "textKey": "KEEPER_REMARK_THUNDER_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.2,
+              "endSeconds": 3.1,
+              "textKey": "KEEPER_REMARK_THUNDER_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.thunder_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_thunder_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.7,
+              "textKey": "KEEPER_REMARK_THUNDER_TENSE_01"
+            },
+            {
+              "startSeconds": 2.3,
+              "endSeconds": 3.8,
+              "textKey": "KEEPER_REMARK_THUNDER_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_thunder_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.7,
+              "textKey": "KEEPER_REMARK_THUNDER_TENSE_01"
+            },
+            {
+              "startSeconds": 2.3,
+              "endSeconds": 3.8,
+              "textKey": "KEEPER_REMARK_THUNDER_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.shelter_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_shelter_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.7,
+              "textKey": "KEEPER_REMARK_SHELTER_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.3,
+              "endSeconds": 4.1,
+              "textKey": "KEEPER_REMARK_SHELTER_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_shelter_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.7,
+              "textKey": "KEEPER_REMARK_SHELTER_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.3,
+              "endSeconds": 4.1,
+              "textKey": "KEEPER_REMARK_SHELTER_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.shelter_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_shelter_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.4,
+              "textKey": "KEEPER_REMARK_SHELTER_TENSE_01"
+            },
+            {
+              "startSeconds": 3,
+              "endSeconds": 5.1,
+              "textKey": "KEEPER_REMARK_SHELTER_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_shelter_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.4,
+              "textKey": "KEEPER_REMARK_SHELTER_TENSE_01"
+            },
+            {
+              "startSeconds": 3,
+              "endSeconds": 5.1,
+              "textKey": "KEEPER_REMARK_SHELTER_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.light_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_light_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.6,
+              "textKey": "KEEPER_REMARK_LIGHT_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.2,
+              "endSeconds": 4.6,
+              "textKey": "KEEPER_REMARK_LIGHT_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_light_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.6,
+              "textKey": "KEEPER_REMARK_LIGHT_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.2,
+              "endSeconds": 4.6,
+              "textKey": "KEEPER_REMARK_LIGHT_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.light_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_light_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.4,
+              "textKey": "KEEPER_REMARK_LIGHT_TENSE_01"
+            },
+            {
+              "startSeconds": 3,
+              "endSeconds": 4.1,
+              "textKey": "KEEPER_REMARK_LIGHT_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_light_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.4,
+              "textKey": "KEEPER_REMARK_LIGHT_TENSE_01"
+            },
+            {
+              "startSeconds": 3,
+              "endSeconds": 4.1,
+              "textKey": "KEEPER_REMARK_LIGHT_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.dead_calm_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_dead_calm_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.9,
+              "textKey": "STORY_REMARK_DEAD_CALM_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.5,
+              "endSeconds": 3.8,
+              "textKey": "STORY_REMARK_DEAD_CALM_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_dead_calm_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.9,
+              "textKey": "STORY_REMARK_DEAD_CALM_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.5,
+              "endSeconds": 3.8,
+              "textKey": "STORY_REMARK_DEAD_CALM_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.dead_calm_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_dead_calm_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.9,
+              "textKey": "STORY_REMARK_DEAD_CALM_TENSE_01"
+            },
+            {
+              "startSeconds": 3.5,
+              "endSeconds": 5.4,
+              "textKey": "STORY_REMARK_DEAD_CALM_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_dead_calm_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.9,
+              "textKey": "STORY_REMARK_DEAD_CALM_TENSE_01"
+            },
+            {
+              "startSeconds": 3.5,
+              "endSeconds": 5.4,
+              "textKey": "STORY_REMARK_DEAD_CALM_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.water_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_water_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "KEEPER_REMARK_WATER_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.4,
+              "endSeconds": 4.2,
+              "textKey": "KEEPER_REMARK_WATER_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_water_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "KEEPER_REMARK_WATER_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.4,
+              "endSeconds": 4.2,
+              "textKey": "KEEPER_REMARK_WATER_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.water_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_water_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.6,
+              "textKey": "KEEPER_REMARK_WATER_TENSE_01"
+            },
+            {
+              "startSeconds": 2.2,
+              "endSeconds": 3.9,
+              "textKey": "KEEPER_REMARK_WATER_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_water_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.6,
+              "textKey": "KEEPER_REMARK_WATER_TENSE_01"
+            },
+            {
+              "startSeconds": 2.2,
+              "endSeconds": 3.9,
+              "textKey": "KEEPER_REMARK_WATER_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.injury_light",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_injury_light.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "KEEPER_REMARK_INJURY_LIGHT_01"
+            },
+            {
+              "startSeconds": 2.4,
+              "endSeconds": 4.2,
+              "textKey": "KEEPER_REMARK_INJURY_LIGHT_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_injury_light.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "KEEPER_REMARK_INJURY_LIGHT_01"
+            },
+            {
+              "startSeconds": 2.4,
+              "endSeconds": 4.2,
+              "textKey": "KEEPER_REMARK_INJURY_LIGHT_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.injury_heavy",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_injury_heavy.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.3,
+              "textKey": "KEEPER_REMARK_INJURY_HEAVY_01"
+            },
+            {
+              "startSeconds": 2.9,
+              "endSeconds": 4.4,
+              "textKey": "KEEPER_REMARK_INJURY_HEAVY_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_injury_heavy.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.3,
+              "textKey": "KEEPER_REMARK_INJURY_HEAVY_01"
+            },
+            {
+              "startSeconds": 2.9,
+              "endSeconds": 4.4,
+              "textKey": "KEEPER_REMARK_INJURY_HEAVY_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.exertion_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_exertion_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.2,
+              "textKey": "KEEPER_REMARK_EXERTION_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.8,
+              "endSeconds": 5.4,
+              "textKey": "KEEPER_REMARK_EXERTION_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_exertion_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.2,
+              "textKey": "KEEPER_REMARK_EXERTION_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.8,
+              "endSeconds": 5.4,
+              "textKey": "KEEPER_REMARK_EXERTION_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.exertion_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_exertion_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.4,
+              "textKey": "KEEPER_REMARK_EXERTION_TENSE_01"
+            },
+            {
+              "startSeconds": 3,
+              "endSeconds": 5,
+              "textKey": "KEEPER_REMARK_EXERTION_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_exertion_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.4,
+              "textKey": "KEEPER_REMARK_EXERTION_TENSE_01"
+            },
+            {
+              "startSeconds": 3,
+              "endSeconds": 5,
+              "textKey": "KEEPER_REMARK_EXERTION_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.duty_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_duty_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.3,
+              "textKey": "KEEPER_REMARK_DUTY_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.9,
+              "endSeconds": 4.2,
+              "textKey": "KEEPER_REMARK_DUTY_NORMAL_02"
+            },
+            {
+              "startSeconds": 4.8,
+              "endSeconds": 5.9,
+              "textKey": "KEEPER_REMARK_DUTY_NORMAL_03"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_duty_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.3,
+              "textKey": "KEEPER_REMARK_DUTY_NORMAL_01"
+            },
+            {
+              "startSeconds": 2.9,
+              "endSeconds": 4.2,
+              "textKey": "KEEPER_REMARK_DUTY_NORMAL_02"
+            },
+            {
+              "startSeconds": 4.8,
+              "endSeconds": 5.9,
+              "textKey": "KEEPER_REMARK_DUTY_NORMAL_03"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.duty_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_duty_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "KEEPER_REMARK_DUTY_TENSE_01"
+            },
+            {
+              "startSeconds": 2.4,
+              "endSeconds": 4.9,
+              "textKey": "KEEPER_REMARK_DUTY_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_duty_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 1.8,
+              "textKey": "KEEPER_REMARK_DUTY_TENSE_01"
+            },
+            {
+              "startSeconds": 2.4,
+              "endSeconds": 4.9,
+              "textKey": "KEEPER_REMARK_DUTY_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act1.leviathan_awake",
+      "act": 1,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act1_leviathan_awake.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.8,
+              "textKey": "EVAC_LEVIATHAN_AWAKE_01"
+            },
+            {
+              "startSeconds": 4.2,
+              "endSeconds": 7.9,
+              "textKey": "EVAC_LEVIATHAN_AWAKE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act1_leviathan_awake.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.8,
+              "textKey": "EVAC_LEVIATHAN_AWAKE_01"
+            },
+            {
+              "startSeconds": 4.2,
+              "endSeconds": 7.9,
+              "textKey": "EVAC_LEVIATHAN_AWAKE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "evac.act2.skua_leviathan",
+      "act": 2,
+      "channel": "handheld_radio",
+      "speakerKey": "EVAC_SPEAKER_CALLUM",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/evac_act2_skua_leviathan.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.3,
+              "textKey": "EVAC_ACT2_SKUA_LEVIATHAN_01"
+            },
+            {
+              "startSeconds": 4.7,
+              "endSeconds": 9.1,
+              "textKey": "EVAC_ACT2_SKUA_LEVIATHAN_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/evac_act2_skua_leviathan.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.3,
+              "textKey": "EVAC_ACT2_SKUA_LEVIATHAN_01"
+            },
+            {
+              "startSeconds": 4.7,
+              "endSeconds": 9.1,
+              "textKey": "EVAC_ACT2_SKUA_LEVIATHAN_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.leviathan_call_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_leviathan_call_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.8,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_CALL_NORMAL_01"
+            },
+            {
+              "startSeconds": 3.4,
+              "endSeconds": 5.9,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_CALL_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_leviathan_call_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.8,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_CALL_NORMAL_01"
+            },
+            {
+              "startSeconds": 3.4,
+              "endSeconds": 5.9,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_CALL_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.leviathan_call_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_leviathan_call_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.2,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_CALL_TENSE_01"
+            },
+            {
+              "startSeconds": 3.8,
+              "endSeconds": 6.6,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_CALL_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_leviathan_call_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.2,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_CALL_TENSE_01"
+            },
+            {
+              "startSeconds": 3.8,
+              "endSeconds": 6.6,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_CALL_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.leviathan_breach_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_leviathan_breach_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.7,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_BREACH_NORMAL_01"
+            },
+            {
+              "startSeconds": 3.3,
+              "endSeconds": 6.2,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_BREACH_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_leviathan_breach_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.7,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_BREACH_NORMAL_01"
+            },
+            {
+              "startSeconds": 3.3,
+              "endSeconds": 6.2,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_BREACH_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.leviathan_breach_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_leviathan_breach_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.4,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_BREACH_TENSE_01"
+            },
+            {
+              "startSeconds": 3.0,
+              "endSeconds": 6.1,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_BREACH_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_leviathan_breach_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.4,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_BREACH_TENSE_01"
+            },
+            {
+              "startSeconds": 3.0,
+              "endSeconds": 6.1,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_BREACH_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.leviathan_attack_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_leviathan_attack_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.0,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_ATTACK_NORMAL_01"
+            },
+            {
+              "startSeconds": 3.6,
+              "endSeconds": 6.7,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_ATTACK_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_leviathan_attack_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.0,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_ATTACK_NORMAL_01"
+            },
+            {
+              "startSeconds": 3.6,
+              "endSeconds": 6.7,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_ATTACK_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.leviathan_attack_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_leviathan_attack_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.3,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_ATTACK_TENSE_01"
+            },
+            {
+              "startSeconds": 3.9,
+              "endSeconds": 7.1,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_ATTACK_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_leviathan_attack_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.3,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_ATTACK_TENSE_01"
+            },
+            {
+              "startSeconds": 3.9,
+              "endSeconds": 7.1,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_ATTACK_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.leviathan_stalk_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_leviathan_stalk_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.6,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_STALK_NORMAL_01"
+            },
+            {
+              "startSeconds": 4.2,
+              "endSeconds": 7.9,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_STALK_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_leviathan_stalk_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.6,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_STALK_NORMAL_01"
+            },
+            {
+              "startSeconds": 4.2,
+              "endSeconds": 7.9,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_STALK_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.leviathan_stalk_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_leviathan_stalk_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_STALK_TENSE_01"
+            },
+            {
+              "startSeconds": 4.0,
+              "endSeconds": 7.1,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_STALK_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_leviathan_stalk_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_STALK_TENSE_01"
+            },
+            {
+              "startSeconds": 4.0,
+              "endSeconds": 7.1,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_STALK_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.leviathan_deter_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_leviathan_deter_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_DETER_LIGHT_01"
+            },
+            {
+              "startSeconds": 4.0,
+              "endSeconds": 7.5,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_DETER_HORN_01"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_leviathan_deter_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_DETER_LIGHT_01"
+            },
+            {
+              "startSeconds": 4.0,
+              "endSeconds": 7.5,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_DETER_HORN_01"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.leviathan_deter_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_leviathan_deter_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.2,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_DETER_LIGHT_02"
+            },
+            {
+              "startSeconds": 3.8,
+              "endSeconds": 6.9,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_DETER_SHALLOW_01"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_leviathan_deter_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.2,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_DETER_LIGHT_02"
+            },
+            {
+              "startSeconds": 3.8,
+              "endSeconds": 6.9,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_DETER_SHALLOW_01"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.leviathan_escape_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_leviathan_escape_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.8,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_SHORE_01"
+            },
+            {
+              "startSeconds": 4.4,
+              "endSeconds": 7.7,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_SWIM_01"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_leviathan_escape_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.8,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_SHORE_01"
+            },
+            {
+              "startSeconds": 4.4,
+              "endSeconds": 7.7,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_SWIM_01"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.leviathan_escape_tense",
+      "act": 3,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_leviathan_escape_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.4,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_SWARM_01"
+            },
+            {
+              "startSeconds": 5.0,
+              "endSeconds": 7.8,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_CLOSE_PASS_01"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_leviathan_escape_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 4.4,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_SWARM_01"
+            },
+            {
+              "startSeconds": 5.0,
+              "endSeconds": 7.8,
+              "textKey": "KEEPER_REMARK_LEVIATHAN_CLOSE_PASS_01"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.rogue_wave_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_rogue_wave_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "KEEPER_REMARK_ROGUE_WAVE_NORMAL_01"
+            },
+            {
+              "startSeconds": 4.0,
+              "endSeconds": 6.6,
+              "textKey": "KEEPER_REMARK_ROGUE_WAVE_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_rogue_wave_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "KEEPER_REMARK_ROGUE_WAVE_NORMAL_01"
+            },
+            {
+              "startSeconds": 4.0,
+              "endSeconds": 6.6,
+              "textKey": "KEEPER_REMARK_ROGUE_WAVE_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.rogue_wave_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_rogue_wave_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.6,
+              "textKey": "KEEPER_REMARK_ROGUE_WAVE_TENSE_01"
+            },
+            {
+              "startSeconds": 4.2,
+              "endSeconds": 7.1,
+              "textKey": "KEEPER_REMARK_ROGUE_WAVE_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_rogue_wave_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.6,
+              "textKey": "KEEPER_REMARK_ROGUE_WAVE_TENSE_01"
+            },
+            {
+              "startSeconds": 4.2,
+              "endSeconds": 7.1,
+              "textKey": "KEEPER_REMARK_ROGUE_WAVE_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.whirlpool_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_whirlpool_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.5,
+              "textKey": "KEEPER_REMARK_WHIRLPOOL_NORMAL_01"
+            },
+            {
+              "startSeconds": 4.1,
+              "endSeconds": 7.2,
+              "textKey": "KEEPER_REMARK_WHIRLPOOL_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_whirlpool_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.5,
+              "textKey": "KEEPER_REMARK_WHIRLPOOL_NORMAL_01"
+            },
+            {
+              "startSeconds": 4.1,
+              "endSeconds": 7.2,
+              "textKey": "KEEPER_REMARK_WHIRLPOOL_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.whirlpool_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_whirlpool_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "KEEPER_REMARK_WHIRLPOOL_TENSE_01"
+            },
+            {
+              "startSeconds": 4.0,
+              "endSeconds": 7.3,
+              "textKey": "KEEPER_REMARK_WHIRLPOOL_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_whirlpool_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.4,
+              "textKey": "KEEPER_REMARK_WHIRLPOOL_TENSE_01"
+            },
+            {
+              "startSeconds": 4.0,
+              "endSeconds": 7.3,
+              "textKey": "KEEPER_REMARK_WHIRLPOOL_TENSE_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.field_gear_normal",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_field_gear_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.9,
+              "textKey": "KEEPER_REMARK_FIELD_GEAR_NORMAL_01"
+            },
+            {
+              "startSeconds": 3.5,
+              "endSeconds": 5.9,
+              "textKey": "KEEPER_REMARK_FIELD_GEAR_NORMAL_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_field_gear_normal.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 2.9,
+              "textKey": "KEEPER_REMARK_FIELD_GEAR_NORMAL_01"
+            },
+            {
+              "startSeconds": 3.5,
+              "endSeconds": 5.9,
+              "textKey": "KEEPER_REMARK_FIELD_GEAR_NORMAL_02"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tx.keeper.field_gear_tense",
+      "act": 2,
+      "channel": "keeper_remark",
+      "speakerKey": "EVAC_SPEAKER_LUCAS",
+      "factOnComplete": null,
+      "sourceId": null,
+      "voices": {
+        "en": {
+          "audioPath": "res://game/narrative/voice/en/tx_keeper_field_gear_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.3,
+              "textKey": "KEEPER_REMARK_FIELD_GEAR_TENSE_01"
+            },
+            {
+              "startSeconds": 3.9,
+              "endSeconds": 6.6,
+              "textKey": "KEEPER_REMARK_FIELD_GEAR_TENSE_02"
+            }
+          ]
+        },
+        "zh_CN": {
+          "audioPath": "res://game/narrative/voice/zh_CN/tx_keeper_field_gear_tense.wav",
+          "status": "planned",
+          "cues": [
+            {
+              "startSeconds": 0.2,
+              "endSeconds": 3.3,
+              "textKey": "KEEPER_REMARK_FIELD_GEAR_TENSE_01"
+            },
+            {
+              "startSeconds": 3.9,
+              "endSeconds": 6.6,
+              "textKey": "KEEPER_REMARK_FIELD_GEAR_TENSE_02"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "remarkGroups": [
+    {
+      "kind": "VoyageBoundary",
+      "cooldownSeconds": 90.0,
+      "calmLines": [
+        {
+          "id": "voyage-boundary.01",
+          "textKey": "UI_KEEPER_REMARK_BOUNDARY_CALM",
+          "transmissionId": "tx.keeper.boundary_calm"
+        },
+        {
+          "id": "voyage-boundary.02",
+          "textKey": "UI_KEEPER_REMARK_BOUNDARY_CALM_2",
+          "transmissionId": "tx.keeper.boundary_calm"
+        },
+        {
+          "id": "voyage-boundary.03",
+          "textKey": "UI_KEEPER_REMARK_BOUNDARY_CALM_3",
+          "transmissionId": "tx.keeper.boundary_calm"
+        }
+      ],
+      "injuredLine": {
+        "id": "voyage-boundary.injured",
+        "textKey": "UI_KEEPER_REMARK_BOUNDARY_HURT",
+        "transmissionId": "tx.keeper.boundary_urgent"
+      },
+      "storyUrgentLine": {
+        "id": "voyage-boundary.urgent",
+        "textKey": "UI_KEEPER_REMARK_BOUNDARY_STORY",
+        "transmissionId": "tx.keeper.boundary_urgent"
+      }
+    },
+    {
+      "kind": "MagneticAnomaly",
+      "cooldownSeconds": 90.0,
+      "calmLines": [
+        {
+          "id": "magnetic-anomaly.01",
+          "textKey": "STORY_REMARK_MAGNETIC_CALM",
+          "transmissionId": "tx.keeper.magnetic_first"
+        },
+        {
+          "id": "magnetic-anomaly.02",
+          "textKey": "STORY_REMARK_MAGNETIC_CALM_2",
+          "transmissionId": "tx.keeper.magnetic_first"
+        },
+        {
+          "id": "magnetic-anomaly.03",
+          "textKey": "STORY_REMARK_MAGNETIC_CALM_3",
+          "transmissionId": "tx.keeper.magnetic_first"
+        }
+      ],
+      "injuredLine": {
+        "id": "magnetic-anomaly.injured",
+        "textKey": "STORY_REMARK_MAGNETIC_HURT",
+        "transmissionId": "tx.keeper.magnetic_heavy"
+      },
+      "storyUrgentLine": {
+        "id": "magnetic-anomaly.urgent",
+        "textKey": "STORY_REMARK_MAGNETIC_STORY",
+        "transmissionId": "tx.keeper.magnetic_heavy"
+      }
+    },
+    {
+      "kind": "DeadCalm",
+      "cooldownSeconds": 90,
+      "calmLines": [
+        {
+          "id": "dead-calm.01",
+          "textKey": "STORY_REMARK_DEAD_CALM_NORMAL_01",
+          "transmissionId": "tx.keeper.dead_calm_normal"
+        },
+        {
+          "id": "dead-calm.02",
+          "textKey": "STORY_REMARK_DEAD_CALM_NORMAL_02",
+          "transmissionId": "tx.keeper.dead_calm_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "dead-calm.injured",
+        "textKey": "STORY_REMARK_DEAD_CALM_TENSE_02",
+        "transmissionId": "tx.keeper.dead_calm_tense"
+      },
+      "storyUrgentLine": {
+        "id": "dead-calm.urgent",
+        "textKey": "STORY_REMARK_DEAD_CALM_TENSE_01",
+        "transmissionId": "tx.keeper.dead_calm_tense"
+      }
+    },
+    {
+      "kind": "CloudWall",
+      "cooldownSeconds": 90.0,
+      "calmLines": [
+        {
+          "id": "cloudwall.01",
+          "textKey": "STORY_REMARK_CLOUDWALL_CALM",
+          "transmissionId": "tx.keeper.cloudwall"
+        },
+        {
+          "id": "cloudwall.02",
+          "textKey": "STORY_REMARK_CLOUDWALL_CALM_2",
+          "transmissionId": "tx.keeper.cloudwall"
+        }
+      ],
+      "injuredLine": {
+        "id": "cloudwall.injured",
+        "textKey": "STORY_REMARK_CLOUDWALL_HURT",
+        "transmissionId": "tx.keeper.cloudwall"
+      },
+      "storyUrgentLine": {
+        "id": "cloudwall.urgent",
+        "textKey": "STORY_REMARK_CLOUDWALL_STORY",
+        "transmissionId": "tx.keeper.cloudwall"
+      }
+    },
+    {
+      "kind": "WaveSlam",
+      "cooldownSeconds": 45,
+      "calmLines": [
+        {
+          "id": "wave-slam.01",
+          "textKey": "KEEPER_REMARK_WAVE_SLAM_NORMAL_01",
+          "transmissionId": "tx.keeper.wave_slam_normal"
+        },
+        {
+          "id": "wave-slam.02",
+          "textKey": "KEEPER_REMARK_WAVE_SLAM_NORMAL_02",
+          "transmissionId": "tx.keeper.wave_slam_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "wave-slam.injured",
+        "textKey": "KEEPER_REMARK_WAVE_SLAM_TENSE_02",
+        "transmissionId": "tx.keeper.wave_slam_tense"
+      },
+      "storyUrgentLine": {
+        "id": "wave-slam.urgent",
+        "textKey": "KEEPER_REMARK_WAVE_SLAM_TENSE_01",
+        "transmissionId": "tx.keeper.wave_slam_tense"
+      }
+    },
+    {
+      "kind": "BilgeWater",
+      "cooldownSeconds": 55,
+      "calmLines": [
+        {
+          "id": "bilge-water.01",
+          "textKey": "KEEPER_REMARK_BILGE_NORMAL_01",
+          "transmissionId": "tx.keeper.bilge_normal"
+        },
+        {
+          "id": "bilge-water.02",
+          "textKey": "KEEPER_REMARK_BILGE_NORMAL_02",
+          "transmissionId": "tx.keeper.bilge_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "bilge-water.injured",
+        "textKey": "KEEPER_REMARK_BILGE_TENSE_02",
+        "transmissionId": "tx.keeper.bilge_tense"
+      },
+      "storyUrgentLine": {
+        "id": "bilge-water.urgent",
+        "textKey": "KEEPER_REMARK_BILGE_TENSE_01",
+        "transmissionId": "tx.keeper.bilge_tense"
+      }
+    },
+    {
+      "kind": "ShallowWater",
+      "cooldownSeconds": 40,
+      "calmLines": [
+        {
+          "id": "shallow-water.01",
+          "textKey": "KEEPER_REMARK_SHALLOW_NORMAL_01",
+          "transmissionId": "tx.keeper.shallow_normal"
+        },
+        {
+          "id": "shallow-water.02",
+          "textKey": "KEEPER_REMARK_SHALLOW_NORMAL_02",
+          "transmissionId": "tx.keeper.shallow_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "shallow-water.injured",
+        "textKey": "KEEPER_REMARK_SHALLOW_TENSE_02",
+        "transmissionId": "tx.keeper.shallow_tense"
+      },
+      "storyUrgentLine": {
+        "id": "shallow-water.urgent",
+        "textKey": "KEEPER_REMARK_SHALLOW_TENSE_01",
+        "transmissionId": "tx.keeper.shallow_tense"
+      }
+    },
+    {
+      "kind": "EngineStall",
+      "cooldownSeconds": 35,
+      "calmLines": [
+        {
+          "id": "engine-stall.01",
+          "textKey": "KEEPER_REMARK_ENGINE_NORMAL_01",
+          "transmissionId": "tx.keeper.engine_normal"
+        },
+        {
+          "id": "engine-stall.02",
+          "textKey": "KEEPER_REMARK_ENGINE_NORMAL_02",
+          "transmissionId": "tx.keeper.engine_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "engine-stall.injured",
+        "textKey": "KEEPER_REMARK_ENGINE_TENSE_02",
+        "transmissionId": "tx.keeper.engine_tense"
+      },
+      "storyUrgentLine": {
+        "id": "engine-stall.urgent",
+        "textKey": "KEEPER_REMARK_ENGINE_TENSE_01",
+        "transmissionId": "tx.keeper.engine_tense"
+      }
+    },
+    {
+      "kind": "AnchorOp",
+      "cooldownSeconds": 60,
+      "calmLines": [
+        {
+          "id": "anchor-op.01",
+          "textKey": "KEEPER_REMARK_ANCHOR_NORMAL_01",
+          "transmissionId": "tx.keeper.anchor_normal"
+        },
+        {
+          "id": "anchor-op.02",
+          "textKey": "KEEPER_REMARK_ANCHOR_NORMAL_02",
+          "transmissionId": "tx.keeper.anchor_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "anchor-op.injured",
+        "textKey": "KEEPER_REMARK_ANCHOR_TENSE_02",
+        "transmissionId": "tx.keeper.anchor_tense"
+      },
+      "storyUrgentLine": {
+        "id": "anchor-op.urgent",
+        "textKey": "KEEPER_REMARK_ANCHOR_TENSE_01",
+        "transmissionId": "tx.keeper.anchor_tense"
+      }
+    },
+    {
+      "kind": "WeatherShift",
+      "cooldownSeconds": 75,
+      "calmLines": [
+        {
+          "id": "weather-shift.01",
+          "textKey": "KEEPER_REMARK_WEATHER_NORMAL_01",
+          "transmissionId": "tx.keeper.weather_normal"
+        },
+        {
+          "id": "weather-shift.02",
+          "textKey": "KEEPER_REMARK_WEATHER_NORMAL_02",
+          "transmissionId": "tx.keeper.weather_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "weather-shift.injured",
+        "textKey": "KEEPER_REMARK_WEATHER_TENSE_02",
+        "transmissionId": "tx.keeper.weather_tense"
+      },
+      "storyUrgentLine": {
+        "id": "weather-shift.urgent",
+        "textKey": "KEEPER_REMARK_WEATHER_TENSE_01",
+        "transmissionId": "tx.keeper.weather_tense"
+      }
+    },
+    {
+      "kind": "NearThunder",
+      "cooldownSeconds": 50,
+      "calmLines": [
+        {
+          "id": "near-thunder.01",
+          "textKey": "KEEPER_REMARK_THUNDER_NORMAL_01",
+          "transmissionId": "tx.keeper.thunder_normal"
+        },
+        {
+          "id": "near-thunder.02",
+          "textKey": "KEEPER_REMARK_THUNDER_NORMAL_02",
+          "transmissionId": "tx.keeper.thunder_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "near-thunder.injured",
+        "textKey": "KEEPER_REMARK_THUNDER_TENSE_02",
+        "transmissionId": "tx.keeper.thunder_tense"
+      },
+      "storyUrgentLine": {
+        "id": "near-thunder.urgent",
+        "textKey": "KEEPER_REMARK_THUNDER_TENSE_01",
+        "transmissionId": "tx.keeper.thunder_tense"
+      }
+    },
+    {
+      "kind": "ShelterTransition",
+      "cooldownSeconds": 70,
+      "calmLines": [
+        {
+          "id": "shelter-transition.01",
+          "textKey": "KEEPER_REMARK_SHELTER_NORMAL_01",
+          "transmissionId": "tx.keeper.shelter_normal"
+        },
+        {
+          "id": "shelter-transition.02",
+          "textKey": "KEEPER_REMARK_SHELTER_NORMAL_02",
+          "transmissionId": "tx.keeper.shelter_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "shelter-transition.injured",
+        "textKey": "KEEPER_REMARK_SHELTER_TENSE_02",
+        "transmissionId": "tx.keeper.shelter_tense"
+      },
+      "storyUrgentLine": {
+        "id": "shelter-transition.urgent",
+        "textKey": "KEEPER_REMARK_SHELTER_TENSE_01",
+        "transmissionId": "tx.keeper.shelter_tense"
+      }
+    },
+    {
+      "kind": "DarknessLight",
+      "cooldownSeconds": 65,
+      "calmLines": [
+        {
+          "id": "darkness-light.01",
+          "textKey": "KEEPER_REMARK_LIGHT_NORMAL_01",
+          "transmissionId": "tx.keeper.light_normal"
+        },
+        {
+          "id": "darkness-light.02",
+          "textKey": "KEEPER_REMARK_LIGHT_NORMAL_02",
+          "transmissionId": "tx.keeper.light_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "darkness-light.injured",
+        "textKey": "KEEPER_REMARK_LIGHT_TENSE_02",
+        "transmissionId": "tx.keeper.light_tense"
+      },
+      "storyUrgentLine": {
+        "id": "darkness-light.urgent",
+        "textKey": "KEEPER_REMARK_LIGHT_TENSE_01",
+        "transmissionId": "tx.keeper.light_tense"
+      }
+    },
+    {
+      "kind": "WaterCold",
+      "cooldownSeconds": 35,
+      "calmLines": [
+        {
+          "id": "water-cold.01",
+          "textKey": "KEEPER_REMARK_WATER_NORMAL_01",
+          "transmissionId": "tx.keeper.water_normal"
+        },
+        {
+          "id": "water-cold.02",
+          "textKey": "KEEPER_REMARK_WATER_NORMAL_02",
+          "transmissionId": "tx.keeper.water_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "water-cold.injured",
+        "textKey": "KEEPER_REMARK_WATER_TENSE_02",
+        "transmissionId": "tx.keeper.water_tense"
+      },
+      "storyUrgentLine": {
+        "id": "water-cold.urgent",
+        "textKey": "KEEPER_REMARK_WATER_TENSE_01",
+        "transmissionId": "tx.keeper.water_tense"
+      }
+    },
+    {
+      "kind": "InjuryVitals",
+      "cooldownSeconds": 30,
+      "calmLines": [
+        {
+          "id": "injury-vitals.01",
+          "textKey": "KEEPER_REMARK_INJURY_LIGHT_01",
+          "transmissionId": "tx.keeper.injury_light"
+        },
+        {
+          "id": "injury-vitals.02",
+          "textKey": "KEEPER_REMARK_INJURY_LIGHT_02",
+          "transmissionId": "tx.keeper.injury_light"
+        }
+      ],
+      "injuredLine": {
+        "id": "injury-vitals.injured",
+        "textKey": "KEEPER_REMARK_INJURY_HEAVY_01",
+        "transmissionId": "tx.keeper.injury_heavy"
+      },
+      "storyUrgentLine": {
+        "id": "injury-vitals.urgent",
+        "textKey": "KEEPER_REMARK_INJURY_HEAVY_02",
+        "transmissionId": "tx.keeper.injury_heavy"
+      }
+    },
+    {
+      "kind": "PhysicalExertion",
+      "cooldownSeconds": 55,
+      "calmLines": [
+        {
+          "id": "physical-exertion.01",
+          "textKey": "KEEPER_REMARK_EXERTION_NORMAL_01",
+          "transmissionId": "tx.keeper.exertion_normal"
+        },
+        {
+          "id": "physical-exertion.02",
+          "textKey": "KEEPER_REMARK_EXERTION_NORMAL_02",
+          "transmissionId": "tx.keeper.exertion_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "physical-exertion.injured",
+        "textKey": "KEEPER_REMARK_EXERTION_TENSE_02",
+        "transmissionId": "tx.keeper.exertion_tense"
+      },
+      "storyUrgentLine": {
+        "id": "physical-exertion.urgent",
+        "textKey": "KEEPER_REMARK_EXERTION_TENSE_01",
+        "transmissionId": "tx.keeper.exertion_tense"
+      }
+    },
+    {
+      "kind": "SolitudeDuty",
+      "cooldownSeconds": 180,
+      "calmLines": [
+        {
+          "id": "solitude-duty.01",
+          "textKey": "KEEPER_REMARK_DUTY_NORMAL_01",
+          "transmissionId": "tx.keeper.duty_normal"
+        },
+        {
+          "id": "solitude-duty.02",
+          "textKey": "KEEPER_REMARK_DUTY_NORMAL_02",
+          "transmissionId": "tx.keeper.duty_normal"
+        },
+        {
+          "id": "solitude-duty.03",
+          "textKey": "KEEPER_REMARK_DUTY_NORMAL_03",
+          "transmissionId": "tx.keeper.duty_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "solitude-duty.injured",
+        "textKey": "KEEPER_REMARK_DUTY_TENSE_02",
+        "transmissionId": "tx.keeper.duty_tense"
+      },
+      "storyUrgentLine": {
+        "id": "solitude-duty.urgent",
+        "textKey": "KEEPER_REMARK_DUTY_TENSE_01",
+        "transmissionId": "tx.keeper.duty_tense"
+      }
+    },
+    {
+      "kind": "LeviathanCall",
+      "cooldownSeconds": 70,
+      "calmLines": [
+        {
+          "id": "leviathan-call.01",
+          "textKey": "KEEPER_REMARK_LEVIATHAN_CALL_NORMAL_01",
+          "transmissionId": "tx.keeper.leviathan_call_normal"
+        },
+        {
+          "id": "leviathan-call.02",
+          "textKey": "KEEPER_REMARK_LEVIATHAN_CALL_NORMAL_02",
+          "transmissionId": "tx.keeper.leviathan_call_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "leviathan-call.injured",
+        "textKey": "KEEPER_REMARK_LEVIATHAN_CALL_TENSE_02",
+        "transmissionId": "tx.keeper.leviathan_call_tense"
+      },
+      "storyUrgentLine": {
+        "id": "leviathan-call.urgent",
+        "textKey": "KEEPER_REMARK_LEVIATHAN_CALL_TENSE_01",
+        "transmissionId": "tx.keeper.leviathan_call_tense"
+      }
+    },
+    {
+      "kind": "LeviathanBreach",
+      "cooldownSeconds": 32,
+      "calmLines": [
+        {
+          "id": "leviathan-breach.01",
+          "textKey": "KEEPER_REMARK_LEVIATHAN_BREACH_NORMAL_01",
+          "transmissionId": "tx.keeper.leviathan_breach_normal"
+        },
+        {
+          "id": "leviathan-breach.02",
+          "textKey": "KEEPER_REMARK_LEVIATHAN_BREACH_NORMAL_02",
+          "transmissionId": "tx.keeper.leviathan_breach_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "leviathan-breach.injured",
+        "textKey": "KEEPER_REMARK_LEVIATHAN_BREACH_TENSE_02",
+        "transmissionId": "tx.keeper.leviathan_breach_tense"
+      },
+      "storyUrgentLine": {
+        "id": "leviathan-breach.urgent",
+        "textKey": "KEEPER_REMARK_LEVIATHAN_BREACH_TENSE_01",
+        "transmissionId": "tx.keeper.leviathan_breach_tense"
+      }
+    },
+    {
+      "kind": "LeviathanAttack",
+      "cooldownSeconds": 28,
+      "calmLines": [
+        {
+          "id": "leviathan-attack.01",
+          "textKey": "KEEPER_REMARK_LEVIATHAN_ATTACK_NORMAL_01",
+          "transmissionId": "tx.keeper.leviathan_attack_normal"
+        },
+        {
+          "id": "leviathan-attack.02",
+          "textKey": "KEEPER_REMARK_LEVIATHAN_ATTACK_NORMAL_02",
+          "transmissionId": "tx.keeper.leviathan_attack_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "leviathan-attack.injured",
+        "textKey": "KEEPER_REMARK_LEVIATHAN_ATTACK_TENSE_02",
+        "transmissionId": "tx.keeper.leviathan_attack_tense"
+      },
+      "storyUrgentLine": {
+        "id": "leviathan-attack.urgent",
+        "textKey": "KEEPER_REMARK_LEVIATHAN_ATTACK_TENSE_01",
+        "transmissionId": "tx.keeper.leviathan_attack_tense"
+      }
+    },
+    {
+      "kind": "LeviathanStalk",
+      "cooldownSeconds": 38,
+      "calmLines": [
+        {
+          "id": "leviathan-stalk.01",
+          "textKey": "KEEPER_REMARK_LEVIATHAN_STALK_NORMAL_01",
+          "transmissionId": "tx.keeper.leviathan_stalk_normal"
+        },
+        {
+          "id": "leviathan-stalk.02",
+          "textKey": "KEEPER_REMARK_LEVIATHAN_STALK_NORMAL_02",
+          "transmissionId": "tx.keeper.leviathan_stalk_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "leviathan-stalk.injured",
+        "textKey": "KEEPER_REMARK_LEVIATHAN_STALK_TENSE_02",
+        "transmissionId": "tx.keeper.leviathan_stalk_tense"
+      },
+      "storyUrgentLine": {
+        "id": "leviathan-stalk.urgent",
+        "textKey": "KEEPER_REMARK_LEVIATHAN_STALK_TENSE_01",
+        "transmissionId": "tx.keeper.leviathan_stalk_tense"
+      }
+    },
+    {
+      "kind": "LeviathanDeter",
+      "cooldownSeconds": 25,
+      "calmLines": [
+        {
+          "id": "leviathan-deter.01",
+          "textKey": "KEEPER_REMARK_LEVIATHAN_DETER_LIGHT_01",
+          "transmissionId": "tx.keeper.leviathan_deter_normal"
+        },
+        {
+          "id": "leviathan-deter.02",
+          "textKey": "KEEPER_REMARK_LEVIATHAN_DETER_HORN_01",
+          "transmissionId": "tx.keeper.leviathan_deter_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "leviathan-deter.injured",
+        "textKey": "KEEPER_REMARK_LEVIATHAN_DETER_SHALLOW_01",
+        "transmissionId": "tx.keeper.leviathan_deter_tense"
+      },
+      "storyUrgentLine": {
+        "id": "leviathan-deter.urgent",
+        "textKey": "KEEPER_REMARK_LEVIATHAN_DETER_LIGHT_02",
+        "transmissionId": "tx.keeper.leviathan_deter_tense"
+      }
+    },
+    {
+      "kind": "LeviathanEscape",
+      "cooldownSeconds": 60,
+      "calmLines": [
+        {
+          "id": "leviathan-escape.01",
+          "textKey": "KEEPER_REMARK_LEVIATHAN_SHORE_01",
+          "transmissionId": "tx.keeper.leviathan_escape_normal"
+        },
+        {
+          "id": "leviathan-escape.02",
+          "textKey": "KEEPER_REMARK_LEVIATHAN_SWIM_01",
+          "transmissionId": "tx.keeper.leviathan_escape_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "leviathan-escape.injured",
+        "textKey": "KEEPER_REMARK_LEVIATHAN_CLOSE_PASS_01",
+        "transmissionId": "tx.keeper.leviathan_escape_tense"
+      },
+      "storyUrgentLine": {
+        "id": "leviathan-escape.urgent",
+        "textKey": "KEEPER_REMARK_LEVIATHAN_SWARM_01",
+        "transmissionId": "tx.keeper.leviathan_escape_tense"
+      }
+    },
+    {
+      "kind": "RogueWave",
+      "cooldownSeconds": 36,
+      "calmLines": [
+        {
+          "id": "rogue-wave.01",
+          "textKey": "KEEPER_REMARK_ROGUE_WAVE_NORMAL_01",
+          "transmissionId": "tx.keeper.rogue_wave_normal"
+        },
+        {
+          "id": "rogue-wave.02",
+          "textKey": "KEEPER_REMARK_ROGUE_WAVE_NORMAL_02",
+          "transmissionId": "tx.keeper.rogue_wave_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "rogue-wave.injured",
+        "textKey": "KEEPER_REMARK_ROGUE_WAVE_TENSE_02",
+        "transmissionId": "tx.keeper.rogue_wave_tense"
+      },
+      "storyUrgentLine": {
+        "id": "rogue-wave.urgent",
+        "textKey": "KEEPER_REMARK_ROGUE_WAVE_TENSE_01",
+        "transmissionId": "tx.keeper.rogue_wave_tense"
+      }
+    },
+    {
+      "kind": "Whirlpool",
+      "cooldownSeconds": 36,
+      "calmLines": [
+        {
+          "id": "whirlpool.01",
+          "textKey": "KEEPER_REMARK_WHIRLPOOL_NORMAL_01",
+          "transmissionId": "tx.keeper.whirlpool_normal"
+        },
+        {
+          "id": "whirlpool.02",
+          "textKey": "KEEPER_REMARK_WHIRLPOOL_NORMAL_02",
+          "transmissionId": "tx.keeper.whirlpool_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "whirlpool.injured",
+        "textKey": "KEEPER_REMARK_WHIRLPOOL_TENSE_02",
+        "transmissionId": "tx.keeper.whirlpool_tense"
+      },
+      "storyUrgentLine": {
+        "id": "whirlpool.urgent",
+        "textKey": "KEEPER_REMARK_WHIRLPOOL_TENSE_01",
+        "transmissionId": "tx.keeper.whirlpool_tense"
+      }
+    },
+    {
+      "kind": "FieldGear",
+      "cooldownSeconds": 50,
+      "calmLines": [
+        {
+          "id": "field-gear.01",
+          "textKey": "KEEPER_REMARK_FIELD_GEAR_NORMAL_01",
+          "transmissionId": "tx.keeper.field_gear_normal"
+        },
+        {
+          "id": "field-gear.02",
+          "textKey": "KEEPER_REMARK_FIELD_GEAR_NORMAL_02",
+          "transmissionId": "tx.keeper.field_gear_normal"
+        }
+      ],
+      "injuredLine": {
+        "id": "field-gear.injured",
+        "textKey": "KEEPER_REMARK_FIELD_GEAR_TENSE_02",
+        "transmissionId": "tx.keeper.field_gear_tense"
+      },
+      "storyUrgentLine": {
+        "id": "field-gear.urgent",
+        "textKey": "KEEPER_REMARK_FIELD_GEAR_TENSE_01",
+        "transmissionId": "tx.keeper.field_gear_tense"
+      }
+    }
+  ]
+}

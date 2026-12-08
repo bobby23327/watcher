@@ -47,7 +47,7 @@ internal sealed class AcousticSpaces : IDisposable
         int priority = int.MinValue;
         foreach (var zone in _zones)
         {
-            if (zone.Priority <= priority || !zone.Encloses(position)) continue;
+            if (zone.Priority <= priority || !zone.MayEnclose(position) || !zone.Encloses(position)) continue;
             room = zone.Room;
             priority = zone.Priority;
         }

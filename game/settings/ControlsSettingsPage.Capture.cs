@@ -124,7 +124,7 @@ public partial class ControlsSettingsPage
         if (_captureFeedback.GetParent() != _bindingRows[slot.Action])
             _captureFeedback.Reparent(_bindingRows[slot.Action], keepGlobalTransform: false);
         _captureStatus.Text = slot.Device == BindingDevice.Gamepad
-            ? ControlText.Local("按下一个手柄按钮或扳机。Esc、Start 或 B 取消。", "Press a gamepad button or trigger. Esc, Start, or B cancels.")
+            ? ControlText.Local("按下一个手柄按钮或扳机。Esc 或 Start 取消。", "Press a gamepad button or trigger. Esc or Start cancels.")
             : ControlText.Local("按下一个键或鼠标按键。Esc 取消。", "Press a key or mouse button. Esc cancels.");
         _acceptConflict.Hide();
         _clearDigital.Visible = slot.Action.AllowsUnassigned(slot.Device) && _bindings[slot].Assigned;
@@ -142,7 +142,8 @@ public partial class ControlsSettingsPage
     {
         if (_captureSlot is not { } slot || !IsVisibleInTree()) return false;
         if (IsCancel(input)) return HandleBack();
-        if (_pendingReplacement != null || input is InputEventMouseMotion || IsFeedbackClick(input)) return false;
+        if (_pendingReplacement != null) return input is InputEventJoypadButton { ButtonIndex: JoyButton.B };
+        if (input is InputEventMouseMotion || IsFeedbackClick(input)) return false;
         if (!ControlBinding.TryReadEvent(input, out var candidate)) return ControlBinding.DeviceOf(input) != null;
         if (!ControlBinding.IsDigitalPress(input))
         {
@@ -154,7 +155,7 @@ public partial class ControlsSettingsPage
     }
 
     private static bool IsCancel(InputEvent input) => ControlBinding.IsDigitalPress(input) && input is
-        (InputEventKey { PhysicalKeycode: Key.Escape } or InputEventJoypadButton { ButtonIndex: JoyButton.Start or JoyButton.B });
+        (InputEventKey { PhysicalKeycode: Key.Escape } or InputEventJoypadButton { ButtonIndex: JoyButton.Start });
 
     private bool IsFeedbackClick(InputEvent input) => input is InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse &&
         (_cancelCapture.GetGlobalRect().HasPoint(mouse.Position) ||

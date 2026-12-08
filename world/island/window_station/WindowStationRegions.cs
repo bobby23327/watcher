@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 internal sealed class WindowStationRegions
@@ -9,7 +10,7 @@ internal sealed class WindowStationRegions
     internal const string InstrumentsPath = "Instruments";
     internal const string HabitatPath = "BasaltIsland/CoastalHabitat";
     internal const string LighthouseAssetsPath = "res://game/opening_lighthouse_assets.tscn";
-    private const string LayoutPath = "res://prototypes/twin_review/layouts/window.json";
+    private const string LayoutPath = "res://world/island/window_station/window_layout.json";
     private const float PrefetchMeters = 85f;
     private const float IslandPrefetchRadius = 160f;
     private const float InstallationMeters = 42f;
@@ -34,6 +35,9 @@ internal sealed class WindowStationRegions
         internal PackedScene Prepared;
         internal Node3D Staged;
         internal RegionalGraphicsWarmup Warmup;
+        internal VoyageSceneAssembly Assembly;
+        internal List<CollisionShape3D> StagedColliders;
+        internal bool RevealAfterAssembly;
         internal Node3D Instance;
         internal ulong InstalledFrame;
         internal bool Installed => Instance != null;
@@ -208,7 +212,7 @@ internal sealed class WindowStationRegions
         if (_previewLighthousePack is not { } pack) return;
         _previewLighthousePack = null;
         if (_summit.Requested) return;
-        DiscardStaged(_summit);
+        RetireStaged(_summit);
         _summit.Prepared = null;
         _summit.Reader.Reuse(pack);
         _lighthouseAssets.QueueFree();
@@ -281,7 +285,10 @@ internal sealed class WindowStationRegions
         if (area.Warmup is { IsComplete: false, CanAdvance: false }) return;
         if (!RegionalStreamFrameBudget.TryClaim(_station, RegionalStreamLane.StationRegion)) return;
         if (area.Staged == null) Stage(area, origin);
+        else if (area.Assembly != null) AdvanceHabitat(area);
+        else if (area.Warmup == null) area.Warmup = RegionalGraphicsWarmup.Create(_station, area.Staged);
         else if (!area.Warmup.IsComplete) area.Warmup.Advance();
+        else if (area.NodePath == HabitatPath) BeginHabitatAssembly(area);
         else AttachStaged(area);
     }
 
@@ -296,7 +303,40 @@ internal sealed class WindowStationRegions
             return;
         }
         area.Staged = area.Prepared.Instantiate<Node3D>();
-        area.Warmup = RegionalGraphicsWarmup.Create(_station, area.Staged);
+    }
+
+    private static void BeginHabitatAssembly(Area area)
+    {
+        var instance = area.Staged;
+        area.StagedColliders = [];
+        foreach (CollisionShape3D shape in instance.FindChildren("*", "CollisionShape3D", true, false))
+        {
+            if (shape.Disabled) continue;
+            area.StagedColliders.Add(shape);
+            shape.Disabled = true;
+        }
+        var paths = new NodePath[instance.GetChildCount()];
+        for (int i = 0; i < paths.Length; i++) paths[i] = instance.GetPathTo(instance.GetChild(i));
+        area.Assembly = new(instance, paths, null);
+        area.RevealAfterAssembly = instance.Visible;
+        instance.Hide();
+        instance.Name = "CoastalHabitatStaging";
+        instance.SetMultiplayerAuthority(area.Mount.GetMultiplayerAuthority());
+        area.Warmup.Dispose();
+        area.Warmup = null;
+        area.Mount.GetParent().AddChild(instance);
+    }
+
+    private void AdvanceHabitat(Area area)
+    {
+        if (!area.Assembly.AttachNext()) return;
+        var instance = area.Staged;
+        area.Assembly = null;
+        ReplaceMount(area, instance);
+        foreach (var shape in area.StagedColliders) shape.Disabled = false;
+        area.StagedColliders = null;
+        instance.Visible = area.RevealAfterAssembly;
+        Register(area, instance);
     }
 
     private void Prepare(Area area, InstallOrigin origin)
@@ -316,20 +356,26 @@ internal sealed class WindowStationRegions
 
     private void AttachStaged(Area area)
     {
-        var mount = area.Mount;
-        var parent = mount.GetParent() ?? throw new InvalidOperationException($"Missing region parent for {area.NodePath}.");
         var instance = area.Staged;
-        instance.Name = mount.Name;
-        instance.SetMultiplayerAuthority(mount.GetMultiplayerAuthority());
-        int index = mount.GetIndex();
+        instance.SetMultiplayerAuthority(area.Mount.GetMultiplayerAuthority());
         area.Warmup.Dispose();
         area.Warmup = null;
-        area.Staged = null;
-        mount.QueueFree();
-        parent.RemoveChild(mount);
-        parent.AddChild(instance);
-        parent.MoveChild(instance, index);
+        ReplaceMount(area, instance);
         Register(area, instance);
+    }
+
+    private static void ReplaceMount(Area area, Node3D instance)
+    {
+        var mount = area.Mount;
+        var parent = mount.GetParent() ?? throw new InvalidOperationException($"Missing region parent for {area.NodePath}.");
+        int index = mount.GetIndex();
+        area.Staged = null;
+        var name = mount.Name;
+        parent.RemoveChild(mount);
+        mount.QueueFree();
+        instance.Name = name;
+        if (instance.GetParent() == null) parent.AddChild(instance);
+        parent.MoveChild(instance, index);
     }
 
     private void BeginLighthouseInstall(PackedScene scene)
@@ -399,14 +445,31 @@ internal sealed class WindowStationRegions
     internal void Pause(SceneTree tree)
     {
         _reading?.Reader.Drain(tree);
-        foreach (var area in _areas) DiscardStaged(area);
+        _reading = null;
+        foreach (var area in _areas) DiscardStaged(tree, area);
     }
 
-    private static void DiscardStaged(Area area)
+    private void DiscardStaged(SceneTree tree, Area area)
     {
         area.Warmup?.Dispose();
         area.Warmup = null;
-        area.Staged?.Free();
+        area.Assembly?.FreeUnattached();
+        area.Assembly = null;
+        area.StagedColliders = null;
+        if (area.Staged is { } staged)
+        {
+            if (staged.GetParent() != null) staged.QueueFree();
+            else RegionalStreamFrameBudget.Retire(tree, _station, RegionalStreamLane.StationRegion, staged);
+        }
+        area.Staged = null;
+    }
+
+    private void RetireStaged(Area area)
+    {
+        area.Warmup?.Dispose();
+        area.Warmup = null;
+        if (area.Staged is { } staged)
+            RegionalStreamFrameBudget.Retire(_station.GetTree(), _station, RegionalStreamLane.StationRegion, staged);
         area.Staged = null;
     }
 }

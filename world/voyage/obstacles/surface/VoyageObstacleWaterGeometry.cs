@@ -5,16 +5,14 @@ internal sealed class VoyageObstacleWaterGeometry
 {
     private const float ShadowEdgeMeters = 6f;
     private const float MaximumStructureShadow = 0.86f;
-    private const float WaveSurveyTideStep = 0.25f;
+    private const float SolidEdgeInsetMeters = 0.30f;
+    private const float SolidInteriorMeters = 1.6f;
     private const float ReefHeightExponentMeters = 4f;
     private readonly VoyageObstacle _obstacle;
     private readonly Vector2 _east, _south;
     private readonly Rect2 _bounds;
-    private VoyageStructureWaterline _section;
-    private VoyageStructureWaveLanes _primary, _secondary;
-
-    internal VoyageObstacle Obstacle => _obstacle;
-    internal bool BlocksWaves => _obstacle.IsMegastructure;
+    internal VoyageWaterline Waterline { get; }
+    internal bool BlocksWaves => Waterline != null;
 
     internal VoyageObstacleWaterGeometry(VoyageObstacle obstacle)
     {
@@ -24,55 +22,34 @@ internal sealed class VoyageObstacleWaterGeometry
         _east = obstacle.DirectionToChart(Vector2.Right);
         _south = obstacle.DirectionToChart(Vector2.Down);
         _bounds = obstacle.Bounds.Grow(ShadowEdgeMeters);
+        if (obstacle.IsMegastructure) Waterline = new(obstacle, _bounds);
     }
 
-    internal VoyageStructureWaterline Section() => _section ??= VoyageStructureWaterline.Load(_obstacle);
+    internal VoyageObstacleWaterGeometry(VoyageWaterline waterline) =>
+        Waterline = waterline ?? throw new ArgumentNullException(nameof(waterline));
 
-    internal Rect2 Bounds(in VoyageObstacleWaterForcing forcing)
-    {
-        if (!BlocksWaves || forcing.WaveBlocking <= 0f) return _bounds;
-        var shadow = Sweep(_bounds, forcing.Primary);
-        return shadow.Merge(Sweep(_bounds, forcing.Secondary));
-    }
+    internal bool Represents(VoyageObstacle obstacle) => _obstacle == obstacle && Waterline is { IsShore: false };
 
-    private static Rect2 Sweep(Rect2 bounds, Vector2 heading)
-    {
-        var downstream = new Rect2(bounds.Position + heading * VoyageStructureWaveLanes.WakeReachMeters, bounds.Size);
-        var upstream = new Rect2(bounds.Position - heading * VoyageStructureWaveLanes.ReturnReachMeters, bounds.Size);
-        return downstream.Merge(upstream);
-    }
+    internal Rect2 Bounds(in VoyageObstacleWaterForcing forcing) =>
+        Waterline is { } section ? section.InfluenceBounds(forcing) : _bounds;
 
     internal Vector2 LocalPoint(Vector2 chart)
     {
+        if (Waterline is { } section) return section.ToLocal(chart);
         Vector2 point = chart - _obstacle.Center;
         return new(point.Dot(_east), point.Dot(_south));
-    }
-
-    internal void Prepare(in VoyageObstacleWaterForcing forcing)
-    {
-        if (!BlocksWaves) return;
-        _ = Section();
-        float level = Mathf.Snapped(forcing.WaterElevation, WaveSurveyTideStep);
-        _primary = PrepareLanes(_primary, forcing.Primary, level);
-        _secondary = PrepareLanes(_secondary, forcing.Secondary, level);
-    }
-
-    private VoyageStructureWaveLanes PrepareLanes(VoyageStructureWaveLanes previous, Vector2 direction, float level)
-    {
-        if (direction == Vector2.Zero) return null;
-        Vector2 heading = new(direction.Dot(_east), direction.Dot(_south));
-        return previous?.Heading == heading && previous.Elevation == level
-            ? previous : new VoyageStructureWaveLanes(Section(), heading, level);
     }
 
     internal Vector4 Sample(Vector2 local, in VoyageObstacleWaterForcing forcing,
         Func<VoyageObstacle, Vector2, float> reefBedElevation)
     {
-        if (!BlocksWaves) return ReefWater(local, forcing.WaterElevation, reefBedElevation);
-        Vector2 wave = forcing.Combine(_primary?.Sample(local) ?? Vector2.Zero, _secondary?.Sample(local) ?? Vector2.Zero);
-        float distance = _section.DistanceAt(local, forcing.WaterElevation);
-        float shadow = MaximumStructureShadow * (1f - Mathf.SmoothStep(0f, ShadowEdgeMeters, distance));
-        return new(wave.X, shadow, 0f, wave.Y);
+        if (Waterline == null) return ReefWater(local, forcing.WaterElevation, reefBedElevation);
+        Vector2 wave = Waterline.SampleMotion(local, forcing);
+        var section = Waterline.Section;
+        float distance = section.SignedAt(local, forcing.WaterElevation);
+        float solid = Mathf.SmoothStep(SolidEdgeInsetMeters, SolidInteriorMeters, -distance);
+        float shadow = Waterline.IsShore ? 0f : MaximumStructureShadow * (1f - Mathf.SmoothStep(0f, ShadowEdgeMeters, distance));
+        return new(wave.X, shadow, -solid, wave.Y);
     }
 
     private Vector4 ReefWater(Vector2 local, float waterElevation, Func<VoyageObstacle, Vector2, float> reefBedElevation)

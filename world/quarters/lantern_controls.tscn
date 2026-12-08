@@ -6,6 +6,7 @@
 [ext_resource type="PackedScene" path="res://world/quarters/models/BeamClutchWheel.glb" id="m4"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/HydrophoneHeadphones.glb" id="m5"]
 [ext_resource type="PackedScene" path="res://world/quarters/models/TransitTelescope.glb" id="m6"]
+[ext_resource type="PackedScene" path="res://world/island/window_facilities/hand_control.tscn" id="clutch_lever"]
 
 [sub_resource type="CylinderShape3D" id="OpenHatch"]
 radius = 0.435
@@ -90,6 +91,11 @@ metadata/fixture_id = &"instrument_dials"
 position = Vector3(-2.59, 0.978, 0.96)
 rotation = Vector3(0, 2.042035, 0)
 metadata/fixture_id = &"beam_clutch"
+
+[node name="LanternClutchLever" parent="." instance=ExtResource("clutch_lever")]
+position = Vector3(-2.68, 1.007, 0.36)
+rotation = Vector3(-1.5707963, -1.43727, 0)
+metadata/fixture_id = &"lantern_clutch_lever"
 
 [node name="HydrophoneHeadphones" parent="." instance=ExtResource("m5")]
 position = Vector3(-2.224, 0.958, -1.142)

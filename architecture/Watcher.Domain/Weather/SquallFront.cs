@@ -49,14 +49,38 @@ public sealed class SquallFront
     }
 
     public static SquallFront Approaching(double eastMetres, double southMetres, float fromDegrees,
-        float distanceMetres, float speedMetresPerSecond, int seed)
+        float distanceMetres, float speedMetresPerSecond, int seed) =>
+        Approaching(eastMetres, southMetres, fromDegrees, distanceMetres, speedMetresPerSecond, seed, mature: false);
+
+    public static SquallFront Approaching(double eastMetres, double southMetres, float fromDegrees,
+        float distanceMetres, float speedMetresPerSecond, int seed, bool mature)
     {
         if (!float.IsFinite(distanceMetres)) throw new ArgumentOutOfRangeException(nameof(distanceMetres));
-        double duration = Math.Min(FullFormationSeconds, Math.Max(0d, distanceMetres) * FormationFractionOfApproach / speedMetresPerSecond);
+        double duration = mature ? 0d : Math.Min(FullFormationSeconds,
+            Math.Max(0d, distanceMetres) * FormationFractionOfApproach / speedMetresPerSecond);
         var front = new SquallFront(fromDegrees, 0, speedMetresPerSecond, seed, formationSeconds: duration);
         // Anchor the curved lip itself at the requested distance, including its bend at this longitude.
         front.InitialPlaneMetres = -front.DepthMetres(eastMetres, southMetres) - distanceMetres;
         return front;
+    }
+
+    public SquallFront WithAdjustedApproach(double anchorEastMetres, double anchorSouthMetres,
+        float maxRemainingDistanceMetres, float newSpeedMetresPerSecond)
+    {
+        if (!float.IsFinite(maxRemainingDistanceMetres) || maxRemainingDistanceMetres < 0f)
+            throw new ArgumentOutOfRangeException(nameof(maxRemainingDistanceMetres));
+        if (!float.IsFinite(newSpeedMetresPerSecond) || newSpeedMetresPerSecond <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(newSpeedMetresPerSecond));
+        double remaining = -DepthMetres(anchorEastMetres, anchorSouthMetres);
+        double advance = Math.Max(0d, remaining - maxRemainingDistanceMetres);
+        if (advance == 0d && SpeedMetresPerSecond == newSpeedMetresPerSecond) return this;
+
+        // Rebase the plane for the new speed while retaining the time used by formation and gusts.
+        double targetPlane = PlaneMetres + advance;
+        double travel = AgeSeconds * newSpeedMetresPerSecond;
+        double initialPlane = targetPlane - travel;
+        if (initialPlane + travel < targetPlane) initialPlane = Math.BitIncrement(initialPlane);
+        return new(FromDegrees, initialPlane, newSpeedMetresPerSecond, Seed, AgeSeconds, FormationSeconds);
     }
 
     public void Advance(double seconds)

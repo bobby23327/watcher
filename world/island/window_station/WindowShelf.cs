@@ -5,6 +5,7 @@ public partial class WindowShelf : MeshInstance3D
 {
     private const string SectionsName = "SedimentSections";
     [Export] public ArrayMesh SurveyMesh { get; set; }
+    [Export] public ConcavePolygonShape3D SurveyCollision { get; set; }
 
     internal static bool IsRenderSection(MeshInstance3D instance) =>
         instance.GetParent() is Node3D parent && parent.Name == SectionsName && parent.GetParent() is WindowShelf;
@@ -23,6 +24,6 @@ public partial class WindowShelf : MeshInstance3D
             section.MaterialOverride = MaterialOverride;
             section.Layers = Layers;
         }
-        GetNode<CollisionShape3D>("WalkableBed/Bathymetry").Shape ??= SurveyMesh.CreateTrimeshShape();
+        GetNode<CollisionShape3D>("WalkableBed/Bathymetry").Shape ??= SurveyCollision ?? SurveyMesh.CreateTrimeshShape();
     }
 }

@@ -10,8 +10,28 @@ uniform float shadow_domain_m;
 uniform vec2 shadow_center_xz;
 uniform float shadow_plane_y_m = 0.0;
 uniform float background_rain_intensity = 0.0;
+uniform bool bounded_storm_projection = false;
+uniform bool rain_projection_enabled = true;
+uniform vec4 storm_light_bounds[5];
+uniform vec4 storm_rain_bounds[5];
 const float OPAQUE_OPTICAL_DEPTH = 7.0;
 const float RAIN_BASE_HEIGHT_KM = 1.05;
+
+bool within_projection(vec2 point, vec4 bounds) {
+	return all(greaterThanEqual(point, bounds.xy)) && all(lessThanEqual(point, bounds.zw));
+}
+
+float projected_cell_transmission(vec3 origin) {
+	if (!bounded_storm_projection) return multi_cell_transmission(origin, sun_direction);
+	float transmission = 1.0;
+	for (int i = 0; i <= storm_neighbor_count; i++) {
+		if (transmission < 0.001) break;
+		if (within_projection(origin.xz, storm_light_bounds[i])) {
+			transmission *= cell_transmission(storm_at(i), origin, sun_direction);
+		}
+	}
+	return transmission;
+}
 
 float cell_surface_rain(ConvectiveCell cell, vec2 world_xz_km) {
 	float precipitation = cell.location.z * cell.evolution.z;
@@ -44,14 +64,16 @@ float wall_surface_rain(vec2 world_xz_km) {
 float sea_surface_rain_intensity(vec2 world_xz_km, vec2 drift) {
 	float rain = 0.0;
 	if (background_rain_intensity > 0.001 || squall > 0.15) {
-		vec2 source_xz = world_xz_km - rain_slope * RAIN_BASE_HEIGHT_KM - drift;
+		vec2 source_xz = world_xz_km + cloud_chart_origin_km - rain_slope * RAIN_BASE_HEIGHT_KM - drift;
 		float bank = maritime_bank(source_xz);
 		float cloud_rain = smoothstep(0.42, 0.84, bank);
 		rain = max(background_rain_intensity * mix(0.45, 1.0, cloud_rain),
 				squall * 0.58 * smoothstep(0.55, 0.90, bank));
 	}
 	for (int i = 0; i <= storm_neighbor_count; i++) {
-		rain = max(rain, cell_surface_rain(storm_at(i), world_xz_km));
+		if (!bounded_storm_projection || within_projection(world_xz_km, storm_rain_bounds[i])) {
+			rain = max(rain, cell_surface_rain(storm_at(i), world_xz_km));
+		}
 	}
 	rain = max(rain, wall_surface_rain(world_xz_km));
 	return clamp(rain * (1.0 - anomaly), 0.0, 1.0);
@@ -87,9 +109,9 @@ void fragment() {
 		float low = joined_scud ? 1.0 : cloud_band_transmission(origin, drift, scud, SCUD_RANGE_KM, SCUD_STEP_KM, SCUD_STEP_LIMITS);
 		float high = cloud_band_transmission(origin, drift, deck, CLOUD_RANGE_KM, CUMULUS_STEP_KM, CUMULUS_STEP_LIMITS);
 		sunlight = low * high;
-		cell_light = multi_cell_transmission(origin, sun_direction);
+		cell_light = projected_cell_transmission(origin);
 		sunlight *= cell_light;
 	}
-	float surface_rain = sea_surface_rain_intensity(point, drift);
+	float surface_rain = rain_projection_enabled && legacy_precipitation_enabled ? sea_surface_rain_intensity(point, drift) : 0.0;
 	COLOR = vec4(sunlight, cell_light, surface_rain, 1.0);
 }

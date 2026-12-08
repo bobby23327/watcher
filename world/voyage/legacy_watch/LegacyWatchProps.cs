@@ -1,5 +1,7 @@
 using Godot;
 using System;
+using System.Collections.Generic;
+using System.IO;
 
 public partial class LegacyWatchProps : Node3D, IVoyageBatchedScene
 {
@@ -27,12 +29,15 @@ public partial class LegacyWatchProps : Node3D, IVoyageBatchedScene
     ];
     private bool _prepared;
 
+    [Export] public PackedScene[] DetailScenes { get; set; } = [];
+
     public override void _EnterTree() => PrepareFacilities();
 
     VoyageSceneAssembly IVoyageBatchedScene.BeginAssembly()
     {
         PrepareFacilities();
-        return new(this, InstallBranches, null);
+        return new(this, InstallBranches, null, prepareBranch: PrepareDetails,
+            splitRetiringBranch: static branch => branch is Quarters);
     }
 
     private void PrepareFacilities()
@@ -40,7 +45,7 @@ public partial class LegacyWatchProps : Node3D, IVoyageBatchedScene
         if (_prepared) return;
         // Clear main-station registration tags before any piece enters the tree.
         StripMainStationBindings();
-        SetInteriorRange(GetNode<Node3D>("LighthouseSite/Quarters"));
+        LimitInteriorRange(GetNode<Node3D>("LighthouseSite/Quarters"));
         var roomLight = GetNode<OmniLight3D>("LighthouseSite/Quarters/WatchRoom/WatchRoomBounce");
         // Every LEGACY cliff face is outside the enclosed bounce light's reach.
         roomLight.ShadowCasterMask &= ~LegacyWatchCoast.CliffShadowLayer;
@@ -55,9 +60,29 @@ public partial class LegacyWatchProps : Node3D, IVoyageBatchedScene
         _prepared = true;
     }
 
-    private static void SetInteriorRange(Node3D quarters)
+    internal PackedScene PreparedDetail(string path)
     {
-        foreach (GeometryInstance3D mesh in quarters.FindChildren("*", "GeometryInstance3D", true, false))
+        foreach (var scene in DetailScenes)
+            if (scene.ResourcePath == path) return scene;
+        throw new InvalidDataException($"LEGACY facilities are missing the prepared detail scene {path}.");
+    }
+
+    private static List<Action> PrepareDetails(Node branch)
+    {
+        var steps = new List<Action>();
+        foreach (var node in branch.FindChildren("*", nameof(Node3D), true, false))
+        {
+            if (node is not StationDetailModel model) continue;
+            model.DeferToVoyageAssembly();
+            steps.Add(model.LoadImmediately);
+        }
+        return steps.Count == 0 ? null : steps;
+    }
+
+    internal static void LimitInteriorRange(Node3D root)
+    {
+        if (root is GeometryInstance3D detail) LimitRange(detail, EnclosedDetailRangeMeters);
+        foreach (GeometryInstance3D mesh in root.FindChildren("*", "GeometryInstance3D", true, false))
             LimitRange(mesh, EnclosedDetailRangeMeters);
     }
 

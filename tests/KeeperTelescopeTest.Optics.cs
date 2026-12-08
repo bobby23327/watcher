@@ -41,24 +41,29 @@ public partial class KeeperTelescopeTest
             using var source = clear.Viewport.GetTexture().GetImage();
             using var filtered = polarized.Viewport.GetTexture().GetImage();
             CheckGradeRamp(source, filtered);
+            clear.View.Present(GradeSight(0f, new(.16f, 0f)));
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var shifted = clear.Viewport.GetTexture().GetImage();
+            CheckPupil(source, shifted);
         }
         finally
         {
             clear.Viewport.QueueFree();
             polarized.Viewport.QueueFree();
         }
-        GD.Print("The telescope polarizer preserved shadows, warmed compressed glare and kept independent glass material instances.");
+        GD.Print("The telescope preserved shadows, compressed glare and shaded the exit pupil on the side opposite eye movement.");
     }
 
-    private static TelescopeSight GradeSight(float polarizer) =>
-        new(1f, Vector2.Zero, 14f, Camera3D.KeepAspectEnum.Height, polarizer, TelescopeFilter.Clear, null, string.Empty);
+    private static TelescopeSight GradeSight(float polarizer, Vector2 pupilShift) =>
+        new(1f, Vector2.Zero, pupilShift, 14f, Camera3D.KeepAspectEnum.Height, polarizer, TelescopeFilter.Clear,
+            null, string.Empty);
 
     private async Task CheckGlassEffectsRender()
     {
         using var card = new Shader { Code = LensCard };
         using var material = new ShaderMaterial { Shader = card };
         var sample = GradeView(material, 0f);
-        var sight = GradeSight(0f);
+        var sight = GradeSight(0f, Vector2.Zero);
         try
         {
             for (int i = 0; i < 3; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -100,8 +105,20 @@ public partial class KeeperTelescopeTest
         viewport.AddChild(scope);
         var view = scope.GetNode<TelescopeView>("View");
         view.GetNode<Control>("Reticle").Hide();
-        view.Present(GradeSight(polarizer));
+        view.Present(GradeSight(polarizer, Vector2.Zero));
         return (viewport, view, view.GetNode<ColorRect>("Glass").Material);
+    }
+
+    private static void CheckPupil(Image centered, Image shifted)
+    {
+        const int LeftEdge = 34, RightEdge = 221, ProbeRow = 153, Center = 128;
+        float left = centered.GetPixel(LeftEdge, ProbeRow).G;
+        float right = centered.GetPixel(RightEdge, ProbeRow).G;
+        Require(Mathf.Abs(left - right) < GradeError, "The centered exit pupil must have symmetric transmission.");
+        Require(shifted.GetPixel(LeftEdge, ProbeRow).G < left - .15f && shifted.GetPixel(RightEdge, ProbeRow).G > right,
+            "Moving the eye right did not shade the left side of the pupil.");
+        Require(Mathf.Abs(centered.GetPixel(Center, ProbeRow).G - shifted.GetPixel(Center, ProbeRow).G) < GradeError,
+            "Moving the eye changed the center of the optical field.");
     }
 
     private static void CheckGradeRamp(Image clear, Image filtered)

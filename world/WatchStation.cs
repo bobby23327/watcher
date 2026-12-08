@@ -26,6 +26,7 @@ public partial class WatchStation : Node3D
     [Export] public WeatherProcess InitialProcess { get; set; }
     private WeatherPreset? _initialPreset;
     private WeatherPreset? _pendingPreset;
+    private bool? _pendingBeaconPower;
     [Export]
     public WeatherPreset InitialPreset
     {
@@ -42,10 +43,17 @@ public partial class WatchStation : Node3D
     public TowerShelter Shelter { get; private set; }
     public SeaState Weather { get; private set; }
     public ExposureField Exposure { get; private set; }
+    public MagneticFieldService MagneticField { get; }
     internal ImmersionAudio Audio => Coast.Soundscape.Audio;
+
+    public WatchStation() => MagneticField = new(this);
     private ShipsClock _dial;
     private bool _initialized;
     private bool _listenerSheltered;
+    private int _lastFoghornMinute = -1;
+    private int _foghornElapsedMinutes;
+    private bool _foghornBeaconPowered;
+    private ulong _lastFoghornDaylightRevision;
     private readonly StationFixtures _fixtures = new();
     private VoyageStreaming _voyageCoasts;
     private StationDetailStreaming _details;
@@ -55,6 +63,7 @@ public partial class WatchStation : Node3D
     private Quarters _quarters;
     private Instruments _instruments;
     internal LighthouseBeacon Beacon { get; private set; }
+    internal (float BasePower, float OverloadJitter) TowerGridPower { get; private set; } = (1f, 0f);
     internal LighthouseSignal BeaconSignal => Beacon?.Signal ?? ResidentBeacon?.Signal
         ?? throw new InvalidOperationException("The station requires a lighthouse signal.");
     internal bool BeaconPowered
@@ -64,12 +73,29 @@ public partial class WatchStation : Node3D
         {
             if (Beacon != null) Beacon.Powered = value;
             else BeaconSignal.Powered = value;
+            if (_initialized && IsNodeReady()) SyncFoghornBeaconPower(value);
         }
     }
     internal event Action SummitLoaded;
     internal event Action<float> FixtureVoltageSagChanged;
     internal void PublishFixtureVoltageSag(float sag) => FixtureVoltageSagChanged?.Invoke(sag);
     internal event Action<Node3D> RegionActorAdded;
+
+    public void SetTowerGridPower(float basePower, float overloadJitter = 0f)
+    {
+        FixtureCircuit.ValidateGridPower(basePower, overloadJitter);
+        TowerGridPower = (basePower, overloadJitter);
+        if (basePower <= 0.001f && _wakeActive) CancelTowerWake();
+        GetNodeOrNull<StormFixtures>("StormFixtures")?.ApplyTowerGridPower(basePower, overloadJitter);
+        SyncHarbourDieselSteadyState();
+    }
+
+    public void SetBeaconPowered(bool powered)
+    {
+        if (!powered && _wakeActive) CancelTowerWake();
+        if (_initialized) BeaconPowered = powered;
+        else _pendingBeaconPower = powered;
+    }
 
     internal bool StreamsRegions => _details != null;
 
@@ -82,10 +108,17 @@ public partial class WatchStation : Node3D
         return true;
     }
 
+    public override void _EnterTree() => MagneticField.AttachToTree(GetTree());
+
     public override void _Ready()
     {
         SetProcess(false);
         if (!_initialized) InitializeStation();
+        if (_pendingBeaconPower is { } powered)
+        {
+            _pendingBeaconPower = null;
+            SetBeaconPowered(powered);
+        }
         if (_pendingPreset is { } pending)
         {
             Ocean.ReplayPreview(pending);
@@ -94,13 +127,18 @@ public partial class WatchStation : Node3D
         Clock.BindEnvironment(this);
         Ocean.ApplyPorchWetness();
         AttachVoyageReceivers(_voyageCoasts);
-        Clock.StoryMinuteChanged += SyncDial;
+        _foghornBeaconPowered = BeaconPowered;
+        _foghornElapsedMinutes = 0;
+        _lastFoghornMinute = Clock.StoryMinuteOfDay;
+        _lastFoghornDaylightRevision = Clock.DaylightRevision;
+        Clock.StoryMinuteChanged += OnStoryMinuteChanged;
         Clock.DaylightSunChanged += SyncSolarDirection;
         Ocean.CloudWallChanged += SyncBeaconCloudWall;
         Ocean.SeaChanged += PublishWeather;
         SyncDial(Clock.StoryMinuteOfDay);
         SyncSolarDirection(Clock.Daylight.SunDirection);
         PublishWeather(Ocean.CurrentWeather);
+        SyncHarbourDieselSteadyState();
         SetProcess(true);
     }
 
@@ -151,15 +189,19 @@ public partial class WatchStation : Node3D
 
     public override void _ExitTree()
     {
+        DisposeTowerWake();
+        MagneticField.DetachFromTree(GetTree());
         _details?.Pause(GetTree());
         _regions?.Pause(GetTree());
         if (_initialized)
         {
             DetachVoyageReceivers();
-            Clock.StoryMinuteChanged -= SyncDial;
+            if (IsInstanceValid(Beacon)) Beacon.PowerChanged -= OnBeaconPowerChanged;
+            Clock.StoryMinuteChanged -= OnStoryMinuteChanged;
             Clock.DaylightSunChanged -= SyncSolarDirection;
             Ocean.CloudWallChanged -= SyncBeaconCloudWall;
             Ocean.SeaChanged -= PublishWeather;
+            _foghornElapsedMinutes = 0;
         }
         RequestReady();
     }
@@ -188,18 +230,72 @@ public partial class WatchStation : Node3D
             throw new InvalidOperationException("The station and its voyage streamer must share a world.");
         Clock.BindVoyageCoasts(coasts);
         Ocean.BindVoyageCoasts(coasts);
+        GetTree().NodeAdded += BindVoyageBuoy;
+        foreach (Buoy buoy in GetTree().GetNodesInGroup(Buoy.OceanReceiverGroup))
+            if (coasts.IsAncestorOf(buoy)) buoy.BindOcean(Ocean);
+        if (coasts.IsInsideTree()) GetNodeOrNull<SceneWind>("SceneWind")?.BindAdditionalRoot(coasts);
+    }
+
+    private void BindVoyageBuoy(Node node)
+    {
+        if (node is Buoy buoy && _voyageCoasts?.IsAncestorOf(buoy) == true)
+            buoy.BindOcean(Ocean);
     }
 
     private void DetachVoyageReceivers()
     {
         if (_voyageCoasts is not { } coasts) return;
+        GetTree().NodeAdded -= BindVoyageBuoy;
+        foreach (Buoy buoy in GetTree().GetNodesInGroup(Buoy.OceanReceiverGroup))
+            if (coasts.IsAncestorOf(buoy)) buoy.UnbindOcean(Ocean);
+        GetNodeOrNull<SceneWind>("SceneWind")?.UnbindAdditionalRoot(coasts);
         Ocean.UnbindVoyageCoasts(coasts);
         Clock.UnbindVoyageCoasts(coasts);
     }
 
     private void SyncBeaconCloudWall() => SyncSolarDirection(Clock.Daylight.SunDirection);
 
+    private void OnStoryMinuteChanged(int minute)
+    {
+        SyncDial(minute);
+        AdvanceLighthouseFoghorn(minute);
+    }
+
     private void SyncDial(int minute) => _dial?.ShowTime(minute);
+
+    private void OnBeaconPowerChanged(bool enabled)
+    {
+        if (_initialized && IsNodeReady()) SyncFoghornBeaconPower(enabled);
+    }
+
+    private void SyncFoghornBeaconPower(bool powered)
+    {
+        if (_foghornBeaconPowered == powered) return;
+        _foghornBeaconPowered = powered;
+        _foghornElapsedMinutes = 0;
+        _lastFoghornMinute = Clock.StoryMinuteOfDay;
+        _lastFoghornDaylightRevision = Clock.DaylightRevision;
+        if (powered) Coast?.Soundscape?.EmitLighthouseFoghorn(BeaconWorldPosition);
+    }
+
+    private void AdvanceLighthouseFoghorn(int minute)
+    {
+        int previous = _lastFoghornMinute;
+        _lastFoghornMinute = minute;
+        if (Clock.DaylightRevision != _lastFoghornDaylightRevision)
+        {
+            _lastFoghornDaylightRevision = Clock.DaylightRevision;
+            return;
+        }
+        if (previous < 0 || Clock.DaylightMode == DaylightMode.StoryHold || Clock.RateMultiplier <= 0d || !BeaconPowered)
+            return;
+        int advance = LighthouseFoghorn.ContinuousAdvanceMinutes(previous, minute);
+        if (advance <= 0) return;
+        _foghornElapsedMinutes += advance;
+        if (_foghornElapsedMinutes < LighthouseFoghorn.WatchIntervalMinutes) return;
+        _foghornElapsedMinutes %= LighthouseFoghorn.WatchIntervalMinutes;
+        Coast?.Soundscape?.EmitLighthouseFoghorn(BeaconWorldPosition);
+    }
 
     private void SyncSolarDirection(Vector3 direction)
     {
@@ -270,6 +366,8 @@ public partial class WatchStation : Node3D
 
     public override void _Process(double delta)
     {
+        MagneticField.AdvanceFallbackClock(delta);
+        AdvanceTowerWake((float)delta);
         var listener = GetViewport().GetCamera3D();
         if (listener == null)
             return;

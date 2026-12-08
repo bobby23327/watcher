@@ -51,7 +51,11 @@ internal sealed class ModelPaintMaterials : IDisposable
             binding = new ModelPaintBinding(source, _programs, MarkChanged);
             _bindings.Add(source, binding);
         }
-        if (source is BaseMaterial3D) _standards.Add(binding);
+        if (source is BaseMaterial3D)
+        {
+            binding.StandardIndex = _standards.Count;
+            _standards.Add(binding);
+        }
         return binding;
     }
 
@@ -66,10 +70,25 @@ internal sealed class ModelPaintMaterials : IDisposable
         var binding = _bindings[use.Source];
         if (binding.RemoveUse(use.SkinUv) != 0) return;
         _changed.Remove(binding);
-        if (use.Source is BaseMaterial3D) _standards.Remove(binding);
+        if (binding.StandardIndex >= 0) RemoveStandard(binding);
         if (mode == ReleaseMode.Retire && binding.Program?.Shader != null)
             _pending.Add(use.Source, _retirements.AddLast(use.Source));
         else Restore(use.Source);
+    }
+
+    private void RemoveStandard(ModelPaintBinding binding)
+    {
+        int index = binding.StandardIndex;
+        int last = _standards.Count - 1;
+        if (index != last)
+        {
+            var moved = _standards[last];
+            _standards[index] = moved;
+            moved.StandardIndex = index;
+            if (_standardCursor == last) _standardCursor = index;
+        }
+        _standards.RemoveAt(last);
+        binding.StandardIndex = -1;
     }
 
     internal void RetireOne()

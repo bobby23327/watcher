@@ -41,8 +41,8 @@ public partial class Ocean
         if (DisplayServer.GetName() == "headless") return;
         foreach (var layer in _hullWaterLayers)
         {
-            layer.SetShaderParameter("launch_deck_flood", flood.Texture);
-            layer.SetShaderParameter("launch_deck_domain", flood.Domain);
+            layer.SetShaderParameter(SurfaceUniform.LaunchDeckFlood, flood.Texture);
+            layer.SetShaderParameter(SurfaceUniform.LaunchDeckDomain, flood.Domain);
         }
     }
 
@@ -50,6 +50,19 @@ public partial class Ocean
     {
         if (_deckFlood != null && _deckFlood.TryResolveDepth(point, _renderedWaterHeight, out float depth)) return depth;
         return SamplePlayerSurfaceHeight(Xz(point)) - point.Y;
+    }
+
+    internal void SampleObserverDepths(ReadOnlySpan<Vector3> points, Span<float> depths)
+    {
+        if (depths.Length != points.Length) throw new ArgumentException("Water depth samples require matching spans.", nameof(depths));
+        ulong version = ShoreQueryVersion;
+        for (int i = 0; i < points.Length; i++)
+        {
+            var point = points[i];
+            if (!point.IsFinite()) throw new ArgumentException("Water depth sample points must be finite.", nameof(points));
+            depths[i] = _deckFlood != null && _deckFlood.TryResolveDepth(point, _renderedWaterHeight, out float depth)
+                ? depth : SamplePlayerSurfaceHeight(Xz(point), version) - point.Y;
+        }
     }
 
     internal void PublishSurfaceView(Vector3 eye, Vector4 nearDepths)
@@ -99,7 +112,7 @@ public partial class Ocean
         SetVisibleHull(default);
         _deckFlood = null;
         _renderedWaterHeight = null;
-        foreach (var layer in _hullWaterLayers) layer.SetShaderParameter("launch_deck_domain", Vector4.Zero);
+        foreach (var layer in _hullWaterLayers) layer.SetShaderParameter(SurfaceUniform.LaunchDeckDomain, Vector4.Zero);
         _voyageHull = null;
         _hullWaterLayers = null;
     }
@@ -112,9 +125,10 @@ public partial class Ocean
         RefreshHillFrame();
         _shoreQueryVersion++;
         _playerSurfaceCell = null;
-        _fronts.EnableVoyageSoundings(VoyageSoundingAt);
+        _fronts.EnableVoyageSoundings(VoyageSoundingAt, OffshoreRiseHeightAt);
+        WaterParameters.Set(SurfaceUniform.VoyageOpenWater, true);
+        EnableOffshoreRiseForVoyage();
         SetOffshoreRise(0f);
-        _water.SetShaderParameter("voyage_open_water", true);
         if (RenderingServer.GetRenderingDevice() != null)
         {
             _offshoreFoam = new OffshoreFoam { Name = "OffshoreFoam" };
@@ -155,16 +169,16 @@ public partial class Ocean
         var offset = (Xz(_pose.Origin) + _voyageOrigin - globalBounds.Position) * scale;
         var east = _pose.Basis.X;
         var south = _pose.Basis.Z;
-        _water.SetShaderParameter("voyage_shelf", depth);
-        _water.SetShaderParameter("voyage_shelf_domain", new Vector4(scale.X, scale.Y, offset.X, offset.Y));
-        _water.SetShaderParameter("voyage_shelf_axes", new Vector4(east.X, south.X, east.Z, south.Z));
+        WaterParameters.Set(SurfaceUniform.VoyageShelf, depth);
+        WaterParameters.Set(SurfaceUniform.VoyageShelfDomain, new Vector4(scale.X, scale.Y, offset.X, offset.Y));
+        WaterParameters.Set(SurfaceUniform.VoyageShelfAxes, new Vector4(east.X, south.X, east.Z, south.Z));
     }
 
     internal void ClearVoyageShelf()
     {
         RequireVoyage();
-        _water.SetShaderParameter("voyage_shelf_domain", Vector4.Zero);
-        _water.SetShaderParameter("voyage_shelf", default(Variant));
+        WaterParameters.Set(SurfaceUniform.VoyageShelfDomain, Vector4.Zero);
+        WaterParameters.Set(SurfaceUniform.VoyageShelf, (Texture2D)null);
     }
 
     private float VoyageSoundingAt(Vector2 coastPoint)
@@ -210,8 +224,8 @@ public partial class Ocean
             throw new ArgumentOutOfRangeException(nameof(seconds));
         _waveClock = seconds;
         RefreshHills();
-        _localWaves.SeekVoyageClock(WaveClock);
-        _water.SetShaderParameter(SurfaceUniform.WaveClock, WaveClock);
+        _localWaves.SeekVoyageClock(_waveClock);
+        WaterParameters.Set(SurfaceUniform.WaveClock, WaveClock);
         _foam.ResetVoyageHistory(seconds, _water);
         _offshoreFoam?.ResetHistory();
         _fronts.UpdateFronts(null, WaveClock, _weatherBlend, _waveScale, _oceanFft, _water);
@@ -228,8 +242,9 @@ public partial class Ocean
     private float MeanCoastalDepth(Vector2 local)
     {
         var bed = _localWaves.Bed;
-        float depth = _voyageEnabled && !bed.Bounds.HasPoint(local)
-            ? OffshoreVoyageDepthAt(local) : bed.DepthAt(local, OffshoreRiseMeters);
+        float depth = _voyageEnabled
+            ? (bed.Bounds.HasPoint(local) ? bed.DepthAt(local, 0f) : OffshoreVoyageDepthAt(local)) + OffshoreRiseHeightAt(local)
+            : bed.DepthAt(local, OffshoreRiseMeters);
         return TideLevel + depth;
     }
 
@@ -258,7 +273,7 @@ public partial class Ocean
         _voyageCoastActive = coastActive;
         if (coastActive) return;
         _backwash.Reset();
-        _localWaves.UpdateField(WaveClock, new Vector2(_weatherBlend.X, 1f), TideLevel);
+        _localWaves.UpdateField(_waveClock, new Vector2(_weatherBlend.X, 1f), TideLevel);
         _localWaves.BindTo(_water);
     }
 
@@ -293,10 +308,11 @@ public partial class Ocean
 
     private void BindGridShape(ShaderMaterial material)
     {
-        material.SetShaderParameter("swell_grid_half_intervals", _grid.HalfIntervals);
-        material.SetShaderParameter("swell_grid_cell_m", _grid.CellMeters);
-        material.SetShaderParameter("swell_grid_hill_rings", _grid.HillRings);
-        material.SetShaderParameter("swell_grid_removed_intervals", _grid.RemovedIntervals);
+        var parameters = OceanShaderParameters.For(material);
+        parameters.Set(SurfaceUniform.SwellGridHalfIntervals, _grid.HalfIntervals);
+        parameters.Set(SurfaceUniform.SwellGridCellM, _grid.CellMeters);
+        parameters.Set(SurfaceUniform.SwellGridHillRings, _grid.HillRings);
+        parameters.Set(SurfaceUniform.SwellGridRemovedIntervals, _grid.RemovedIntervals);
     }
 
     private void SetHillCullingBounds(Vector2 displacementBound)
@@ -315,8 +331,8 @@ public partial class Ocean
         if (eye == _surfaceGridCenter) return;
         _surfaceGridCenter = eye;
         _shoreQueryVersion++;
-        _water.SetShaderParameter("voyage_grid_center", eye);
-        _shelf?.SetShaderParameter("voyage_grid_center", eye);
+        WaterParameters.Set(SurfaceUniform.VoyageGridCenter, eye);
+        _shelf?.SetShaderParameter(SurfaceUniform.VoyageGridCenter, eye);
         if (!_tileLayout.Update(eye)) return;
         _tileBatch.Publish(_tileLayout);
         UpdateTileBounds(_baseCullingBounds.Value);

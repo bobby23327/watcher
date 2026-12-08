@@ -10,6 +10,7 @@ public partial class CalmCrossSwellTest : AsyncSceneTest
 
     protected override Task RunTest()
     {
+        CheckMediumSwell();
         for (int band = 0; band < 2; band++) CheckArrivals(band);
         CheckChangingWind();
         CheckBreezeSweep();
@@ -17,15 +18,20 @@ public partial class CalmCrossSwellTest : AsyncSceneTest
         return Task.CompletedTask;
     }
 
-    internal static FftSea MakeSea(Node holder, bool background, Vector2 heading, int onlyBand = -1)
+    internal static FftSea MakeSea(Node holder, bool background, Vector2 heading, FftSeaSpectrum.Band? onlyBand = null)
     {
         using var profile = (SeaWaveProfile)GD.Load<SeaWaveProfile>(ProfilePath).Duplicate();
-        if (!background) profile.BackgroundShortSwellRmsMeters = Vector2.Zero;
-        if (onlyBand >= 0)
+        if (!background)
         {
-            profile.SwellContribution = profile.WindSeaContribution = 0f;
-            if (onlyBand == 0) profile.RippleContribution = 0f;
-            else profile.ChopContribution = 0f;
+            profile.BackgroundMediumSwellRmsMeters = 0f;
+            profile.BackgroundShortSwellRmsMeters = Vector2.Zero;
+        }
+        if (onlyBand.HasValue)
+        {
+            if (onlyBand != FftSeaSpectrum.Band.OffshoreSwell) profile.SwellContribution = 0f;
+            if (onlyBand != FftSeaSpectrum.Band.LocalWindSea) profile.WindSeaContribution = 0f;
+            if (onlyBand != FftSeaSpectrum.Band.WindChop) profile.ChopContribution = 0f;
+            if (onlyBand != FftSeaSpectrum.Band.WindRipple) profile.RippleContribution = 0f;
         }
         var sea = new FftSea();
         holder.AddChild(sea);
@@ -40,10 +46,33 @@ public partial class CalmCrossSwellTest : AsyncSceneTest
         return sea.AdvanceField(time, elapsed, new Vector2(0f, anomaly), FftSea.NominalStormScale, 0.009f);
     }
 
-    private void CheckArrivals(int band)
+    private void CheckMediumSwell()
     {
+        const FftSeaSpectrum.Band band = FftSeaSpectrum.Band.LocalWindSea;
         var sea = MakeSea(Root, true, Vector2.Right, band);
         var other = MakeSea(Root, true, Vector2.Down, band);
+        SampleTime(sea, Vector2.Zero, Settled, Settled);
+        SampleTime(other, Vector2.Zero, Settled, Settled);
+        float domain = FftSea.DomainM.Y;
+        var samples = SpectrumInput(sea, domain, out float height, out float slope, out _);
+        var orbit = sea.SampleDisplacement(Site, 0f);
+        if (height is < 0.19f or > 0.25f || slope < 0.06f ||
+            orbit.DistanceTo(other.SampleDisplacement(Site, 0f)) > 0.00003f)
+            throw new InvalidOperationException($"Expected an independent medium swell in still air: {height} m RMS, slope {slope}.");
+        var sectors = DirectionalPower(samples, domain, float.PositiveInfinity);
+        if (sectors.X < 0.10f || sectors.Y < 0.10f || sectors.Z < 0.10f || sectors.W < 0.10f)
+            throw new InvalidOperationException($"Medium swell did not travel from several directions: {sectors}.");
+        GD.Print($"Still-air tile {domain} m, height RMS {height:F4} m, slope RMS {slope:F4}, four travel sectors {sectors}.");
+        CheckResumedSwell(sea, other, band);
+        sea.Free();
+        other.Free();
+    }
+
+    private void CheckArrivals(int band)
+    {
+        var kind = band == 0 ? FftSeaSpectrum.Band.WindChop : FftSeaSpectrum.Band.WindRipple;
+        var sea = MakeSea(Root, true, Vector2.Right, kind);
+        var other = MakeSea(Root, true, Vector2.Down, kind);
         SampleTime(sea, Vector2.Zero, Settled, Settled);
         SampleTime(other, Vector2.Zero, Settled, Settled);
         float domain = sea.DetailScaleM[band];
@@ -59,15 +88,15 @@ public partial class CalmCrossSwellTest : AsyncSceneTest
         if (height < (band == 0 ? 0.03f : 0.01f) || slope < 0.07f || crests < 25)
             throw new InvalidOperationException($"Insufficient small ridges on the {domain} m tile: {height} m, slope {slope}, {crests} maxima.");
         GD.Print($"Still-air tile {domain} m, height RMS {height:F4} m, slope RMS {slope:F4}, {crests} maxima, four travel sectors {sectors}.");
-        CheckResumedShortSwell(sea, other, band);
+        CheckResumedSwell(sea, other, kind);
         sea.Free();
         other.Free();
     }
 
-    private static void CheckResumedShortSwell(FftSea sea, FftSea uninterrupted, int band)
+    private static void CheckResumedSwell(FftSea sea, FftSea uninterrupted, FftSeaSpectrum.Band band)
     {
         SampleTime(sea, Vector2.Zero, Settled, 0f, 1f);
-        if (sea.RmsMeters.Y > 0.002f) throw new InvalidOperationException("Entering the narrative calm retained ordinary short-swell RMS.");
+        if (sea.RmsMeters.Y > 0.002f) throw new InvalidOperationException("Entering the narrative calm retained ordinary background swell.");
         float last = Settled;
         foreach (float offset in new[] { 0f, 0.5f / FftSea.SnapshotHz, 1f / FftSea.SnapshotHz, 2f / FftSea.SnapshotHz })
         {
@@ -79,11 +108,11 @@ public partial class CalmCrossSwellTest : AsyncSceneTest
                 var p = Site + new Vector2(i % 4 * 1.23f, i / 4 * 1.37f);
                 if (sea.SampleDisplacement(p, 0f).DistanceTo(uninterrupted.SampleDisplacement(p, 0f)) > 0.00003f ||
                     sea.SampleOrbitalVelocity(p, 0f).DistanceTo(uninterrupted.SampleOrbitalVelocity(p, 0f)) > 0.0003f)
-                    throw new InvalidOperationException($"Short band {band} surfaced with an anomalous snapshot at {offset} s.");
+                    throw new InvalidOperationException($"{band} surfaced with an anomalous snapshot at {offset} s.");
             }
             last = time;
         }
-        GD.Print($"Still-air band {band + 2} recovered its two chart-phase endpoints and forecast immediately at held time.");
+        GD.Print($"{band} recovered its still-air chart-phase endpoints and forecast immediately at held time.");
     }
 
     private static Vector4[] SpectrumInput(FftSea sea, float domain, out float height, out float slope, out int crests)
@@ -168,7 +197,7 @@ public partial class CalmCrossSwellTest : AsyncSceneTest
         float[] still = null;
         for (int index = 0; index < speeds.Length; index++)
         {
-            var sea = MakeSea(Root, true, Vector2.Right, 0);
+            var sea = MakeSea(Root, true, Vector2.Right, FftSeaSpectrum.Band.WindChop);
             SampleTime(sea, Vector2.Right * speeds[index], Settled, Settled);
             float[] heights = new float[128];
             for (int i = 0; i < heights.Length; i++)

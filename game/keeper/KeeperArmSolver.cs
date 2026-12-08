@@ -8,7 +8,8 @@ internal sealed partial class KeeperArmSolver
     private const float SoftReachStart = .92f, SoftReachLimit = .98f;
     private const float ElbowClearance = .01f, PoleDeadZone = .12f;
     private readonly Skeleton3D _rig;
-    private readonly int _chest, _arm, _forearm, _twist, _hand;
+    private readonly int _chest;
+    private KeeperBoneRotation _arm, _forearm, _twist, _hand;
     private readonly KeeperHand _side;
     private readonly Vector3 _shoulder, _restWrist, _restPole, _forearmAxis;
     private readonly Basis _upperRestFrameInverse, _forearmRestFrameInverse;
@@ -28,12 +29,16 @@ internal sealed partial class KeeperArmSolver
         string suffix = side == KeeperHand.Left ? "L" : "R";
         int Joint(string name) => KeeperBody.RequireBone(rig, name + suffix);
         _chest = KeeperBody.RequireBone(rig, "Chest");
-        (_arm, _forearm, _twist, _hand) = (Joint("Arm"), Joint("Forearm"), Joint("ForearmTwist"), Joint("Hand"));
+        int arm = Joint("Arm"), forearm = Joint("Forearm"), hand = Joint("Hand");
+        _arm = new(rig, arm);
+        _forearm = new(rig, forearm);
+        _twist = new(rig, Joint("ForearmTwist"));
+        _hand = new(rig, hand);
         _fingers = new KeeperFingers(rig, side, suffix);
         var toChest = rig.GetBoneGlobalRest(_chest).AffineInverse();
-        _shoulder = toChest * rig.GetBoneGlobalRest(_arm).Origin;
-        var elbow = toChest * rig.GetBoneGlobalRest(_forearm).Origin;
-        _restWrist = toChest * rig.GetBoneGlobalRest(_hand).Origin;
+        _shoulder = toChest * rig.GetBoneGlobalRest(arm).Origin;
+        var elbow = toChest * rig.GetBoneGlobalRest(forearm).Origin;
+        _restWrist = toChest * rig.GetBoneGlobalRest(hand).Origin;
         var upper = elbow - _shoulder;
         var lower = _restWrist - elbow;
         (_upperLength, _lowerLength) = (upper.Length(), lower.Length());
@@ -44,7 +49,7 @@ internal sealed partial class KeeperArmSolver
         _forearmRestFrameInverse = SegmentFrame(_forearmAxis, plane).Transposed();
         _lastAxis = (_restWrist - _shoulder).Normalized();
         _lastPole = _restPole = upper.Slide(_lastAxis).Normalized();
-        RestPalm = rig.GetBoneGlobalRest(_hand).TranslatedLocal(GripOffset);
+        RestPalm = rig.GetBoneGlobalRest(hand).TranslatedLocal(GripOffset);
     }
 
     internal static Vector3 PalmFacing(KeeperHand side) => side switch
@@ -87,9 +92,13 @@ internal sealed partial class KeeperArmSolver
     // The target is the socket on the palm. Everything up to the final bone writes is in chest space.
     internal void Solve(Transform3D palm, KeeperGrip grip, float radius, float thumbPress, float blend,
         Vector3? usePad = null, float swimCup = 0, float shapeWeight = 1, bool followForearm = false,
-        float wristLimit = Mathf.Pi)
+        float wristLimit = Mathf.Pi) =>
+        SolveInChest(_rig.GetBoneGlobalPose(_chest).AffineInverse() * palm, grip, radius, thumbPress, blend,
+            usePad, swimCup, shapeWeight, followForearm, wristLimit);
+
+    internal void SolveInChest(Transform3D target, KeeperGrip grip, float radius, float thumbPress, float blend,
+        Vector3? usePad, float swimCup, float shapeWeight, bool followForearm, float wristLimit)
     {
-        var target = _rig.GetBoneGlobalPose(_chest).AffineInverse() * palm;
         var rotation = target.Basis.Orthonormalized();
         var offset = SocketOffset(_side, grip);
         GripOffset = GripOffset.IsEqualApprox(offset) ? offset : GripOffset.Lerp(offset, blend);
@@ -172,10 +181,10 @@ internal sealed partial class KeeperArmSolver
         var forearm = ForearmRotation(lower, plane);
         var hand = forearm.Inverse() * handRotation;
         var twist = HalfRoll(hand, _forearmAxis);
-        _rig.SetBonePoseRotation(_arm, arm);
-        _rig.SetBonePoseRotation(_forearm, arm.Inverse() * forearm);
-        _rig.SetBonePoseRotation(_twist, twist);
-        _rig.SetBonePoseRotation(_hand, twist.Inverse() * hand);
+        _arm.Modify(_rig, arm);
+        _forearm.Modify(_rig, arm.Inverse() * forearm);
+        _twist.Modify(_rig, twist);
+        _hand.Modify(_rig, twist.Inverse() * hand);
     }
 
     private Quaternion ForearmRotation(Vector3 lower, Vector3 plane) =>

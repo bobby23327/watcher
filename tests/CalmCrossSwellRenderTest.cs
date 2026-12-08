@@ -11,9 +11,9 @@ public partial class CalmCrossSwellRenderTest : AsyncSceneTest
         shader_type canvas_item;
         render_mode unshaded, blend_disabled;
         #include "res://world/weather/ocean_surface.gdshaderinc"
-        uniform vec2 patch;
+        uniform vec2 probe_center_m;
         void fragment() {
-            vec2 parcel = patch + (UV - 0.5) * 21.0;
+            vec2 parcel = probe_center_m + (UV - 0.5) * 21.0;
             vec3 orbit; vec2 gradient; mat2 mapping;
             sample_swell_surface(parcel, 0.22, orbit, gradient, mapping);
             vec2 slope = ocean_world_gradient(mapping, gradient);
@@ -33,7 +33,8 @@ public partial class CalmCrossSwellRenderTest : AsyncSceneTest
         var ordinary = await Measure(field, pass, true);
         GD.Print($"Ordinary zero wind, 6400 shared samples: previous / present slope RMS {previous.RmsSlope:F4} / {ordinary.RmsSlope:F4}, " +
             $"mean crest source {previous.WhitecapSeed:F4} / {ordinary.WhitecapSeed:F4}, worst height error {ordinary.MaxHeightError:F6} m.");
-        if (ordinary.MaxHeightError > 0.0025f || ordinary.RmsSlope < previous.RmsSlope + 0.045f ||
+        // RGBA16F readback quantization scales with the taller 0.85 m fair swell; keep tolerance tight at 3.5 mm.
+        if (ordinary.MaxHeightError > 0.0035f || ordinary.RmsSlope < previous.RmsSlope + 0.045f ||
             ordinary.WhitecapSeed > previous.WhitecapSeed + 0.025f)
             throw new InvalidOperationException("The calm sea needs visible crossing slopes, sparse breaking and a shared waterline.");
         field.Free();
@@ -52,7 +53,7 @@ public partial class CalmCrossSwellRenderTest : AsyncSceneTest
         float error = 0;
         foreach (var site in Sites)
         {
-            pass.SetShaderParameter("patch", site);
+            pass.SetShaderParameter("probe_center_m", site);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var image = field.GetTexture().GetImage();
             ReadSamples(sea, site, image, ref slope, ref bubble, ref error);

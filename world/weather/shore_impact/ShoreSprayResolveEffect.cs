@@ -32,6 +32,7 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
     }
 
     internal void ResetSource() => RenderingServer.CallOnRenderThread(Callable.From(() => { _sourceFrame = null; }));
+    internal void ReleaseCaptureOnRenderThread() => RenderingServer.CallOnRenderThread(Callable.From(FreeImages));
     internal void ReleaseOnRenderThread() => RenderingServer.CallOnRenderThread(Callable.From(Release));
 
     internal void Capture(RenderData data)
@@ -134,6 +135,8 @@ public partial class ShoreSprayResolveEffect : CompositorEffect
         if (_color.IsValid) _device.FreeRid(_color);
         if (_depth.IsValid) _device.FreeRid(_depth);
         _color = _depth = default;
+        _sourceFrame = null;
+        _extent = default;
     }
 
     private void Release()

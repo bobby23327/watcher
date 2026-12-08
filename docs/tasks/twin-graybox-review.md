@@ -84,11 +84,19 @@ B 案的迎海坡由开裂的西拱脚、较高的灯塔岩柱和两者之间的
 & .\prototypes\twin_review\drawings\render_surveys.ps1 -PythonPath python
 ```
 
-编辑 [B 案地形生成脚本](../../prototypes/twin_review/window_landforms.py)后，先生成布局，再用[侵蚀工具](../../prototypes/twin_review/erosion/bake.py)烘焙和导入岩体。单独运行带 `--check` 的命令可检查已提交的网格能否从当前布局复现。
+复现 B 案原型时，用地形生成脚本生成原型布局，再无参运行 `bake.py` 烘焙原型岩体。`--check` 校验提交的原型网格能否从该布局复现。[B 案地形生成脚本](../../prototypes/twin_review/window_landforms.py) · [侵蚀工具](../../prototypes/twin_review/erosion/bake.py)
 
 ```powershell
 python -B prototypes/twin_review/window_landforms.py
 python -B prototypes/twin_review/erosion/bake.py
 python -B prototypes/twin_review/erosion/bake.py --check
+& .\tools\godot.ps1 --headless --import
+```
+
+更新正式 WATCH 岩体时，显式指定生产布局和输出。用同一路径执行 `--check` 校验生产网格。[生产布局与后续烘焙](../guides/assets.md#watch-岩体与大陆架重烘)
+
+```powershell
+python -B prototypes/twin_review/erosion/bake.py --layout world/island/window_station/window_layout.json --output world/island/window_station/window.glb
+python -B prototypes/twin_review/erosion/bake.py --layout world/island/window_station/window_layout.json --output world/island/window_station/window.glb --check
 & .\tools\godot.ps1 --headless --import
 ```

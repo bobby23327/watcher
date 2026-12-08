@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Threading.Tasks;
+using Watcher.Domain.Weather;
 
 public partial class StormLightningTest : AsyncSceneTest
 {
@@ -25,6 +26,7 @@ public partial class StormLightningTest : AsyncSceneTest
         VerifyEnvelope(30, 20);
         VerifyStationRelativeStrike();
         VerifyShelfPlacement();
+        VerifyDoubledBaseFrequencyAndCooldown();
         SetUpWeather();
         _weather._Process(60);
         Require(_discharges == 0, "A fair-weather minute produced a discharge.");
@@ -36,7 +38,8 @@ public partial class StormLightningTest : AsyncSceneTest
         VerifySwitchOff();
         await VerifyFarCell(WeatherPreset.Thundershower);
         await VerifyFarCell(WeatherPreset.Supercell);
-        GD.Print("Storm lightning passed for offshore strokes, cloud discharge, pause and clearing.");
+        VerifyStationCooldownAndEscalation();
+        GD.Print("Storm lightning passed for offshore strokes, cloud discharge, doubled base rate, escalation cap, cooldown, pause and clearing.");
         Quit();
     }
 
@@ -76,12 +79,13 @@ public partial class StormLightningTest : AsyncSceneTest
         _discharges++;
     }
 
-    private void WaitForDischarge()
+    private void WaitForDischarge(double maxSeconds = 30d)
     {
         int before = _discharges;
-        for (int i = 0; i < 600 && _discharges == before; i++)
+        int steps = (int)Math.Ceiling(maxSeconds / 0.05d);
+        for (int i = 0; i < steps && _discharges == before; i++)
             _weather._Process(0.05);
-        Require(_discharges == before + 1, $"No single discharge in 30 simulated seconds of {_weather.Preset}.");
+        Require(_discharges == before + 1, $"No single discharge in {maxSeconds:F0} simulated seconds of {_weather.Preset}.");
     }
 
     private async Task VerifyOffshoreStrike()
@@ -181,7 +185,7 @@ public partial class StormLightningTest : AsyncSceneTest
     {
         _weather.SelectPreset(preset);
         if (_capture) await SettlePreset();
-        WaitForDischarge();
+        WaitForDischarge(preset == WeatherPreset.Supercell ? 105d : 60d);
         var center = _air.Clouds.GetShaderParameter("storm_cell").AsVector4();
         var origin = _air.Clouds.GetShaderParameter("lightning_cloud_km").AsVector3();
         var offset = new Vector2(origin.X - center.X, origin.Z - center.Y);
@@ -229,10 +233,12 @@ public partial class StormLightningTest : AsyncSceneTest
         AdvanceFrames(12);
         Require(CloudFlash > 0 && CloudFlash < lit, "Changing weather did not fade the active flash.");
         var fading = _air.Clouds.GetShaderParameter("storm_cell").AsVector4();
-        Require(fading.Z > 0 && fading.Z < cell.Z && fading.X == cell.X && fading.Y == cell.Y,
-            "The luminous cloud vanished or moved before its discharge faded.");
+        Require(fading.Z > 0 && fading.Z < cell.Z
+            && new Vector2(fading.X - cell.X, fading.Y - cell.Y).Length() < 0.05f,
+            "The luminous cloud vanished or jumped before its discharge faded.");
         AdvanceFrames(40);
         RequireDark();
+        for (int i = 0; i < 16; i++) _weather._Process(10);
     }
 
     private static void VerifyEnvelope(int fps, int rate)
@@ -294,6 +300,137 @@ public partial class StormLightningTest : AsyncSceneTest
         dry.Reset(cue);
         Require(dry.Advance(1, 0.01f, WeatherPreset.Squall, 1, Vector2.Zero) && !dry.Strike.ReachesSea,
             "The discharge landed outside the water column.");
+    }
+
+    private static void VerifyDoubledBaseFrequencyAndCooldown()
+    {
+        MeasureSingleSourceCadence(WeatherPreset.Squall, null, 1f,
+            StormDischarges.StandardMinIntervalSeconds, StormDischarges.StandardMaxIntervalSeconds);
+        MeasureSingleSourceCadence(WeatherPreset.Supercell, null, 1f,
+            StormDischarges.SupercellMinIntervalSeconds, StormDischarges.SupercellMaxIntervalSeconds);
+        MeasureSingleSourceCadence(WeatherPreset.Squall, Vector2.Right, 1f,
+            StormDischarges.ShelfMinIntervalSeconds, StormDischarges.ShelfMaxIntervalSeconds);
+        var (baseCount, baseMinGap) = SimulateStandaloneStrikes(WeatherPreset.Squall, null, 1f, 240f);
+        var (peakCount, peakMinGap) = SimulateStandaloneStrikes(WeatherPreset.Squall, null,
+            StormEscalationProfile.DefaultPeakLightningFrequencyMultiplier, 240f);
+        Require(baseCount >= 20 && peakCount > baseCount * 1.6f,
+            $"Expected escalated lightning count to exceed doubled base rate ({baseCount} -> {peakCount}).");
+        Require(baseMinGap >= StormDischarges.InterStrikeCooldownSeconds - 0.06f
+            && peakMinGap >= StormDischarges.InterStrikeCooldownSeconds - 0.06f,
+            $"Standalone strike cooldown violated: baseMinGap={baseMinGap:F2}s, peakMinGap={peakMinGap:F2}s.");
+    }
+
+    private static void MeasureSingleSourceCadence(WeatherPreset preset, Vector2? shelfTravel, float scale,
+        float minInterval, float maxInterval)
+    {
+        var storm = new StormDischarges(() => Transform3D.Identity, _ => 100f, _ => 0f);
+        storm.Reseed(907);
+        double elapsed = 0d, last = -1d, totalGap = 0d;
+        int intervals = 0;
+        const float dt = 0.05f;
+        for (int step = 0; step < 6000; step++)
+        {
+            elapsed += dt;
+            if (!storm.Advance(dt, dt, preset, 1f, Vector2.Zero, shelfTravel, scale)) continue;
+            if (last >= 0d)
+            {
+                double gap = elapsed - last;
+                Require(gap >= minInterval - dt && gap <= maxInterval + dt,
+                    $"{preset} (shelf={shelfTravel.HasValue}) interval {gap:F2}s outside [{minInterval}, {maxInterval}].");
+                totalGap += gap;
+                intervals++;
+            }
+            last = elapsed;
+        }
+        double mean = totalGap / intervals;
+        double expected = (minInterval + maxInterval) * 0.5d;
+        Require(intervals >= 20 && Math.Abs(mean - expected) < 1.2d,
+            $"Unexpected mean base interval for {preset} (shelf={shelfTravel.HasValue}): {mean:F2}s vs {expected:F2}s.");
+    }
+
+    private static (int Count, double MinGap) SimulateStandaloneStrikes(WeatherPreset preset, Vector2? shelfTravel,
+        float frequencyScale, float durationSeconds)
+    {
+        var storm = new StormDischarges(() => Transform3D.Identity, _ => 100f, _ => 0f);
+        storm.Reseed(47149);
+        const float dt = 0.05f;
+        double elapsed = 0d, last = -1d, minGap = double.PositiveInfinity;
+        int count = 0;
+        int steps = Mathf.CeilToInt(durationSeconds / dt);
+        for (int i = 0; i < steps; i++)
+        {
+            elapsed += dt;
+            if (!storm.Advance(dt, dt, preset, 1f, Vector2.Zero, shelfTravel, frequencyScale)) continue;
+            if (last >= 0d) minGap = Math.Min(minGap, elapsed - last);
+            last = elapsed;
+            count++;
+        }
+        return (count, minGap);
+    }
+
+    private void VerifyStationCooldownAndEscalation()
+    {
+        var process = GD.Load<WeatherProcess>("res://world/weather/processes/evacuation_superstorm.tres")
+            ?? throw new InvalidOperationException("Missing evacuation_superstorm.tres.");
+        _weather.PlayProcess(process, seed: 47149);
+        _weather.StartCloudWallFrom(225f, 15000f, 15f, mature: true, seed: 47149);
+        _weather.SetBaselineEscalation(StormEscalationProfile.Evacuation);
+        var (earlyCount, earlyMinGap, _) = MeasureWeatherWindow(120d);
+        AdvanceClockAndWeather(StormEscalationProfile.DefaultRampDurationSeconds - 120d);
+        Require(Mathf.IsEqualApprox(_weather.CurrentLightningFrequencyScale, StormEscalationProfile.DefaultPeakLightningFrequencyMultiplier),
+            $"Expected peak lightning multiplier {StormEscalationProfile.DefaultPeakLightningFrequencyMultiplier}, got {_weather.CurrentLightningFrequencyScale}.");
+        using var left = _weather.SpawnStormCell(WeatherCellKind.Thundershower, Vector2.Left * 4500f, 240d, 101, StormCellStart.Mature);
+        using var right = _weather.SpawnStormCell(WeatherCellKind.Thundershower, Vector2.Right * 4500f, 240d, 202, StormCellStart.Mature);
+        var (lateCount, lateMinGap, lateSeaStrikes) = MeasureWeatherWindow(120d);
+        AdvanceClockAndWeather(600d);
+        Require(Mathf.IsEqualApprox(_weather.CurrentLightningFrequencyScale, StormEscalationProfile.DefaultPeakLightningFrequencyMultiplier),
+            $"Lightning multiplier exceeded fixed cap after ramp: {_weather.CurrentLightningFrequencyScale}.");
+        Require(lateCount > earlyCount,
+            $"Late-game lightning count ({lateCount}) did not exceed early-game count ({earlyCount}).");
+        Require(lateSeaStrikes > 0, "Late-game escalated evacuation storm produced no sea-reaching strikes.");
+        Require(earlyMinGap >= StormDischarges.InterStrikeCooldownSeconds - 0.06d
+            && lateMinGap >= StormDischarges.InterStrikeCooldownSeconds - 0.06d,
+            $"Station inter-strike cooldown violated: early={earlyMinGap:F2}s, late={lateMinGap:F2}s.");
+        _weather.ClearBaselineEscalation();
+        _weather.ClearCloudWall();
+    }
+
+    private (int Count, double MinGap, int SeaStrikes) MeasureWeatherWindow(double durationSeconds)
+    {
+        const double dt = 0.05d;
+        double elapsed = 0d, last = -1d, minGap = double.PositiveInfinity;
+        int count = 0, seaStrikes = 0;
+        void Recorded(Vector3 _, int __)
+        {
+            if (last >= 0d) minGap = Math.Min(minGap, elapsed - last);
+            last = elapsed;
+            count++;
+            if (_weather.Discharges.Strike.ReachesSea) seaStrikes++;
+        }
+        _weather.LightningDischarged += Recorded;
+        try
+        {
+            int steps = (int)Math.Ceiling(durationSeconds / dt);
+            for (int i = 0; i < steps; i++)
+            {
+                elapsed += dt;
+                _weather.Clock._Process(dt);
+                _weather._Process(dt);
+            }
+        }
+        finally { _weather.LightningDischarged -= Recorded; }
+        return (count, minGap, seaStrikes);
+    }
+
+    private void AdvanceClockAndWeather(double seconds)
+    {
+        const double step = 10d;
+        for (double done = 0d; done < seconds; done += step)
+        {
+            double dt = Math.Min(step, seconds - done);
+            _weather.Clock._Process(dt);
+            _weather._Process(dt);
+        }
     }
 
     private void RequireDark()

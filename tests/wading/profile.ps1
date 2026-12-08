@@ -1,6 +1,9 @@
 param([ValidateSet('all', 'extra', 'plain', 'unit', 'repeat', 'frozen', 'off', 'solve', 'normal', 'full', 'double', 'switchA', 'switchB')] [string] $Case = 'all')
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../../tools/patrol_capture_schema.ps1')
 $output = Join-Path $PWD '.godot/wading-profile'
+$maxAttempts = 6
+$gpuSlotTimeoutSeconds = 30
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 
 function Invoke-RippleProfile([string] $Mode, [string] $Log) {
@@ -12,16 +15,24 @@ function Invoke-RippleProfile([string] $Mode, [string] $Log) {
     $engineArgs = @('--rendering-driver', 'd3d12', '--audio-driver', 'Dummy', '--disable-vsync', '--fixed-fps', $fps,
         '--resolution', '1920x1080', '--script', "res://tests/wading/$script.gd")
     if ($options.ContainsKey($Mode)) { $engineArgs += @('--', $options[$Mode]) }
-    & .\tools\godot.ps1 @engineArgs *> $log
-    if ($LASTEXITCODE -ne 0 -or (Select-String -LiteralPath $log -Pattern '^(SCRIPT ERROR|ERROR):') -or
-        !(Select-String -LiteralPath $log -SimpleMatch $expected)) {
+    $ErrorActionPreference = 'Continue'
+    $PSNativeCommandUseErrorActionPreference = $false
+    & powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\godot.ps1 @engineArgs 2>&1 |
+        ForEach-Object { "$_" } | Out-File -LiteralPath $log -Encoding UTF8
+    $ErrorActionPreference = 'Stop'
+    if ($LASTEXITCODE -ne 0 -or (Select-String -LiteralPath $log -Encoding UTF8 -Pattern '^(SCRIPT ERROR|ERROR):' -Quiet) -or
+        !(Select-String -LiteralPath $log -Encoding UTF8 -SimpleMatch $expected -Quiet)) {
         throw [InvalidOperationException]::new("Failed $Mode profile. See $log")
     }
 }
 
 function Wait-GpuSlot {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
     while (!$state.Ready -or $state.Busy) {
-        if ($monitor.State -notin 'Running','NotStarted') { throw [InvalidOperationException]::new("GPU observer stopped: $($monitor.JobStateInfo.Reason)") }
+        if ($observation.IsCompleted) { throw [InvalidOperationException]::new('GPU observer stopped before the profile.') }
+        if ($timer.Elapsed.TotalSeconds -ge $gpuSlotTimeoutSeconds) {
+            throw [TimeoutException]::new("GPU observer did not find a quiet slot in $gpuSlotTimeoutSeconds seconds.")
+        }
         Start-Sleep -Milliseconds 500
     }
 }
@@ -41,20 +52,24 @@ function Assert-CaptureCoverage($Activity, $Data) {
 
 function Measure-RippleProfile([string] $Mode, [int] $Index) {
     $log = Join-Path $output "$Index-$Mode.log"
-    do {
+    $runId = "$Index-$Mode"
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
         Wait-GpuSlot
         Invoke-RippleProfile $Mode $log
         $raw = Join-Path $output "$Mode.json"
         if ($Mode.StartsWith('plain')) { $raw = ".godot/wading-comparison/$($Mode.Substring(5).ToLowerInvariant()).json" }
-        $data = Get-Content -LiteralPath $raw -Raw | ConvertFrom-Json
+        $data = Get-Content -LiteralPath $raw -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($data.process_id -le 0) { throw [IO.InvalidDataException]::new("GPU profile '$raw' did not record its process ID.") }
         $activity = @($samples.ToArray() | Where-Object { $_.end_ms -ge 1000 * $data.start_unix - 500 -and $_.end_ms -le 1000 * $data.end_unix + 700 })
         Assert-CaptureCoverage $activity $data
-        $overlap = @($activity | Where-Object busy)
-        if ($overlap.Count) { Write-Output "Repeating $Index-$Mode after overlapping Godot activity." }
-    } while ($overlap.Count)
+        $rows = @(foreach ($sample in $activity) { ConvertTo-PatrolActivityRow $sample $runId $data.process_id })
+        if (!($rows | Where-Object busy)) { break }
+        if ($attempt -eq $maxAttempts) { throw [InvalidOperationException]::new("Foreign Godot activity overlapped all $maxAttempts attempts for $runId.") }
+        Write-Output "Repeating $runId after overlapping Godot activity (attempt $attempt of $maxAttempts)."
+    }
     Copy-Item -LiteralPath $raw -Destination (Join-Path $output "$Index-$Mode.json") -Force
-    $activity | Export-Csv (Join-Path $output "$Index-$Mode.activity.csv") -NoTypeInformation
-    Get-Content -LiteralPath $log -Tail 2
+    $rows | Export-Csv (Join-Path $output "$Index-$Mode.activity.csv") -NoTypeInformation
+    Get-Content -LiteralPath $log -Encoding UTF8 -Tail 2
 }
 
 # Reverse within each pair, then interchange pairs to expose run-order and background noise.
@@ -64,9 +79,11 @@ $cases = @('unit', 'frozen', 'off', 'full', 'solve', 'normal', 'normal', 'solve'
 $state = [hashtable]::Synchronized(@{Ready = $false; Busy = $true})
 $samples = [Collections.Concurrent.ConcurrentQueue[object]]::new()
 $stop = [Threading.ManualResetEventSlim]::new($false)
-$prefix = (Get-Location).Path + [IO.Path]::DirectorySeparatorChar
-$monitor = Start-ThreadJob -FilePath "$PSScriptRoot/watch_gpu.ps1" -ArgumentList $prefix,$state,$samples,$stop
+$monitor = [powershell]::Create()
+$observation = $null
 try {
+    $null = $monitor.AddCommand((Join-Path $PSScriptRoot 'watch_gpu.ps1')).AddArgument($state).AddArgument($samples).AddArgument($stop)
+    $observation = $monitor.BeginInvoke()
     if ($Case -notin 'all','extra','plain') {
         $index = if ($Case -in 'repeat','double','switchA','switchB') { [Array]::IndexOf($cases, $Case) + 1 } else { 0 }
         Measure-RippleProfile $Case $index
@@ -76,8 +93,8 @@ try {
     for ($i = $first; $i -lt $cases.Count; $i++) { Measure-RippleProfile $cases[$i] ($i + 1) }
 } finally {
     $stop.Set()
-    $monitor | Receive-Job -Wait -AutoRemoveJob
-    $stop.Dispose()
+    try { if ($null -ne $observation) { $null = $monitor.EndInvoke($observation) } }
+    finally { $monitor.Dispose(); $stop.Dispose() }
 }
 & node tests/wading/profile-summary.mjs $output
 exit $LASTEXITCODE

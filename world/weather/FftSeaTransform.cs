@@ -39,9 +39,6 @@ public sealed class FftSeaTransform
         Permute(frequencies, values);
         TransformRows(values);
         TransformColumns(values);
-        float normalization = 1.0f / _sampleCount;
-        for (int index = 0; index < values.Length; index++)
-            values[index] *= normalization;
     }
 
     private static int[] BuildPermutation(int side)
@@ -89,7 +86,8 @@ public sealed class FftSeaTransform
 
     private void TransformColumns(Span<Vector4> values)
     {
-        for (int half = 1; half < _side; half *= 2)
+        int lastHalf = _side / 2;
+        for (int half = 1; half < lastHalf; half *= 2)
         for (int start = 0; start < _side; start += 2 * half)
         for (int offset = 0; offset < half; offset++)
         {
@@ -97,6 +95,26 @@ public sealed class FftSeaTransform
             int row = (start + offset) * _side;
             for (int column = 0; column < _side; column++)
                 Butterfly(ref values[row + column], ref values[row + half * _side + column], twiddle);
+        }
+        FinishColumns(values, lastHalf);
+    }
+
+    private void FinishColumns(Span<Vector4> values, int half)
+    {
+        float normalization = 1.0f / _sampleCount;
+        int stride = half * _side;
+        for (int row = 0; row < half; row++)
+        {
+            var twiddle = _twiddles[half + row];
+            int start = row * _side;
+            for (int i = start; i < start + _side; i++)
+            {
+                var even = values[i];
+                var odd = values[i + stride];
+                Butterfly(ref even, ref odd, twiddle);
+                values[i] = even * normalization;
+                values[i + stride] = odd * normalization;
+            }
         }
     }
 

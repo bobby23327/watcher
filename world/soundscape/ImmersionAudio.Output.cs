@@ -8,12 +8,15 @@ public partial class ImmersionAudio
     private const float MasterPreGainDb = 4f;
     private const float MasterCeilingDb = -2f;
     private const float ThunderDuckSeconds = 0.12f;
-    private const float ExteriorThunderDuckDb = -7f, ShelterThunderDuckDb = -3f;
+    private const float ExteriorThunderDuckDb = -7f, ShelterThunderDuckDb = -3f, MusicThunderDuckDb = -2.5f;
     private const float DialogueCarveDb = -5f;
+    private const float MusicDialogueDuckDb = -4.5f;
+    private const float MusicDuckAttackSeconds = 0.12f, MusicDuckReleaseSeconds = 1.15f;
     private readonly AudioEffectEQ10 _carve = new();
     private readonly AudioEffectAmplify _exteriorFocus = new();
     private readonly AudioEffectAmplify _shelterFocus = new();
-    private float _thunderHold, _thunderTarget, _thunderFocus;
+    private readonly AudioEffectAmplify _musicFocus = new();
+    private float _thunderHold, _thunderTarget, _thunderFocus, _musicDialogueDuck;
     private const float VoiceNoteSeconds = 2.2f;
     private const float CodecLeadSeconds = 0.19f;
     private const float RadioStaticAttackSeconds = 0.18f, RadioStaticReleaseSeconds = 0.42f;
@@ -31,7 +34,12 @@ public partial class ImmersionAudio
     private StringName OutputBus { get; set; }
     internal StringName WorldEffectsBus { get; private set; }
     internal StringName RadioBus { get; private set; }
+    internal StringName KeeperVoiceBus { get; private set; }
+    internal StringName KeeperEffortBus { get; private set; }
+    internal StringName MusicBus { get; private set; }
     internal bool StationReceptionActive { get; set; }
+    internal bool DialogueActive { get; set; }
+    internal event Action<float> ThunderAccented;
 
     private void CreateOutputMix()
     {
@@ -43,8 +51,8 @@ public partial class ImmersionAudio
         OutputBus = AddBus("Diegetic", "Master", night);
         var limiter = new AudioEffectHardLimiter { PreGainDb = MasterPreGainDb, CeilingDb = MasterCeilingDb };
         AudioServer.AddBusEffect(AudioServer.GetBusIndex(OutputBus), limiter);
-        _thunderHold = _thunderTarget = _thunderFocus = 0;
-        _exteriorFocus.VolumeDb = _shelterFocus.VolumeDb = 0;
+        _thunderHold = _thunderTarget = _thunderFocus = _musicDialogueDuck = 0;
+        _exteriorFocus.VolumeDb = _shelterFocus.VolumeDb = _musicFocus.VolumeDb = 0;
     }
 
     private void CreateDialogueMix()
@@ -54,6 +62,12 @@ public partial class ImmersionAudio
         int radio = AudioServer.GetBusIndex(RadioBus);
         AudioServer.AddBusEffect(radio, new AudioEffectLowPassFilter { CutoffHz = 3200 });
         AudioServer.AddBusEffect(radio, new AudioEffectDistortion { Mode = AudioEffectDistortion.ModeEnum.Atan, Drive = 0.09f });
+        KeeperVoiceBus = AddBus("KeeperVoice", AirBus);
+        KeeperEffortBus = AddBus("KeeperEffort", LocalBus);
+        // Route non-diegetic score straight to OutputBus so indoor shelter and underwater filters never muffle it.
+        MusicBus = AddBus("Music", OutputBus, _musicFocus);
+        AudioServer.AddBusEffect(AudioServer.GetBusIndex(MusicBus), _carve);
+        AttachMusicSessionFade();
         AudioServer.AddBusEffect(AudioServer.GetBusIndex(AmbienceBus), _carve);
         AudioServer.AddBusEffect(AudioServer.GetBusIndex(ShelterAmbienceBus), _carve);
     }
@@ -69,6 +83,8 @@ public partial class ImmersionAudio
         Adjust(WorldEffectsBus, feel.Effects);
         Adjust(ThunderBus, feel.Effects);
         Adjust(RadioBus, feel.Dialogue);
+        Adjust(KeeperVoiceBus, feel.Dialogue);
+        Adjust(MusicBus, feel.Music);
         AudioServer.SetBusEffectEnabled(AudioServer.GetBusIndex(OutputBus), 0, feel.DynamicRange == AudioDynamicRange.Night);
     }
 
@@ -77,6 +93,7 @@ public partial class ImmersionAudio
         if (strength <= 0) return;
         _thunderTarget = Mathf.Max(_thunderTarget, strength);
         _thunderHold = ThunderDuckSeconds;
+        ThunderAccented?.Invoke(strength);
     }
 
     internal void UpdateThunderFocus(float delta)
@@ -87,6 +104,7 @@ public partial class ImmersionAudio
         _thunderFocus = focus;
         _exteriorFocus.VolumeDb = ExteriorThunderDuckDb * focus;
         _shelterFocus.VolumeDb = ShelterThunderDuckDb * focus;
+        _musicFocus.VolumeDb = MusicDialogueDuckDb * _musicDialogueDuck + MusicThunderDuckDb * focus;
     }
 
     private static void Adjust(StringName bus, float volume)
@@ -115,11 +133,12 @@ public partial class ImmersionAudio
 
     internal void AttachCaptions(AcousticCaptions captions) => _captions = captions;
 
-    internal void CaptionKey(string key, Vector3 source, AcousticCaptionPriority priority = AcousticCaptionPriority.Environment)
+    internal void CaptionKey(string key, Vector3 source, AcousticCaptionPriority priority = AcousticCaptionPriority.Environment,
+        Camera3D eye = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         if (!AudioPreferences.Current.Captions || !IsInstanceValid(_captions)) return;
-        var eye = GetViewport().GetCamera3D();
+        eye ??= GetViewport().GetCamera3D();
         if (eye != null) _captions.ShowCue(UiText.Label(key), eye, source, priority: priority);
     }
 
@@ -136,15 +155,23 @@ public partial class ImmersionAudio
         Voices.Play(_radio, AcousticVoiceClass.Focus);
     }
 
-    private void UpdateDialogue(float delta)
+    internal void UpdateDialogue(float delta)
     {
         bool playing = _radio.Playing;
-        float target = (playing || StationReceptionActive) && AudioPreferences.Current.Dialogue > 0 ? DialogueCarveDb : 0;
+        bool speechActive = (playing || StationReceptionActive || DialogueActive) && AudioPreferences.Current.Dialogue > 0;
+        float target = speechActive ? DialogueCarveDb : 0;
         float gain = Approach(_dialogueGain, target, delta, 0.04f, 0.32f);
         if (gain != _dialogueGain)
         {
             _dialogueGain = gain;
             for (int band = 5; band <= 7; band++) _carve.SetBandGainDb(band, gain);
+        }
+        float musicDuck = Approach(_musicDialogueDuck, speechActive ? 1f : 0f, delta,
+            MusicDuckAttackSeconds, MusicDuckReleaseSeconds);
+        if (musicDuck != _musicDialogueDuck)
+        {
+            _musicDialogueDuck = musicDuck;
+            _musicFocus.VolumeDb = MusicDialogueDuckDb * _musicDialogueDuck + MusicThunderDuckDb * _thunderFocus;
         }
         UpdateRadioInterference(delta, playing);
         if (playing) PresentRadioCue();

@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://world/harbour/Station.cs" id="station"]
 [ext_resource type="Script" path="res://world/island/window_facilities/FacilityBench.cs" id="test"]
 [ext_resource type="AudioStream" path="res://world/soundscape/rope_strain/board_joint.wav" id="sample"]
+[ext_resource type="FontFile" path="res://game/ui/skin/fonts/DINishCondensed-Bold.ttf" id="plate_font"]
 
 [sub_resource type="Gradient" id="VaporDensity"]
 offsets = PackedFloat32Array(0, 0.42, 1)
@@ -69,7 +70,7 @@ script = ExtResource("test")
 StandHeight = 1.31
 Mechanism = NodePath("../../../DoorLight")
 Sample = ExtResource("sample")
-Legend = "B · 试验油压表"
+Legend = "{interact} · 试验油压表"
 
 [node name="Clothesline" type="Node3D" parent="."]
 position = Vector3(2.29, -0.15, -0.38)
@@ -104,6 +105,7 @@ position = Vector3(2.12, 0, -0.49)
 [node name="GensetPlate" type="Label3D" parent="."]
 position = Vector3(-1.66, 1.9, -2.01)
 text = "DIESEL  /  04"
+font = ExtResource("plate_font")
 font_size = 38
 pixel_size = 0.005
 outline_size = 0

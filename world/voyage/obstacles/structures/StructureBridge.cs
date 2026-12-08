@@ -15,6 +15,8 @@ internal static class StructureBridge
         new(-210, -184, true), new(-184, -92), new(-92, -36, false, true), new(-17, 0, true),
         new(0, 46, false, true), new(69, 92, true), new(92, 184), new(184, 210, false, true),
     ];
+    private static readonly StructureRoof.Cover[] ShortRoofs = BuildRoofs(ShortSpans, false);
+    private static readonly StructureRoof.Cover[] LongRoofs = BuildRoofs(LongSpans, true);
 
     internal static void Build(StructureAssembly build, bool extended)
     {
@@ -38,6 +40,16 @@ internal static class StructureBridge
         }
         return false;
     }
+
+    internal static bool BlocksRain(bool extended, Vector3 origin, Vector3 rainward)
+    {
+        foreach (var roof in extended ? LongRoofs : ShortRoofs)
+            if (roof.Blocks(origin, rainward)) return true;
+        return false;
+    }
+
+    private static StructureRoof.Cover[] BuildRoofs(Span[] spans, bool extended) =>
+        System.Array.ConvertAll(spans, span => StructureRoof.From(part => DeckSlab(part, span, extended)));
 
     private static float Top(bool extended, float x) => extended ? 29.4f + x * 0.006f : 34.0f + x * 0.015f;
 
@@ -80,8 +92,7 @@ internal static class StructureBridge
         var p = build.Part($"Span{index + 1}");
         float start = Top(extended, span.Start);
         float end = Top(extended, span.End);
-        p.Loft(DeckEnd(span.Start, start, span.BrokenStart ? 1 : 0),
-            DeckEnd(span.End, end, span.BrokenEnd ? -1 : 0), Concrete);
+        DeckSlab(p, span, extended);
         foreach (int side in new[] { -1, 1 })
         {
             float z = side * 9.9f;
@@ -97,6 +108,10 @@ internal static class StructureBridge
         if (span.BrokenStart) Break(p, span.Start, start, -1, build.Detailed);
         if (span.BrokenEnd) Break(p, span.End, end, 1, build.Detailed);
     }
+
+    private static void DeckSlab(StructurePart p, Span span, bool extended) =>
+        p.Loft(DeckEnd(span.Start, Top(extended, span.Start), span.BrokenStart ? 1 : 0),
+            DeckEnd(span.End, Top(extended, span.End), span.BrokenEnd ? -1 : 0), Concrete);
 
     private static Vector3[] DeckEnd(float x, float top, int broken)
     {

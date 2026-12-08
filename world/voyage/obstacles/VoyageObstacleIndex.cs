@@ -1,10 +1,16 @@
 using Godot;
 using System.Collections.Generic;
+using Watcher.Domain.Magnetic;
+using NumVec3 = System.Numerics.Vector3;
 
 internal sealed class VoyageObstacleIndex
 {
     internal const float MagneticRange = 100f;
     private const float MagneticCore = 35f;
+    private const float MagnetiteSubseaElevationMeters = -6.5f;
+    private const float MagnetiteFieldStrength = 2.6f;
+    private const float MagnetiteTurbulence = 0.58f;
+    private const float MagnetiteElectromagnetic = 1.0f;
     private const float MaximumEffectRange = 250f;
     private static readonly VoyageObstacle[] EmptySector = [];
     private readonly Dictionary<Vector2I, VoyageObstacle[]> _sectors = new();
@@ -59,5 +65,26 @@ internal sealed class VoyageObstacleIndex
             strength = Mathf.Max(strength, 1f - Mathf.SmoothStep(MagneticCore, MagneticRange, distance));
         }
         return strength;
+    }
+
+    internal void AccumulateMagnetic(Vector3 chartPosition, double timeSeconds, ref MagneticFieldAccumulator accumulator)
+    {
+        var chartXZ = new Vector2(chartPosition.X, chartPosition.Z);
+        var sample = new NumVec3(chartPosition.X, chartPosition.Y, chartPosition.Z);
+        foreach (var obstacle in CellAt(chartXZ))
+        {
+            if (obstacle.Kind != VoyageObstacleKind.Magnetite) continue;
+            Vector3 anchor = VoyageReefKit.EffectAnchor(obstacle);
+            Vector2 coreChart = obstacle.ToChart(new(anchor.X, anchor.Z));
+            var spec = new MagneticSourceSpec(
+                MagneticSourceKind.PointAttractor,
+                new NumVec3(coreChart.X, MagnetiteSubseaElevationMeters, coreChart.Y),
+                MagnetiteFieldStrength,
+                MagneticCore,
+                MagneticRange,
+                MagnetiteTurbulence,
+                MagnetiteElectromagnetic);
+            accumulator.AddSource(sample, spec, timeSeconds);
+        }
     }
 }

@@ -15,13 +15,6 @@ public partial class FftSea
         else _slopeVariation.Update(image);
     }
 
-    private void BindSlopeVariation(ShaderMaterial material)
-    {
-        using var current = material.GetShaderParameter(SlopeVariationField);
-        if (current.AsGodotObject() != _slopeVariation)
-            material.SetShaderParameter(SlopeVariationField, _slopeVariation);
-    }
-
     internal static Image CreateSlopeVariation(FftSeaTransform plan, FftSeaSpectrum swell, OffshoreSwellState initial)
     {
         ArgumentNullException.ThrowIfNull(plan);

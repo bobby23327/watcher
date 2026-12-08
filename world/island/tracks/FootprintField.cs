@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 // Each cell points to its newest sole. A sole is narrower than a cell and can
 // therefore use cell parity to store its four possible predecessors in one texel.
@@ -9,11 +10,13 @@ internal sealed class FootprintField : IDisposable
 {
     internal const int Capacity = 128;
     private const int GridSide = 128;
+    private const int PoseRows = 3, Channels = 4;
     private const float CellMeters = 0.5f;
     private const float SoleRadius = 0.21f;
     private const float FullWashDepth = 0.18f;
     private const float FloodedLifetime = 4.5f;
-    private const string TerrainFrameUniform = "sole_terrain_from_world";
+    private static readonly StringName TerrainFrameUniform = "sole_terrain_from_world";
+    private static readonly StringName WashUniform = "sole_wash_fraction";
     private struct Print
     {
         internal Vector3 Center;
@@ -23,12 +26,15 @@ internal sealed class FootprintField : IDisposable
 
     private sealed record MaterialState(Variant Cells, Variant Poses, Variant CellMeters, Variant Wash, Variant TerrainFromWorld)
     {
-        public int Users = 1;
+        public int Users;
+        public int TidalUsers;
     }
     private readonly Dictionary<ShaderMaterial, MaterialState> _materials = new();
     private readonly Print[] _prints = new Print[Capacity];
-    private readonly Image _cells = Image.CreateEmpty(GridSide, GridSide, false, Image.Format.R8);
-    private readonly Image _poses = Image.CreateEmpty(Capacity, 3, false, Image.Format.Rgbaf);
+    private readonly byte[] _cellBytes = new byte[GridSide * GridSide];
+    private readonly byte[] _poseBytes = new byte[Capacity * PoseRows * Channels * sizeof(float)];
+    private readonly Image _cells;
+    private readonly Image _poses;
     private int _next;
     private readonly ImageTexture _grid;
     private readonly ImageTexture _data;
@@ -37,26 +43,27 @@ internal sealed class FootprintField : IDisposable
 
     internal FootprintField()
     {
-        _cells.Fill(default);
-        _poses.Fill(default);
+        _cells = Image.CreateFromData(GridSide, GridSide, false, Image.Format.R8, _cellBytes);
+        _poses = Image.CreateFromData(Capacity, PoseRows, false, Image.Format.Rgbaf, _poseBytes);
         _grid = ImageTexture.CreateFromImage(_cells);
         _data = ImageTexture.CreateFromImage(_poses);
     }
 
-    internal void Bind(ShaderMaterial surface)
+    internal void Bind(ShaderMaterial surface, bool tidal = false)
     {
-        if (_materials.TryGetValue(surface, out var bound))
+        if (!_materials.TryGetValue(surface, out var bound))
         {
-            bound.Users++;
-            return;
+            bound = new(surface.GetShaderParameter("sole_cells"), surface.GetShaderParameter("sole_poses"),
+                surface.GetShaderParameter("sole_cell_m"), surface.GetShaderParameter(WashUniform),
+                surface.GetShaderParameter(TerrainFrameUniform));
+            _materials.Add(surface, bound);
+            surface.SetShaderParameter("sole_cells", _grid);
+            surface.SetShaderParameter("sole_poses", _data);
+            surface.SetShaderParameter("sole_cell_m", CellMeters);
+            surface.SetShaderParameter(TerrainFrameUniform, _terrainFromWorld);
         }
-        _materials.Add(surface, new(surface.GetShaderParameter("sole_cells"), surface.GetShaderParameter("sole_poses"),
-            surface.GetShaderParameter("sole_cell_m"), surface.GetShaderParameter("sole_wash_fraction"),
-            surface.GetShaderParameter(TerrainFrameUniform)));
-        surface.SetShaderParameter("sole_cells", _grid);
-        surface.SetShaderParameter("sole_poses", _data);
-        surface.SetShaderParameter("sole_cell_m", CellMeters);
-        surface.SetShaderParameter(TerrainFrameUniform, _terrainFromWorld);
+        bound.Users++;
+        if (tidal) bound.TidalUsers++;
     }
 
     internal void SetTerrainFrame(Transform3D worldFromTerrain)
@@ -70,9 +77,17 @@ internal sealed class FootprintField : IDisposable
             surface.SetShaderParameter(TerrainFrameUniform, _terrainFromWorld);
     }
 
-    internal void Unbind(ShaderMaterial surface)
+    internal void Unbind(ShaderMaterial surface, bool tidal = false)
     {
-        if (--_materials[surface].Users == 0) Restore(surface);
+        var bound = _materials[surface];
+        if (tidal) bound.TidalUsers--;
+        if (--bound.Users == 0) Restore(surface);
+    }
+
+    internal void SetWashFraction(float fraction)
+    {
+        foreach (var (surface, state) in _materials)
+            if (state.TidalUsers > 0) surface.SetShaderParameter(WashUniform, fraction);
     }
 
     private void Restore(ShaderMaterial surface)
@@ -82,7 +97,7 @@ internal sealed class FootprintField : IDisposable
         surface.SetShaderParameter("sole_cells", previous.Cells);
         surface.SetShaderParameter("sole_poses", previous.Poses);
         surface.SetShaderParameter("sole_cell_m", previous.CellMeters);
-        surface.SetShaderParameter("sole_wash_fraction", previous.Wash);
+        surface.SetShaderParameter(WashUniform, previous.Wash);
         surface.SetShaderParameter(TerrainFrameUniform, previous.TerrainFromWorld);
     }
 
@@ -95,21 +110,22 @@ internal sealed class FootprintField : IDisposable
             throw new ArgumentException("A footprint needs a finite location, pace and horizontal heading.");
         float pressure = Mathf.Lerp(0.9f, 1.15f, foot.Pace) * (foot.Left ? -1 : 1);
         _prints[_next] = new Print { Center = center, Relief = 1, Tidal = tidal };
-        _poses.SetPixel(_next, 0, new Color(center.X, center.Y, center.Z, pressure));
-        _poses.SetPixel(_next, 1, new Color(heading.X, heading.Y, 1, tidal ? 1 : -1));
+        WritePose(_next, 0, center.X, center.Y, center.Z, pressure);
+        WritePose(_next, 1, heading.X, heading.Y, 1, tidal ? 1 : -1);
         _next = (_next + 1) % Capacity;
         RebuildIndex();
-        _data.Update(_poses);
+        UploadPoses();
     }
 
     private void RebuildIndex()
     {
-        _cells.Fill(default);
+        Array.Clear(_cellBytes);
         for (int i = 0; i < Capacity; i++)
         {
             int slot = (_next + i) % Capacity;
             if (_prints[slot].Relief > 0) IndexSole(slot, _prints[slot].Center);
         }
+        _cells.SetData(GridSide, GridSide, false, Image.Format.R8, _cellBytes);
         _grid.Update(_cells);
     }
 
@@ -118,37 +134,62 @@ internal sealed class FootprintField : IDisposable
         var xz = new Vector2(center.X, center.Z);
         var lo = (Vector2I)((xz - Vector2.One * SoleRadius) / CellMeters).Floor();
         var hi = (Vector2I)((xz + Vector2.One * SoleRadius) / CellMeters).Floor();
-        var previous = new Color(0, 0, 0, 0);
+        var previous = Pose(slot, 2);
+        previous.Clear();
         for (int z = lo.Y; z <= hi.Y; z++)
         for (int x = lo.X; x <= hi.X; x++)
         {
             int u = x & (GridSide - 1), v = z & (GridSide - 1);
-            previous[(x & 1) + 2 * (z & 1)] = _cells.GetPixel(u, v).R8;
-            _cells.SetPixel(u, v, new Color((slot + 1) / 255f, 0, 0));
+            int cell = v * GridSide + u;
+            previous[(x & 1) + 2 * (z & 1)] = _cellBytes[cell];
+            _cellBytes[cell] = (byte)(slot + 1);
         }
-        _poses.SetPixel(slot, 2, previous);
+    }
+
+    private Span<float> Pose(int slot, int row) =>
+        MemoryMarshal.Cast<byte, float>(_poseBytes).Slice((row * Capacity + slot) * Channels, Channels);
+
+    private void WritePose(int slot, int row, float x, float y, float z, float w)
+    {
+        var pose = Pose(slot, row);
+        pose[0] = x;
+        pose[1] = y;
+        pose[2] = z;
+        pose[3] = w;
+    }
+
+    private void UploadPoses()
+    {
+        _poses.SetData(Capacity, PoseRows, false, Image.Format.Rgbaf, _poseBytes);
+        _data.Update(_poses);
     }
 
     internal bool Wash(float seconds, Func<Vector2, float> seaHeight)
     {
-        bool changed = false, blending = false;
+        bool changed = false, blending = false, expired = false;
         for (int i = 0; i < Capacity; i++)
         {
             ref var mark = ref _prints[i];
             if (!mark.Tidal) continue;
-            var state = _poses.GetPixel(i, 1);
             float previous = mark.Relief;
-            if (previous > 0)
+            var world = _worldFromTerrain * mark.Center;
+            mark.Relief = Scour(previous, seconds, seaHeight(new Vector2(world.X, world.Z)) - world.Y);
+            var state = Pose(i, 1);
+            if (mark.Relief == 0)
             {
-                var world = _worldFromTerrain * mark.Center;
-                mark.Relief = Scour(previous, seconds, seaHeight(new Vector2(world.X, world.Z)) - world.Y);
+                mark = default;
+                state[2] = state[3] = 0;
+                expired = true;
+                continue;
             }
-            if (previous == mark.Relief && state.A == previous) continue;
-            _poses.SetPixel(i, 1, state with { B = mark.Relief, A = previous });
+            if (previous == mark.Relief && state[3] == previous) continue;
+            state[2] = mark.Relief;
+            state[3] = previous;
             blending |= mark.Relief < previous;
             changed = true;
         }
-        if (changed) _data.Update(_poses);
+        if (expired) RebuildIndex();
+        if (changed || expired) UploadPoses();
         return blending;
     }
 

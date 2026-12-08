@@ -12,9 +12,10 @@ public partial class WindSeaFilterTest : AsyncSceneTest
     private const float WeakWindSpeedMps = 1.0f;
     private const float GaleRippleGain = 1.4f;
     private const float ShelteredExposure = 0.35f;
-    private const float StillWaterRoughness = 0.065f;
+    private const float StillWaterRoughness = 0.038f;
     private const float RoughnessTolerance = 0.0005f;
     private const float MomentToleranceFraction = 0.02f;
+    private const float MomentProbeScale = 1000.0f;
     private const float WindrowPixelM = 0.11f;
     private const float WindrowOnsetSpeedMps = 12.0f;
     private const float WindrowAspectThreshold = 2.0f;
@@ -53,7 +54,8 @@ public partial class WindSeaFilterTest : AsyncSceneTest
                 COLOR = vec4(abs(dFdx(cover)), abs(dFdy(cover)), 0.0, 1.0);
             } else {
                 WindFace face = measure_face(parcel);
-                COLOR = vec4(dot(face.slope, face.slope), face.variance, wind_face_roughness(face, 0.0), 1.0);
+                float glint_variance;
+                COLOR = vec4(dot(face.slope, face.slope) * 1000.0, face.variance * 1000.0, wind_face_roughness(face, 0.0, glint_variance), 1.0);
             }
         }
         """;
@@ -158,7 +160,7 @@ public partial class WindSeaFilterTest : AsyncSceneTest
         _probe.SetShaderParameter("anomaly", anomaly);
         _probe.SetShaderParameter("exposure", exposure);
         var mean = await SamplePatch(pixelM);
-        return new(mean.X, mean.Y, mean.Z);
+        return new(mean.X / MomentProbeScale, mean.Y / MomentProbeScale, mean.Z);
     }
 
     private async Task<Vector3> SamplePatch(float pixelM)

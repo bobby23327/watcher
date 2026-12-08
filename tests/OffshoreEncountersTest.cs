@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 
@@ -39,9 +40,9 @@ public sealed partial class OffshoreEncountersTest : AsyncSceneTest
         VerifyFogDriftBound();
         VerifyStormCycle();
         await VerifyHookAndChart();
-        await VerifyMaintenance();
+        await VerifyDormantHullRepair();
         VerifyStoredProgress();
-        GD.Print("OffshoreEncountersTest passed: habitats, storm latch, rebased hook, chart and locker, dock repair and save.");
+        GD.Print("OffshoreEncountersTest passed: habitats, storm latch, rebased hook, chart and locker, dormant repairs and save.");
     }
 
     private async Task Open()
@@ -234,7 +235,7 @@ public sealed partial class OffshoreEncountersTest : AsyncSceneTest
         Player.PlaceVoyager(feet, Mathf.Atan2(-aim.X, -aim.Z), Mathf.Asin(aim.Y), Vector3.Zero);
     }
 
-    private async Task VerifyMaintenance()
+    private async Task VerifyDormantHullRepair()
     {
         var berth = Voyage.Chart.HomeBerth;
         Boat.Place(Voyage.LocalPosition(berth.Boat), berth.Yaw, Vector2.Zero, BoatMooring.Free, Vector2.Zero, 0);
@@ -242,11 +243,14 @@ public sealed partial class OffshoreEncountersTest : AsyncSceneTest
         await Ticks(8);
         Boat.SetAnchor(true);
         await LeaveHelm();
-        Boat.RestoreOffshoreCondition(5, 0f);
-        Voyage.ExecuteInteraction(PatrolInteractionKind.RepairOffshoreHull);
-        Require(Boat.HullCondition == 60, "A damaged launch could not be made fit to return to sea.");
-        Voyage.ExecuteInteraction(PatrolInteractionKind.RepairOffshoreHull);
-        Require(Boat.HullCondition == 85, "A salvaged material was not applied to the hull.");
+        Boat.RestoreOffshoreCondition(5, .75f);
+        var choices = new List<PatrolInteractionChoice>();
+        Vector3 exit = Boat.ToLocal(Boat.DeckExit.GlobalPosition);
+        AimOnDeck(new(exit.X, exit.Z - .8f), Boat.DeckExit.GlobalPosition + Vector3.Up * .5f);
+        Voyage.CollectInteractionChoices(choices);
+        Require(!choices.Exists(static choice => choice.Kind == PatrolInteractionKind.RepairOffshoreHull),
+            "A disabled hull repair was offered on deck.");
+        Require(Boat.HullCondition == 5 && Boat.PropellerFouling == .75f, "Archived boat condition changed at the berth.");
     }
 
     private async Task LeaveHelm()
@@ -263,7 +267,8 @@ public sealed partial class OffshoreEncountersTest : AsyncSceneTest
         string path = VoyageRuntime.SavePathForLayout(_savePath, Voyage.Chart.BuoyLayout);
         var result = new VoyageStorage(path, Voyage.Chart).Load();
         var state = result.Snapshot?.Offshore;
-        Require(state != null && state.BoatCondition == 85 && state.RepairParts == 0, "Repairs did not survive the voyage snapshot.");
+        Require(state != null && state.BoatCondition == 5 && state.PropellerFouling == .75f && state.RepairParts == 1,
+            "Archived hull condition, fouling or salvaged repair material was lost from the voyage snapshot.");
         Require(state.CanisterProgress == OffshoreCanisterProgress.ChartRecovered &&
             Array.IndexOf(state.CollectedIds, 101UL) >= 0 && Array.IndexOf(state.CollectedIds, 102UL) >= 0,
             "Recovered items and the chart were not saved together.");

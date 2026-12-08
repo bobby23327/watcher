@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
+render_mode diffuse_burley, specular_schlick_ggx;
 
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #define PAINTED_FORM_LIGHT
@@ -42,7 +42,7 @@ void fragment() {
 	float grain = (debris_hash(floor(gp)) - 0.5) * grain_fade;
 
 	vec3 tint_shift = mix(vec3(0.92, 0.96, 1.03), vec3(1.08, 1.02, 0.93), clamp(tint_var * 0.5 + 0.5, 0.0, 1.0));
-	vec3 pigment = COLOR.rgb * tint_shift * (0.90 + 0.16 * (tint_var * 0.5 + 0.5) + grain * 0.18);
+	vec3 pigment = max(COLOR.rgb, vec3(0.06)) * tint_shift * (0.90 + 0.16 * (tint_var * 0.5 + 0.5) + grain * 0.18);
 
 	float rel_h = debris_elevation - tide_level;
 	float tide_wet = 1.0 - smoothstep(-0.06, 0.38, rel_h);

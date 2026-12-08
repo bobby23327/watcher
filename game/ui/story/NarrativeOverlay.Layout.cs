@@ -1,96 +1,182 @@
 using Godot;
+using System;
 
 internal partial class NarrativeOverlay
 {
     private const int CaptionFontSize = 24;
     private const int SpeakerFontSize = 17;
-    private const int NoteFontSize = 22;
+    private const int SideTagFontSize = 13;
+    private const int SideBodyFontSize = 19;
     private const float BottomInset = 105f;
+    private const float MinimumTopInset = 16f;
+    private const float HorizontalMargin = 68f;
+    private const float MinimumTextWidth = 120f;
     private const float MaximumTextWidth = 760f;
-    private const float LeftRightFeather = 40f;
-    private const float TopBottomFeather = 22f;
-    private const float SignalGap = 7f;
-    private const float SignalLineGap = 6f;
-    private const float ClearScreenFraction = 0.65f;
-    private static readonly float EdgeDepth = (1f - Mathf.Sqrt(ClearScreenFraction)) * 0.5f;
-    private static readonly Vector2 SignalSize = new(30f, 24f);
-    private static readonly Vector2 Feather = new(LeftRightFeather, TopBottomFeather);
-    private static readonly Vector2 CaptionPadding = new(12f, 7f);
-    private static readonly Color RadioPaper = new("#d9d3c7");
-    private static readonly Color SignalBrass = new("#c4af88");
-    private MeshInstance2D _discoveryEdge;
+    private const float SpeakerLineGap = 6f;
+
+    // Upper-right side notification dock (clear of bottom captions, bottom-left health, and viewport right margin).
+    private const float SideRightInset = 56f;
+    private const float SideTopInset = 96f;
+    private const float SideMaxTextWidth = 330f;
+    private const float SideMinTextWidth = 176f;
+    private const float SidePadLeft = 18f;
+    private const float SidePadRight = 20f;
+    private const float SidePadY = 12f;
+    private const float SideAccentWidth = 3f;
+    private const float SideAccentGap = 12f;
+    private const float SideHeaderGap = 4f;
+
+    private static readonly Color CaptionOutlineColor = new(0.01f, 0.03f, 0.05f, 0.96f);
+    private static readonly Color CaptionShadowColor = new(0.0f, 0.01f, 0.025f, 0.72f);
+    private static readonly Color SideOutlineColor = new(0.02f, 0.05f, 0.08f, 0.92f);
+    private static readonly InkThemePalette Palette = InkThemePalette.Abyssal;
+    private static readonly InkThemePalette FrostPalette = InkThemePalette.Frost;
+
     private Control _message;
-    private ColorRect _ink, _captionBacking, _signal;
     private Label _voice, _body;
     private Vector2 _bodyOrigin;
 
+    private InkModalController _sideInk;
+    private Control _sideBacking;
+    private Control _sideCard;
+    private ColorRect _sideAccent;
+    private Label _sideHeader, _sideBody;
+    private Vector2 _sideRestPosition;
+
     private void BuildVisuals()
     {
-        _discoveryEdge = new MeshInstance2D { Name = "DiscoveryEdge", Mesh = BuildEdgeMesh(), Visible = false };
-        AddChild(_discoveryEdge);
-        _message = new Control { Name = "Message", MouseFilter = MouseFilterEnum.Ignore };
+        // Bottom pure-text speech subtitle channel (preserves Message/Speaker & Message/Text paths).
+        _message = new Control { Name = "Message", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
         AddChild(_message);
-        _ink = AddInkRect("LocalInk");
-        _captionBacking = AddInkRect("CaptionBacking");
-        _signal = AddInkRect("RadioSignal");
-        _signal.Size = SignalSize;
-        _voice = AddMessageLabel("Speaker", SignalBrass);
-        _voice.AddThemeFontSizeOverride("font_size", SpeakerFontSize);
-        _body = AddMessageLabel("Text", RadioPaper);
+
+        _voice = AddCaptionLabel(_message, "Speaker", Palette.AccentBright, SpeakerFontSize);
+        _voice.ThemeTypeVariation = "SeaInkTelemetry";
+        _body = AddCaptionLabel(_message, "Text", Palette.TextPrimary, CaptionFontSize);
+
+        // Upper-right side notice channel for tasks, hints, and logbook discoveries.
+        _sideInk = new InkModalController { Name = "SideNoticeInk" };
+        AddChild(_sideInk);
+
+        _sideBacking = new Control { Name = "SideNoticeBacking", MouseFilter = MouseFilterEnum.Ignore };
+        AddChild(_sideBacking);
+
+        _sideCard = new Control { Name = "SideNotice", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        AddChild(_sideCard);
+
+        _sideAccent = new ColorRect { Name = "AccentBar", MouseFilter = MouseFilterEnum.Ignore, Color = Palette.AccentBright };
+        _sideCard.AddChild(_sideAccent);
+
+        _sideHeader = AddSideLabel(_sideCard, "Header", Palette.AccentBright);
+        _sideHeader.ThemeTypeVariation = "SeaInkTelemetry";
+        _sideHeader.AddThemeFontSizeOverride("font_size", SideTagFontSize);
+
+        _sideBody = AddSideLabel(_sideCard, "Body", Palette.TextPrimary);
+        _sideBody.AddThemeFontSizeOverride("font_size", SideBodyFontSize);
     }
 
-    private void ShowMessage()
+    private void LayoutAll()
     {
-        bool radio = _shown == Content.Caption;
-        _body.Text = radio ? _caption : _note;
-        _body.AddThemeFontSizeOverride("font_size", radio ? _captionAppearance.ScaleFontSize(CaptionFontSize) : _noteFontSize);
-        _signal.Visible = _voice.Visible = radio && _captionAppearance.ShowSpeaker;
-        _captionBacking.Visible = radio && _captionAppearance.BackgroundOpacity > 0f;
-        _captionBacking.Color = _captionAppearance.BackgroundColor;
-        _ink.Visible = !radio || _captionBacking.Visible;
-        _discoveryEdge.Visible = !radio;
+        if (_captionShown) LayoutCaption();
+        if (_sideShown) LayoutSideNotice();
+    }
+
+    private void ShowCaptionContent()
+    {
+        _body.Text = _caption ?? string.Empty;
+        _body.AddThemeFontSizeOverride("font_size", _captionAppearance.ScaleFontSize(CaptionFontSize));
+        _voice.Visible = _captionAppearance.ShowSpeaker;
         if (_voice.Visible)
         {
-            _voice.Text = _speaker;
+            _voice.Text = _speaker ?? string.Empty;
             _voice.AddThemeFontSizeOverride("font_size", _captionAppearance.ScaleFontSize(SpeakerFontSize));
         }
-        Layout();
+        LayoutCaption();
     }
 
-    private void Layout()
+    private void LayoutCaption()
     {
-        if (_shown == Content.None) return;
-        bool radio = _shown == Content.Caption;
-        float widthLimit = Mathf.Clamp(Size.X - 2f * LeftRightFeather, SignalSize.X + SignalGap + 1f, MaximumTextWidth);
+        if (!_captionShown) return;
+        float widthLimit = Mathf.Clamp(Size.X - 2f * HorizontalMargin, MinimumTextWidth, MaximumTextWidth);
         Vector2 bodySize = FitLabel(_body, widthLimit);
-        Vector2 header = _voice.Visible ? LayoutSignal(widthLimit) : Vector2.Zero;
-        float width = Mathf.Max(bodySize.X, header.X);
-        float height = bodySize.Y + header.Y;
+        Vector2 voiceSize = _voice.Visible ? FitLabel(_voice, widthLimit) : Vector2.Zero;
+        float headerHeight = _voice.Visible ? voiceSize.Y + SpeakerLineGap : 0f;
+        float width = Mathf.Max(bodySize.X, voiceSize.X);
+        float height = headerHeight + bodySize.Y;
+
         _message.Size = new(width, height);
-        _message.Position = new((Size.X - width) * 0.5f, Size.Y - BottomInset - height);
-        _ink.Position = -Feather;
-        _ink.Size = new Vector2(width, height) + 2f * Feather;
-        _captionBacking.Position = -CaptionPadding;
-        _captionBacking.Size = new Vector2(width, height) + 2f * CaptionPadding;
-        _bodyOrigin = new((width - bodySize.X) * 0.5f, header.Y);
-        if (_voice.Visible) CenterSignal(width, header.X);
-        if (!radio) _discoveryEdge.Scale = Size;
+        _message.Position = new((Size.X - width) * 0.5f, Mathf.Max(MinimumTopInset, Size.Y - BottomInset - height));
+        if (_voice.Visible) _voice.Position = new((width - voiceSize.X) * 0.5f, 0f);
+        _bodyOrigin = new((width - bodySize.X) * 0.5f, headerHeight);
         UpdateTextDrift();
     }
 
-    private Vector2 LayoutSignal(float widthLimit)
+    private void ShowSideNoticeContent()
     {
-        var voiceSize = FitLabel(_voice, widthLimit - SignalGap - SignalSize.X);
-        return new(voiceSize.X + SignalGap + SignalSize.X, Mathf.Max(voiceSize.Y, SignalSize.Y) + SignalLineGap);
+        if (_activeSideNotice is not { } notice) return;
+        var palette = notice.Kind == SideNoticeKind.LogEntry ? FrostPalette : Palette;
+        _sideAccent.Color = palette.AccentBright;
+        _sideHeader.Text = SideTagLabel(notice.Kind);
+        _sideHeader.AddThemeFontSizeOverride("font_size", _sideTagFontSize);
+        _sideHeader.AddThemeColorOverride("font_color", palette.AccentBright);
+        _sideBody.Text = notice.Text;
+        _sideBody.AddThemeFontSizeOverride("font_size", _sideBodyFontSize);
+        _sideBody.AddThemeColorOverride("font_color", palette.TextPrimary);
+        LayoutSideNotice();
     }
 
-    private void CenterSignal(float width, float headerWidth)
+    private void LayoutSideNotice()
     {
-        float x = (width - headerWidth) * 0.5f;
-        float center = Mathf.Max(_voice.Size.Y, SignalSize.Y) * 0.5f;
-        _signal.Position = new(x, center - SignalSize.Y * 0.5f);
-        _voice.Position = new(x + SignalSize.X + SignalGap, center - _voice.Size.Y * 0.5f);
-        _signalMaterial.SetShaderParameter(SizePixelsUniform, _signal.Size * _signal.GetScreenTransform().Scale.Abs());
+        if (!_sideShown) return;
+        float available = Mathf.Max(SideMinTextWidth, Size.X * 0.38f - (SidePadLeft + SidePadRight + SideAccentWidth + SideAccentGap));
+        float widthLimit = Mathf.Min(SideMaxTextWidth, available);
+        Vector2 tagSize = FitLabel(_sideHeader, widthLimit);
+        Vector2 bodySize = FitLabel(_sideBody, widthLimit);
+        float textWidth = Mathf.Max(SideMinTextWidth, Mathf.Max(tagSize.X, bodySize.X));
+        float textHeight = tagSize.Y + SideHeaderGap + bodySize.Y;
+
+        float contentLeft = SideAccentWidth + SideAccentGap;
+        float cardWidth = contentLeft + textWidth;
+        float cardHeight = textHeight;
+
+        _sideCard.Size = new(cardWidth, cardHeight);
+        _sideAccent.Position = new(0f, 2f);
+        _sideAccent.Size = new(SideAccentWidth, Mathf.Max(14f, cardHeight - 4f));
+        _sideHeader.Position = new(contentLeft, 0f);
+        _sideBody.Position = new(contentLeft, tagSize.Y + SideHeaderGap);
+
+        float backingWidth = SidePadLeft + cardWidth + SidePadRight;
+        float backingHeight = SidePadY * 2f + cardHeight;
+        float backingLeft = Mathf.Max(SideRightInset, Size.X - SideRightInset - backingWidth);
+        _sideBacking.Position = new(backingLeft, SideTopInset);
+        _sideBacking.Size = new(backingWidth, backingHeight);
+        _sideRestPosition = new(backingLeft + SidePadLeft, SideTopInset + SidePadY);
+        ApplySideSlide();
+    }
+
+    private void ApplySideSlide()
+    {
+        if (!_sideShown || !IsInstanceValid(_sideCard)) return;
+        float t = !_motion || SideSlideSeconds <= 0.001f ? 1f : Mathf.Clamp(_sideSlideElapsed / SideSlideSeconds, 0f, 1f);
+        float eased = InkModalController.EaseOutCubic(t);
+        _sideCard.Position = _sideRestPosition + new Vector2(SideSlidePixels * (1f - eased), 0f);
+        _sideCard.Modulate = new Color(1f, 1f, 1f, eased);
+    }
+
+    private void FinishSideSlide()
+    {
+        _sideSlideElapsed = SideSlideSeconds;
+        ApplySideSlide();
+    }
+
+    private static string SideTagLabel(SideNoticeKind kind)
+    {
+        bool chinese = TranslationServer.GetLocale().StartsWith("zh", StringComparison.Ordinal);
+        return kind switch
+        {
+            SideNoticeKind.Task => chinese ? "值守任务" : "WATCH OBJECTIVE",
+            SideNoticeKind.LogEntry => chinese ? "值班簿 · 新记录" : "LOGBOOK · ENTRY",
+            _ => chinese ? "值守提示" : "WATCH NOTICE",
+        };
     }
 
     private static Vector2 FitLabel(Label label, float widthLimit)
@@ -98,53 +184,45 @@ internal partial class NarrativeOverlay
         var font = label.GetThemeFont("font");
         int fontSize = label.GetThemeFontSize("font_size");
         var natural = font.GetMultilineStringSize(label.Text, fontSize: fontSize);
-        float width = Mathf.Min(Mathf.Ceil(natural.X) + 2f, widthLimit);
-        // Wrapped minimum height depends on the current width, which can still be zero on the first line.
+        float width = Mathf.Min(Mathf.Ceil(natural.X) + 4f, widthLimit);
         label.Size = new(width, 0f);
         label.UpdateMinimumSize();
         label.Size = new(width, Mathf.Ceil(label.GetMinimumSize().Y));
         return label.Size;
     }
 
-    private ColorRect AddInkRect(string name)
-    {
-        var rect = new ColorRect { Name = name, MouseFilter = MouseFilterEnum.Ignore };
-        _message.AddChild(rect);
-        return rect;
-    }
-
-    private Label AddMessageLabel(string name, Color color)
+    private static Label AddCaptionLabel(Control parent, string name, Color color, int fontSize)
     {
         var label = new Label
         {
             Name = name, MouseFilter = MouseFilterEnum.Ignore, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
+        label.AddThemeFontSizeOverride("font_size", fontSize);
         label.AddThemeColorOverride("font_color", color);
-        label.AddThemeColorOverride("font_outline_color", new("#111b20"));
-        label.AddThemeConstantOverride("outline_size", 3);
-        label.AddThemeConstantOverride("line_spacing", 0);
-        _message.AddChild(label);
+        label.AddThemeColorOverride("font_outline_color", CaptionOutlineColor);
+        label.AddThemeConstantOverride("outline_size", 2);
+        label.AddThemeColorOverride("font_shadow_color", CaptionShadowColor);
+        label.AddThemeConstantOverride("shadow_offset_x", 0);
+        label.AddThemeConstantOverride("shadow_offset_y", 2);
+        label.AddThemeConstantOverride("shadow_outline_size", 3);
+        label.AddThemeConstantOverride("line_spacing", 4);
+        parent.AddChild(label);
         return label;
     }
 
-    private static ArrayMesh BuildEdgeMesh()
+    private static Label AddSideLabel(Control parent, string name, Color color)
     {
-        float inset = EdgeDepth;
-        float far = 1f - inset;
-        Vector2[] points =
-        [
-            new(0f, 0f), new(1f, 0f), new(1f, 1f), new(0f, 1f),
-            new(inset, inset), new(far, inset), new(far, far), new(inset, far)
-        ];
-        int[] triangles = [0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7];
-        using var arrays = new Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = points;
-        arrays[(int)Mesh.ArrayType.TexUV] = points;
-        arrays[(int)Mesh.ArrayType.Index] = triangles;
-        var mesh = new ArrayMesh();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, flags: Mesh.ArrayFormat.FlagUse2DVertices);
-        return mesh;
+        var label = new Label
+        {
+            Name = name, MouseFilter = MouseFilterEnum.Ignore, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+        label.AddThemeColorOverride("font_color", color);
+        label.AddThemeColorOverride("font_outline_color", SideOutlineColor);
+        label.AddThemeConstantOverride("outline_size", 1);
+        label.AddThemeConstantOverride("line_spacing", 0);
+        parent.AddChild(label);
+        return label;
     }
 }

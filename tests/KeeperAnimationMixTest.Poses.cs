@@ -10,8 +10,10 @@ public partial class KeeperAnimationMixTest
     private const float SoleTolerance = .025f, SlipTolerance = .025f, SlipContactBand = .007f;
     private const float GripTolerance = .003f, MaximumPalmStep = .14f;
     private readonly List<Frame> _frames = [];
+    private readonly List<ViewFrame> _viewFrames = [];
     private PatrolPlayer _subject;
     private Skeleton3D _rig;
+    private ViewSampler _viewSampler;
     private int _head, _chest, _pelvis, _handL, _handR;
     private Vector3[] _collarRim;
     private BootProbe _bootL, _bootR;
@@ -27,6 +29,7 @@ public partial class KeeperAnimationMixTest
     private readonly record struct Boot(float Clearance, Vector3 Anchor, Vector3 Forward);
     private readonly record struct Hand(Vector3 Palm, float Gap, bool Mounted);
     private readonly record struct GearFraming(Rect2 Radio, Rect2 Lantern);
+    private readonly record struct ViewFrame(Move Movement, bool Grounded, float Pitch, int VisibleCollarPoints);
     private readonly record struct Frame(Vector3 Root, Vector3 View, Move Movement, float Speed, bool Grounded,
         float Head, float Pelvis, Boot LeftBoot, Boot RightBoot, Hand Radio, Hand Lantern, bool Transmitting, float ButtonTravel,
         float LanternFloorClearance, float ViewPitch, Vector3 HeadAngles, int VisibleCollarPoints, GearFraming Framing);
@@ -44,14 +47,16 @@ public partial class KeeperAnimationMixTest
         var uniform = rig.GetNode<MeshInstance3D>("Uniform").Mesh.SurfaceGetArrays(0);
         var vertices = uniform[(int)Mesh.ArrayType.Vertex].AsVector3Array();
         var chestLocal = rig.GetBoneGlobalRest(_chest).AffineInverse();
-        const float CollarLipHeight = 1.481f;
-        _collarRim = vertices.Where(point => point.Y > CollarLipHeight).Select(point => chestLocal * point).ToArray();
+        _collarRim = vertices.Where(point => point.Y > KeeperCollarBounds.LipHeight).Select(point => chestLocal * point).ToArray();
         Require(_collarRim.Length > 0, "The Tripo uniform lost its collar rim probe.");
         _bootL = new(rig, vertices, true);
         _bootR = new(rig, vertices, false);
         BindItems(player);
         _rig = rig;
         _rig.SkeletonUpdated += ObserveSkeleton;
+        _viewSampler = new() { ProcessPriority = player.GetNode<KeeperBody>("Keeper").ProcessPriority + 1, Observe = ObserveView };
+        player.AddChild(_viewSampler);
+        _viewSampler.SetProcess(false);
     }
 
     private void BindItems(PatrolPlayer player)
@@ -73,7 +78,22 @@ public partial class KeeperAnimationMixTest
     {
         if (_rig == null) return;
         _rig.SkeletonUpdated -= ObserveSkeleton;
+        _viewSampler.SetProcess(false);
+        _viewSampler.QueueFree();
         _rig = null;
+    }
+
+    private void ObserveView()
+    {
+        var lens = _subject.Lens.GetCameraTransform();
+        _viewFrames.Add(new(_subject.CurrentMovement, _subject.HasCurrentFloor, lens.Basis.GetEuler().X,
+            CountVisibleCollarPoints(_rig.GetGlobalTransformInterpolated(), lens)));
+    }
+
+    private sealed partial class ViewSampler : Node
+    {
+        internal Action Observe { get; init; }
+        public override void _Process(double delta) => Observe();
     }
 
     private void ObserveSkeleton()
@@ -157,6 +177,15 @@ public partial class KeeperAnimationMixTest
             await ToSignal(this, SignalName.PhysicsFrame);
         Require(_frames.Count >= Mathf.Max(1, ticks / 2), $"Too few SkeletonUpdated samples for {phase}: {_frames.Count}.");
         return _frames.ToArray();
+    }
+
+    private async Task<ViewFrame[]> RecordView(float seconds, string phase)
+    {
+        _viewFrames.Clear();
+        _viewSampler.SetProcess(true);
+        try { await Record(seconds, phase); }
+        finally { _viewSampler.SetProcess(false); }
+        return _viewFrames.ToArray();
     }
 
     private static void CheckSoles(Frame[] frames, string phase)

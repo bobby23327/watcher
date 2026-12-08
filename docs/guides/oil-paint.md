@@ -17,10 +17,14 @@
 
 自动接入覆盖 MeshInstance3D 的空材质槽、原网格材质、逐面覆盖，以及 MultiMeshInstance3D。材质对象保留原有身份，可以在游戏里继续换贴图、调颜色和改变粗糙度。同配置共享着色程序。依赖独立透明合成的水幕或飞沫可在自己的空间着色程序中声明 `MODEL_PAINT_OPTICAL` 以保留原光学计算。标准材质的高级光学和特殊绘制组合由适配器检查。[运行时绑定](../../world/materials/model_paint/ModelPaintBinding.cs) · [标准材质适配和边界](../../world/materials/model_paint/ModelPaintStandard.cs)
 
+`ModelPaint` 每帧最多处理 32 项初绑、轮询 32 项已跟踪几何，并回收 1 项待退役材质。已在场景树中可见的几何优先进入初绑队列。[分帧处理](../../world/materials/model_paint/ModelPaint.cs)
+
 未开启模板测试的标准材质在退出彩绘时，通过两个共用着色代码的模板比较键恢复原生着色器。场景流送可以沿用原剔除方向的原生缓存。 [运行时恢复](../../world/materials/model_paint/ModelPaintBinding.cs)
 
+当前供 D3D12 导出烘焙的二进制清单中，`runtime_shader_programs.scn` 从 150 个源着色器登记 205 项程序，`voyage_shader_programs.scn` 登记 22 项。[运行时清单](../../world/materials/runtime_shader_programs.scn) · [航行清单](../../world/voyage/pipeline_preparation/voyage_shader_programs.scn) · [烘焙自检](d3d12-shader-baking.md)
+
 - **纹理烘焙**：`BakeImpasto` 用固定种子生成 512² 可平铺的 `impasto.png`。R、G 储存两方向颜料坡度，B 储存堆积高度权重，A 储存相邻笔触冷暖权重。烘焙起伏尺度 3.2 mm，材质默认每 1.6 m 平铺一次。着色器按表面朝向在三坐标平面采样加权，把坡度变换为受光法线扰动，并用颜料权重形成冷暖并置；部分材质按笔触高度调节粗糙度、腐蚀或盐层。[纹理烘焙](../../world/materials/BakeImpasto.cs) · [三平面采样](../../world/materials/impasto.gdshaderinc)
-- 塔墙以 5.4 m、玄武岩以 13.6 m 平铺粗笔触，WATCH 石灰岩结合沿倾斜沉积层的非周期色块和 18 m、3.8 m 两档矿物色图。导入的混凝土、金属、胡桃木和织物按模型局部尺度取色。船体和舵轮用自身坐标，守塔人的皮革用模型记录的手套静止姿态坐标。纹理通过 mipmap 在远处逐步合并。[石灰岩](../../prototypes/twin_review/erosion/limestone_surface.gdshaderinc) · [颜料母版](../../world/materials/painted_finish.gdshader) · [船艇笔触](../../game/voyage/boat/launch_brush.gdshaderinc) · [衣物与手套](../../game/keeper/keeper_finish.gdshader)
+- 塔墙以 5.4 m、玄武岩以 13.6 m 平铺粗笔触，WATCH 石灰岩结合沿倾斜沉积层的非周期色块和 18 m、3.8 m 两档矿物色图。导入的混凝土、金属、胡桃木和织物按模型局部尺度取色。船体和舵轮用自身坐标，守塔人的皮革用模型记录的手套静止姿态坐标。纹理通过 mipmap 在远处逐步合并。[石灰岩](../../world/island/window_station/limestone_surface.gdshaderinc) · [颜料母版](../../world/materials/painted_finish.gdshader) · [船艇笔触](../../game/voyage/boat/launch_brush.gdshaderinc) · [衣物与手套](../../game/keeper/keeper_finish.gdshader)
 - 实体材质在引入 `solar_land_light` 前声明 `PAINTED_FORM_LIGHT`，在 fragment 内、调用 `land_sky_fill` 前赋值 `painted_form_strength`（0–1）。该权重控制直射漫反射的明暗分组和日间天光的冷色。金属与湿面继续按各自的粗糙度计算高光和清漆反射，石拱的天空可见度进一步限制洞内照度。正式巡视内的陆地、船和玩家共用所属站点的云影投影。[材质受光](../../world/materials/painted_form.gdshaderinc) · [光源和云影](../../world/weather/solar_land_light.gdshaderinc) · [实机验收](../tasks/painted-coastal-forms.md)
 
 ## 透明绘制后的油画合成
@@ -39,7 +43,7 @@
 | 随形笔触，`Directional` | 用邻域明度梯度估计轮廓切线，和指定铺笔角混合。沿拉长笔触轴围绕中心取 12 个对称样点，色差越大或深度越不连续权重越低，按 `fusion` 混合中心色和加权均值。[随形采样](../../world/materials/oil_paint/oil_paint.glsl) | 长宽比、循边和跨色容差直接决定笔刷形状。半径随内部高度相对 1,080 px 连续缩放，画布刀痕也用此尺度。[像素缩放](../../world/materials/oil_paint/oil_paint.glsl) |
 | 随形色块，`SurfacePigment` | 沿明暗轮廓取色，用深度重建表面位置和切面；三个世界投影按切面方向混合，以颜料笔触切分明暗交界。 | 天空用四个低采样区域概括云形并跳过实体；海面色块沿浪面深度和已有反光形成。[表面和天空取色](../../world/materials/oil_paint/oil_paint.glsl) |
 
-三种算法共用对数明度分阶、亮度梯度暗边、饱和和冷暖调节。Kuwahara 以象限均色为底，按表面颜料纹理错开色阶交界，在有深度支持的中亮调布置冷暖色和刀痕起伏。实体笔触按世界位置和深度求得的表面方向投影，天空笔触按观察的世界方向投影；远雾控制作用于远处实体，在天空随离地平线角度渐退。Kuwahara 的两个预设默认关闭亚麻布纹，已有配置仍可叠加。形体权重保留明暗，距离和高光继续限制混入量；分屏左侧显示场景材质、光照及后续显示处理。[颜色、纹理与保护](../../world/materials/oil_paint/oil_paint.glsl)
+三种算法共用对数明度分阶、亮度梯度暗边、饱和和冷暖调节。Kuwahara 以象限均色为底，按表面颜料纹理错开色阶交界，在有深度支持的中亮调布置冷暖色和刀痕起伏。实体笔触按世界位置和深度求得的表面方向投影，天空笔触按观察的世界方向投影。远雾控制作用于远处实体，在天空随离地平线角度渐退。三套 Kuwahara 预设 `ProjectDefault`、`Everyday`、`Landscape` 的亚麻布纹默认均为 0，已有配置可指定其他值。形体权重保留明暗，距离和高光限制混入量。分屏左侧显示场景材质、光照及后续显示处理。[预设参数](../../world/materials/oil_paint/OilPaintProfile.cs) · [颜色、纹理与保护](../../world/materials/oil_paint/oil_paint.glsl)
 
 四象限天空路径复用轮廓梯度的四个对称取样，在中心亮度与邻域都支持时，把小尺度的亮度差补入颜料色块。天空路径采用更收紧的象限柔化与融合系数（`SKY_QUADRANT_SOFTNESS = 0.12`、`SKY_QUADRANT_FUSION = 0.42`），避免在云缘叠加二次盒状模糊；全象限的深度可信度限制补偿，较强的分色设置会平滑天空象限权重和色阶过渡。方向锚定的笔触、颜料色彩和近地平线的远雾共同保留绘画感。[天空明暗](../../world/materials/oil_paint/oil_paint.glsl) · [实机画质与慢转镜](../tasks/cloud-render-replay.md#巡视机位的四象限远云清晰度)
 
@@ -47,9 +51,9 @@
 
 `高光保护` 会在细笔和粗笔结果合成后恢复被削弱的窄亮纹。合成器只对亮度确有下降的候选像素检查相邻颜色和深度，依照两侧亮度及深度连续性将原始 HDR 色混回。船边碎光、近岸白沫和星点可共享此路径。随包的 Release 预设使用饱和度 1.20、中性冷暖和 0.85 的高光保护。[高光保留](../../world/materials/oil_paint/paint_finish.gdshaderinc) · [Release 预设](../../world/materials/oil_paint/release-default.cfg)
 
-每次进入巡视时，`IslandVisit` 在首帧前读取 `user://oil-paint.cfg`。有本机配置时使用其中的算法与参数，面板显示「自定义」。文件缺失时，Release 读取随包提供的四象限预设，使用固定 6 px 笔触（以 1080p 计）。编辑器和 Debug 使用内置的「项目默认」`ProjectDefault`。配置无效时报告路径和读取错误。[Release 预设](../../world/materials/oil_paint/release-default.cfg) · [Windows 导出](voyage.md#导出预设)
+每次进入巡视时，`IslandVisit` 在首帧前读取 `user://oil-paint.cfg`。成功读取后使用其中的算法和参数，面板显示「自定义」。本机配置缺失或损坏时，编辑器与 Debug 恢复到内置 `ProjectDefault`，Release 读取包内四象限预设，采用 1080p 参考高度下固定 6 px 的笔触。损坏时显式记录路径和错误后恢复。Release 包内预设读取失败则抛出异常。[访问初始化](../../game/IslandVisit.cs) · [Release 预设](../../world/materials/oil_paint/release-default.cfg) · [Windows 导出](voyage.md#导出预设)
 
-Debug 巡视按 `F3` 打开控制台渲染页，可在该页切换灰阶。按 `F4` 开关滤镜。分屏可拖动分界线。「保存此组」把算法和 24 个参数写入本机，供下次进入时自动加载。「读回」可在当前巡视载入上次保存的配置，「恢复项目默认」将当前参数切回内置四象限预设。再次保存后，本机配置才会更新。[访问初始化](../../game/IslandVisit.cs) · [参数与存档](../../world/materials/oil_paint/OilPaintProfile.cs) · [控制面板](../../game/debug/render/OilPaintPanel.cs)
+Debug 巡视按 `F3` 打开控制台渲染页，可在该页切换灰阶。按 `F4` 开关滤镜，分屏可拖动分界线。面板提供 6 套预设、3 种算法与 24 个标量参数。「保存此组」把算法和参数写入本机，供下次进入时自动加载。「读回」载入上次保存的配置，「恢复项目默认」将当前参数切回内置四象限预设，再次保存后更新本机配置。[参数与存档](../../world/materials/oil_paint/OilPaintProfile.cs) · [控制面板](../../game/debug/render/OilPaintPanel.cs)
 
 | 预设 | 算法 | 强度 / 1080p 参考半径 | 定位与特点 |
 | --- | --- | --- | --- |
@@ -57,8 +61,8 @@ Debug 巡视按 `F3` 打开控制台渲染页，可在该页切换灰阶。按 `
 | **日常薄涂** `Everyday` | `Kuwahara` | `0.44` / `5 px` | 10 px 融合统计核覆盖至 4K；默认关闭布纹 |
 | **随形厚涂** `PaintedForm` | `SurfacePigment` | 参考半径 36 px | 近景保护 2 m、随后 9 m 渐入；沿表面切面切分明暗与云海色块 |
 | **参考图 · 空间色块** `Landscape` | `Kuwahara` | `0.88` / `12 px` | 启用 10 阶明度、较高分色与并置色差，开启「绘画空间层次」`0.90` |
-| **鬃刷** `Bristle` | `Directional` | `0.81` / `9 px` | 随形方向性笔刷 |
-| **刮刀** `Knife` | `Directional` | `0.96` / `21 px` | 宽大硬朗刀触 |
+| **干刷厚涂** `Bristle` | `Directional` | `0.81` / `9 px` | 随形方向性笔刷 |
+| **宽刮刀** `Knife` | `Directional` | `0.96` / `21 px` | 宽大硬朗刀触 |
 
 项目默认按镜头深度在两套四象限结果之间做线性光混合。两套实际半径都在 10 px 以内时，共用一次场景取样和工作组内的行统计空间。细笔触统计覆盖含有 11 m 内像素的工作组及其采样边缘，开启轮廓深度保护时才计算两套深度区间。该预设的「笔触半径」调节远端半径，远端换算后不大于细笔触半径时使用单一窗口。保存此预设会写入 `depth_brush` 标记，缺少标记的本机配置按原有的固定半径加载。[统计派发](../../world/materials/oil_paint/OilPaintEffect.cs) · [双半径统计](../../world/materials/oil_paint/quadrant_windows.gdshaderinc) · [深度混合](../../world/materials/oil_paint/oil_paint.glsl)
 
@@ -88,6 +92,8 @@ Debug 巡视按 `F3` 打开控制台渲染页，可在该页切换灰阶。按 `
 | 现象 | 用例与记录 |
 | --- | --- |
 | 混合、近景保护、深度笔触、实体剪影、存档 | [OilPaint](../../tests/OilPaint.cs) · [软权重与参考尺度](../tasks/oil-paint-soft-scale.md) |
+| 本机油画配置损坏后的默认预设恢复 | [Wave1BRegressionTest](../../tests/Wave1BRegressionTest.cs) |
+| 模型厚涂初绑预算、流送后共享材质回收与预绘程序驻留 | [Wave2DIslandLightingTest](../../tests/Wave2DIslandLightingTest.cs) · [VoyageModelPaintRetentionTest](../../tests/VoyageModelPaintRetentionTest.cs) |
 | 不同分辨率、10 px 融合边界 | [OilPaintTile](../../tests/OilPaintTile.gd) · [画面与计时对照](../tasks/oil-paint-tile-10.md) |
 | 带黑心的模型边缘白闪 | [MsaaEdgeRadiance](../../tests/MsaaEdgeRadiance.gd) 读回辉光前场景颜色。旧故障在油画前已产生非有限值，检查[屋檐径流材质](../../world/weather/rain_surfaces/runoff_curtain.gdshader)与林地、羽毛颜料处理。[修复记录](../tasks/msaa-edge-radiance.md) |
 | 线性亮度和 SDR/HDR 切换 | [BeaconHdr](../../tests/BeaconHdr.cs) · [实测口径](../tasks/beacon-hdr.md) |

@@ -19,7 +19,7 @@ public partial class Ocean
         "hill_surface_active", "ocean_hill_field", "hill_chart_axes", "hill_chart_offset", "ocean_hill_layer",
         "ocean_hill_tick_rate", "hill_strength", "hill_strength_rate", "hill_wave_controls", "hill_optical_controls", "hill_view_mode",
         "hill_contour_interval", "hill_coastal_fade", "hill_shore_budget", "hill_displacement_bound", "ocean_hill_event_count",
-        "ocean_hill_events", "ocean_hill_event_warp", ..OceanHillCoast.ShaderInputs];
+        "ocean_hill_events", "ocean_hill_event_warp", ..OceanHillCoast.ShaderInputs, ..VoyageOffshoreRiseCoast.ShaderInputs];
 
     private float _hillLayer = -1f;
     private bool _hillPublishedActive;
@@ -33,8 +33,11 @@ public partial class Ocean
         _hillMaterials.Add(material);
         if (_hillCoast != null) BindHillSettings(material);
         else BindHillFrame(material);
+        BindOffshoreRiseToMaterial(material);
         if (_voyageObstacleWater != null) BindVoyageObstacleWater(material);
         BindWhirlpoolsToMaterial(material);
+        BindRogueWavesToMaterial(material);
+        if (_ringWaveCount > 0) BindRingWavesToMaterial(material);
     }
 
     private void BindHillFrame(ShaderMaterial material)

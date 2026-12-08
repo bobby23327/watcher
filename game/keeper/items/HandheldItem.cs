@@ -11,13 +11,30 @@ public partial class HandheldItem : Node3D
     [Export] public HeldItemRigProfile Profile { get; set; }
     [Export] public string ItemLabel { get; set; }
     internal virtual string DisplayLabel => string.IsNullOrWhiteSpace(ItemLabel) ? Name.ToString() : ItemLabel;
-    internal KeeperItemId? VoyageItemId => SceneFilePath switch
+    private bool _voyageItemIdCached;
+    private KeeperItemId? _voyageItemId;
+
+    internal KeeperItemId? VoyageItemId
+    {
+        get
+        {
+            if (!_voyageItemIdCached)
+            {
+                _voyageItemId = ResolveVoyageItemId(SceneFilePath);
+                _voyageItemIdCached = true;
+            }
+            return _voyageItemId;
+        }
+    }
+
+    private static KeeperItemId? ResolveVoyageItemId(string path) => path switch
     {
         ItemScenes + "marine_radio.tscn" => KeeperItemId.MarineRadio,
         ItemScenes + "hurricane_lantern.tscn" => KeeperItemId.Lantern,
         ItemScenes + "keeper_keys.tscn" => KeeperItemId.Keys,
         ItemScenes + "telescope.tscn" => KeeperItemId.Telescope,
         ItemScenes + "marlinspike.tscn" => KeeperItemId.Marlinspike,
+        ItemScenes + "compass.tscn" => KeeperItemId.Compass,
         ItemScenes + "salvage/spare_valve.tscn" => KeeperItemId.SpareValve,
         ItemScenes + "salvage/fuse_box.tscn" => KeeperItemId.FuseBox,
         ItemScenes + "salvage/spanner.tscn" => KeeperItemId.Spanner,
@@ -122,6 +139,7 @@ public partial class HandheldItem : Node3D
     protected virtual void OnUseChanged(bool pressed) { }
     protected virtual void OnImmersionChanged(bool immersed) { }
     protected virtual void OnThumbTravel(float fraction) { }
+    protected virtual void OnDynamics(Vector3 localAcceleration, Vector3 localWind, float delta) { }
 
     private void AdvanceThumb(float delta)
     {
@@ -181,5 +199,7 @@ public partial class HandheldItem : Node3D
         var align = new Quaternion(restDown, down);
         var rotation = socket.Transposed() * new Basis(Quaternion.Identity.Slerp(align, swingWeight)) * socket;
         Seat(new Transform3D(rotation, Vector3.Zero) * _handFit, delta);
+        var toLocal = (socket * Transform.Basis).Orthonormalized().Transposed();
+        OnDynamics(toLocal * acceleration, toLocal * wind, delta);
     }
 }

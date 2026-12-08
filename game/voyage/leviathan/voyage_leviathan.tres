@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="LeviathanConfig" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://game/voyage/leviathan/LeviathanConfig.cs" id="1_config"]
+
+[resource]
+script = ExtResource("1_config")
+Enabled = true
+RequireLighthouseLit = true
+TriggerInauguralBreachOnLight = true
+MinBeastCount = 1
+MaxBeastCount = 3
+EarlyBreachIntervalMinSeconds = 16.0
+EarlyBreachIntervalMaxSeconds = 26.0
+LateBreachIntervalMinSeconds = 9.0
+LateBreachIntervalMaxSeconds = 14.0
+MinGlobalBreachGapSeconds = 5.0
+EscalationMidMinutes = 2.0
+EscalationPeakMinutes = 5.0
+MinWaterDepthMeters = 14.0
+ShorelineClearanceMeters = 68.0
+BerthClearanceMeters = 165.0
+ObstacleClearanceMeters = 52.0
+MinEncounterDistanceMeters = 65.0
+MaxEncounterDistanceMeters = 240.0
+InauguralSightingDistanceMeters = 310.0
+DespawnDistanceMeters = 780.0
+WaveHeightMultiplier = 1.0
+FoamMultiplier = 1.2
+SprayMultiplier = 1.25
+CrestGlowIntensity = 0.95
+BreachHeightMultiplier = 1.0

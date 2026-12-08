@@ -31,6 +31,7 @@ public partial class PatrolPlayer
     private BoatSpring _slowRoll, _slowPitch, _returnLook;
     private CameraAngularImpulse _helmSlam, _helmSettle;
     private float _helmSlamAngle, _helmSettleAngle;
+    private float _surfFovOffset;
     private uint _horizonPlacement;
 
     [Export] public bool HelmEffortLeanEnabled { get; set; } = true;
@@ -54,6 +55,11 @@ public partial class PatrolPlayer
     internal void FeelHelmKick(float strength)
     {
         if (Piloting && _controlsEnabled) _storm?.FeelHelmKick(strength);
+    }
+
+    internal void FeelMechanicalPulse(float strength)
+    {
+        if (_controlsEnabled) _storm?.FeelMechanicalPulse(strength);
     }
 
     internal void TakeHelm(Marker3D helm, float yaw, float pitch)
@@ -127,7 +133,6 @@ public partial class PatrolPlayer
         SetHelmNavigationFocus(false);
         CloseHelmPanel();
         _panelReach = _reachSpeed = 0;
-        _panelViewWeight = 0;
         ResetDeckGrips();
         MountUnder(_onFootParent);
         _onFootParent = null;
@@ -167,15 +172,17 @@ public partial class PatrolPlayer
     private void StepHelm(float delta)
     {
         AdvanceHelmPanel(delta);
-        SetHelmNavigationFocus(!UsingHelmPanel && _panelViewWeight == 0f);
         if (HasControlInput && !UsingHelmPanel) Turn(_controls.LookDelta(delta), _controls.InvertPadY);
         AdvanceHorizon(delta);
         AdvanceHelmEffort(delta);
         AdvanceHelmMicroMotion(delta);
         if (_controlsEnabled) _storm?.SamplePhysics(delta);
         var view = SeatedView();
-        float previousFraming = _framingFov;
-        float framing = AdvanceFramingFov(delta, _pitch);
+        float previousFraming = _framingFov + _surfFovOffset;
+        float surfTarget = Comfort.ReducedMotion ? 0f : _helmBoat.HandlingAdjustment.RecommendedFovOffsetDeg;
+        float surfRate = surfTarget > _surfFovOffset ? 4.5f : 2.2f;
+        _surfFovOffset = Mathf.Lerp(_surfFovOffset, surfTarget, 1f - Mathf.Exp(-surfRate * delta));
+        float framing = AdvanceFramingFov(delta, _pitch) + _surfFovOffset;
         if (_controlsEnabled && _storm != null) _storm.Present(delta, view.Origin, view.Basis.GetEuler(), framing);
         else
         {
@@ -191,6 +198,7 @@ public partial class PatrolPlayer
         _slowRoll.Reset(attitude.Z);
         _slowPitch.Reset(attitude.X);
         _helmEffortRoll = 0f;
+        _surfFovOffset = 0f;
         ResetHelmMicroMotion();
     }
 
@@ -224,8 +232,6 @@ public partial class PatrolPlayer
         var deck = _helm.GlobalBasis.Orthonormalized();
         var horizon = HelmHorizon(deck.GetEuler());
         var localAim = deck.Transposed() * horizon * Basis.FromEuler(new Vector3(_pitch, _boatLookYaw, 0));
-        if (_panelViewWeight > 0)
-            localAim = localAim.Slerp(HelmPanelAim(), Mathf.SmoothStep(0, 1, _panelViewWeight));
         if (ViewMotionEnabled)
         {
             float jitter = HelmJitterTransferEnabled ? Mathf.DegToRad(_helmBoat.Telemetry.VisualJitterDeg) * HelmJitterTransfer : 0f;

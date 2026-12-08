@@ -3,14 +3,18 @@ using System;
 
 public partial class PatrolPlayer
 {
-    private const float FlightSpeed = 9f;
+    private const float DefaultFlightSpeed = 9f;
     private const float FlightBoost = 3.5f;
+    private const float MinimumFlightSpeed = 1f;
+    private const float MaximumFlightSpeed = 2000f;
+    private const float FlightSpeedWheelStep = 1.25f;
     private const float FlightLookRadiansPerPixel = 0.004f;
     private static readonly float FlightPitchLimit = Mathf.DegToRad(86f);
     private static readonly StringName FlightLeft = "survey_left", FlightRight = "survey_right";
     private static readonly StringName FlightForward = "survey_forward", FlightBack = "survey_back";
     private static readonly StringName FlightDescend = "survey_descend", FlightRise = "survey_rise", FlightFast = "survey_fast";
     private bool _flightInputEnabled;
+    private float _flightSpeed;
     private bool _patrolKeeperVisible;
     private (float Near, float Far, Camera3D.KeepAspectEnum KeepAspect) _patrolProjection;
     private Node3D KeeperModel => GetNode<Node3D>("Keeper");
@@ -25,6 +29,7 @@ public partial class PatrolPlayer
         _patrolKeeperVisible = KeeperModel.Visible;
 
         _storm?.SetControlled(false);
+        _flightSpeed = DefaultFlightSpeed;
         IsDebugFlying = true;
         RelocateDebugFlight(view);
         UpdateMovementProcessing();
@@ -71,7 +76,14 @@ public partial class PatrolPlayer
 
     internal bool HandleDebugFlightInput(InputEvent input)
     {
-        if (!_flightInputEnabled || input is not InputEventMouseMotion mouse) return false;
+        if (!_flightInputEnabled) return false;
+        if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel)
+        {
+            float scale = wheel.ButtonIndex == MouseButton.WheelUp ? FlightSpeedWheelStep : 1f / FlightSpeedWheelStep;
+            _flightSpeed = Mathf.Clamp(_flightSpeed * scale, MinimumFlightSpeed, MaximumFlightSpeed);
+            return true;
+        }
+        if (input is not InputEventMouseMotion mouse) return false;
         var turn = mouse.ScreenRelative * FlightLookRadiansPerPixel;
         var rotation = Lens.GlobalRotation;
         _pitch = Mathf.Clamp(rotation.X - turn.Y, -FlightPitchLimit, FlightPitchLimit);
@@ -86,7 +98,7 @@ public partial class PatrolPlayer
         var axes = Input.GetVector(FlightLeft, FlightRight, FlightForward, FlightBack);
         float rise = Input.GetAxis(FlightDescend, FlightRise);
         var direction = Lens.GlobalBasis * new Vector3(axes.X, 0f, axes.Y) + Vector3.Up * rise;
-        float speed = Input.IsActionPressed(FlightFast) ? FlightSpeed * FlightBoost : FlightSpeed;
+        float speed = Input.IsActionPressed(FlightFast) ? Mathf.Min(_flightSpeed * FlightBoost, MaximumFlightSpeed) : _flightSpeed;
         Velocity = direction.LimitLength() * speed;
         GlobalPosition += Velocity * delta;
         Lens.GlobalPosition = EyePosition();

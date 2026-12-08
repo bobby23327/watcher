@@ -3,10 +3,20 @@ using Godot;
 public partial class Weather
 {
     private const float WeatherKilometresPerMetre = 0.001f;
+    private static readonly StringName CloudChartOrigin = "cloud_chart_origin_km";
     private Vector2 _voyageOrigin;
 
     private Vector3 ToWeatherChartPoint(Vector3 worldPosition) =>
         worldPosition + new Vector3(_voyageOrigin.X, 0f, _voyageOrigin.Y);
+
+    internal NavigationLightAtmosphere SampleNavigationLightAtmosphere(Vector3 observer) =>
+        SampleNavigationLightAtmosphere(observer, out _);
+
+    internal NavigationLightAtmosphere SampleNavigationLightAtmosphere(Vector3 observer, out float rainRate)
+    {
+        rainRate = RainRateAt(observer);
+        return _air.SampleNavigationLightAtmosphere(rainRate, _weatherBlend.Y);
+    }
 
     internal void PrepareVoyageView(Camera3D observer)
     {
@@ -25,8 +35,10 @@ public partial class Weather
         _voyageOrigin = originOffset;
         _cloudShadows?.Rebase(shift);
         _coverage.SetVoyageOrigin(_air.Clouds, originOffset);
+        CloudShaderSource.Set(_air.Clouds, CloudChartOrigin, originOffset * WeatherKilometresPerMetre);
         PublishCloudWallOrigin();
         RebaseWeatherCells(shift * WeatherKilometresPerMetre);
+        Rain.SetChartOrigin(originOffset);
         _rainWhiteout.Rebase(shift);
         _influences.SetVoyageOrigin(originOffset);
         PublishRainField();
@@ -35,8 +47,9 @@ public partial class Weather
         _lightning.Rebase(offset);
         _wallDischarges.Rebase(offset);
         foreach (var storm in _stormEvents) storm.Discharges.Rebase(offset);
-        _air.RebaseDischarge(Discharges.Strike, Discharges.Pulse);
-        PublishConcurrentFlashes(Discharges);
+        var visible = _visibleDischarge ?? _lightning;
+        _air.RebaseDischarge(visible.Strike);
+        PublishConcurrentFlashes(visible);
         UpdateCoverage(0);
         InvalidateCloudMaps();
     }
@@ -45,13 +58,6 @@ public partial class Weather
     {
         _cloudWind.Rebase(shift);
         foreach (var storm in _stormEvents) storm.Cloud.Rebase(shift);
-        if (_clearingCell.Z > 0)
-        {
-            _clearingCell.X += shift.X;
-            _clearingCell.Y += shift.Y;
-            _cloudWind.ApplyDrift(_air.Clouds);
-        }
-        _publishedCloudWind = (_cloudWind.LowDriftKm, ActiveCell.CellAxis);
         PublishCloudWind();
     }
 }

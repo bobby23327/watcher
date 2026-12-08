@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 internal sealed partial class OceanHillSystem
 {
@@ -10,13 +11,35 @@ internal sealed partial class OceanHillSystem
 
     private OceanHillConfig _config;
     private Birth[] _births;
+    private RollingBirth[] _rollingBirths;
     private readonly List<OceanHillEvent> _events = new();
     private float _driftSpeed, _breathSpeed;
     private double _driftAtEpoch, _breathAtEpoch, _rateEpoch;
-    internal OceanHillSnapshot Previous { get; private set; }
-    internal OceanHillSnapshot Next { get; private set; }
-    internal float Blend { get; private set; }
-    internal float MaximumAbsoluteHeight => Mathf.Max(Previous.MaximumAbsoluteHeight, Next.MaximumAbsoluteHeight);
+    private sealed class SnapshotPair(OceanHillSnapshot previous, OceanHillSnapshot next, float blend)
+    {
+        internal readonly OceanHillSnapshot Previous = previous, Next = next;
+        internal float Blend = blend;
+    }
+
+    private SnapshotPair _published;
+    internal OceanHillSnapshot Previous => Volatile.Read(ref _published).Previous;
+    internal OceanHillSnapshot Next => Volatile.Read(ref _published).Next;
+    internal float Blend
+    {
+        get
+        {
+            var pair = Volatile.Read(ref _published);
+            return Volatile.Read(ref pair.Blend);
+        }
+    }
+    internal float MaximumAbsoluteHeight
+    {
+        get
+        {
+            var pair = Volatile.Read(ref _published);
+            return Mathf.Max(pair.Previous.MaximumAbsoluteHeight, pair.Next.MaximumAbsoluteHeight);
+        }
+    }
 
     internal OceanHillSystem(OceanHillConfig config) => Reconfigure(config, 0);
 
@@ -32,36 +55,43 @@ internal sealed partial class OceanHillSystem
         _breathSpeed = config.BreathSpeedScale;
         _config = config;
         _births = Generate(config);
+        _rollingBirths = GenerateRolling(config);
         Republish(waveSeconds);
     }
 
-    internal void Update(double waveSeconds)
+    internal void Update(double waveSeconds) => Publish(waveSeconds, force: false);
+
+    private void Republish(double waveSeconds) => Publish(waveSeconds, force: true);
+
+    private void Publish(double waveSeconds, bool force)
     {
         CheckClock(waveSeconds);
         double ticks = waveSeconds * SnapshotHz;
         int tick = (int)ticks;
-        if (Previous == null || Previous.Tick != tick)
+        float blend = (float)(ticks - tick);
+        var current = Volatile.Read(ref _published);
+        if (!force && current?.Previous.Tick == tick)
         {
-            Previous = Next?.Tick == tick ? Next : MakeSnapshot(tick);
-            Next = MakeSnapshot(tick + 1);
+            Volatile.Write(ref current.Blend, blend);
+            return;
         }
-        Blend = (float)(ticks - tick);
+        var previous = !force && current?.Next.Tick == tick ? current.Next : MakeSnapshot(tick);
+        Volatile.Write(ref _published, new SnapshotPair(previous, MakeSnapshot(tick + 1), blend));
     }
 
-    private void Republish(double waveSeconds)
+    internal Vector4 SampleMacroHeightAndGradient(Vector2 chart)
     {
-        Previous = Next = null;
-        Update(waveSeconds);
+        var pair = Volatile.Read(ref _published);
+        return SamplePair(chart, pair.Previous, pair.Next, Volatile.Read(ref pair.Blend));
     }
-
-    internal Vector4 SampleMacroHeightAndGradient(Vector2 chart) => SamplePair(chart, Previous, Next, Blend);
 
     internal Vector4 SampleAt(Vector2 chart, double waveSeconds)
     {
         CheckClock(waveSeconds);
         double ticks = waveSeconds * SnapshotHz;
         int tick = (int)ticks;
-        if (Previous.Tick == tick) return SamplePair(chart, Previous, Next, (float)(ticks - tick));
+        var pair = Volatile.Read(ref _published);
+        if (pair.Previous.Tick == tick) return SamplePair(chart, pair.Previous, pair.Next, (float)(ticks - tick));
         return SamplePair(chart, MakeSnapshot(tick), MakeSnapshot(tick + 1), (float)(ticks - tick));
     }
 
@@ -102,15 +132,28 @@ internal sealed partial class OceanHillSystem
     {
         double time = tick / (double)SnapshotHz;
         var entities = new OceanHillEntity[_births.Length];
+        var rolling = new Vector4[_rollingBirths.Length];
         var field = OceanHillSnapshot.WarpParameters(_config.DomainWarpStrength, time);
         double drift = DriftAt(time), breath = BreathAt(time);
         for (int i = 0; i < entities.Length; i++) entities[i] = Resident(_births[i], drift, breath);
+        for (int i = 0; i < rolling.Length; i++) rolling[i] = ResidentRolling(_rollingBirths[i], drift, breath);
         float slopeBudget = _config.MaximumSlope / OceanHillSnapshot.MaximumWarpStretch(field.X);
-        LimitOverlaps(entities, slopeBudget);
+        float rollingBound = LimitRollingWaves(rolling, slopeBudget * RollingSlopeShare);
+        float eventBudget = Mathf.Max(0f, slopeBudget - rollingBound);
+        Span<ulong> adjacency = stackalloc ulong[entities.Length];
+        LimitOverlaps(entities, eventBudget * ResidentSlopeShare, adjacency);
         foreach (var entity in entities) field.W += entity.MeanOverTile();
         var local = LocalEntities(time, field);
-        LimitLocalEvents(entities, local, slopeBudget);
-        return new(tick, field, entities, local);
+        LimitLocalEvents(entities, adjacency, local, eventBudget);
+        return new(tick, field, entities, local, rolling);
+    }
+
+    private static Vector4 ResidentRolling(RollingBirth birth, double drift, double breath)
+    {
+        float pulse = (float)Math.Sin(Math.Tau * breath / birth.BreathPeriod + birth.BreathPhase);
+        float amplitude = birth.BaseAmplitude * Mathf.Lerp(RollingBreathFloor, 1f, 0.5f + 0.5f * pulse);
+        float phase = (float)Math.IEEERemainder(birth.InitialPhase - birth.DriftOmega * drift, Math.Tau);
+        return new(birth.WaveVector.X, birth.WaveVector.Y, amplitude, phase);
     }
 
     private OceanHillEntity Resident(Birth birth, double drift, double breath)

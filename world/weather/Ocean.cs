@@ -3,7 +3,7 @@ using System;
 using Watcher.Domain.Coast;
 
 [Tool]
-public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSea, IShoreWaterField
+public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSea, IShoreWaterField, ISerializationListener
 {
     public const int MaxInverseSteps = 12;
     public const int FixedPointSteps = 3;
@@ -19,6 +19,41 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
     public const float MaxOffshoreRiseM = 60f;
     private static class SurfaceUniform
     {
+        internal static readonly StringName ShoalRadiiM = "shoal_radii_m";
+        internal static readonly StringName EddyCenterM = "eddy_center_m";
+        internal static readonly StringName CurrentSpeeds = "current_speeds";
+        internal static readonly StringName EddyMotion = "eddy_motion";
+        internal static readonly StringName CoastFromWorld = "coast_from_world";
+        internal static readonly StringName OffshoreRiseM = "offshore_rise_m";
+        internal static readonly StringName OrbitalSteepness = "orbital_steepness";
+        internal static readonly StringName Squall = "squall";
+        internal static readonly StringName Anomaly = "anomaly";
+        internal static readonly StringName RockLapActivity = "rock_lap_activity";
+        internal static readonly StringName RainMmH = "rain_mm_h";
+        internal static readonly StringName DrivingRain = "driving_rain";
+        internal static readonly StringName WadingWindow = "wading_window";
+        internal static readonly StringName WadingHeight = "wading_height";
+        internal static readonly StringName TidePoolDebugMode = "u_TidePoolDebugMode";
+        internal static readonly StringName PoolWind = "u_PoolWind";
+        internal static readonly StringName PoolSeconds = "u_PoolSeconds";
+        internal static readonly StringName TideLevel = "u_TideLevel";
+        internal static readonly StringName WaveEnvelope = "u_WaveEnvelope";
+        internal static readonly StringName ShoreBackwashBlend = "shore_backwash_blend";
+        internal static readonly StringName LaunchDeckFlood = "launch_deck_flood";
+        internal static readonly StringName LaunchDeckDomain = "launch_deck_domain";
+        internal static readonly StringName VoyageOpenWater = "voyage_open_water";
+        internal static readonly StringName VoyageShelf = "voyage_shelf";
+        internal static readonly StringName VoyageShelfDomain = "voyage_shelf_domain";
+        internal static readonly StringName VoyageShelfAxes = "voyage_shelf_axes";
+        internal static readonly StringName SwellGridHalfIntervals = "swell_grid_half_intervals";
+        internal static readonly StringName SwellGridCellM = "swell_grid_cell_m";
+        internal static readonly StringName SwellGridHillRings = "swell_grid_hill_rings";
+        internal static readonly StringName SwellGridRemovedIntervals = "swell_grid_removed_intervals";
+        internal static readonly StringName VoyageGridCenter = "voyage_grid_center";
+        internal static readonly StringName Breakup = "breakup";
+        internal static readonly StringName ShorelineExtent = "shoreline_extent";
+        internal static readonly StringName ShoreBackwash = "shore_backwash";
+        internal static readonly StringName ShoreBackwashGrid = "shore_backwash_grid";
         internal static readonly StringName WaveClock = "wave_clock";
         internal static readonly StringName WaveScale = "wave_scale";
         internal static readonly StringName ShoreHeading = "shore_wave_heading";
@@ -56,6 +91,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
     [Export(PropertyHint.Range, "0.0,0.08,0.001")]
     public float DeadCalmWaveScale { get; set; } = 0.009f;
     private ShaderMaterial _water;
+    internal OceanShaderParameters WaterParameters { get; private set; }
     private ShaderMaterial _shelf;
     private Surf _surf;
     private CrestFronts _fronts;
@@ -83,9 +119,23 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
     private float _rippleTurn = 1, _rippleGain = 1, _targetRippleGain = 1;
     private bool _ripplesBound;
     private Vector2 _whitecapHeading, _foamDriftHeading;
+    private Vector3 _skyFill = new(0.31f, 0.39f, 0.43f);
     public float WaveRmsMeters => _oceanFft.RmsMeters.Length();
     internal float SquallWeight => _weatherBlend.X;
     internal float AnomalyWeight => _weatherBlend.Y;
+    internal Vector3 SkyFillColor => _skyFill;
+    internal Vector2 VoyageSwellHeading
+    {
+        get
+        {
+            if (_oceanFft == null || _frame == null) return Vector2.Zero;
+            var incident = _oceanFft.IncidentHeading;
+            if (incident.IsZeroApprox()) return Vector2.Zero;
+            var world = _frame.ToWorldDirection(new(incident.X, incident.Y));
+            var heading = new Vector2(world.X, world.Y);
+            return heading.IsZeroApprox() ? Vector2.Zero : heading.Normalized();
+        }
+    }
     internal CoastalBathymetry TerrainSurvey => _localWaves.Bed;
     internal Texture2D ImpactEvents => _surf.Events;
     internal CoastalImpactCell[] ImpactCells => _surf.Cells;
@@ -131,6 +181,8 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
             return;
         }
         _water = (ShaderMaterial)MaterialOverride;
+        WaterParameters = OceanShaderParameters.For(_water);
+        CaptureAuthoredSurface();
         SetGridShape(new(GridHalfIntervals, OceanSurfaceGrid.MinimumCellMeters,
             removedIntervals: OceanSurfaceGrid.CoastReferenceHalfIntervals - GridHalfIntervals));
         InitializeSurfaceTiles();
@@ -151,13 +203,27 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         InitializeHills();
     }
 
+    void ISerializationListener.OnBeforeSerialize() { }
+
+    // The managed wave fields are created when a fresh scene enters the tree.
+    void ISerializationListener.OnAfterDeserialize() => SetProcess(false);
+
     public override void _ExitTree()
     {
-        _fftSurface?.Dispose();
-        _fftSurface = null;
+        if (_fftSurface != null)
+        {
+            VisibilityChanged -= PublishFftSurface;
+            _fftSurface.Dispose();
+            WaterParameters.Capture(FftSurfaceResolve.Field);
+            WaterParameters.Remember(FftSurfaceResolve.Blend, -1f);
+            _fftSurface = null;
+        }
         ClearVoyageObstacleWater();
         ClearWhirlpools();
+        ClearRogueWaves();
+        ClearRingWaves();
         ReleaseHills();
+        ReleaseOffshoreRise();
         _offshoreFoam?.ResetHistory();
         _shoreQueryVersion++;
         _reflectionOccluders?.Dispose();
@@ -189,6 +255,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         if (GodotObject.IsInstanceValid(_barrierStation) && _barrierStation.IsAncestorOf(this))
             BindWaveBarriers(_barrierStation);
         else _barrierStation = null;
+        if (_voyageEnabled && _voyageOffshoreRise == null) EnableOffshoreRiseForVoyage();
         InitializeHills();
     }
 
@@ -202,10 +269,10 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
     {
         ArgumentNullException.ThrowIfNull(Survey);
         _current = Survey.CreateCirculation();
-        _water.SetShaderParameter("shoal_radii_m", Survey.ShoalRadiiMeters);
-        _water.SetShaderParameter("eddy_center_m", Survey.EddyCenterMeters);
-        _water.SetShaderParameter("current_speeds", Survey.FairStormCurrentMps);
-        _water.SetShaderParameter("eddy_motion", new Vector4(_current.Wander, _current.Frequency, _current.Spin, _current.EddyRadiusSquared));
+        WaterParameters.Set(SurfaceUniform.ShoalRadiiM, Survey.ShoalRadiiMeters);
+        WaterParameters.Set(SurfaceUniform.EddyCenterM, Survey.EddyCenterMeters);
+        WaterParameters.Set(SurfaceUniform.CurrentSpeeds, Survey.FairStormCurrentMps);
+        WaterParameters.Set(SurfaceUniform.EddyMotion, new Vector4(_current.Wander, _current.Frequency, _current.Spin, _current.EddyRadiusSquared));
     }
 
     private void RefreshFrame()
@@ -222,8 +289,8 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         if (_hillRuntimeEnabled || _voyageEnabled) RefreshHillFrame();
         RefreshOffshoreFloatFrame();
         RefreshVoyageObstacleFrame();
-        _water.SetShaderParameter("coast_from_world", pose.AffineInverse());
-        _shelf?.SetShaderParameter("coast_from_world", pose.AffineInverse());
+        WaterParameters.Set(SurfaceUniform.CoastFromWorld, pose.AffineInverse());
+        _shelf?.SetShaderParameter(SurfaceUniform.CoastFromWorld, pose.AffineInverse());
         if (_worldWind is Vector2 wind) ApplyLocalAirVelocity(wind);
         if (_swellShelter != null && _worldSwell is { } swell) _oceanFft.SetOffshoreSwell(ToCoastSwell(swell));
     }
@@ -246,16 +313,19 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
             throw new ArgumentOutOfRangeException(nameof(meters));
         if (OffshoreRiseMeters != meters) _shoreQueryVersion++;
         OffshoreRiseMeters = meters;
-        _water.SetShaderParameter("offshore_rise_m", meters);
-        _shelf?.SetShaderParameter("offshore_rise_m", meters);
+        WaterParameters.Set(SurfaceUniform.OffshoreRiseM, meters);
+        _shelf?.SetShaderParameter(SurfaceUniform.OffshoreRiseM, meters);
+        PublishOffshoreRiseToMaterials();
         _fronts.SetOffshoreRise(meters);
-        _localWaves.SetOffshoreRise(meters);
+        // In voyage mode the main island sits inside a flat 0 m protection basin.
+        _localWaves.SetOffshoreRise(_voyageEnabled ? 0f : meters);
     }
 
     internal void BindWaveBarriers(Node3D station)
     {
         _shoreQueryVersion++;
-        _shelterUpdates.Bind(new WaveBarrierGeometry(station, this, _localWaves.Bed), OffshoreRiseMeters);
+        _shelterUpdates.Bind(new WaveBarrierGeometry(station, this, _localWaves.Bed),
+            _voyageEnabled ? 0f : OffshoreRiseMeters, TideLevel);
         _barrierStation = station;
         if (ImpactEvents != null) _foam.BindWetReceivers(station, this, _surf.WetHistory);
     }
@@ -272,15 +342,13 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
     }
 
     internal long ShelterPublicationCount => _swellShelter.PublishedSteps;
+    internal Texture2D ShoreLookbackEndpoint => _oceanFft.ShoreLookbackEndpoint;
     internal float SwellTransmissionAt(Vector2 source) => _swellShelter.TransmissionAt(source);
-    internal bool SquareSeaPreview
-    {
-        get => _oceanFft.CrossSeaPreview.Requested;
-        set => _oceanFft.CrossSeaPreview.Requested = value;
-    }
+    internal bool SquareSeaPreview => _oceanFft.CrossSeaPreview.Requested;
+    internal void SetSquareSeaPreview(bool enabled) => _oceanFft.CrossSeaPreview.Requested = enabled;
 
     private float MeanLocalHeight(Vector2 coastXz) =>
-        TideLevel + (OffshoreRiseMeters == 0f ? 0f : _localWaves.Bed.OffshoreRiseAt(coastXz, OffshoreRiseMeters));
+        TideLevel + OffshoreRiseHeightAt(coastXz);
 
     internal void BindShelf(ShaderMaterial shelf)
     {
@@ -291,7 +359,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         BindTideMaterial(shelf);
         _backwash.Bind(shelf);
         _rockWaterlines?.Bind(shelf);
-        shelf.SetShaderParameter("coast_from_world", GlobalTransform.AffineInverse());
+        shelf.SetShaderParameter(SurfaceUniform.CoastFromWorld, GlobalTransform.AffineInverse());
         _foam.BindBeach(shelf);
         BindGridShape(shelf);
         foreach (string name in new[] { "breakup", "wind_sea_detail", "orbital_steepness", "offshore_rise_m", "ocean_wind",
@@ -311,18 +379,25 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         _localWaves.BindTo(_shelf);
     }
 
+    private void CaptureAuthoredSurface()
+    {
+        WaterParameters.Capture(SurfaceUniform.Breakup);
+        WaterParameters.Capture(SurfaceUniform.OrbitalSteepness);
+        WaterParameters.Capture(SurfaceUniform.ShorelineExtent);
+    }
+
     private void BindSeaComponents()
     {
         Vector2 wind = (Vector2)_water.GetShaderParameter(SurfaceUniform.OceanWind);
         if (!(wind.IsFinite() && wind.LengthSquared() > 0.0f))
             throw new InvalidOperationException("The FFT sea needs a nonzero wind direction.");
-        _choppiness = (float)_water.GetShaderParameter("orbital_steepness");
+        _choppiness = (float)_water.GetShaderParameter(SurfaceUniform.OrbitalSteepness);
         if (!(float.IsFinite(_choppiness) && _choppiness >= 0.0f && _choppiness <= 1.0f))
             throw new InvalidOperationException("Ocean choppiness must lie in [0, 1].");
         wind = wind.Normalized();
         _whitecapHeading = _foamDriftHeading = wind;
-        _water.SetShaderParameter(SurfaceUniform.OceanWind, wind);
-        _water.SetShaderParameter(SurfaceUniform.FoamDrift, wind);
+        WaterParameters.Set(SurfaceUniform.OceanWind, wind);
+        WaterParameters.Set(SurfaceUniform.FoamDrift, wind);
         _rippleFrom = _rippleTo = _windHeading = wind;
         UpdateRipples(0);
         _surf.BindSea(wind);
@@ -331,11 +406,12 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         var incoming = ToCoastSwell(_worldSwell ?? OffshoreSwellState.Fair);
         var swellHeading = incoming.Primary.SignificantHeightMeters > 0 ? incoming.Primary.Heading : incoming.Secondary.Heading;
         _swellShelter = new SwellShelterField(_localWaves.Bed, swellHeading);
-        _shelterUpdates = new WaveShelterUpdates(_swellShelter, _localWaves, swellHeading, OffshoreRiseMeters);
-        _water.SetShaderParameter(SurfaceUniform.ShoreHeading, swellHeading);
-        _shelterUpdates.CoastChanged += PublishImpactCoast;
+        WaterParameters.Set(SurfaceUniform.ShoreHeading, swellHeading);
         WaveProfile?.Configure(_oceanFft);
         _oceanFft.Setup(wind, _swellShelter, incoming);
+        ReadTide();
+        _shelterUpdates = new WaveShelterUpdates(_swellShelter, _localWaves, swellHeading, OffshoreRiseMeters, TideLevel);
+        _shelterUpdates.CoastChanged += PublishImpactCoast;
         PrepareFftSurface();
         _fronts.Setup(wind, _choppiness, _water, _localWaves.Bed, CrestParcelDisplacement, _localWaves);
         _foam.Setup(wind);
@@ -344,8 +420,18 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
 
     private void PrepareFftSurface()
     {
-        if (RenderingServer.GetRenderingDevice() != null && _water.Shader.ResourcePath == FftSurfaceResolve.SurfaceShader)
-            _fftSurface = new FftSurfaceResolve(_oceanFft, _water);
+        if (RenderingServer.GetRenderingDevice() == null || _water.Shader.ResourcePath != FftSurfaceResolve.SurfaceShader) return;
+        _fftSurface = new FftSurfaceResolve(_oceanFft, _water);
+        WaterParameters.Capture(FftSurfaceResolve.Field);
+        VisibilityChanged += PublishFftSurface;
+        PublishFftSurface();
+    }
+
+    private void PublishFftSurface()
+    {
+        if (_fftSurface == null) return;
+        _fftSurface.Publish(IsVisibleInTree());
+        WaterParameters.Remember(FftSurfaceResolve.Blend, _fftSurface.PublishedBlend);
     }
 
     private void BindImpactFields()
@@ -367,10 +453,10 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
             _oceanFft.SetOffshoreSwell(ToCoastSwell(OffshoreSwellState.Fair.BlendTo(OffshoreSwellState.Storm, blend.X)));
         _weatherBlend = blend;
         if (blend.Y == 1f) _offshoreFoam?.ResetHistory();
-        _water.SetShaderParameter("squall", blend.X);
-        _water.SetShaderParameter("anomaly", blend.Y);
-        _water.SetShaderParameter("rock_lap_activity", 1f - blend.Y);
-        _shelf?.SetShaderParameter("rock_lap_activity", 1f - blend.Y);
+        WaterParameters.Set(SurfaceUniform.Squall, blend.X);
+        WaterParameters.Set(SurfaceUniform.Anomaly, blend.Y);
+        WaterParameters.Set(SurfaceUniform.RockLapActivity, 1f - blend.Y);
+        _shelf?.SetShaderParameter(SurfaceUniform.RockLapActivity, 1f - blend.Y);
         UpdateVoyageObstacleWater();
     }
 
@@ -405,7 +491,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         AdvanceWaveClock(waveSeconds);
         var observer = GetViewport().GetCamera3D();
         UpdateSurfaceObserver(observer);
-        _water.SetShaderParameter(SurfaceUniform.WaveClock, WaveClock);
+        WaterParameters.Set(SurfaceUniform.WaveClock, WaveClock);
         UpdateRipples(delta);
         UpdateFoamWind(delta);
         phase = MeasureUpdate(UpdateStage.Observer, phase);
@@ -450,7 +536,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         if (_voyageCoastVisuals)
         {
             _surf.Advance(_waveClock, _oceanFft.IncidentHeading, _weatherBlend, _water, _oceanFft,
-                _localWaves, OffshoreRiseMeters, TideLevel, realSeconds, observer, _backwash.PublishedUpperHeight);
+                _localWaves, _voyageEnabled ? 0f : OffshoreRiseMeters, TideLevel, realSeconds, observer, _backwash.PublishedUpperHeight);
             _foam.UpdateTransport(delta, _waveClock, _weatherBlend, _water, EnvironmentRate);
         }
         phase = MeasureUpdate(UpdateStage.ShoreFoam, phase);
@@ -466,7 +552,8 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         _sheltered = inside;
     }
 
-    internal void SetRegionalSeaWeather(AirConditions regional) => _regionalSeaWeather.SetRegionalReading(regional);
+    internal void SetRegionalSeaWeather(AirConditions regional, float minimumStrength = 0f) =>
+        _regionalSeaWeather.SetRegionalReading(regional, minimumStrength);
 
     public void SetAirVelocity(Vector2 velocity)
     {
@@ -482,7 +569,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         Vector2 velocity = new(local.X, local.Y);
         SetPoolWind(velocity);
         float speed = velocity.Length();
-        _water.SetShaderParameter(SurfaceUniform.WindSpeed, speed);
+        WaterParameters.Set(SurfaceUniform.WindSpeed, speed);
         if (speed > 0) _windHeading = velocity / speed;
         _targetRippleGain = Mathf.Min(speed / AirConditions.FairSpeed, 1) *
             Mathf.Lerp(1, 1.4f, Mathf.SmoothStep(AirConditions.FairSpeed, AirConditions.GaleSpeed, speed));
@@ -499,8 +586,8 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         if (whitecap == _whitecapHeading && drift == _foamDriftHeading) return;
         _whitecapHeading = whitecap;
         _foamDriftHeading = drift;
-        _water.SetShaderParameter(SurfaceUniform.OceanWind, whitecap);
-        _water.SetShaderParameter(SurfaceUniform.FoamDrift, drift);
+        WaterParameters.Set(SurfaceUniform.OceanWind, whitecap);
+        WaterParameters.Set(SurfaceUniform.FoamDrift, drift);
         _shelf?.SetShaderParameter(SurfaceUniform.OceanWind, whitecap);
         _fronts.SetWindHeading(whitecap);
         _foam.SetWindHeadings(whitecap, drift);
@@ -513,9 +600,9 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         if (!float.IsFinite(mmPerHour) || mmPerHour < 0) throw new ArgumentOutOfRangeException(nameof(mmPerHour));
         if (_crestRainRate == mmPerHour) return;
         _crestRainRate = mmPerHour;
-        _poolSurface?.SetShaderParameter("rain_mm_h", mmPerHour);
+        _poolSurface?.SetShaderParameter(SurfaceUniform.RainMmH, mmPerHour);
         var material = (ShaderMaterial)_spindrift.ProcessMaterial;
-        material.SetShaderParameter("driving_rain", Mathf.SmoothStep(0, RainWater.ReferenceRainRate, mmPerHour));
+        material.SetShaderParameter(SurfaceUniform.DrivingRain, Mathf.SmoothStep(0, RainWater.ReferenceRainRate, mmPerHour));
     }
 
     private void UpdateRipples(float delta)
@@ -534,11 +621,11 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         if (Mathf.IsEqualApprox(_rippleGain, target)) _rippleGain = target;
         var headings = new Vector4(_rippleFrom.X, _rippleFrom.Y, _rippleTo.X, _rippleTo.Y);
         float blend = Mathf.SmoothStep(0, 1, _rippleTurn);
-        _water.SetShaderParameter(SurfaceUniform.RippleHeadings, headings);
-        _water.SetShaderParameter(SurfaceUniform.RippleBlend, blend);
+        WaterParameters.Set(SurfaceUniform.RippleHeadings, headings);
+        WaterParameters.Set(SurfaceUniform.RippleBlend, blend);
         _shelf?.SetShaderParameter(SurfaceUniform.RippleHeadings, headings);
         _shelf?.SetShaderParameter(SurfaceUniform.RippleBlend, blend);
-        _water.SetShaderParameter(SurfaceUniform.RippleGain, _rippleGain);
+        WaterParameters.Set(SurfaceUniform.RippleGain, _rippleGain);
         _ripplesBound = true;
     }
 
@@ -551,13 +638,14 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         irradiance.W = atmosphere.AmbientLightEnergy;
         var sky = atmosphere.AmbientLightColor.SrgbToLinear();
         var skyFill = new Vector3(sky.R, sky.G, sky.B) * irradiance.W;
+        _skyFill = skyFill;
         var sunDirection = sun.GlobalBasis.Z.Normalized();
-        _water.SetShaderParameter(SurfaceUniform.SkyFill, skyFill);
+        WaterParameters.Set(SurfaceUniform.SkyFill, skyFill);
         _shelf?.SetShaderParameter(SurfaceUniform.ShelfSky, skyFill);
         _surf.SetLighting(skyFill, MistLightDirection(sun, sunDirection, moon));
         _spindrift.SetInstanceShaderParameter(SurfaceUniform.SpraySky, skyFill);
-        _water.SetShaderParameter(SurfaceUniform.DirectionToSun, sunDirection);
-        _water.SetShaderParameter(SurfaceUniform.SunIrradiance, irradiance);
+        WaterParameters.Set(SurfaceUniform.DirectionToSun, sunDirection);
+        WaterParameters.Set(SurfaceUniform.SunIrradiance, irradiance);
         RecordWhirlpoolLight(skyFill, sunDirection, new(irradiance.X, irradiance.Y, irradiance.Z));
     }
 
@@ -571,15 +659,17 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
     private long UpdateDisplacementFields(float frameSeconds, float environmentSeconds, float waveSeconds, long phase = 0)
     {
         _regionalSeaWeather.Advance(environmentSeconds);
+        _oceanFft.PreserveShoreLookback = _voyageCoastVisuals && _weatherBlend.Y < 1f && !HillMacroOnly
+            && RenderingServer.GetRenderingDevice() != null;
         _waveScale = _oceanFft.AdvanceField(_waveClock, environmentSeconds, _weatherBlend, StormWaveScale,
             DeadCalmWaveScale, _regionalSeaWeather.StormSwellWeight);
         if (_voyageEnabled) _oceanFft.BindSurfaceSlopeCovariance(_water);
-        _fftSurface?.Publish();
+        PublishFftSurface();
         phase = MeasureUpdate(UpdateStage.SpectralField, phase);
         RefreshHills(false, waveSeconds);
         ReadTide();
         UpdateVoyageObstacleWater();
-        _water.SetShaderParameter(SurfaceUniform.WaveScale, _waveScale);
+        WaterParameters.Set(SurfaceUniform.WaveScale, _waveScale);
         if (!_voyageCoastActive)
         {
             if (_oceanFft.CrossSeaPreview.Blend == 0f && _oceanFft.CrossingShelter != null)
@@ -591,7 +681,7 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
             return MeasureUpdate(UpdateStage.LocalWaveField, phase);
         }
         AdvanceWaveShelter(frameSeconds, waveSeconds);
-        _localWaves.UpdateField(WaveClock, _weatherBlend, TideLevel);
+        _localWaves.UpdateField(_waveClock, _weatherBlend, TideLevel);
         _localWaves.BindTo(_water);
         UpdateShelfLighting();
         return MeasureUpdate(UpdateStage.LocalWaveField, phase);
@@ -603,8 +693,8 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
         var preview = _oceanFft.CrossSeaPreview;
         var heading = _oceanFft.IncidentHeading;
         BindCrossingShelter();
-        _water.SetShaderParameter(SurfaceUniform.ShoreHeading, heading);
-        _shelterUpdates.Advance(realDeltaSeconds, waveDeltaSeconds, OffshoreRiseMeters, heading,
+        WaterParameters.Set(SurfaceUniform.ShoreHeading, heading);
+        _shelterUpdates.Advance(realDeltaSeconds, waveDeltaSeconds, _voyageEnabled ? 0f : OffshoreRiseMeters, TideLevel, heading,
             Mathf.Lerp(_oceanFft.SwellPeakM, CrossSea.PrimaryLength, preview.Blend));
         _oceanFft.BindTo(_water);
         if (_shelf != null) _oceanFft.BindTo(_shelf);
@@ -666,11 +756,17 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
     private Vector2 LocalShoreVelocity(in ShoreWaterPoint point)
     {
         if (point.Isolated) return Vector2.Zero;
-        var orbital = SimulationOrbitalVelocity(point.Source) * Mathf.Lerp(1, CalmClockRate, _weatherBlend.Y);
+        var orbital = SimulationOrbitalVelocity(point.Source, point.Attenuation) * Mathf.Lerp(1, CalmClockRate, _weatherBlend.Y);
         var current = _current.VelocityAt(new CoastXZ(new(point.Local.X, point.Local.Y)), new(_foamDriftHeading.X, _foamDriftHeading.Y), WaveClock, _weatherBlend.X);
         var whirlpool = WhirlpoolCoastVelocity(point.Local);
-        var velocity = orbital + (new Vector2(current.X, current.Y) + whirlpool) * (1 - _weatherBlend.Y);
-        return velocity * point.Attenuation;
+        var rogue = RogueWaveCoastVelocity(point.Local);
+        var drift = new Vector2(current.X, current.Y) + whirlpool + rogue;
+        if (_ringWaveCount > 0)
+        {
+            var ring = SampleRingWaveFlowAtCoast(point.Local);
+            drift += RingWaveChartToCoast(ring.VelocityX, ring.VelocityZ);
+        }
+        return orbital + drift * ((1 - _weatherBlend.Y) * point.Attenuation);
     }
 
     private readonly record struct WaveParcel(Vector2 Source, float Height, float Attenuation);
@@ -704,16 +800,10 @@ public partial class Ocean : MultiMeshInstance3D, IEnvironmentPlayback, IDriftSe
     internal float SampleRenderedHeight(Vector2 worldXz)
     {
         if (!worldXz.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldXz));
-        var local = ToCoastXZ(worldXz);
-        if (_pools.TryGetIsolatedLevel(local, out float level)) return _pose.Origin.Y + level;
-        if (OutsideSurfaceGrid(local)) return ResolveShorePoint(local).Height;
-        return _pose.Origin.Y + SampleLocalTriangle(local);
-    }
-
-    private float SampleLocalTriangle(Vector2 local)
-    {
-        var triangle = LocateSurfaceTriangle(local, out _, out var weights);
-        return triangle.InterpolateHeight(weights);
+        ulong version = ShoreQueryVersion;
+        OceanTileLayout.Cell? cell = null;
+        SurfaceTriangle triangle = default;
+        return SampleVisibleSurfaceHeight(TransformToCoastXZ(worldXz), version, ref cell, ref triangle);
     }
 
     private static Vector2 Xz(Vector3 point) => new(point.X, point.Z);

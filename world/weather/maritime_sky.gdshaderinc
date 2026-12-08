@@ -36,6 +36,9 @@ const float CLEAR_BANK_SKIP_THRESHOLD = 0.02;
 const float COARSE_EMPTY_STRETCH_LIMIT = 0.12;
 const vec2 CUMULUS_FINE_SCALE_RANGE = vec2(1.25, 2.0);
 const vec2 SCUD_FINE_SCALE_RANGE = vec2(1.15, 1.65);
+const vec3 MAMMATUS_NIGHT_AMBIENT_TINT = vec3(0.42, 0.56, 0.78);
+const vec3 MAMMATUS_NIGHT_DIRECT_TINT = vec3(0.28, 0.38, 0.54);
+const float MAMMATUS_NIGHT_HAZE_SCALE = 0.45;
 
 #include "res://world/weather/maritime_cloud_density.gdshaderinc"
 #include "res://world/weather/atmosphere/maritime_far_sea.gdshaderinc"
@@ -88,7 +91,14 @@ vec2 distant_cloud_light_density(vec3 p, vec3 source, vec2 drift, float bank) {
 }
 
 vec3 scatter_cloud(vec3 p, vec3 source, vec2 drift, float density, float bank, vec2 footprint_lod, vec3 direct, vec3 ambient, vec3 phase) {
-	float pendants = mammatus_front(p.xz) * (1.0 - smoothstep(2.75, 3.15, p.y + MAMMATUS_DESCENT_KM));
+	float cover = mammatus_front(p.xz);
+	float night_cover = cover * (1.0 - sky_daylight());
+	if (night_cover > 0.0) {
+		// Suppress night sky fill and moonlight bounce under dense mammatus while preserving deep ink-blue pouch relief.
+		ambient *= mix(vec3(1.0), MAMMATUS_NIGHT_AMBIENT_TINT, night_cover);
+		direct *= mix(vec3(1.0), MAMMATUS_NIGHT_DIRECT_TINT, night_cover);
+	}
+	float pendants = cover * (1.0 - smoothstep(2.75, 3.15, p.y + MAMMATUS_DESCENT_KM));
 	vec3 pendant_light = vec3(0.0);
 	if (pendants > 0.0) {
 		pendant_light = shade_pendants(p, source, direct, ambient, phase, density);
@@ -163,18 +173,19 @@ CloudLighting evaluate_cloud_lighting(vec3 ray) {
 	float directional_haze = clear_light + storm_day;
 	if (directional_haze > 0.0) { haze = mix(haze, maritime_atmosphere(ray, squall, anomaly), directional_haze); }
 	haze *= mix(vec3(1.0), vec3(0.17, 0.23, 0.32), mammatus_cover * smoothstep(0.015, 0.22, ray.y));
+	haze *= mix(1.0, MAMMATUS_NIGHT_HAZE_SCALE, mammatus_cover * (1.0 - sky_daylight()));
 	return CloudLighting(source, direct, ambient, haze, cloud_phase_octaves(clamp(dot(ray, source), -1.0, 1.0)));
 }
 
 #ifdef CLOUD_COMPUTE
 // Every layer along one ray shares its lighting, so a trace evaluates it once.
 CloudLighting traced_lighting;
-vec3 traced_lighting_ray = vec3(0.0);
+bool traced_lighting_ready = false;
 
 CloudLighting cloud_lighting(vec3 ray) {
-	if (ray != traced_lighting_ray) {
+	if (!traced_lighting_ready) {
 		traced_lighting = evaluate_cloud_lighting(ray);
-		traced_lighting_ray = ray;
+		traced_lighting_ready = true;
 	}
 	return traced_lighting;
 }
@@ -411,14 +422,20 @@ float cloud_march_jitter(vec2 pixel) {
 #endif
 }
 
-vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
+struct LowCloudRay {
+	CloudBand deck;
+	CloudBand fragments;
+	float offset;
+};
+
+#ifdef CLOUD_COMPUTE
+LowCloudRay traced_deck;
+#endif
+
+LowCloudRay prepare_low_clouds(vec3 eye_km, vec3 ray, vec2 pixel) {
 	bool joined_scud;
 	vec2 deck = deck_segment(eye_km, ray, joined_scud);
 	vec2 scud = joined_scud ? vec2(0.0) : cloud_ray_segment(eye_km, ray, scud_heights_km(), SCUD_RANGE_KM);
-	deck = vec2(max(deck.x, clip_km.x), min(deck.y, clip_km.y));
-	scud = vec2(max(scud.x, clip_km.x), min(scud.y, clip_km.y));
-	if (max(deck.y - deck.x, scud.y - scud.x) <= 0.0) { return vec4(0.0); }
-	CloudLighting light = cloud_lighting(ray);
 	float haze = mix(FAIR_HAZE_PER_KM, STORM_HAZE_PER_KM, squall);
 #ifdef CLOUD_COMPUTE
 	// Start with the full interval before the primary view tapers distant steps.
@@ -441,7 +458,21 @@ vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
 			deck_min_bank, cumulus_skin_limit, joined_scud);
 	CloudBand fragments = CloudBand(scud, SCUD_STEP_LIMITS * scud_scale, SCUD_STEP_KM / scud_scale,
 			haze + SCUD_HAZE_PER_KM, SCUD_RANGE_KM, SCUD_PARENT_COVERAGE.x, scud_skin_limit, false);
-	return composite_cloud_bands(eye_km, ray, light, cumulus, fragments, offset);
+	return LowCloudRay(cumulus, fragments, offset);
+}
+
+vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
+#ifdef CLOUD_COMPUTE
+	LowCloudRay bands = traced_deck;
+#else
+	LowCloudRay bands = prepare_low_clouds(eye_km, ray, pixel);
+#endif
+	CloudBand deck = bands.deck;
+	CloudBand scud = bands.fragments;
+	deck.distances = vec2(max(deck.distances.x, clip_km.x), min(deck.distances.y, clip_km.y));
+	scud.distances = vec2(max(scud.distances.x, clip_km.x), min(scud.distances.y, clip_km.y));
+	if (max(deck.distances.y - deck.distances.x, scud.distances.y - scud.distances.x) <= 0.0) { return vec4(0.0); }
+	return composite_cloud_bands(eye_km, ray, cloud_lighting(ray), deck, scud, bands.offset);
 }
 
 vec3 weather_air_path(vec3 radiance, vec3 ray, float distance_km, out float transmitted) {
@@ -470,7 +501,7 @@ float rain_shaft(vec3 eye_km, vec3 ray, float distance_km) {
 }
 
 vec4 storm_curtain(vec3 eye_km, vec3 ray, float limit_km) {
-	if (squall <= 0.0 || ray.y <= 0.0 || ray.y > 0.16) { return vec4(0.0); }
+	if (!legacy_precipitation_enabled || squall <= 0.0 || ray.y <= 0.0 || ray.y > 0.16) { return vec4(0.0); }
 	float near_rain = limit_km > 10.0 ? 0.47 * rain_shaft(eye_km, ray, 10.0) : 0.0;
 	float far_rain = limit_km > 23.0 ? 0.29 * rain_shaft(eye_km, ray, 23.0) : 0.0;
 	float rain = near_rain + far_rain;
@@ -494,7 +525,7 @@ float cirrus_veil(vec3 eye_km, vec3 ray) {
 	if (shell.y <= 0.0) { return 0.0; }
 	float distance_km = shell.x > 0.0 ? shell.x : shell.y;
 	if (distance_km >= CLOUD_RANGE_KM) { return 0.0; }
-	vec2 high = eye_km.xz + ray.xz * distance_km;
+	vec2 high = (eye_km.xz + cloud_chart_origin_km) + ray.xz * distance_km;
 	high -= cirrus_drift;
 	vec2 uv = vec2(dot(high, vec2(0.89, 0.45)), dot(high, vec2(-0.45, 0.89)));
 	float flow = textureLod(vapor, uv * 0.012 + 0.27, 0.0).r;
@@ -587,6 +618,10 @@ vec4 sky_cloud_layers(vec3 eye_km, vec3 ray, vec2 pixel, float limit_km, bool sk
 	if (cloud_wall_front.w > 0.0) {
 		wall = cloud_wall_layer(eye_km, ray, limit_km, wall_km);
 	}
+#ifdef CLOUD_COMPUTE
+	// Every gap in the storm ordering clips these same two bands along the same ray.
+	traced_deck = prepare_low_clouds(eye_km, ray, pixel);
+#endif
 	vec4 clouds = maritime_clouds(eye_km, ray, pixel, limit_km, wall, wall_km);
 	if (rain_field_enabled) { return clouds; }
 	float rain_limit = wall.a >= 0.992 ? min(limit_km, wall_km) : limit_km;

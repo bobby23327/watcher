@@ -3,10 +3,10 @@
 uniform sampler2D offshore_foam_density : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float offshore_foam_reference_mix : hint_range(0.0, 1.0) = 1.0;
 
-const float OFFSHORE_FILM_GAIN = 0.36;
-const vec2 OFFSHORE_FAIR_WAVE_GATE = vec2(0.36, 0.78);
-const vec2 OFFSHORE_SQUALL_WAVE_GATE = vec2(0.24, 0.62);
-const vec2 OFFSHORE_FILM_ACTIVE_RANGE = vec2(0.10, 0.32);
+const float OFFSHORE_FILM_GAIN = 0.42;
+const vec2 OFFSHORE_FAIR_WAVE_GATE = vec2(0.28, 0.72);
+const vec2 OFFSHORE_SQUALL_WAVE_GATE = vec2(0.18, 0.56);
+const vec2 OFFSHORE_FILM_ACTIVE_RANGE = vec2(0.08, 0.28);
 const vec2 OFFSHORE_FILM_EDGE_UV = vec2(0.43, 0.50);
 const vec2 OFFSHORE_FILM_FILTER_M = vec2(0.08, 0.40);
 const float OFFSHORE_FILM_MEAN_WALL = 0.469;

@@ -134,6 +134,7 @@ public partial class KeeperHands
         item.Immerse(_immersed);
         if (item is HurricaneLanternItem lantern) lantern.RestoreLit(entry.Lit.Value);
         if (item is TelescopeItem telescope) telescope.RestoreFilter(entry.Filter.Value);
+        if (item is CompassItem compass) compass.ResetForRestore();
         item.ResetPhysicsInterpolation();
     }
 

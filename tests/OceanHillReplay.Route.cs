@@ -41,11 +41,13 @@ public partial class OceanHillReplay
         for (int start = LongestLeg; start < heights.Length; start++)
         for (int crest = start - 4; crest >= start - LongestLeg; crest--)
         {
+            if (Range(crest) > Eye.Far - 120f) continue;
             float gain = heights[crest] - heights[start];
             float fraction = (Range(start) - Range(crest)) / Range(start);
             float line = Mathf.Lerp(heights[start] + RestEyeMetres, lens.Y, fraction);
             float margin = heights[crest] - line;
             if (margin < 0.5f || heights[crest] < 3f || heights[start] > -3f) continue;
+            if (!HasClearCrestSightline(heights, crest, lens.Y)) continue;
             float value = margin + 0.40f * gain - 0.35f * heights[start];
             if (value <= score) continue;
             Vector2 a = Xz(lens) + outward * Range(start), b = Xz(lens) + outward * Range(crest);
@@ -56,6 +58,18 @@ public partial class OceanHillReplay
     }
 
     private static float Range(int index) => FirstRange + index * SurveySpacing;
+
+    private static bool HasClearCrestSightline(float[] heights, int crest, float lensY)
+    {
+        float crestRange = Range(crest);
+        float eyeY = heights[crest] + RestEyeMetres;
+        for (int i = 0; i < crest; i++)
+        {
+            float line = Mathf.Lerp(eyeY, lensY, (crestRange - Range(i)) / crestRange);
+            if (heights[i] + 2.5f >= line) return false;
+        }
+        return true;
+    }
 
     private readonly record struct Sightline(float peak_above_sightline_m, float blocking_range_m, float first_water_hit_m);
 

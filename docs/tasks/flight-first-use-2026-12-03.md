@@ -71,7 +71,7 @@ Kittiwake 的 Mid 在第 16463 帧可见，近景地形第 16660 帧隐藏入树
 
 | 候选 | 工程证据与边界 |
 | --- | --- |
-| Jolt 碰撞和物理追步 | Jolt 已启用。WATCH 首次确实用 41 块岩体约 29.3 万源三角和大陆棚约 22.6 万源三角构建碰撞。旧岛历史清空碰撞形状使完整海岸和设施挂载各减少约 123、67 ms，值得优化。Kittiwake 核心岸体碰撞只有约 1,680 面。旧岛本轮桥体峰含 8 个物理步，但耗时绝大部分在绘制前后；Kittiwake 的 4.16 秒峰只有 1 个物理步。尚无证据将两者归因于追步螺旋或非均匀缩放。[WATCH 岩体](../../prototypes/twin_review/ReviewGeology.cs) · [大陆棚](../../world/island/window_station/WindowShelf.cs) · [挂载消融](full-performance-streaming.md) |
+| Jolt 碰撞和物理追步 | Jolt 已启用。WATCH 首次确实用 41 块岩体约 29.3 万源三角和大陆棚约 22.6 万源三角构建碰撞。旧岛历史清空碰撞形状使完整海岸和设施挂载各减少约 123、67 ms，值得优化。Kittiwake 核心岸体碰撞只有约 1,680 面。旧岛本轮桥体峰含 8 个物理步，但耗时绝大部分在绘制前后；Kittiwake 的 4.16 秒峰只有 1 个物理步。尚无证据将两者归因于追步螺旋或非均匀缩放。[WATCH 岩体](../../world/island/window_station/WindowGeology.cs) · [大陆棚](../../world/island/window_station/WindowShelf.cs) · [挂载消融](full-performance-streaming.md) |
 | 线程加载和文件格式 | 旧岛独立测试后台读取地形 259–267 ms，同窗最慢帧 53–57 ms；离树实例化 11 ms，隐藏整树挂载 117 ms。后台读取、同步挂载及首次绘制需要分别计时。正式资源已混用二进制网格、碰撞和场景，实际热路径尚无提前 Get 或解析巨大文本数组耗去本次数秒的证据。[读取与隐藏挂载对照](approach-hitches-2026-12-02.md) |
 | 显存、上传、反射、遮挡 | F6 旧岛首程引擎显存计数约 1,300–1,604 MiB，Kittiwake 段约 1,593–1,641 MiB。当前帧计数无法测瞬时 staging、DXGI 驻留或分页。旧岛有遮挡网格和海面反射源。对上传或倒影作定责需要各自的原生事件或 GPU 时间；替换为简单材质会同时改变多个变量。 |
 | 天空、反射探针与辅助视口 | 正式海天场景已选增量天空辐亮度更新（`process_mode = 2`）。设置预览、水线采集和巨构倒影均有停绘入口。检查的文本场景与代码没有命中 `ReflectionProbe` 六面抓取，项目实际使用定向天空图、海面静态遮挡图和特定反射视口。旧港湾原生样本还直接观察过干态水线无绘制、其他 2D 辅助视口仍首次绘制。[天空设置](../../world/weather/sky.tscn) · [水线视口](../../world/weather/submersion/WaterlineView.cs) · [预览视口](../../game/settings/LighthousePreview.cs) · [历史逐视口追踪](d3d12-pso-root-cause-2026-12-02.md) |

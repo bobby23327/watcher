@@ -3,7 +3,7 @@ using System;
 
 internal sealed class BoatWake : IDisposable
 {
-    private const float TickSeconds = 1f / 30f;
+    private const double TickSeconds = 1d / 30d;
     private const float TailLifetimeSeconds = 12f;
     private const float TailFadeStartSeconds = 9f;
     private const float MinimumShaftEnergy = 0.025f;
@@ -17,7 +17,7 @@ internal sealed class BoatWake : IDisposable
 
     private readonly Ocean _sea;
     private readonly BoatWakeGpu _gpu;
-    private float _elapsed;
+    private double _elapsed;
     private float _quietSeconds = TailLifetimeSeconds;
     private bool _continuingShaft;
     private Vector2 _previousShaft;
@@ -46,10 +46,12 @@ internal sealed class BoatWake : IDisposable
         PublishBow(renderedPose.Origin, ahead, waterRelativeVelocity.Dot(ahead));
         float energy = ahead == Vector2.Zero ? 0f : Mathf.Sqrt(Mathf.Abs(throttle)) * propellerGrip;
         _quietSeconds = energy >= MinimumShaftEnergy ? 0f : _quietSeconds + seconds;
-        if (_quietSeconds < TailLifetimeSeconds && TakeTick(seconds))
-            Step(Xz(propellerPosition), chartOrigin, wind, ahead * -Mathf.Sign(throttle), energy);
         if (_quietSeconds >= TailLifetimeSeconds) ClearField();
-        else if (_field != null) PublishField(chartOrigin);
+        else
+        {
+            AdvanceField(seconds, Xz(propellerPosition), chartOrigin, wind, ahead * -Mathf.Sign(throttle), energy);
+            if (_field != null) PublishField(chartOrigin);
+        }
     }
 
     private static void Validate(float seconds, Transform3D pose, Vector3 shaft, Vector2 origin,
@@ -62,15 +64,16 @@ internal sealed class BoatWake : IDisposable
         if (!(grip >= 0f && grip <= 1f)) throw new ArgumentOutOfRangeException(nameof(grip));
     }
 
-    private bool TakeTick(float seconds)
+    private void AdvanceField(float seconds, Vector2 shaft, Vector2 chartOrigin, Vector2 wind, Vector2 jet, float energy)
     {
         _elapsed += seconds;
-        if (_elapsed < TickSeconds) return false;
-        _elapsed %= TickSeconds;
-        return true;
+        if (_elapsed < TickSeconds) return;
+        double remainder = _elapsed % TickSeconds;
+        // The transport shader scales drift and decay by elapsed time in one dispatch.
+        if (Step(shaft, chartOrigin, wind, jet, energy, (float)(_elapsed - remainder))) _elapsed = remainder;
     }
 
-    private void Step(Vector2 shaft, Vector2 chartOrigin, Vector2 wind, Vector2 jet, float energy)
+    private bool Step(Vector2 shaft, Vector2 chartOrigin, Vector2 wind, Vector2 jet, float energy, float seconds)
     {
         bool emitting = energy >= MinimumShaftEnergy;
         Vector2 chartShaft = chartOrigin + shaft;
@@ -79,12 +82,13 @@ internal sealed class BoatWake : IDisposable
         Vector2 current = _sea.SampleVoyageWakeCurrent(shaft);
         Vector2 windage = (wind * WindDriftFraction).LimitLength(MaximumWindDrift);
         var input = new BoatWakeGpu.Input(window, chartShaft, previousShaft, jet, emitting ? energy : 0f,
-            current + windage, current, TickSeconds);
-        if (!_gpu.TryAdvance(input, out var field)) return;
+            current + windage, current, seconds);
+        if (!_gpu.TryAdvance(input, out var field)) return false;
         _window = window;
         _field = field;
         _previousShaft = chartShaft;
         _continuingShaft = emitting;
+        return true;
     }
 
     private Vector2 StartOfShaftSweep(Vector2 shaft)
@@ -125,11 +129,11 @@ internal sealed class BoatWake : IDisposable
 
     private void ClearField()
     {
+        _elapsed = 0d;
         if (_field == null) return;
         _sea.PresentVoyageWake(null, Vector4.Zero, Vector2.Zero);
         _field = null;
         _gpu.ResetHistory();
-        _elapsed = 0f;
         _continuingShaft = false;
     }
 

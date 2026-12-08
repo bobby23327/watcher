@@ -1,8 +1,9 @@
-[gd_resource type="Resource" script_class="WeatherPreview" format=3]
+[gd_resource type="Resource" script_class="WeatherPreview" format=3 uid="uid://dlkx56ummyus6"]
 
-[ext_resource type="Script" path="res://world/weather/processes/WeatherPreview.cs" id="preview"]
-[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
-[ext_resource type="Script" path="res://world/weather/processes/LightningOpeningCue.cs" id="opening"]
+[ext_resource type="Script" uid="uid://b6ly5dfvn3hux" path="res://world/weather/processes/WeatherStageEffect.cs" id="2_jtifn"]
+[ext_resource type="Script" uid="uid://bb6ikq2q58dgv" path="res://world/weather/processes/LightningOpeningCue.cs" id="opening"]
+[ext_resource type="Script" uid="uid://bm64jkccq7nof" path="res://world/weather/processes/WeatherPreview.cs" id="preview"]
+[ext_resource type="Script" uid="uid://cy5d3hkugblut" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
 
 [sub_resource type="Resource" id="Opening"]
 script = ExtResource("opening")
@@ -13,17 +14,16 @@ DistancesMeters = Vector2(1100, 5400)
 
 [sub_resource type="Resource" id="Entry"]
 script = ExtResource("stage")
-OpeningDischarge = SubResource("Opening")
 DisplayName = "超级单体"
-Sea = 0
+OpeningDischarge = SubResource("Opening")
 Cell = 1
 
 [resource]
 script = ExtResource("preview")
+Preset = 3
 Completion = 1
 InitialCourseWind = 1
 DisplayName = "超级单体"
-Preset = 3
+Stages = Array[ExtResource("stage")]([SubResource("Entry")])
 SpawnDistanceKm = 40.0
 CrossTrackKm = -12.0
-Stages = Array[ExtResource("stage")]([SubResource("Entry")])

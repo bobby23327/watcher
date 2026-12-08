@@ -53,7 +53,8 @@ public partial class BakeVoyagePipelineCatalog : AsyncSceneTest
         var instance = source.Batch != null ? Batch(sample, source.Batch) : new MeshInstance3D { Mesh = sample };
         Configure(instance, source, materialSeed);
         var entry = source.Skinned ? Skinned((MeshInstance3D)instance) : instance;
-        entry.Name = $"Surface{_keys.Count:D2}_{Path.GetFileNameWithoutExtension(key.Material)}";
+        entry.Name = key.Material == VoyageStructureReflection.CaptureShaderPath ? VoyageSurfacePreparation.ReflectionSample
+            : $"Surface{_keys.Count:D2}_{Path.GetFileNameWithoutExtension(key.Material)}";
         GD.Print($"{entry.Name}: {source.Location}/{source.Geometry.Name} surface {surface}, " +
             $"{key.Material}, layout 0x{(ulong)key.Layout.Format:X}, shadows {key.CastShadow}, batch {key.Batch?.ToString() ?? "none"}.");
         AddEntry(entry);

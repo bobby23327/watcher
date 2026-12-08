@@ -11,11 +11,18 @@ public partial class Weather
     // The front's bends add at most 0.47 metres of lateral slope per metre of travel.
     private const float MistDistanceGradientBound = 1.12f;
     private static readonly StringName MistSeaLevel = "shelf_sea_level";
+    private static readonly StringName MistObserverRise = "shelf_observer_rise";
     private static readonly StringName MistRoofDepth = "shelf_roof_depth_valid";
+    private static readonly StringName[] MistRiseParameters =
+        ["coast_from_world", "hill_chart_axes", "hill_chart_offset", "offshore_rise_m", ..VoyageOffshoreRiseCoast.ShaderInputs,
+            "voyage_open_water", "coastal_grid", "coastal_bed"];
     private FogVolume _shelfMist;
     private ShaderMaterial _shelfAir;
     private Vector4 _mistFront, _mistMotion, _publishedMistFront, _publishedMistMotion;
     private Vector3? _mistAnchor;
+    private (float Sea, float Rise)? _mistWaterline;
+    private Vector3 _mistSize;
+    private (Transform3D Pose, Vector2 Origin, float Rise, bool Voyage)? _mistWaterFrame;
     private float _mistRadius;
     private bool _mistDeviceChecked, _mistBound;
     private bool? _mistHasRoofDepth;
@@ -35,6 +42,7 @@ public partial class Weather
         var scene = GD.Load<PackedScene>(ShelfMistScene) ?? throw new System.InvalidOperationException($"Missing {ShelfMistScene}.");
         _shelfMist = scene.Instantiate<FogVolume>();
         _shelfAir = _shelfMist.Material as ShaderMaterial ?? throw new System.InvalidOperationException("Cloud wall mist requires a fog material.");
+        _mistSize = _shelfMist.Size;
         _mistRadius = 0.5f * Mathf.Min(_shelfMist.Size.X, _shelfMist.Size.Z);
         AddChild(_shelfMist);
     }
@@ -43,8 +51,8 @@ public partial class Weather
     {
         if (_shelfMist == null || _mistFront.W <= 0f) return;
         var environment = _air.Environment;
-        float sea = _sea.GlobalPosition.Y + _sea.TideLevel;
-        if (!environment.VolumetricFogEnabled || !ShelfMistInView(eye, sea, environment.VolumetricFogLength))
+        float localSea = MeanWaterLevelAt(eye);
+        if (!environment.VolumetricFogEnabled || !ShelfMistInView(eye, localSea, environment.VolumetricFogLength))
         {
             HideShelfMist();
             return;
@@ -55,8 +63,31 @@ public partial class Weather
             _mistBound = true;
             _shelfMist.Visible = true;
         }
-        PlaceShelfMist(eye, sea);
+        float tide = _sea.GlobalPosition.Y + _sea.TideLevel;
+        float rise = _sea.OffshoreRiseMeters;
+        PublishShelfWater(localSea, localSea - tide, rise);
+        PlaceShelfMist(eye, tide + 0.5f * rise);
         PublishShelfMist();
+    }
+
+    private void PublishShelfWater(float localSea, float localRise, float rise)
+    {
+        if (_mistWaterline != (localSea, localRise))
+        {
+            _shelfAir.SetShaderParameter(MistSeaLevel, localSea);
+            _shelfAir.SetShaderParameter(MistObserverRise, localRise);
+            _mistWaterline = (localSea, localRise);
+        }
+        var frame = (_sea.GlobalTransform, _voyageOrigin, rise, _sea.VoyageOpenWaterEnabled);
+        if (_mistWaterFrame == frame) return;
+        if (_mistWaterFrame?.Rise != rise) _shelfMist.Size = _mistSize + Vector3.Up * rise;
+        var water = (ShaderMaterial)_sea.MaterialOverride;
+        foreach (var parameter in MistRiseParameters)
+        {
+            using var value = water.GetShaderParameter(parameter);
+            _shelfAir.SetShaderParameter(parameter, value);
+        }
+        _mistWaterFrame = frame;
     }
 
     private bool ShelfMistInView(Vector3 eye, float sea, float fogReach)
@@ -73,7 +104,6 @@ public partial class Weather
             Mathf.Snapped(eye.Z, MistGridStepMeters));
         if (_mistAnchor == next) return;
         _shelfMist.GlobalPosition = next + Vector3.Up * MistBoxCenterAboveSea;
-        if (_mistAnchor?.Y != next.Y) _shelfAir.SetShaderParameter(MistSeaLevel, next.Y);
         _mistAnchor = next;
     }
 

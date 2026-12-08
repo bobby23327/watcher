@@ -3,9 +3,11 @@ using System;
 
 public partial class KeeperBody : Node3D
 {
-    private const int HeadLayer = 18;
+    internal const int HiddenFromPatrolLensLayer = 18;
+    private const int WorldLayer = 1;
     private readonly KeeperHandMotion _motion = new();
     private Skeleton3D _rig;
+    private MeshInstance3D _uniform, _leftGlove, _rightGlove;
     private KeeperHands _hands;
     private KeeperArmModifier _modifier;
     private KeeperArmTrack _left, _right;
@@ -18,7 +20,7 @@ public partial class KeeperBody : Node3D
     private PatrolPlayer _player;
     private KeeperBodySample _presented, _transferFrom;
     private (KeeperPalmPose Left, KeeperPalmPose Right) _transferPalms;
-    private bool _posed, _transferSeeded;
+    private bool _posed, _transferSeeded, _telescopeSeated;
 
     public override void _EnterTree()
     {
@@ -29,6 +31,9 @@ public partial class KeeperBody : Node3D
     public override void _Ready()
     {
         _rig = GetNode<Skeleton3D>("Model/Skeleton3D");
+        _uniform = _rig.GetNode<MeshInstance3D>("Uniform");
+        _leftGlove = _rig.GetNode<MeshInstance3D>("LeftGlove");
+        _rightGlove = _rig.GetNode<MeshInstance3D>("RightGlove");
         _hands = GetNode<KeeperHands>("Hands");
         _motionRig = new(_rig);
         _locomotion = new(_player, _motionRig);
@@ -37,7 +42,23 @@ public partial class KeeperBody : Node3D
         _rig.AddChild(_modifier);
         _left = new(this, _player, KeeperHand.Left, _modifier);
         _right = new(this, _player, KeeperHand.Right, _modifier);
-        GetNode<Camera3D>("../Lens").SetCullMaskValue(HeadLayer, false);
+        GetNode<Camera3D>("../Lens").SetCullMaskValue(HiddenFromPatrolLensLayer, false);
+    }
+
+    internal void SetTelescopeSeated(bool seated)
+    {
+        if (_telescopeSeated == seated) return;
+        _telescopeSeated = seated;
+        // The optical view starts at the objective. Sleeves and gloves behind it still draw in other views.
+        SetPatrolVisibility(_uniform, !seated);
+        SetPatrolVisibility(_leftGlove, !seated);
+        SetPatrolVisibility(_rightGlove, !seated);
+    }
+
+    private static void SetPatrolVisibility(MeshInstance3D mesh, bool visible)
+    {
+        mesh.SetLayerMaskValue(WorldLayer, visible);
+        mesh.SetLayerMaskValue(HiddenFromPatrolLensLayer, !visible);
     }
 
     internal static int RequireBone(Skeleton3D rig, string name)
@@ -54,15 +75,18 @@ public partial class KeeperBody : Node3D
         bool reset = _motion.SamplePhysics(_player, dt);
         _layerReset |= reset;
         _locomotion.SamplePhysics(dt, reset, _motion.SupportRelativeVelocity);
-        _left.Sample(_motion, _player, reset, dt);
-        _right.Sample(_motion, _player, reset, dt);
+        var probes = new KeeperHandSurroundings.PhysicsStep(Engine.GetPhysicsFrames(), GlobalTransform, _player.HandPlacementSerial);
+        _left.Sample(_motion, _player, probes, reset, dt);
+        _right.Sample(_motion, _player, probes, reset, dt);
     }
 
     public override void _Process(double elapsed)
     {
         float dt = (float)elapsed;
         _motion.Advance(_player, dt);
-        PresentHands(dt);
+        var rigToWorld = _rig.GetGlobalTransformInterpolated();
+        PresentHands(dt, rigToWorld.Orthonormalized());
+        _player.FitKeeperCollar(_motionRig, rigToWorld);
     }
 
     internal KeeperHandPoseSource SourceOf(KeeperHand hand) =>
@@ -86,7 +110,8 @@ public partial class KeeperBody : Node3D
 
     internal void ResetRecoveryPose()
     {
-        _motionRig.ResetLegPoses();
+        // Both legs inherit the pelvis, so recovery starts from the full bind pose.
+        _rig.ResetBonePoses();
         _locomotion.ResetPresentation();
         _layerReset = true;
     }
@@ -102,17 +127,16 @@ public partial class KeeperBody : Node3D
         _transferPalms = _modifier.Palms;
     }
 
-    private void PresentHands(float dt)
+    private void PresentHands(float dt, Transform3D toWorld)
     {
         bool immersed = !_player.Piloting && _player.CurrentMedium != SurveyWalker.Medium.Land;
         var left = Contact(KeeperHand.Left, immersed);
         var right = Contact(KeeperHand.Right, immersed);
         bool bothBusy = HandsCommitted(immersed);
         _hands.SetImmersed(immersed);
-        _hands.StepCarry(dt, bothBusy || left.HasValue, bothBusy || right.HasValue);
+        _hands.StepCarry(dt, bothBusy || ReservesHand(KeeperHand.Left, left), bothBusy || ReservesHand(KeeperHand.Right, right));
         var leftHook = AvailableHook(KeeperHand.Left, left, bothBusy);
         var rightHook = AvailableHook(KeeperHand.Right, right, bothBusy);
-        var toWorld = _rig.GetGlobalTransformInterpolated().Orthonormalized();
         var toRig = toWorld.AffineInverse();
         var neutral = KeeperCarryNeutral.Sample(_hands, _motion);
         var body = SampleBody(neutral, toRig, dt);
@@ -130,6 +154,20 @@ public partial class KeeperBody : Node3D
         var pair = SolvePair(dt, a, b, bothBusy, toWorld, toRig);
         pair = transferring ? TransferArms(pair, toRig) : _salvage.Advance(pair, dt);
         PresentArms(pair.Left, pair.Right, toWorld.Basis, dt);
+        UpdateLanternEnvironment();
+    }
+
+    private bool ReservesHand(KeeperHand hand, KeeperHandContact? contact) =>
+        contact.HasValue && !_player.HandActions.RetainsHeldItem(hand);
+
+    private void UpdateLanternEnvironment()
+    {
+        var lantern = _hands.FindActiveLantern(out var heldHand);
+        if (lantern == null) return;
+        float lift = heldHand is { } hand ? _upper.LanternLiftWeight(hand) : 0f;
+        var air = _motion.Exposure;
+        lantern.SetEnvironment(lift, air.WindSpeed, air.GustLoad, air.Rain, air.Sheltered,
+            _player.StationDaylight, _player.ReducedFlashes || _player.Comfort.ReducedMotion);
     }
 
     private bool HandsCommitted(bool immersed) => immersed || _player.Piloting || _player.PresentingBoatTransfer ||

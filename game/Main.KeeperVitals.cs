@@ -1,12 +1,15 @@
 using Godot;
+using Watcher.Domain.Keeper;
 
 public partial class Main
 {
     private enum DefeatPhase { Idle, Falling, ClosingEyes, Restoring, OpeningEyes }
 
     private const float DefeatFallSeconds = .65f;
-    private const float EyeCloseSeconds = .52f;
-    private const float EyeOpenSeconds = .72f;
+    private const float EyeCloseSeconds = .58f;
+    private const float EyeOpenSeconds = .85f;
+    private const float OpeningEyeHoldSeconds = .16f;
+    private const float OpeningEyeOpenSeconds = 1.05f;
     private KeeperHealthOverlay _keeperHealthOverlay;
     private Label _keeperHealthLabel;
     private DefeatPhase _defeatPhase;
@@ -22,6 +25,9 @@ public partial class Main
         Player.VitalityEnabled = true;
         Player.Vitals.HealthChanged += OnKeeperHealthChanged;
     }
+
+    private void BeginOpeningEyeWake() =>
+        _keeperHealthOverlay?.Eyes.OpenFromBlack(OpeningEyeHoldSeconds, OpeningEyeOpenSeconds);
 
     private void ReleaseKeeperVitals()
     {
@@ -48,7 +54,9 @@ public partial class Main
     private void OnKeeperHealthChanged(float health)
     {
         var preferences = _settings.PresentationPreferences;
-        _keeperHealthOverlay.Present(health, _session == Session.Patrol && Player.HasControlInput && health > 0f,
+        bool showReadout = _session == Session.Patrol && Player.HasControlInput && health > 0f &&
+            Player.Vitals.LastChangeReason != HealthChangeReason.Regeneration;
+        _keeperHealthOverlay.Present(health, showReadout,
             preferences.ReducedMotion || preferences.ReduceFlashes);
         if (health <= 0f && _defeatPhase == DefeatPhase.Idle) Callable.From(BeginKeeperDefeat).CallDeferred();
     }
@@ -56,6 +64,7 @@ public partial class Main
     private void BeginKeeperDefeat()
     {
         if (!IsInsideTree() || _defeatPhase != DefeatPhase.Idle || !Player.Vitals.IsDown) return;
+        CancelActivePromptsForDefeat();
         var eye = Player.Lens.GetGlobalTransformInterpolated();
         float fov = Player.Lens.Fov;
         var velocity = Player.Velocity + Player.GetPlatformVelocity();
@@ -63,9 +72,17 @@ public partial class Main
         _defeatTime = DefeatFallSeconds;
         Player.ReleaseKeeperForDefeat();
         SetSession(Session.KeeperDefeat);
+        Station.Audio.SessionFade.SetDefeatWorldMuted(true, ImmersionAudio.DeathFadeOutSeconds);
         Player.Lens.MakeCurrent();
         Player.DefeatRagdoll.Begin(eye, velocity);
         Player.Lens.Fov = fov;
+    }
+
+    private void CancelActivePromptsForDefeat()
+    {
+        _exitSettlementRemaining = 0d;
+        _presentation.Prompts.ResetImmediate();
+        if (_session == Session.ReturningToBerth) _voyage?.CancelMenuRecovery();
     }
 
     private void StepKeeperDefeat(float delta)
@@ -80,8 +97,19 @@ public partial class Main
                 break;
             case DefeatPhase.ClosingEyes when _keeperHealthOverlay.Eyes.IsClosed:
                 Player.DefeatRagdoll.End();
-                _voyage.RestoreKeeperCheckpoint();
-                _defeatPhase = DefeatPhase.Restoring;
+                _receiver?.CancelListening();
+                _evacuation?.ResetTransientAudioForRestore();
+                if (_voyage != null)
+                {
+                    _voyage.RestoreKeeperCheckpoint();
+                    _defeatPhase = DefeatPhase.Restoring;
+                }
+                else
+                {
+                    SpawnPlayer();
+                    Player.Vitals.Restore(KeeperVitals.FullHealth);
+                    BeginOpeningEyesAfterRestore();
+                }
                 break;
             case DefeatPhase.Restoring:
                 StepKeeperRestore();
@@ -102,8 +130,14 @@ public partial class Main
         }
         if (_presentation.Prompts.Kind == LiquidPromptKind.KeeperRestore) _presentation.Prompts.Dismiss();
         Player.PresentRecoveredKeeper();
+        BeginOpeningEyesAfterRestore();
+    }
+
+    private void BeginOpeningEyesAfterRestore()
+    {
         _defeatPhase = DefeatPhase.OpeningEyes;
         _keeperHealthOverlay.Eyes.Open(EyeOpenSeconds);
+        Station.Audio.SessionFade.SetDefeatWorldMuted(false, ImmersionAudio.WakeFadeInSeconds);
     }
 
     private void ShowKeeperRestoreRetry()
@@ -118,7 +152,13 @@ public partial class Main
 
     private void PresentKeeperRemark(PlayerRemark remark)
     {
-        if (_receiver?.IsListening == true || _session != Session.Patrol) return;
+        if (string.IsNullOrEmpty(remark.TranslationKey) || _receiver?.IsListening == true || _session != Session.Patrol) return;
+        if (_evacuation != null && !string.IsNullOrEmpty(remark.TransmissionId))
+        {
+            if (!_evacuation.IsDialogueBusy)
+                _evacuation.Radio.PlayCue(remark.TransmissionId, remark.TranslationKey, interrupt: false);
+            return;
+        }
         string cue = UiText.Subtitle(remark.TranslationKey);
         _environmentCaptions.ShowCue(cue, seconds: 3.5f, priority: AcousticCaptionPriority.Dialogue);
     }

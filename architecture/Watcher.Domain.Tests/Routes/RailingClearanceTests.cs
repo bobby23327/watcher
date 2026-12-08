@@ -24,6 +24,17 @@ public sealed class RailingClearanceTests
     }
 
     [TestMethod]
+    public void ASlopedSpanMustBeInsideTheRadiusAtAGateHeight()
+    {
+        var rules = new RailingClearance([Vector3.Zero], [], 1.25f, 1.6f, 0.6f);
+        var high = new Vector3(1.2f, 1.8f, 0f);
+        var low = new Vector3(3.2f, 1.3f, 0f);
+        Assert.IsFalse(rules.IsOpen(high, low));
+        Assert.IsFalse(rules.IsOpen(low, high));
+        Assert.IsTrue(rules.IsOpen(high, new(1.2f, 1.3f, 0f)));
+    }
+
+    [TestMethod]
     public void ApproachUsesItsFootprintAndElevation()
     {
         var rules = new RailingClearance([], [new(new(-2,-3), new(2,3), 20)], 1, 0, 0);

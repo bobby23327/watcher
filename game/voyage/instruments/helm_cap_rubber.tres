@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://game/voyage/boat/painted_fitting.gdshader" id="finish"]
+[ext_resource type="Texture2D" path="res://world/harbour/materials/tire.png" id="pigment"]
+
+[resource]
+shader = ExtResource("finish")
+shader_parameter/pigment_map = ExtResource("pigment")
+shader_parameter/pigment_tint = Color(0.56, 0.65, 0.62, 1)
+shader_parameter/roughness = 0.72
+shader_parameter/metallic = 0.05
+shader_parameter/varnish = 0.06
+shader_parameter/brush_tile_m = 0.24

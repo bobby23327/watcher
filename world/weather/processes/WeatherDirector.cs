@@ -1,6 +1,6 @@
+using Godot;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Watcher.Domain.Weather;
@@ -9,6 +9,9 @@ public enum WeatherControlMode { Automatic, Directed, PresetPreview }
 
 public sealed class WeatherDirector
 {
+    private const string AuthoredWeatherScenePath = "res://world/weather/weather.tscn";
+    private static readonly Lazy<HashSet<string>> AuthoredAutomaticPaths = new(ReadAuthoredAutomaticPaths);
+
     private readonly ConditionalWeakTable<WeatherProgramDefinition, CompiledWeatherProcess> _bindings = new();
     private readonly WeatherTimeline _timeline;
     private readonly WeatherProgramDefinition[] _automaticPrograms;
@@ -16,6 +19,7 @@ public sealed class WeatherDirector
     private readonly Func<WatchStation.SeaState, AirConditions> _defaultAir;
     internal event Action<CompiledWeatherStage> Preparing;
     public event Action StageChanged;
+    internal ulong StageRevision { get; private set; }
     internal CompiledWeatherProcess Program => Binding(_timeline.Stage.Program);
     private CompiledWeatherProcess Binding(WeatherProgramDefinition schedule) =>
         schedule != null && _bindings.TryGetValue(schedule, out var program) ? program :
@@ -38,7 +42,7 @@ public sealed class WeatherDirector
         : this(processes, seed, () => Weather.DefaultCloudFormationSeconds) { }
 
     internal WeatherDirector(IReadOnlyList<WeatherProcess> processes, int seed, Func<float> formationSeconds,
-        Func<WatchStation.SeaState, AirConditions> defaultAir = null)
+        Func<WatchStation.SeaState, AirConditions> defaultAir = null, Func<int, int, int?> selectAutomatic = null)
     {
         ArgumentNullException.ThrowIfNull(processes);
         _formationSeconds = formationSeconds ?? throw new ArgumentNullException(nameof(formationSeconds));
@@ -46,9 +50,15 @@ public sealed class WeatherDirector
         if (processes.Distinct().Count() != processes.Count)
             throw new ArgumentException("Duplicate automatic weather process.", nameof(processes));
         _automaticPrograms = processes.Select(Compile).ToArray();
-        _timeline = new WeatherTimeline(_automaticPrograms, seed);
+        _timeline = new WeatherTimeline(_automaticPrograms, seed, selectAutomatic);
         _timeline.Preparing += stage => Preparing?.Invoke(Binding(stage.Program).Stages[stage.Index]);
-        _timeline.Changed += () => StageChanged?.Invoke();
+        _timeline.Changed += PublishStage;
+    }
+
+    private void PublishStage()
+    {
+        StageRevision++;
+        StageChanged?.Invoke();
     }
 
     private WeatherProgramDefinition Compile(WeatherProcess source)
@@ -75,20 +85,42 @@ public sealed class WeatherDirector
             !OffshoreWeatherResume.IsProjectResource(process.ResourcePath))
             return null;
         var mode = Mode == WeatherControlMode.Automatic ? OffshoreWeatherMode.Automatic : OffshoreWeatherMode.Directed;
-        return new(process.ResourcePath, StageIndex, StageElapsedSeconds, PlacementSeed, mode);
+        var continuation = _timeline.CaptureContinuation();
+        return new(process.ResourcePath, StageIndex, StageElapsedSeconds, PlacementSeed, mode,
+            continuation.AutomaticDraws, continuation.LastAutomaticIndex);
     }
 
     internal void RestoreFormalResume(OffshoreWeatherResume resume, Action<double> warmStage)
     {
         ArgumentNullException.ThrowIfNull(resume);
-        resume.Validate();
-        var process = resume.RequireProgram();
+        var automatic = resume.Mode == OffshoreWeatherMode.Automatic
+            ? _automaticPrograms.SingleOrDefault(program => Binding(program).Source.ResourcePath == resume.ProgramPath) : null;
+        var process = resume.RequireCompatibleProgram(_ => automatic != null);
         var mode = resume.Mode == OffshoreWeatherMode.Automatic ? PlaybackMode.Automatic : PlaybackMode.Directed;
-        var schedule = mode == PlaybackMode.Automatic
-            ? _automaticPrograms.SingleOrDefault(program => Binding(program).Source.ResourcePath == resume.ProgramPath)
-                ?? throw new InvalidDataException($"Saved automatic weather process '{resume.ProgramPath}' is outside the catalog.")
-            : Compile(process);
-        _timeline.Restore(new(schedule, resume.StageIndex, mode, resume.PlacementSeed), resume.StageElapsed, warmStage);
+        var schedule = mode == PlaybackMode.Automatic ? automatic : Compile(process);
+        WeatherTimelineContinuation? continuation = resume.AutomaticWeatherDraws is { } draws
+            ? new(draws, resume.LastAutomaticProgramIndex ?? -1) : null;
+        _timeline.Restore(new(schedule, resume.StageIndex, mode, resume.PlacementSeed), resume.StageElapsed, warmStage, continuation);
+    }
+
+    internal static bool IsAuthoredAutomaticProgram(string path) => AuthoredAutomaticPaths.Value.Contains(path);
+
+    internal static void PrepareAuthoredAutomaticCatalog() => _ = AuthoredAutomaticPaths.Value;
+
+    private static HashSet<string> ReadAuthoredAutomaticPaths()
+    {
+        var scene = GD.Load<PackedScene>(AuthoredWeatherScenePath)
+            ?? throw new InvalidOperationException($"The automatic catalog requires '{AuthoredWeatherScenePath}'.");
+        using var state = scene.GetState();
+        const int Root = 0;
+        for (int property = 0; property < state.GetNodePropertyCount(Root); property++)
+        {
+            if (state.GetNodePropertyName(Root, property) != nameof(Weather.Processes)) continue;
+            using var value = state.GetNodePropertyValue(Root, property);
+            var programs = value.AsGodotArray<WeatherProcess>();
+            return programs.Select(program => program.ResourcePath).ToHashSet(StringComparer.Ordinal);
+        }
+        throw new InvalidOperationException($"'{AuthoredWeatherScenePath}' does not declare an automatic catalog.");
     }
 
     internal bool IsFormalSquallApproaching(double withinSeconds)

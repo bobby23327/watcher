@@ -1,4 +1,6 @@
 using Godot;
+using System;
+using Watcher.Domain.Stations;
 
 public partial class StormFixtures : Node3D, IEnvironmentPlayback
 {
@@ -15,6 +17,18 @@ public partial class StormFixtures : Node3D, IEnvironmentPlayback
         set { _rate = value; _sound?.Pause(value == 0); }
     }
 
+    public void SetTowerGridPower(float basePower, float overloadJitter = 0f)
+    {
+        var station = GetParent() as WatchStation ?? throw new InvalidOperationException("Tower power requires a watch station.");
+        station.SetTowerGridPower(basePower, overloadJitter);
+    }
+
+    internal void ApplyTowerGridPower(float basePower, float overloadJitter) =>
+        _circuit?.SetGridPower(basePower, overloadJitter);
+
+    internal void ApplyTowerWake(TowerWakeSample sample) =>
+        _circuit?.SetWakeSample(sample);
+
     public override void _Ready()
     {
         var station = _station = GetParent<WatchStation>();
@@ -30,6 +44,9 @@ public partial class StormFixtures : Node3D, IEnvironmentPlayback
         }
         _weather.LightningDischarged += Discharged;
         _thunder.PressureArrived += Pressure;
+        var (basePower, overloadJitter) = station.TowerGridPower;
+        ApplyTowerGridPower(basePower, overloadJitter);
+        ApplyTowerWake(station.CurrentTowerWake);
     }
 
     private void Discharged(Vector3 source, int sequence)
@@ -48,21 +65,23 @@ public partial class StormFixtures : Node3D, IEnvironmentPlayback
     {
         if (_rate == 0) return;
         // A fast-forwarded clock shortens storm intervals. Filaments and cables still have visible response times.
-        float seconds = (float)delta * Mathf.Min(_rate,1);
+        double seconds = delta * Mathf.Min(_rate, 1);
         float forecast = _weather.Discharges.Corona;
-        _circuit.Advance(seconds, forecast, _weather.StormFlashGain);
+        _circuit.Advance((float)seconds, forecast, _weather.StormFlashGain);
         var eye = GetViewport().GetCamera3D();
         if (eye == null) return;
-        _sound?.Advance(seconds,_weather,eye,forecast);
-        _rigging?.Advance(seconds,_weather,eye.GlobalPosition);
+        _sound?.Advance((float)seconds, _weather, eye, forecast);
+        _rigging?.Advance(seconds, _weather, eye.GlobalPosition);
     }
 
     public override void _ExitTree()
     {
         _weather.LightningDischarged -= Discharged;
         _thunder.PressureArrived -= Pressure;
-        _circuit.Dispose();
-        _circuit.VoltageSagChanged -= _station.PublishFixtureVoltageSag;
+        var circuit = _circuit;
+        _circuit = null;
+        circuit.Dispose();
+        circuit.VoltageSagChanged -= _station.PublishFixtureVoltageSag;
         _sound?.Dispose();
         _rigging?.Dispose();
         RequestReady();

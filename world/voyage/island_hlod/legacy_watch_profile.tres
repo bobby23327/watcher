@@ -1,10 +1,10 @@
 [gd_resource type="Resource" script_class="IslandHlodProfile" format=3]
 
-[ext_resource type="Script" path="res://world/voyage/IslandHlodProfile.cs" id="hlod"]
+[ext_resource type="Script" path="res://world/voyage/IslandHlodProfile.cs" id="1_v8ryo"]
 
 [resource]
-script = ExtResource("hlod")
+script = ExtResource("1_v8ryo")
 MiddleScene = "res://world/voyage/island_hlod/legacy_watch_mid.scn"
-VisualBounds = AABB(-73.13, -5.923, -33.041, 124.855, 46.535, 87.561)
-FarErrorMeters = 0.933
-MiddleErrorMeters = 0.109
+VisualBounds = AABB(-77.56868, -11.741029, -47.70656, 134.0877, 52.35103, 106.48871)
+FarErrorMeters = 0.8669767
+MiddleErrorMeters = 0.10534018

@@ -1,16 +1,14 @@
-[gd_resource type="Resource" script_class="SupplyDropTable" format=3]
+[gd_resource type="Resource" script_class="SupplyDropTable" format=3 uid="uid://cvbm3g0oqt0v2"]
 
-[ext_resource type="Script" path="res://world/interaction/supplies/SupplyDropTable.cs" id="table"]
-[ext_resource type="Script" path="res://world/interaction/supplies/SupplyDropOption.cs" id="option"]
 [ext_resource type="PackedScene" path="res://world/interaction/supplies/save_card.tscn" id="card_model"]
+[ext_resource type="Script" uid="uid://qfhe6v0rmroq" path="res://world/interaction/supplies/SupplyDropOption.cs" id="option"]
+[ext_resource type="Script" uid="uid://hfxl2gmy03xi" path="res://world/interaction/supplies/SupplyDropTable.cs" id="table"]
 
 [sub_resource type="Resource" id="Card"]
 script = ExtResource("option")
 ItemId = "save_card"
 Pickup = ExtResource("card_model")
-Weight = 1
 
 [resource]
 script = ExtResource("table")
-EmptyWeight = 1
 Items = Array[ExtResource("option")]([SubResource("Card")])

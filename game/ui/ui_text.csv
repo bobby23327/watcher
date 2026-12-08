@@ -8,6 +8,9 @@ UI_DEBUG,调试控制台,Debug console
 UI_CANCEL,取消,Cancel
 UI_CONFIRM_RETURN,返回,Return
 UI_RECOVERY_EXPLAIN,将你和工作艇送回 WATCH 内港。工作艇会在水中下锚。,Return to WATCH inner harbour and anchor the launch.
+UI_RESTART_VOYAGE,重新开始,Restart
+UI_CONFIRM_RESTART,重新开始,Restart
+UI_RESTART_VOYAGE_EXPLAIN,清空当前航程存档，并从头开始本次值班。系统设置将保留。,Clear the current voyage save and restart this shift from the beginning. Your settings will be kept.
 UI_HELM,驾驶小艇,Take the helm
 UI_PUSH_DOOR,推动风门,Push the storm door
 UI_OPERATE_BENCH,操作工位,Operate the workbench
@@ -31,7 +34,7 @@ UI_LOGBOOK_EMPTY,暂无值班记录,No log entries yet
 UI_STATION_SEVEN,Station No. 7,Station No. 7
 UI_STATION_SEVEN_FACT_TITLE,已确认第七海事岸台呼号,Station No. 7 call sign confirmed
 UI_STATION_SEVEN_FACT_BODY,WATCH 04 接收到第七海事岸台的例行通联，在值班室记录来讯呼号。,WATCH 04 received a routine transmission from Coast Station No. 7 and recorded its call sign in the watch room.
-UI_FACT_NOTE,[ 04 站记录 · {0} ] {1},[ WATCH 04 · {0} ] {1}
+UI_FACT_NOTE,{0} · 我拿到了数据：{1},{0} · I got the data: {1}
 RADIO_STATION_07_RADIO_CHECK,试音，一、二、三、四。,"Testing, one, two, three, four."
 UI_SETTINGS_TAB_DISPLAY,显示,Display
 UI_SETTINGS_TAB_QUALITY,画质,Graphics
@@ -82,6 +85,7 @@ UI_SETTINGS_MASTER_GAIN,主音量,Master volume
 UI_SETTINGS_AMBIENCE_GAIN,环境,Ambience
 UI_SETTINGS_EFFECTS_GAIN,效果,Effects
 UI_SETTINGS_DIALOGUE_GAIN,对白,Dialogue
+UI_SETTINGS_MUSIC_GAIN,配乐,Music
 UI_SETTINGS_RANGE,动态范围,Dynamic range
 UI_SETTINGS_RANGE_NATURAL,自然,Natural
 UI_SETTINGS_RANGE_NIGHT,夜间,Night
@@ -105,7 +109,7 @@ UI_SETTINGS_SOUND_CAPTIONS_HELP,为重要声音显示提示。能够定位时，
 UI_SETTINGS_MOTION_HELP,关闭后雾流、升温、过冲和其他装饰动效即时到位。,"Turn off decorative transitions such as drifting fog, warming effects and overshoot."
 UI_SETTINGS_STABLE_SUBTITLES_HELP,保持无线电字幕文字清晰、稳定。,Keeps radio subtitles clear and steady.
 UI_SETTINGS_BUTTON_HINTS_HELP,显示可用操作的按键提示。,Shows the buttons for available actions.
-UI_STARTUP_TITLE,灯塔守望,Lighthouse Watch
+UI_STARTUP_TITLE,碧海之巅,Summit of the Azure Sea
 UI_STARTUP_LOADING,正在载入岛屿…,Loading the island…
 UI_STARTUP_ASSEMBLING,正在准备巡视现场…,Preparing the patrol…
 UI_STARTUP_DRAWING,正在准备巡视画面…,Preparing the patrol view…
@@ -191,9 +195,17 @@ UI_VOYAGE_BERTH_CLEAR_OBSTRUCTION,WATCH 起点的落脚处受阻，请移开障�
 UI_VOYAGE_DECK_BLOCKED,甲板落脚处受阻,The landing on deck is blocked.
 UI_VOYAGE_ANCHOR_LOWERED,已下锚,Anchor lowered.
 UI_VOYAGE_ANCHOR_RAISED,已起锚,Anchor raised.
-UI_WINDLASS_LOWER,长按下锚,Hold to lower anchor
-UI_WINDLASS_RAISE,长按起锚,Hold to raise anchor
+UI_WINDLASS_LOWER,放锚,Lower anchor
+UI_WINDLASS_RAISE,收锚,Raise anchor
 UI_VOYAGE_DESTINATION,目标岛 {0},Destination {0}
+UI_VOYAGE_DESTINATION_NAMED,目标岛 {0} · {1},Destination {0} · {1}
+UI_VOYAGE_DESTINATION_DONE,{0}（已采集）,{0} (Logged)
+UI_COAST_WATCH,守望主岛,WATCH 04
+UI_COAST_KITTIWAKE,基蒂韦克,Kittiwake
+UI_COAST_LEGACY,旧双岛,Legacy
+UI_COAST_SPIT,浅潮沙嘴,Spit Shoal
+UI_COAST_WRACK,浮木礁湾,Wrack Cove
+UI_COAST_SHOAL,残标环礁,Shoal Atoll
 UI_VOYAGE_SOUNDING,回声测深  ·  水深 {0:F1} 米,Echo sounder  ·  Depth {0:F1} m
 UI_KEEPER_HEALTH,生命值 {0}%,Health {0}%
 UI_KEEPER_REST_AT_COT,在床铺休息,Rest on the cot
@@ -201,8 +213,8 @@ UI_KEEPER_RESTED,休息后恢复了全部生命值,Restored to full health
 UI_ITEM_FIELD_DRESSING,急救敷料（恢复 {0} 点生命）,Field dressing (+{0} health)
 UI_TREATMENT_USED,已处理伤口,Wounds treated
 UI_TREATMENT_FULL_HEALTH,没有需要处理的伤口,No wounds to treat
-UI_KEEPER_REMARK_BOUNDARY_CALM,到航区边界了。该转向了。,Chart limit. Time to turn back.
-UI_KEEPER_REMARK_BOUNDARY_HURT,撑住。得先把船掉个头。,Steady. Get the boat turned around.
-UI_KEEPER_REMARK_BOUNDARY_STORY,快转向。这时候不能再往外走了。,Turn now. We can't go any farther out.
-UI_KEEPER_REMARK_BOUNDARY_CALM_2,再往前就出海图了。回去吧。,The chart ends here. Head back.
+UI_KEEPER_REMARK_BOUNDARY_CALM,我还有没有完成的事情……,I still have things left unfinished...
+UI_KEEPER_REMARK_BOUNDARY_HURT,我有我的使命……,I have my duty...
+UI_KEEPER_REMARK_BOUNDARY_STORY,快转向。这时候不能再往外走了。,Bring her round. Can't head any farther out in this.
+UI_KEEPER_REMARK_BOUNDARY_CALM_2,我不能再逃避了。,I can't keep running away.
 UI_KEEPER_REMARK_BOUNDARY_CALM_3,这边到头了。找个地方掉头。,That's as far as we go. Find room to turn.

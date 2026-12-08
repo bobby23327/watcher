@@ -13,6 +13,16 @@ internal sealed class LensRunoff
     private readonly Vector4[] _segments = new Vector4[Capacity];
     private readonly Vector2[] _shapes = new Vector2[Capacity];
     private readonly int[] _tiles = new int[TileColumns * TileRows];
+    private static readonly StringName TilesParameter = "tile_beads", SegmentsParameter = "segments", ShapesParameter = "shapes";
+    private readonly Published[] _published = [new(), new()];
+
+    private sealed class Published
+    {
+        internal readonly int[] Tiles = new int[TileColumns * TileRows];
+        internal readonly Vector4[] Segments = new Vector4[Capacity];
+        internal readonly Vector2[] Shapes = new Vector2[Capacity];
+        internal bool Bound;
+    }
     private uint _random = 0x73ad5cb7;
     private int _next;
     private float _time, _skimDelay;
@@ -144,11 +154,25 @@ internal sealed class LensRunoff
             for (int x = lo.X; x <= hi.X; x++) _tiles[y * TileColumns + x] |= 1 << i;
     }
 
-    internal void Bind(ShaderMaterial pass)
+    internal void Bind(ShaderMaterial pass, int slot)
     {
-        pass.SetShaderParameter("tile_beads", _tiles);
-        pass.SetShaderParameter("segments", _segments);
-        pass.SetShaderParameter("shapes", _shapes);
+        var previous = _published[slot];
+        if (!previous.Bound || !_tiles.AsSpan().SequenceEqual(previous.Tiles))
+        {
+            pass.SetShaderParameter(TilesParameter, _tiles);
+            _tiles.CopyTo(previous.Tiles, 0);
+        }
+        if (!previous.Bound || !_segments.AsSpan().SequenceEqual(previous.Segments))
+        {
+            pass.SetShaderParameter(SegmentsParameter, _segments);
+            _segments.CopyTo(previous.Segments, 0);
+        }
+        if (!previous.Bound || !_shapes.AsSpan().SequenceEqual(previous.Shapes))
+        {
+            pass.SetShaderParameter(ShapesParameter, _shapes);
+            _shapes.CopyTo(previous.Shapes, 0);
+        }
+        previous.Bound = true;
     }
 }
 

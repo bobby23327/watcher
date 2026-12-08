@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
+render_mode diffuse_burley, specular_schlick_ggx;
 
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #define PAINTED_FORM_LIGHT
@@ -35,6 +35,8 @@ const mat2 SHINGLE_ALIGN = mat2(vec2(0.610, -0.792), vec2(0.792, 0.610));
 const mat2 DUNE_TURF_ROT = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
 const float DUNE_TURF_TILE_M = 1.75;
 const float DUNE_TURF_SLOPE_GAIN = 0.74;
+const vec3 DEEP_ABYSS_SEABED = vec3(0.042, 0.072, 0.088);
+const vec2 DEEP_SEABED_FADE_M = vec2(6.0, 34.0);
 
 varying vec3 shoal_local;
 varying vec3 shoal_world_normal;
@@ -271,15 +273,17 @@ void fragment() {
 	sand_albedo *= 1.0 + ripple_crest * (0.064 + 0.015 * wet.submerged) + sparkle;
 
 	ShoalRockSample outcrop = shoal_rock_outcrop(shoal_local, face, rock, flow, strata);
-	ALBEDO = mix(sand_albedo, outcrop.albedo, rock);
+	float deep_depth = max(0.0, tide_level - shoal_elevation);
+	float abyss_t = smoothstep(DEEP_SEABED_FADE_M.x, DEEP_SEABED_FADE_M.y, deep_depth);
+	ALBEDO = mix(mix(sand_albedo, outcrop.albedo, rock), DEEP_ABYSS_SEABED, abyss_t * 0.88);
 	float sand_rough = mix(0.88, 0.44, wet.damp) + 0.05 * gravel;
 	sand_rough = mix(sand_rough, turf.roughness, turf.cover);
 	sand_rough = mix(sand_rough, mix(0.10, 0.16, gravel * 0.60 + strata * 0.40), wet.swash_mirror);
 	sand_rough = mix(sand_rough, 0.48, wrack_deposit * 0.68 * (1.0 - wet.swash_mirror));
-	ROUGHNESS = clamp(mix(sand_rough, outcrop.roughness, rock), 0.09, 0.96);
-	SPECULAR = mix(mix(0.28, 0.72, wet.swash_mirror), 0.38, rock);
+	ROUGHNESS = mix(clamp(mix(sand_rough, outcrop.roughness, rock), 0.09, 0.96), 0.94, abyss_t);
+	SPECULAR = mix(mix(mix(0.28, 0.72, wet.swash_mirror), 0.38, rock), 0.08, abyss_t);
 	METALLIC = 0.0;
-	NORMAL = shoal_fracture_normal(sand_normal, VERTEX, outcrop.relief * 1.45, rock);
+	NORMAL = shoal_fracture_normal(sand_normal, VERTEX, outcrop.relief * 1.45, rock * (1.0 - abyss_t));
 
 	rain_finish(surface_moisture(rain_face) * (1.0 - wet.swash_mirror * 0.78), strata * 0.65, mix(0.32, 0.28, rock), ALBEDO, ROUGHNESS);
 	float rain_pool = rain_surface_pool(rain_ground.y, clamp(runnel * 0.75 + (1.0 - gravel) * 0.35, 0.0, 1.0), face_up) * (1.0 - rock);

@@ -1,6 +1,6 @@
 # Tripo Studio 资产制作与性能验收
 
-本流程用于有独特轮廓和磨损分布的道具。地形、植被和可拼装构件优先沿用项目的建模与材质资源。先按玩家最近能看到的距离、屏幕占比、同时可见数量和独立材质数量定制作档位。实尺、安装锚点、色卡和天气验收见[双岛建模共用尺寸、材料和验收](../art-direction/watch/接口与验收.md)。
+本流程用于有独特轮廓和磨损分布的道具。地形、植被和可拼装构件优先沿用项目的建模与材质资源。先按玩家最近能看到的距离、屏幕占比、同时可见数量和独立材质数量定制作档位。实尺、安装锚点、色卡和天气验收见[双岛建模共用尺寸、材料和验收](../art-direction/watch/接口与验收.md)；所有贴图色彩空间、暗部反照率下限、AO/天光防死黑及镂空通道约定须遵循[贴图、材质与海岸着色规范](texture-material-rules.md)。
 
 ## 接通 Studio MCP
 
@@ -25,18 +25,18 @@ client_id = "studio-codex"
 | 智能 UV | `tripo_uv_unwrap`，输入已通过形体验收的网格 | 用棋盘格检查正反面、窄边和提手的拉伸、接缝与密度。需要重拓扑时先做，再展开 UV。官方 Smart UV 上限为 80,000 三角面或 40,000 四边面。[Smart UV](https://www.tripo3d.ai/features/smart-uv) |
 | 贴图 | `tripo_texture_model`，`texture_quality: standard`（2K）、`texture_alignment: geometry`、`delight: true`，用 `prompt_text` 描述部件材料 | 工具箱用暗铁绿 `#464D48` 和局部氧化铁 `#695B4E`。磨损沿卷边、扣件和握持面分布。检查底色、材料分界和去光照效果 |
 | PBR | `tripo_generate_pbr`，输入已有底色的模型 | 核对底色、切线法线、粗糙度和金属度。用移动光源检查高光与明暗随光线变化 |
-| 导出 | 用 `tripo_get_model_asset` 查实际文件格式。需要转换时用 `tripo_export_model`，`format: glb`、`pack_uv: false`，再用 `tripo_get_model_export` 读取 `export_id` 对应下载 | 工具箱中间产物实际为 FBX，入库样件使用 GLB 导出。签名链接到期时重新读取同一产物。当前导出工具支持 `texture_size: 1024` 或 `512`，使用后校核贴图尺寸、通道和 UV。[导出和下载](https://github.com/Tripo-Developer/Tripo-Studio-MCP/blob/main/skills/tripo-studio-mcp/references/delivery.md) |
+| 导出 | 用 `tripo_get_model_asset` 查实际文件格式。需要转换时调用 `tripo_export_model`，再用 `tripo_get_model_export` 读取 `export_id` 对应下载。工具箱将 FBX 转成 GLB，样件参数为 `format: glb`、`pack_uv: false`。按本次样件对照尺寸另行导出时，可用 `texture_size: 1024` 或 `512` | 使用前按会话中实际公布的 MCP 工具 schema 核对字段和可用值，导出后校核贴图尺寸、通道和 UV。签名链接到期时重新读取同一产物。[导出和下载](https://github.com/Tripo-Developer/Tripo-Studio-MCP/blob/main/skills/tripo-studio-mcp/references/delivery.md) |
 
 ## 整理 Godot 交付件
 
 1. 保留原始导出作为制作参考，下载和中间文件可放入被 Git 忽略的 `.godot/`。记下参数、任务 ID、源模型 ID 和成品路径，便于复做。OAuth 凭据和签名链接只用于本地认证和下载。工具箱的签名下载在 Windows 使用支持 HTTP/2 的客户端成功，下载后校验文件头与格式。
 2. 如果 GLB 声明了目标导入器不支持的扩展，先做兼容转换。工具箱用 glTF Transform 4.5.1 解码 `EXT_meshopt_compression`、解除 `KHR_mesh_quantization`。有 CLI 时可用 `gltf-transform dequantize source.glb godot.glb`，转换后重查所需扩展与导入结果。归一为米制和根缩放 1，按资产约定放置原点和朝向。工具箱底面中心为原点，操作面朝局部 −Z。[GLB 兼容转换](https://github.com/Tripo-Developer/Tripo-Studio-MCP/blob/main/skills/tripo-studio-mcp/references/delivery.md#glb-compatibility-for-blender-and-other-local-tools)
-3. 测试量产用的较小贴图。使用外部贴图时，在 Godot 的纹理 Import 面板选择 **VRAM Compressed**、开启 **Mipmaps**，用 **Process > Size Limit** 试 1024 或 512。底色用 sRGB，切线法线和遮罩用线性数据。核对 glTF 粗糙度 G 通道、金属度 B 通道以及可选的遮蔽绑定。法线优先试 BC5。若暗漆或粗糙度出现明显块纹，尝试 BC7 并重验。单 GLB 交付可试 **Embed as Basis Universal**，在目标驱动确认画质、mip 层和实际 GPU 格式。[Godot 图像导入](https://docs.godotengine.org/en/4.7/tutorials/assets_pipeline/importing_images.html) · [GLB 内嵌纹理模式](https://docs.godotengine.org/en/4.7/classes/class_gltfstate.html)
+3. 测试量产用的较小贴图。使用外部贴图时，在 Godot 的纹理 Import 面板选择 **VRAM Compressed**、开启 **Mipmaps**，用 **Process > Size Limit** 试 1024 或 512。底色用 sRGB，切线法线和遮罩用线性数据。核对 glTF 粗糙度 G 通道、金属度 B 通道以及可选的遮蔽绑定，并按[贴图、材质与海岸着色规范](texture-material-rules.md)校验暗色下限、镂空外扩与着色器天光兼容。法线优先试 BC5。若暗漆或粗糙度出现明显块纹，尝试 BC7 并重验。单 GLB 交付可试 **Embed as Basis Universal**，在目标驱动确认画质、mip 层和实际 GPU 格式。[Godot 图像导入](https://docs.godotengine.org/en/4.7/tutorials/assets_pipeline/importing_images.html) · [GLB 内嵌纹理模式](https://docs.godotengine.org/en/4.7/classes/class_gltfstate.html)
 4. 从仓库根目录用 `& .\tools\godot.ps1 --headless --import` 验证导入。随后做有画面的 Forward+ 验收，并一起提交游戏用资源及 `.import`。材质共享、导入次序和版本控制见[工程概况](../project.md#资源与版本控制)。
 
 ## 工具箱贴图对照
 
-[旧码头工具箱](../../world/harbour/models/old_dock_toolbox.glb)是宽 0.48 m、2,851 三角面、单材质的闭盖样件。底色、法线、打包的金属度/粗糙度共三张图。当前 GLB 磁盘大小为 2.64 MiB，[导入设置](../../world/harbour/models/old_dock_toolbox.glb.import)以无损方式内嵌纹理。
+入库的 `old_dock_toolbox.glb` 是宽 0.48 m、2,851 三角面、单材质的闭盖样件。底色、法线、打包的金属度/粗糙度贴图共三张，均为 2048²。GLB 磁盘大小为 2.642 MiB，Godot 以无损方式导入内嵌纹理。[样件](../../world/harbour/models/old_dock_toolbox.glb) · [导入设置](../../world/harbour/models/old_dock_toolbox.glb.import)
 
 Godot 4.7.2 .NET、Forward+ / D3D12、RTX 4060 Laptop GPU、1920×1080、2× MSAA。用相同模型和灯光分别运行三个导入版本，取各进程加载模型前后 `RenderingDevice.MEMORY_TEXTURES` 的差值。相机距模型中心 0.5 m 和 2 m，各拍一帧。
 

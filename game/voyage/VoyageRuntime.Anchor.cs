@@ -5,15 +5,31 @@ internal sealed partial class VoyageRuntime
 {
     private const float WindlassReach = 1.65f;
     private const float WindlassFacing = 0.76f;
-    private const float WindlassHoldSeconds = 1.25f;
+    private const float WindlassTravelSeconds = 1.25f;
     private AnchorWindlass _windlass;
-    private float _windlassProgress;
+    private Kind _windlassCommand;
+    private float _windlassElapsed;
+    internal event System.Action<bool> AnchorChanged;
 
     private bool AnchorDown => _boat.Mooring == BoatMooring.Anchored;
 
+    private HelmAnchorState CurrentAnchorState() => _windlassCommand switch
+    {
+        Kind.LowerAnchor => HelmAnchorState.Lowering,
+        Kind.RaiseAnchor => HelmAnchorState.Raising,
+        _ => AnchorDown ? HelmAnchorState.Lowered : HelmAnchorState.Raised,
+    };
+
+    private void ToggleAnchorFromHelm()
+    {
+        if (!AllowsHandInput || _windlassCommand != Kind.None || _boat.Mooring == BoatMooring.Tied) return;
+        _windlassCommand = AnchorDown ? Kind.RaiseAnchor : Kind.LowerAnchor;
+        _boat.Panel.SetAnchorState(CurrentAnchorState());
+    }
+
     private PatrolInteractionChoice AnchorChoice()
     {
-        if (!CanOperateWindlass()) return default;
+        if (_windlassCommand != Kind.None || !CanOperateWindlass()) return default;
         var choice = AimAt(AnchorDown ? Kind.RaiseAnchor : Kind.LowerAnchor, _windlass,
             _windlass.ControlPosition, "anchor-windlass");
         return choice.Facing >= WindlassFacing &&
@@ -26,26 +42,28 @@ internal sealed partial class VoyageRuntime
         _player.TelescopeRaise == 0f &&
         _player.Lens.GlobalPosition.DistanceSquaredTo(_windlass.ControlPosition) <= WindlassReach * WindlassReach;
 
-    internal bool ContinuesAnchorHold(PatrolInteractionChoice held) =>
-        held.Target == _windlass && held.Kind == (AnchorDown ? Kind.RaiseAnchor : Kind.LowerAnchor) &&
-        CanOperateWindlass();
-
-    internal bool AdvanceAnchorHold(Kind kind, float delta)
+    private void StepWindlass(float delta)
     {
-        _windlassProgress = Mathf.Min(1f, _windlassProgress + delta / WindlassHoldSeconds);
-        if (_windlassProgress < 1f)
+        if (_windlassCommand == Kind.None) return;
+        bool lower = _windlassCommand == Kind.LowerAnchor;
+        _windlassElapsed += delta;
+        if (_windlassElapsed < WindlassTravelSeconds)
         {
-            _windlass.Present(AnchorDown, kind == Kind.LowerAnchor ? _windlassProgress : -_windlassProgress);
-            return false;
+            float progress = _windlassElapsed / WindlassTravelSeconds;
+            _windlass.Present(AnchorDown, lower ? progress : -progress);
+            return;
         }
-        _boat.SetAnchor(kind == Kind.LowerAnchor);
+        _boat.SetAnchor(lower);
+        ResetWindlass();
+        AnchorChanged?.Invoke(lower);
         NotifyPlayer(UiText.Label(AnchorDown ? "UI_VOYAGE_ANCHOR_LOWERED" : "UI_VOYAGE_ANCHOR_RAISED"));
-        return true;
     }
 
-    internal void CancelAnchorHold()
+    private void ResetWindlass()
     {
-        _windlassProgress = 0f;
-        if (IsInstanceValid(_windlass) && _windlass.IsInsideTree()) _windlass.Present(AnchorDown, 0f);
+        _windlassCommand = Kind.None;
+        _windlassElapsed = 0f;
+        _windlass.Present(AnchorDown, 0f);
+        _boat.Panel.SetAnchorState(CurrentAnchorState());
     }
 }

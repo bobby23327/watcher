@@ -68,8 +68,9 @@ public partial class BridgeJoinery : RefCounted
         if (visuals != null)
         {
             bay.AddBoard(plank, rest, compliance, lean, null);
-            using var wood = timber.Commit();
-            using var fittings = ties.Commit();
+            // The section owns the final renderer mesh for both materials.
+            using var wood = timber.CommitToArrays();
+            using var fittings = ties.CommitToArrays();
             visuals.AddBoard(index, plank, rest, wood, fittings);
             return;
         }

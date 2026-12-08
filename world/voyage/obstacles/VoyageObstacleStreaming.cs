@@ -18,11 +18,14 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
     private const float DetailsDistance = 256f;
     private const float DetailsRelease = 300f;
     private const int ParallelVisualReads = 2;
+    private const int DetachedCollisionCapacity = 4;
     private readonly HashSet<string> _assetDemand = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _reads = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, VoyageSceneCache.Read> _reads = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PackedScene> _prepared = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _failed = new(StringComparer.Ordinal);
     private readonly HashSet<string> _reloadOnDemand = new(StringComparer.Ordinal);
+    private readonly LinkedList<Slot> _detachedCollisions = new();
+    private VoyageSceneRetirement _retiringCollision;
     private Slot[] _slots = [];
     private ulong _lastFrame = ulong.MaxValue;
     private Vector2 _origin;
@@ -60,6 +63,7 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
         internal bool ProxyPresented;
         internal Node3D Visual;
         internal VoyageStructureVisualAssembly Assembly;
+        internal VoyageSceneRetirement VisualRetirement;
         internal RegionalGraphicsWarmup Warmup;
         internal NearVisualPhase NearPhase;
         internal Node3D Collision;
@@ -75,7 +79,7 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
         internal string Path(VisualLayer layer) => layer == VisualLayer.Near ? NearPath : ProxyPath;
     }
 
-    private enum NearVisualPhase { Unloaded, Assembling, Installed, Warming, Prepared, Presented }
+    private enum NearVisualPhase { Unloaded, Assembling, Installed, Warming, Prepared, Presented, Retiring }
 
     internal void Configure(VoyageObstacle[] obstacles, Func<VoyageObstacle, VisualLayer, string> resolveScenePath = null)
     {
@@ -180,8 +184,10 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
         if (slot == null) return false;
         if (!TryClaimFrame()) return true;
         var obstacle = slot.Obstacle;
-        slot.Collision ??= obstacle.IsMegastructure ? VoyageStructureKit.CreateCollision(obstacle)
-            : VoyageReefKit.CreateCollision(obstacle);
+        if (slot.Collision == null)
+            slot.Collision = obstacle.IsMegastructure ? VoyageStructureKit.CreateCollision(obstacle)
+                : VoyageReefKit.CreateCollision(obstacle);
+        else _detachedCollisions.Remove(slot);
         EnsureAnchor(slot).AddChild(slot.Collision);
         slot.ReadyPhysicsFrame = Engine.GetPhysicsFrames() + 1;
         return true;
@@ -350,15 +356,13 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
     }
 
     private bool NeedsRead(string path) => path != null && _assetDemand.Contains(path) &&
-        !_reads.Contains(path) && !_prepared.ContainsKey(path) && !_failed.ContainsKey(path);
+        !_reads.ContainsKey(path) && !_prepared.ContainsKey(path) && !_failed.ContainsKey(path);
 
     private void StartRead(string path)
     {
         // A failed assembly can leave a PackedScene alive in the engine cache.
         var cache = _reloadOnDemand.Contains(path) ? ResourceLoader.CacheMode.Replace : ResourceLoader.CacheMode.Reuse;
-        var error = ResourceLoader.LoadThreadedRequest(path, nameof(PackedScene), cacheMode: cache);
-        if (error == Error.Ok) _reads.Add(path);
-        else RememberFailure(path, $"request: {error}");
+        _reads.Add(path, VoyageSceneCache.Read.Acquire(path, cache));
     }
 
     private bool AssetReady(Slot slot, VisualLayer layer) =>
@@ -366,18 +370,17 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
 
     private void PollRead()
     {
-        foreach (string path in _reads)
+        foreach (var (path, read) in _reads)
         {
-            var status = ResourceLoader.LoadThreadedGetStatus(path);
-            if (status == ResourceLoader.ThreadLoadStatus.InProgress) continue;
-            var resource = status == ResourceLoader.ThreadLoadStatus.InvalidResource ? null : ResourceLoader.LoadThreadedGet(path);
+            read.Poll();
+            if (!read.Finished) continue;
             _reads.Remove(path);
-            if (status != ResourceLoader.ThreadLoadStatus.Loaded) RememberFailure(path, $"load: {status}");
-            else if (resource is not PackedScene scene) RememberFailure(path, "resource is not a PackedScene");
+            read.Release();
+            if (read.Failure != null) RememberFailure(path, read.Failure);
             else
             {
                 _reloadOnDemand.Remove(path);
-                if (_assetDemand.Contains(path)) _prepared.Add(path, scene);
+                if (_assetDemand.Contains(path)) _prepared.Add(path, read.Scene);
             }
             return;
         }
@@ -403,6 +406,11 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
 
     private void ReleaseDistant(bool horizon)
     {
+        if (_retiringCollision != null)
+        {
+            if (TryClaimFrame() && _retiringCollision.Advance()) _retiringCollision = null;
+            return;
+        }
         foreach (var slot in _slots)
         {
             if (slot.Details != null && slot.CurrentDistance > DetailsRelease)
@@ -415,21 +423,37 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
             if (slot.Collision?.GetParent() != null && slot.ApproachDistance > CollisionRelease)
             {
                 if (!TryClaimFrame()) return;
-                slot.Anchor.RemoveChild(slot.Collision);
-                slot.ReadyPhysicsFrame = ulong.MaxValue;
+                DetachCollision(slot);
                 return;
             }
             if (TryReleaseVisual(slot, horizon)) return;
         }
     }
 
+    private void DetachCollision(Slot slot)
+    {
+        slot.Anchor.RemoveChild(slot.Collision);
+        slot.ReadyPhysicsFrame = ulong.MaxValue;
+        _detachedCollisions.AddLast(slot);
+        if (_detachedCollisions.Count <= DetachedCollisionCapacity) return;
+        var oldest = _detachedCollisions.First.Value;
+        _detachedCollisions.RemoveFirst();
+        _retiringCollision = new(oldest.Collision);
+        oldest.Collision = null;
+    }
+
     private bool TryReleaseVisual(Slot slot, bool horizon)
     {
+        if (slot.VisualRetirement != null)
+        {
+            if (TryClaimFrame() && slot.VisualRetirement.Advance()) ClearNear(slot);
+            return true;
+        }
         if (slot.Visual != null && slot.CurrentDistance > VisualRelease)
         {
             if (slot.NearReady && horizon && slot.CurrentDistance <= ProxyDistance) return false;
             if (!TryClaimFrame()) return true;
-            ReleaseNear(slot);
+            BeginNearRetirement(slot);
             return true;
         }
         if (slot.Proxy == null || slot.CurrentDistance <= ProxyRelease) return false;
@@ -440,13 +464,28 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
         return true;
     }
 
-    private static void ReleaseNear(Slot slot)
+    private static void BeginNearRetirement(Slot slot)
     {
         slot.Assembly = null;
         slot.Warmup?.Dispose();
         slot.Warmup = null;
         slot.Visual.Hide();
+        slot.VisualRetirement = new(slot.Visual);
+        slot.NearPhase = NearVisualPhase.Retiring;
+    }
+
+    private static void ReleaseNear(Slot slot)
+    {
+        slot.Warmup?.Dispose();
         slot.Visual.QueueFree();
+        ClearNear(slot);
+    }
+
+    private static void ClearNear(Slot slot)
+    {
+        slot.Assembly = null;
+        slot.Warmup = null;
+        slot.VisualRetirement = null;
         slot.Visual = null;
         slot.NearPhase = NearVisualPhase.Unloaded;
     }
@@ -486,15 +525,19 @@ internal sealed partial class VoyageObstacleStreaming : Node3D
 
     public override void _ExitTree()
     {
-        foreach (string path in _reads) VoyageSceneSlot.DrainAbandonedRead(GetTree(), path);
+        var tree = GetTree();
+        foreach (var read in _reads.Values) read.Release(tree);
         _reads.Clear();
         _prepared.Clear();
-        foreach (var slot in _slots)
+        _retiringCollision?.FreeRemaining();
+        _retiringCollision = null;
+        foreach (var slot in _detachedCollisions)
         {
-            if (slot.Visual != null && !slot.NearReady) ReleaseNear(slot);
-            if (slot.Collision == null || slot.Collision.GetParent() != null) continue;
             slot.Collision.Free();
             slot.Collision = null;
         }
+        _detachedCollisions.Clear();
+        foreach (var slot in _slots)
+            if (slot.Visual != null && !slot.NearReady) ReleaseNear(slot);
     }
 }

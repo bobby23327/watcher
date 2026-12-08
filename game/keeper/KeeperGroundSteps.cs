@@ -5,15 +5,15 @@ internal sealed class KeeperGroundSteps(PatrolPlayer player, KeeperMotionRig rig
 {
     private const float MovingSpeed = .10f, GatherDistance = .16f, CrouchGatherDistance = .105f;
     private const float GatherTime = .24f, PivotTime = .18f, CrouchPivotTime = .23f;
-    private const float WalkingLaunchTime = .225f, SprintLaunchTime = .185f, CrouchLaunchTime = .27f;
-    private const float WalkStepTime = .30f, SprintStepTime = .212f, CrouchStepTime = .315f;
-    private const float SlowWalkStepTime = .39f, SlowSprintStepTime = .29f, SlowCrouchStepTime = .44f;
+    private const float WalkingLaunchTime = .225f, SprintLaunchTime = .116f, CrouchLaunchTime = .27f;
+    private const float WalkStepTime = .30f, SprintStepTime = .132f, CrouchStepTime = .315f;
+    private const float SlowWalkStepTime = .39f, SlowSprintStepTime = .182f, SlowCrouchStepTime = .44f;
     private const float SprintStanceEnd = .545f, CrouchStanceEnd = .655f;
     private const float LastRetarget = .82f, BrakeLeadTime = .065f, CadenceResponse = .72f;
     private const float SprintAttack = 6f, SprintRelease = 4.5f, FullCrouchDrop = .32f;
     private const float PivotAngle = .36f, FullTurnAngle = .85f, TurnResponse = 6f;
     private const float GatherLift = .047f, PivotLift = .059f, PivotArc = .040f;
-    private const float FootResetDistance = .50f, MinimumStepTime = .13f;
+    private const float FootResetDistance = .50f, MinimumStepTime = .082f;
     private const float WalkSupportReach = .48f, SprintSupportReach = .52f, CrouchSupportReach = .38f;
     private const float BackwardSupportReach = .40f, SteeringTurn = .12f;
     private const float BrakingResponse = 18f, MaximumBraking = 30f;

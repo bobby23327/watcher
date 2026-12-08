@@ -10,6 +10,7 @@ internal static class VoyageSnapshotValidation
 {
     private const double MinutesPerDay = IslandTime.HoursPerDay * IslandClock.MinutesPerHour;
     private const double MaximumHelmRestoreDistance = 5d;
+    private const double MaximumAnchorDriftMeters = 12d;
     internal const float DroppedItemChartMarginMeters = 75f;
     private const float RadiansPerDegree = MathF.PI / 180f;
     private const float MaximumSearchlightYaw = 60f * RadiansPerDegree;
@@ -31,6 +32,8 @@ internal static class VoyageSnapshotValidation
         ValidatePlayer(snapshot.Player);
         ValidateBoat(snapshot.Boat);
         ValidateEnvironment(snapshot.Environment);
+        if (snapshot.EvacuationElapsedSeconds is { } elapsed && !IsElapsedTime(elapsed))
+            throw new InvalidDataException("The saved evacuation elapsed time is invalid.");
         if (snapshot.Environment.WeatherResume is { } formal && snapshot.Offshore?.WeatherResume is { } legacy && formal != legacy)
             throw new InvalidDataException("The saved environment and offshore weather snapshots disagree.");
         snapshot.FormalWeatherResume?.Validate();
@@ -49,12 +52,14 @@ internal static class VoyageSnapshotValidation
         RequireBerth(chart, snapshot.LastSafeBerthId, "safe berth");
         if (!Enum.IsDefined((WeatherPreset)snapshot.Environment.WeatherPreset))
             throw new InvalidDataException($"Unknown weather preset {snapshot.Environment.WeatherPreset}.");
-        snapshot.FormalWeatherResume?.RequireProgram();
+        snapshot.FormalWeatherResume?.RequireCompatibleProgram(WeatherDirector.IsAuthoredAutomaticProgram);
         if (snapshot.Boat.Mooring == VoyageSaveMooring.Tied)
             RequireBerth(chart, snapshot.Boat.TiedBerthId, "tied berth");
         if (snapshot.Boat.Mooring == VoyageSaveMooring.Anchored)
             RequireInChart(chart.Bounds, snapshot.Boat.AnchorX, snapshot.Boat.AnchorZ, "anchor position");
         if (snapshot.Boat.BuoyMooring is { } mooring) RequireMooringBuoy(chart, mooring);
+        if (snapshot.Boat.Equipment?.TunedBeaconId is { } id && !chart.TryGetBeacon(id, out _))
+            throw new InvalidDataException($"Unknown saved bearing target '{id}'.");
         if (snapshot.Player.Driving && HelmTooFar(player, boat))
             throw new InvalidDataException("The saved pilot is too far from the boat.");
         if (snapshot.Offshore is { } offshore) ValidateOffshoreChart(offshore, chart.Bounds);
@@ -80,6 +85,8 @@ internal static class VoyageSnapshotValidation
             !Enum.IsDefined(offshore.CanisterProgress))
             throw new InvalidDataException("The saved offshore boat or canister progress is invalid.");
         ValidateCollectedIds(offshore.CollectedIds);
+        if (offshore.PendingCanisterId is { } id && (id is 0 or ulong.MaxValue || Array.BinarySearch(offshore.CollectedIds, id) >= 0))
+            throw new InvalidDataException("The saved hoisted canister has an invalid or already collected identifier.");
         ValidateRetiringItems(offshore.RetiringItems, offshore.CollectedIds);
         if (offshore.Drift is { } drift) ValidateDrift(drift, offshore.CollectedIds);
     }
@@ -178,6 +185,8 @@ internal static class VoyageSnapshotValidation
             throw new InvalidDataException("The saved deck feet require an on-foot player within reach of the hull.");
         if (player.Health is { } health && (!float.IsFinite(health) || health is <= 0f or > KeeperVitals.FullHealth))
             throw new InvalidDataException("A saved player requires finite, positive health within the keeper's health range.");
+        if (player.KeeperSecondsSinceDamage is { } sinceDamage && !IsElapsedTime(sinceDamage))
+            throw new InvalidDataException("The saved time since keeper damage is invalid.");
     }
 
     private static void ValidateBoat(VoyageBoatState boat)
@@ -185,11 +194,7 @@ internal static class VoyageSnapshotValidation
         ValidateTransform(boat.Position, boat.Yaw, boat.Velocity);
         if (!Enum.IsDefined(boat.Mooring))
             throw new InvalidDataException("The saved boat mooring mode is unknown.");
-        if (!double.IsFinite(boat.AnchorX) || !double.IsFinite(boat.AnchorZ) ||
-            !float.IsFinite(boat.AnchorLength) || boat.AnchorLength < 0)
-            throw new InvalidDataException("The saved boat anchor geometry is invalid.");
-        if (boat.Mooring == VoyageSaveMooring.Anchored && boat.AnchorLength <= 0)
-            throw new InvalidDataException("An anchored boat requires a positive anchor line length.");
+        ValidateAnchor(boat);
         if (boat.Mooring == VoyageSaveMooring.Tied && string.IsNullOrWhiteSpace(boat.TiedBerthId))
             throw new InvalidDataException("A tied boat requires a berth identifier.");
         ValidateBuoyMooring(boat);
@@ -197,13 +202,41 @@ internal static class VoyageSnapshotValidation
             throw new InvalidDataException("The saved hull condition is outside its valid range.");
         if (boat.Propulsion is { } fault && !fault.Resolve().IsValid)
             throw new InvalidDataException("The saved propulsion stage or duration is invalid.");
+        ValidateHullMotion(boat);
+        if (boat.Equipment is { } equipment) ValidateEquipment(equipment);
+    }
+
+    private static void ValidateAnchor(VoyageBoatState boat)
+    {
+        if (!double.IsFinite(boat.AnchorX) || !double.IsFinite(boat.AnchorZ) ||
+            !float.IsFinite(boat.AnchorLength) || boat.AnchorLength < 0)
+            throw new InvalidDataException("The saved boat anchor geometry is invalid.");
+        if (boat.Mooring != VoyageSaveMooring.Anchored) return;
+        if (boat.AnchorLength == 0f)
+            throw new InvalidDataException("An anchored boat requires a positive anchor line length.");
+        double east = boat.Position.X - boat.AnchorX, south = boat.Position.Z - boat.AnchorZ;
+        double maximumReach = boat.AnchorLength + MaximumAnchorDriftMeters;
+        if (east * east + south * south > maximumReach * maximumReach)
+            throw new InvalidDataException("The saved hull is too far from its anchor position.");
+    }
+
+    private static void ValidateHullMotion(VoyageBoatState boat)
+    {
         if (boat.Motion is { } motion &&
             (boat.Mooring == VoyageSaveMooring.Tied || !float.IsFinite(motion.Pitch) || !float.IsFinite(motion.Roll) ||
              !float.IsFinite(motion.AngularVelocity.X) || !float.IsFinite(motion.AngularVelocity.Y) ||
              !float.IsFinite(motion.AngularVelocity.Z)))
             throw new InvalidDataException("The saved hull motion requires an afloat boat and finite angles and speeds.");
-        if (boat.Equipment is { } equipment)
-            ValidateEquipment(equipment);
+        if (boat.Motion != null) RequireUprightHullBasis(boat);
+    }
+
+    internal static Basis RequireUprightHullBasis(VoyageBoatState boat)
+    {
+        var basis = boat.Motion is { } motion
+            ? Basis.FromEuler(new(motion.Pitch, boat.Yaw, motion.Roll))
+            : new Basis(Vector3.Up, boat.Yaw);
+        if (basis.Y.Y <= 0f) throw new InvalidDataException("The saved hull attitude is capsized.");
+        return basis;
     }
 
     private static void ValidateEquipment(VoyageBoatEquipmentState equipment)
@@ -250,6 +283,12 @@ internal static class VoyageSnapshotValidation
             throw new InvalidDataException("The saved environment clock cannot be represented by the animation shader clock.");
         if (!Ocean.SupportsVoyageWaveTime(environment.WaveSeconds))
             throw new InvalidDataException("The saved wave clock is outside the FFT time range.");
+        if (environment.CloudClockSeconds is { } cloudClock && !IslandClock.SupportsPlaybackSeconds(cloudClock) ||
+            environment.AuroraClockSeconds is { } auroraClock && !IsElapsedTime(auroraClock) ||
+            environment.LastMajorStormEndedAt is { } stormEnd && !IsElapsedTime(stormEnd))
+            throw new InvalidDataException("The saved weather animation phase or storm cooldown time is invalid.");
+        if (environment.ClimateShowers is { } climate)
+            ValidateClimateShowers(climate, environment.PlaybackSeconds + climate.OffsetSeconds);
         if (environment.StoryTime is { } story &&
             (!double.IsFinite(story.MinuteOfDay) || story.MinuteOfDay < 0 || story.MinuteOfDay >= MinutesPerDay ||
              !double.IsFinite(story.LunarPhase) || story.LunarPhase < 0 || story.LunarPhase >= Math.Tau))
@@ -262,6 +301,40 @@ internal static class VoyageSnapshotValidation
              !double.IsFinite(wall.InitialPlaneMeters + wall.SpeedMetersPerSecond * wall.AgeSeconds)))
             throw new InvalidDataException("The saved cloud wall has invalid time, direction, position or speed.");
         environment.OceanHills?.Validate(environment.WaveSeconds);
+        if (environment.MagneticOverrides is { } overrides) ValidateMagneticOverrides(overrides);
+    }
+
+    private static void ValidateClimateShowers(VoyageClimateShowerState climate, double playback)
+    {
+        if (!IsElapsedTime(playback) || climate.LastWindowIndex < -1 || climate.Leases == null ||
+            climate.Leases.Length > Weather.MaxEventStorms)
+            throw new InvalidDataException("The saved climate shower clock or lease count is invalid.");
+        var windows = new HashSet<int>();
+        foreach (var lease in climate.Leases)
+        {
+            if (lease == null || lease.WindowIndex < 0 || lease.WindowIndex > climate.LastWindowIndex ||
+                !windows.Add(lease.WindowIndex) || !IsElapsedTime(lease.BirthPlaybackSeconds) ||
+                !IsElapsedTime(lease.LifetimeSeconds) || lease.LifetimeSeconds == 0d ||
+                !float.IsFinite((float)lease.AnchorX) || !float.IsFinite((float)lease.AnchorZ) ||
+                !float.IsFinite(lease.RainCapacity) || lease.RainCapacity < 0f ||
+                lease.DissipationStartedAt is { } start && (!double.IsFinite(start) || start < lease.BirthPlaybackSeconds || start > playback))
+                throw new InvalidDataException("A saved climate shower lease has invalid timing, anchor or rain capacity.");
+        }
+    }
+
+    private static void ValidateMagneticOverrides(MagneticStoryOverride[] overrides)
+    {
+        if (overrides.Length > 32)
+            throw new InvalidDataException("The saved magnetic story overrides exceed their limit.");
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in overrides)
+        {
+            if (entry == null) throw new InvalidDataException("A saved magnetic story override is null.");
+            try { entry.Validate(); }
+            catch (ArgumentException error) { throw new InvalidDataException(error.Message, error); }
+            if (!seen.Add(entry.Id))
+                throw new InvalidDataException($"Duplicate saved magnetic story override '{entry.Id}'.");
+        }
     }
 
     private static void ValidateTransform(VoyageSavePosition position, float yaw, VoyageSaveVelocity velocity)

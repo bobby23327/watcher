@@ -40,6 +40,7 @@ public partial class WaveParticlesSolver : RefCounted
         SeedOffshorePackets(offshoreRiseMeters);
         Field.RasterizePackets(_rays);
         Field.AddShoreBreakers(_breakerSeconds, 0, _breakerForcing, _initialHeading);
+        Field.MeasureStagingEnvelope();
         Field.PublishSnapshot();
         PrepareStep(Vector2.Zero, Population.Continue);
         Field.PublishSnapshot();
@@ -76,6 +77,7 @@ public partial class WaveParticlesSolver : RefCounted
         _breakerSeconds += elapsed;
         _breakerForcing = Mathf.Lerp(windGain, _breakerForcing, Mathf.Exp(-elapsed / BreakerResponseSeconds));
         Field.AddShoreBreakers(_breakerSeconds, tideLevel, _breakerForcing, heading);
+        Field.MeasureStagingEnvelope();
     }
 
     private void UpdateShoreSurvey(float rise, WaveBarrierSegments barriers)

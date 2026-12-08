@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "facts": [
+    {
+      "id": "station-07.callsign",
+      "act": 1,
+      "sourceId": "watch-04.receiver",
+      "locationId": "watch_station",
+      "titleKey": "UI_STATION_SEVEN_FACT_TITLE",
+      "sourceKey": "UI_STATION_SEVEN",
+      "bodyKey": "UI_STATION_SEVEN_FACT_BODY",
+      "artPath": "res://game/ui/story/station_no_7.webp",
+      "requires": []
+    },
+    {
+      "id": "evac.tower-awake",
+      "act": 1,
+      "sourceId": "watch-04.evac-wake",
+      "locationId": "watch_station",
+      "titleKey": "EVAC_FACT_TOWER_AWAKE_TITLE",
+      "sourceKey": "EVAC_FACT_TOWER_AWAKE_SOURCE",
+      "bodyKey": "EVAC_FACT_TOWER_AWAKE_BODY",
+      "artPath": "res://game/ui/story/station_no_7.webp",
+      "requires": []
+    },
+    {
+      "id": "evac.core-legacy",
+      "act": 2,
+      "sourceId": "legacy.relay-core",
+      "locationId": "legacy_watch",
+      "titleKey": "EVAC_FACT_CORE_LEGACY_TITLE",
+      "sourceKey": "EVAC_FACT_CORE_LEGACY_SOURCE",
+      "bodyKey": "EVAC_FACT_CORE_LEGACY_BODY",
+      "artPath": "res://game/ui/story/evac_core_legacy.webp",
+      "requires": [
+        "evac.tower-awake"
+      ]
+    },
+    {
+      "id": "evac.core-kittiwake",
+      "act": 2,
+      "sourceId": "kittiwake.relay-core",
+      "locationId": "kittiwake",
+      "titleKey": "EVAC_FACT_CORE_KITTIWAKE_TITLE",
+      "sourceKey": "EVAC_FACT_CORE_KITTIWAKE_SOURCE",
+      "bodyKey": "EVAC_FACT_CORE_KITTIWAKE_BODY",
+      "artPath": "res://game/ui/story/evac_core_kittiwake.webp",
+      "requires": [
+        "evac.tower-awake"
+      ]
+    },
+    {
+      "id": "evac.core-spit",
+      "act": 2,
+      "sourceId": "spit.relay-core",
+      "locationId": "spit_shoal",
+      "titleKey": "EVAC_FACT_CORE_SPIT_TITLE",
+      "sourceKey": "EVAC_FACT_CORE_SPIT_SOURCE",
+      "bodyKey": "EVAC_FACT_CORE_SPIT_BODY",
+      "artPath": "res://game/ui/story/evac_core_spit.webp",
+      "requires": [
+        "evac.tower-awake"
+      ]
+    },
+    {
+      "id": "evac.warning-sent",
+      "act": 4,
+      "sourceId": "watch-04.telegraph",
+      "locationId": "watch_station",
+      "titleKey": "EVAC_FACT_WARNING_SENT_TITLE",
+      "sourceKey": "EVAC_FACT_WARNING_SENT_SOURCE",
+      "bodyKey": "EVAC_FACT_WARNING_SENT_BODY",
+      "artPath": "res://game/ui/story/evac_warning_sent.webp",
+      "requires": [
+        "evac.core-legacy",
+        "evac.core-kittiwake",
+        "evac.core-spit"
+      ]
+    }
+  ]
+}

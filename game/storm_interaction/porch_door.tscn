@@ -4,6 +4,7 @@
 [ext_resource type="Script" path="res://game/storm_interaction/PorchPressureDoor.cs" id="script"]
 [ext_resource type="AudioStream" path="res://game/storm_interaction/hinge.wav" id="hinge"]
 [ext_resource type="AudioStream" path="res://game/storm_interaction/strike.wav" id="strike"]
+[ext_resource type="FontFile" path="res://game/ui/skin/fonts/LXGWWenKaiGBLite-Medium.ttf" id="hint_font"]
 
 [sub_resource type="ConvexPolygonShape3D" id="arched_plate"]
 points = PackedVector3Array(-0.01,0.08,-0.065, 1.4,0.08,-0.065, 1.4,1.84,-0.065, 1.29,2.12,-0.065, 1.12,2.28,-0.065, 0.78,2.38,-0.065, 0.57,2.38,-0.065, 0.27,2.27,-0.065, 0.07,2.07,-0.065, -0.01,1.9,-0.065, -0.01,0.08,0.065, 1.4,0.08,0.065, 1.4,1.84,0.065, 1.29,2.12,0.065, 1.12,2.28,0.065, 0.78,2.38,0.065, 0.57,2.38,0.065, 0.27,2.27,0.065, 0.07,2.07,0.065, -0.01,1.9,0.065)
@@ -43,6 +44,7 @@ visible = false
 billboard = 1
 no_depth_test = true
 pixel_size = 0.0016
+font = ExtResource("hint_font")
 font_size = 42
-outline_size = 9
+outline_size = 5
 text = "按住 E 或手柄西侧键推门"

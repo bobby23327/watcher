@@ -24,6 +24,7 @@ internal sealed partial class VoyageRuntime
     private bool _offshoreReplayActive = true;
 
     internal int OffshoreStormCycle => _flotsam?.StormCycle ?? 0;
+    internal bool OffshoreEncountersEnabled => _flotsam != null;
 
     private void PrepareOffshore(VoyageLoadResult saved)
     {
@@ -85,7 +86,8 @@ internal sealed partial class VoyageRuntime
         _flotsam.Step(boat, _frame.Origin, _offshoreFrame.EnvironmentSeconds, delta, near, ProtectedOffshoreObject(), _pendingCanister);
         StepStrandedFlotsam(_offshoreFrame.EnvironmentSeconds);
         _phenomena.Step(in _offshoreFrame);
-        _boat.SetOffshoreKelpDensity(_flotsam.KelpDensity(ToChart(_boat.OffshorePropellerPosition)));
+        if (_boat.UsesSpeedModifier(BoatSpeedModifiers.PropellerFouling))
+            _boat.SetOffshoreKelpDensity(_flotsam.KelpDensity(ToChart(_boat.OffshorePropellerPosition)));
         PublishOffshoreWater(ToChart(boat));
         StepHydrophone(_boat.LeverPosition);
         StepOffshorePresentation(near);
@@ -102,7 +104,7 @@ internal sealed partial class VoyageRuntime
         _boatWind = air.Velocity;
         _sampledBoatWind = true;
         return new(_station.Clock.PlaybackSeconds, delta, boat, _frame.Origin, BoatDrive.Forward(_boat.GlobalRotation.Y),
-            velocity, air, Sea.GlobalPosition.Y + Sea.TideLevel, Sea.WaveRmsMeters, night,
+            velocity, air, Sea.MeanVoyageSurfaceLevelAt(Xz(boat)), Sea.WaveRmsMeters, night,
             weather.IsFormalSquallApproaching(SquallLookaheadSeconds), underway, throttle);
     }
 
@@ -179,7 +181,8 @@ internal sealed partial class VoyageRuntime
         if (_flotsam == null && _storedOffshore == null) return null;
         var weather = _station.Ocean.CaptureFormalResume();
         return _flotsam == null ? _storedOffshore with { WeatherResume = weather } :
-            _flotsam.Capture(_boat.HullCondition, _repairParts, _boat.PropellerFouling, _canisterProgress, weather);
+            _flotsam.Capture(_boat.HullCondition, _repairParts, _boat.PropellerFouling, _canisterProgress, weather) with
+            { PendingCanisterId = _pendingCanister == 0 ? null : _pendingCanister };
     }
 
     private void RestoreOffshore(OffshoreVoyageState state)
@@ -194,6 +197,7 @@ internal sealed partial class VoyageRuntime
         Sea.SetSeaSurfaceModulation(default, 0f);
         _lastOffshoreEnvironmentSeconds = _station.Clock.PlaybackSeconds;
         ResetOffshorePresentation();
+        if (state?.PendingCanisterId is { } id) RestoreHoistedCanister(id);
     }
 
     internal void ForceOffshoreEncounter(SeaPhenomenonKind kind, Vector2 at, float night = 0f)

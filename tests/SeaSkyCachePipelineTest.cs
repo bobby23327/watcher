@@ -36,6 +36,7 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
         await CheckFrozenTiles();
         await CheckOverlappingPublication();
         await CheckFlashCut();
+        await CheckRepeatedInvalidations();
         await CheckCloudDescriptorSlotReuse();
         await CheckStationCapture();
         CheckSignalLifecycle();
@@ -183,24 +184,75 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
     {
         Vector3 sun = new Vector3(0.05f, 0.355f, 0.935f).Normalized();
         _sky.SetShaderParameter("mammatus_cover", 0f);
-        SetSky(sun, 6f);
-        _tiled.Update(Anchor, sun, WeatherPreset.SeaBreeze, 6f, InitialDuration);
-        var previous = Atlas(_staggered);
+        const float clock = 6f;
+        SetSky(sun, clock);
+        _tiled.Update(Anchor, sun, WeatherPreset.SeaBreeze, clock, InitialDuration);
+        var previous = CheckCompletePublication(_staggered);
         _sky.SetShaderParameter("lightning", 0.7f);
         _sky.SetShaderParameter("lightning_cloud_km", new Vector3(0f, 2f, 3f));
-        Tick(sun, 6f, FrameSeconds);
-        if (Atlas(_staggered) == previous || _staggered.GetShaderParameter("sea_sky_blend").AsSingle() != 1f)
-            throw new InvalidOperationException("Flash waited behind ordinary tiles.");
-        var cut = Atlas(_staggered);
-        for (int frame = 0; frame < 2; frame++) await DrawStaggered(sun, 6f);
-        if (Atlas(_staggered) != cut || _staggered.GetShaderParameter("sea_sky_current_filtered").AsBool())
-            throw new InvalidOperationException("An unfinished cut prefilter reached the water.");
-        await DrawStaggered(sun, 6f);
-        if (!_staggered.GetShaderParameter("sea_sky_current_filtered").AsBool() ||
-            _staggered.GetShaderParameter("sea_sky_previous_filtered").AsBool() ||
-            _staggered.GetShaderParameter("sea_sky_blend").AsSingle() != 0f)
-            throw new InvalidOperationException("The cut did not begin its transition from raw to filtered sky.");
-        CompareAtlases("flash cut");
+        Tick(sun, clock, FrameSeconds);
+        if (CheckCompletePublication(_staggered) != previous)
+            throw new InvalidOperationException("A pending flash replaced the complete reflection.");
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var flash = Atlas(_reference).GetImage();
+        _sky.SetShaderParameter("lightning", 0f);
+        await CheckShortFlashPublication(sun, clock, flash);
+    }
+
+    private async Task CheckShortFlashPublication(Vector3 sun, float clock, Image flash)
+    {
+        var previous = CheckCompletePublication(_staggered);
+        const int flashDeadlineFrames = 9;
+        int flashFrame = -1;
+        for (int frame = 0; frame < 16; frame++)
+        {
+            _tiled.Update(Anchor, sun, WeatherPreset.SeaBreeze, clock, FrameSeconds);
+            var current = CheckCompletePublication(_staggered);
+            if (current != previous)
+            {
+                using var image = current.GetImage();
+                if (AtlasDifference(flash, image) <= ComparisonTolerance) flashFrame = frame;
+                else if (flashFrame >= 0 && !_tiled.Capturing)
+                {
+                    GD.Print($"One-frame flash published after {flashFrame + 1} draws, quiet after {frame + 1} draws.");
+                    return;
+                }
+            }
+            if (frame + 1 >= flashDeadlineFrames && flashFrame < 0) break;
+            previous = current;
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        }
+        throw new InvalidOperationException("The one-frame flash or its return to the quiet sky was lost.");
+    }
+
+    private async Task CheckRepeatedInvalidations()
+    {
+        Vector3 sun = new Vector3(0f, 0.355f, 0.935f).Normalized();
+        SetSky(sun, 7f);
+        var previous = CheckCompletePublication(_staggered);
+        int publications = 0;
+        for (int frame = 0; frame < 24; frame++)
+        {
+            _tiled.Invalidate();
+            var eye = Anchor + Vector3.Right * (frame % 2 * 80);
+            _tiled.Update(eye, sun, frame % 2 == 0 ? WeatherPreset.SeaBreeze : WeatherPreset.Squall, 7f, FrameSeconds);
+            var current = CheckCompletePublication(_staggered);
+            if (current != previous) publications++;
+            previous = current;
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        }
+        if (publications != 0)
+            throw new InvalidOperationException($"Continuous hard cuts published {publications} obsolete atlas pairs.");
+        GD.Print("Continuous hard cuts retained the last complete atlas pair.");
+    }
+
+    private static Texture2D CheckCompletePublication(ShaderMaterial material)
+    {
+        if (!material.GetShaderParameter("sea_sky_bound").AsBool() ||
+            !material.GetShaderParameter("sea_sky_current_filtered").AsBool() ||
+            !material.GetShaderParameter("sea_sky_previous_filtered").AsBool())
+            throw new InvalidOperationException("The water lost a complete sky and GGX pair.");
+        return Atlas(material);
     }
 
     private async Task CheckCloudDescriptorSlotReuse()
@@ -274,6 +326,14 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
     {
         using var expected = Atlas(_reference).GetImage();
         using var actual = Atlas(_staggered).GetImage();
+        float maxDifference = AtlasDifference(expected, actual);
+        GD.Print($"Sky atlas ({description}) max channel difference {maxDifference:F6}.");
+        if (!float.IsFinite(maxDifference) || maxDifference > ComparisonTolerance)
+            throw new InvalidOperationException("Whole atlas does not match its frozen sky state.");
+    }
+
+    private static float AtlasDifference(Image expected, Image actual)
+    {
         float maxDifference = 0f;
         for (int y = 0; y < expected.GetHeight(); y++)
         for (int x = 0; x < expected.GetWidth(); x++)
@@ -282,9 +342,7 @@ public partial class SeaSkyCachePipelineTest : AsyncSceneTest
             var b = actual.GetPixel(x, y);
             maxDifference = Mathf.Max(maxDifference, MaxDifference(a, b));
         }
-        GD.Print($"Sky atlas ({description}) max channel difference {maxDifference:F6}.");
-        if (!float.IsFinite(maxDifference) || maxDifference > ComparisonTolerance)
-            throw new InvalidOperationException("Whole atlas does not match its frozen sky state.");
+        return maxDifference;
     }
 
     private void CheckPrefilter()

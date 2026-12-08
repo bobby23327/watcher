@@ -4,8 +4,8 @@ instance uniform vec4 launch_searchlight_origin_range = vec4(0.0);
 instance uniform vec4 launch_bow_fill_origin_range = vec4(0.0);
 
 const vec2 LAUNCH_LAMP_RAY_TOLERANCE_M = vec2(0.035, 0.075);
-const float LAUNCH_WATER_SCATTER_GAIN = 0.42;
-const float LAUNCH_WATER_SCATTER_SATURATION = 0.55;
+const float LAUNCH_WATER_SCATTER_GAIN = 0.34;
+const float LAUNCH_WATER_SCATTER_SATURATION = 0.48;
 const vec3 LAUNCH_SCATTER_LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
 
 float launch_lamp_ray_match(vec4 lamp, vec3 light_world) {

@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 public enum KeeperItemId
 {
-    MarineRadio, Lantern, Keys, Telescope, Marlinspike, SpareValve, FuseBox, Spanner, BiscuitTin, FieldDressing,
+    MarineRadio, Lantern, Keys, Telescope, Marlinspike, SpareValve, FuseBox, Spanner, BiscuitTin, FieldDressing, Compass,
 }
 
 public enum KeeperItemLocation { Box, Held, Stowed, Parked, Hook, Suspended, Dropped, Consumed }
@@ -11,6 +11,8 @@ public enum KeeperItemLocation { Box, Held, Stowed, Parked, Hook, Suspended, Dro
 internal static class KeeperItemKinds
 {
     internal static bool IsTreatment(this KeeperItemId id) => id == KeeperItemId.FieldDressing;
+    internal static bool IsAddedAfterInitialKeeperSave(this KeeperItemId id) =>
+        id is KeeperItemId.FieldDressing or KeeperItemId.Compass;
 
     internal static bool IsSalvage(this KeeperItemId id) => id.IsTreatment() ||
         id is KeeperItemId.SpareValve or KeeperItemId.FuseBox or KeeperItemId.Spanner or KeeperItemId.BiscuitTin;

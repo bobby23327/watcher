@@ -113,8 +113,17 @@ public partial class AccessibilitySettingsTest : AsyncSceneTest
             priority: AcousticCaptionPriority.Essential);
         Require(cue.IsVisibleInTree() && cue.Text == "Navigation bell" && cue.GetThemeFontSize("font_size") > 19,
             "Muted essential cues must remain visible and honor size and direction choices.");
+        Require(captions.GetNodeOrNull("CaptionInk") == null && _interface.Story.GetNodeOrNull("CaptionInk") == null,
+            "Speech and audio captions must not attach dynamic ink backing.");
         Require(Mathf.IsEqualApprox(((StyleBoxFlat)backdrop.GetThemeStylebox("panel")).BgColor.A, CaptionOpacity),
             "Sound caption backing did not use the selected opacity.");
+        captions.SetPresenting(false);
+        captions.SetPresenting(true);
+        Require(cue.IsVisibleInTree() && backdrop.Modulate == Colors.White,
+            "Resuming presentation must keep active audio captions visible.");
+        captions.ShowCue("Steady on.", priority: AcousticCaptionPriority.Dialogue);
+        Require(cue.IsVisibleInTree() && ((StyleBoxFlat)backdrop.GetThemeStylebox("panel")).BgColor.A == 0f,
+            "Dialogue captions must render as pure text without background fill.");
         _interface.Story.SetCaption("Station", "Radio check.", 1f);
         Require(!_interface.Story.GetNode<Label>("Message/Speaker").Visible &&
             _interface.Story.GetNode<Label>("Message/Text").GetThemeFontSize("font_size") > 24,

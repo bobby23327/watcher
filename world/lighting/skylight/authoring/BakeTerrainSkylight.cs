@@ -12,7 +12,7 @@ public partial class BakeTerrainSkylight : SceneTree
         {
             var args = OS.GetCmdlineUserArgs();
             if (args.Length is < 1 or > 2)
-                throw new ArgumentException("Pass -- res://terrain.tscn [res://visibility.res]");
+                throw new ArgumentException("Pass -- <terrain scene path> [<visibility output path>].");
             await Bake(args);
             Quit();
         }

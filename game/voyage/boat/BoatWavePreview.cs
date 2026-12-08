@@ -1,5 +1,35 @@
 using Godot;
 using System;
+using System.Collections.Generic;
+
+internal sealed class BoatSurfaceSamples
+{
+    private readonly Dictionary<Vector2, float> _heights;
+    private Func<Vector2, float> _sampleHeight;
+    internal Func<Vector2, float> Sample { get; }
+
+    internal BoatSurfaceSamples(int capacity)
+    {
+        _heights = new(capacity);
+        Sample = Read;
+    }
+
+    internal void Begin(Func<Vector2, float> sampleHeight)
+    {
+        _sampleHeight = sampleHeight;
+        _heights.Clear();
+    }
+
+    private float Read(Vector2 position)
+    {
+        if (!_heights.TryGetValue(position, out float height))
+        {
+            height = _sampleHeight(position);
+            _heights.Add(position, height);
+        }
+        return height;
+    }
+}
 
 internal readonly record struct BoatSurfaceSample(Vector2 Position, float Height)
 {
@@ -33,6 +63,7 @@ internal sealed class BoatWavePreview
 {
     private enum Edge { Bow, Stern, Port, Starboard }
 
+    internal const int MaximumExtraSamples = 4 * 4;
     private const float ColumnSpacingMeters = 2f;
     private const float BowColumnSpacingMeters = 2.5f;
     private const float PlaningBowReachMeters = 2.55f;

@@ -37,12 +37,12 @@ public partial class LaunchDeckDevicesTest : AsyncSceneTest
         Require(!controls.Powered && !fill.Visible, "The launch must start with both lamps off.");
         controls.SetPowered(true);
         Require(lamp.Visible && fill.Visible, "One remote switch must power both lamps.");
+        Require(controls.GetNodeOrNull("AimStand") == null && controls.GetNodeOrNull("AimPivot") == null,
+            "The old clipping searchlight crank must not exist in deck devices.");
         controls.AimBy(Radians(24, -20));
         Require(controls.Aim.IsEqualApprox(Radians(24, -15)), "Initial aim or lower stop is wrong.");
-        var crank = controls.AimGrip.GlobalPosition;
         controls.AimBy(Radians(-1, 1));
-        Require(controls.Aim.IsEqualApprox(Radians(24, -15)) && controls.AimGrip.GlobalPosition.DistanceTo(crank) > 0.001f,
-            "The crank did not move through the backlash before driving the lamp.");
+        Require(controls.Aim.IsEqualApprox(Radians(24, -15)), "The lamp moved before taking up backlash.");
         controls.AimBy(Radians(-1, 1));
         Require(controls.Aim.IsEqualApprox(Radians(23.5f, -14.5f)), "The gears did not pick up after 1.5° of slack.");
         var ray = -lamp.GlobalBasis.Z;

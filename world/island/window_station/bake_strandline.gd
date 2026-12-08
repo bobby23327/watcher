@@ -1,9 +1,9 @@
 extends SceneTree
 
-const Reader = preload("res://prototypes/twin_review/ReviewLayout.cs")
+const Reader = preload("res://world/island/window_station/ReviewLayout.cs")
 const SHELF = preload("res://world/weather/window_coast/continental_shelf.res")
 const PIECES = preload("res://world/island/littoral/baked/strandline.res")
-const LAYOUT := "res://prototypes/twin_review/layouts/window.json"
+const LAYOUT := "res://world/island/window_station/window_layout.json"
 const OUTPUT := "res://world/island/window_station/strandline.scn"
 const SAND_STRIPS := [Rect2(-79, 31, 28, 20), Rect2(-35, 38, 28, 20)]
 const SPLASH_ZONE := Vector2(-0.65, 0.40)

@@ -30,6 +30,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
     private MeshInstance3D _glazing;
     private Transform3D? _glassPose;
     private Ocean _sea;
+    private ulong _dropletWaveRevision, _spumeWaveRevision;
     internal ShaderMaterial SpumeMaterial => (ShaderMaterial)_spume.ProcessMaterial;
 
     public override void _Ready()
@@ -219,7 +220,7 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
         BindTexture(droplets, VoyageShelf, shelf);
     }
 
-    private static void SyncSurface(ShaderMaterial water, ShaderMaterial spume, ShaderMaterial droplets)
+    private void SyncSurface(ShaderMaterial water, ShaderMaterial spume, ShaderMaterial droplets)
     {
         foreach (var parameter in SurfaceInputs)
         {
@@ -232,6 +233,20 @@ public partial class Spindrift : GpuParticles3D, IEnvironmentPlayback
             using var texture = water.GetShaderParameter(parameter);
             BindTexture(spume, parameter, texture);
             BindTexture(droplets, parameter, texture);
+        }
+        BindSurfaceWaves(water, spume, ref _spumeWaveRevision);
+        BindSurfaceWaves(water, droplets, ref _dropletWaveRevision);
+    }
+
+    private void BindSurfaceWaves(ShaderMaterial water, ShaderMaterial receiver, ref ulong revision)
+    {
+        if (receiver == null) return;
+        if (_sea?.WaterParameters.Owns(water) == true)
+            _sea.BindSeaSurfaceWaves(OceanShaderParameters.For(receiver), ref revision);
+        else
+        {
+            Ocean.SyncSeaSurfaceWaves(water, receiver);
+            revision = 0;
         }
     }
 

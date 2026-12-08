@@ -16,7 +16,7 @@ run/main_scene="res://tests/patrol_spike_entry.tscn"
 
 ## 正式发行模板
 
-Windows Voyage Release 通过固定的 Godot 4.7.2 .NET 模板显示原生状态栏。它观测 GLSL 编译、DXIL 转换以及 D3D12 图形和计算管线创建。状态栏在独立的 Win32 线程上绘制，按游戏窗口的位置、DPI 和前台状态更新，关闭加载层时停止。F5 继续使用官方编辑器。[启动入口与验收](../../docs/guides/performance.md#release-正式开场)
+Windows Voyage Release 通过固定的 Godot 4.7.2 .NET 模板显示原生状态栏。它观测 GLSL 编译、DXIL 转换以及 D3D12 图形和计算管线创建。状态栏在独立的 Win32 线程上绘制，按游戏窗口的位置、DPI 和前台状态更新，关闭加载层时停止。[启动入口与验收](../../docs/guides/performance.md#release-正式开场)
 
 准备 Godot `4.7.2-stable` 的独立检出、Visual Studio 2022 C++ 工具、Windows SDK 10.0.22621 或更新版本、.NET 8 SDK 和 Python 3.9 以上。从 Visual Studio 的 x64 开发者 PowerShell 构建。Python 环境使用 `SCons==4.10.1` 与 `zstandard==0.25.0`。D3D12 使用 [Mesa NIR 25.3.1-3 的 x64 MSVC 库](https://github.com/godotengine/godot-nir-static/releases/tag/25.3.1-3)。从固定版本的 Godot 源码运行 `misc/scripts/install_accesskit.py` 和 `misc/scripts/install_angle.py` 准备相同版本的 AccessKit 与 ANGLE x64 MSVC 依赖。
 
@@ -29,7 +29,15 @@ Windows Voyage Release 通过固定的 Godot 4.7.2 .NET 模板显示原生状态
     -AngleDirectory .godot/native-startup/angle-x86_64-msvc
 ```
 
-脚本验证引擎提交，应用状态观测补丁，并将模板复制到 Windows Voyage 导出预设引用的 `.godot/native-startup/templates/watcher-windows-release.exe`。模板与引擎中间产物留在忽略目录。工作线程的耗时只在 `startup-control-timing` 审计启用。正常游戏只统计当前正在执行的调用，额外使用一个只在开局存活的窗口线程。
+脚本验证引擎提交，应用状态观测和航行渲染补丁，并将模板复制到 Windows Voyage 导出预设引用的 `.godot/native-startup/templates/watcher-windows-release.exe`。模板与引擎中间产物留在忽略目录。工作线程的耗时只在 `startup-control-timing` 审计启用。正常游戏只统计当前正在执行的调用，额外使用一个只在开局存活的窗口线程。
+
+同一脚本传入 `-Target Editor -EditorPackage <Godot 4.7.2 官方 .NET 包目录>`，构建用于 F5 与高速导出的编辑器，并复用同版本的托管程序集。脚本会依次应用状态观测、航行渲染与着色器烘焙缓存补丁：后者为 `ShaderBakerExportPlugin` 增加了磁盘与共享缓存（`WATCHER_SHADER_BAKER_CACHE`）命中复用、逐组即时落盘降内存、独立有界 `ShaderBaker` 线程池（`WATCHER_SHADER_BAKER_THREADS`，默认 `clamp(CPU*3/4, 4, 12)`）、区分编译器的导出配置哈希，以及 `.gdshader` / `.gdshaderinc` 传递依赖摘要失效。默认输出到 `.godot/native-startup/editor/`，系统盘空间紧张或旧编辑器进程正在运行时，建议用 `-OutputDirectory` 指定项目盘上的独立目录（如 `.godot/native-startup/v2`），并提前把 `TEMP`/`TMP` 定向至非系统盘。仅改动 [着色器烘焙缓存补丁](godot_shader_baker_cache.patch) 时只涉及 `editor/export/*`，无需重编 Release 模板，按现有 `build-cache` 增量重编 `-Target Editor` 即可。脚本在工作区内登记构建位置（`.godot/native-startup/editor-package.txt`），之后在主 worktree 及 linked worktree 中运行 `& .\tools\godot.ps1` 与 `export_voyage_release.ps1` 会自动使用该编辑器。 [航行渲染补丁](godot_voyage_rendering.patch) · [着色器烘焙缓存补丁](godot_shader_baker_cache.patch)
+
+用同一项目构建补齐 Windows Voyage 的 ShaderRD 缓存后，可将发行包里的 D3D12 字节码装入 F5 项目的 `.godot/shader_cache`。安装会保留项目缓存中已有的变体。 [合包与缓存核对](../../docs/guides/d3d12-shader-baking.md)
+
+```powershell
+& .\tools\bundle_opening_shader_cache.ps1 -ReleaseDirectory $release -EditorProjectDirectory .
+```
 
 ## 首次 Canvas 管线实验
 

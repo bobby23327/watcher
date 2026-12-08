@@ -5,9 +5,15 @@ using System;
 public partial class MarlinspikeItem : HandheldItem, IKeeperHandAction
 {
     private MarlinspikeStrike _strike;
-    internal Vector3 PryTip => GetNode<Marker3D>("PryTip").Position;
+    private Marker3D _pryTip;
+    internal Vector3 PryTip => _pryTip.Position;
+    bool IKeeperHandAction.RetainsHeldItem => true;
 
-    public override void _Ready() => SetPhysicsProcess(false);
+    public override void _Ready()
+    {
+        _pryTip = GetNode<Marker3D>("PryTip");
+        SetPhysicsProcess(false);
+    }
 
     protected override void OnUseChanged(bool pressed)
     {

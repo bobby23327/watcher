@@ -77,16 +77,16 @@ public partial class PatrolStorm : Node
         player.Hands.BindAudio(station.Audio);
     }
 
-    internal void SetControlled(bool active)
+    internal void SetControlled(bool active, bool resetOptics = true)
     {
         _controlled = active;
-        Reset();
+        Reset(resetOptics);
     }
 
-    internal void Reset()
+    internal void Reset(bool resetOptics = true)
     {
         _head.Reset();
-        _optics.Reset();
+        if (resetOptics) _optics.Reset();
         _wetLens.SetDrivingRain(0);
         _breath.Reset();
         _pad.Stop();
@@ -148,7 +148,8 @@ public partial class PatrolStorm : Node
         return _surf.ApplyOvertopping(_player.GlobalPosition, walking);
     }
 
-    internal void Present(float delta, Vector3 origin, Vector3 aim, float movementFov)
+    internal void Present(float delta, Vector3 origin, Vector3 aim, float movementFov,
+        float minimumPitch = float.NegativeInfinity)
     {
         if (_water.IsSubmerged)
         {
@@ -162,7 +163,7 @@ public partial class PatrolStorm : Node
         bool sheltered = _exposure.Sheltered || (_exposure.Rain > 0f && _probe.IsSheltered(
             _player.Lens.TopLevel ? origin : _player.ToGlobal(origin)));
         _shelterBlend = Mathf.MoveToward(_shelterBlend, sheltered ? 1f : 0f, delta / ShelterTransitionSeconds);
-        PresentHead(delta, origin, aim, movementFov, side);
+        PresentHead(delta, origin, aim, movementFov, side, minimumPitch);
         PresentEnvironment(delta, new Vector2(side, -wind.Dot(basis.Y)), sheltered);
     }
 
@@ -180,13 +181,18 @@ public partial class PatrolStorm : Node
         lens.Position = origin;
     }
 
-    private void PresentHead(float delta, Vector3 origin, Vector3 aim, float movementFov, float side)
+    private void PresentHead(float delta, Vector3 origin, Vector3 aim, float movementFov, float side, float minimumPitch)
     {
         bool moving = !_player.Comfort.ReducedMotion;
         float openAir = 1f - _shelterBlend;
         if (moving) _head.Advance(delta, _exposure, side, _player.TelescopeRaise, openAir);
         var lens = _player.Lens;
-        lens.Rotation = moving ? aim + _head.Angle : aim;
+        if (moving)
+        {
+            aim += _head.Angle;
+            aim.X = Mathf.Max(aim.X, minimumPitch);
+        }
+        lens.Rotation = aim;
         lens.Position = moving ? origin - Vector3.Up * _head.Drop : origin;
         lens.Fov = _player.BaseVerticalFov + (moving ? movementFov + _head.FovOffset * openAir + ShelterFovOffset : 0f);
     }
@@ -255,6 +261,15 @@ public partial class PatrolStorm : Node
     }
 
     internal void FeelHelmKick(float strength) => VibrateOnImpact(strength * .28f);
+
+    internal void FeelMechanicalPulse(float strength)
+    {
+        if (!_controlled || _water.IsSubmerged || strength <= 0f) return;
+        float clamped = Mathf.Clamp(strength, 0f, 1f);
+        _pad.Strike(clamped);
+        if (!_player.Comfort.ReducedMotion && clamped >= 0.22f)
+            _head.Pressure(clamped * 0.28f);
+    }
 
     private void DoorSlam(float strength)
     {

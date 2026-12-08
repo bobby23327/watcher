@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
+render_mode diffuse_burley, specular_schlick_ggx;
 
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #define PAINTED_FORM_LIGHT
@@ -56,12 +56,13 @@ void fragment() {
 	float color_luma = dot(COLOR.rgb, BUOY_LUMA);
 	float color_warm = max(COLOR.r - COLOR.b, 0.0);
 	float is_rubber = (1.0 - paint_mask) * (1.0 - smoothstep(0.020, 0.042, color_luma)) * (1.0 - smoothstep(0.008, 0.025, color_warm));
-	float plate_value = clamp(tex_luma / 0.32, 0.36, 1.44);
+	float plate_value = clamp(tex_luma / 0.32, 0.42, 1.44);
 
-	vec3 painted_hull = COLOR.rgb * plate_value;
+	vec3 base_col = max(COLOR.rgb, vec3(0.075));
+	vec3 painted_hull = base_col * plate_value;
 	painted_hull = mix(painted_hull, tex * 1.04, tex_salt * 0.72);
-	vec3 bare_surface = COLOR.rgb * mix(0.68, 1.26, clamp(tex_luma / 0.34, 0.0, 1.15));
-	bare_surface = mix(bare_surface, tex * 0.84, tex_rust * (1.0 - is_rubber) * 0.76);
+	vec3 bare_surface = base_col * mix(0.76, 1.26, clamp(tex_luma / 0.34, 0.0, 1.15));
+	bare_surface = mix(bare_surface, tex * 0.88, tex_rust * (1.0 - is_rubber) * 0.76);
 
 	float paint_survives = paint_mask * (1.0 - tex_rust * 0.92);
 	vec3 undercoat = mix(bare_surface, tex * 0.92, paint_mask);
@@ -90,15 +91,16 @@ void fragment() {
 	roughness = mix(roughness, 0.90, barnacles * 0.80);
 	metallic *= (1.0 - algae * 0.88) * (1.0 - barnacles * 0.92);
 
-	pigment *= mix(1.0, 0.56, tide_wet);
+	pigment *= mix(1.0, 0.62, tide_wet);
 	roughness = mix(roughness, min(roughness, 0.16), tide_wet);
 
 	ALBEDO = pigment;
 	ROUGHNESS = clamp(roughness, 0.12, 0.96);
-	METALLIC = clamp(metallic, 0.0, 0.75);
+	// Salt-oxidized wreck metal keeps enough dielectric diffuse response for hemisphere sky fill in shadows.
+	METALLIC = clamp(metallic, 0.0, 0.28);
 	SPECULAR = mix(0.42, 0.58, tide_wet);
-	AO = orm.r;
-	AO_LIGHT_AFFECT = 0.75;
+	AO = mix(0.62, 1.0, orm.r);
+	AO_LIGHT_AFFECT = 0.32;
 	NORMAL_MAP = texture(normal_map, uv).rgb;
 	NORMAL_MAP_DEPTH = normal_strength;
 
@@ -108,6 +110,7 @@ void fragment() {
 	vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	land_sun_visibility = surface_directional_transmission(world, solar_direction);
 	land_specular = SPECULAR;
-	painted_form_strength = mix(0.34, 0.62, smoothstep(0.18, 0.78, ROUGHNESS)) * (1.0 - METALLIC * 0.50);
-	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world);
+	painted_form_strength = mix(0.28, 0.48, smoothstep(0.18, 0.78, ROUGHNESS)) * (1.0 - METALLIC * 0.40);
+	vec3 sky_n = normalize(mix(NORMAL, VIEW_MATRIX[1].xyz, 0.20));
+	IRRADIANCE = land_sky_fill(sky_n, INV_VIEW_MATRIX, world);
 }

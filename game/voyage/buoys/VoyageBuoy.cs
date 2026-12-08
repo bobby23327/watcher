@@ -22,7 +22,8 @@ internal sealed class VoyageBuoy
     private float _sampleSeconds = DistantSampleSeconds;
     private float _lastWaveSeconds = -1f;
 
-    internal VoyageBuoy(VoyageBuoyPlacement placement, VoyageBuoyAssets assets, VoyageBuoySamples samples, Ocean sea, ImmersionAudio audio)
+    internal VoyageBuoy(VoyageBuoyPlacement placement, VoyageBuoyAssets assets, VoyageBuoySamples samples, Ocean sea,
+        ImmersionAudio audio, VoyageBuoyLightSystem lights)
     {
         _placement = placement;
         _sea = sea;
@@ -31,7 +32,7 @@ internal sealed class VoyageBuoy
         Body = assets.ModelFor(placement.Kind).Instantiate<AnimatableBody3D>();
         Body.Name = "Buoy_" + placement.Label;
         SetFarPose();
-        _visuals = new VoyageBuoyVisuals(Body, placement, assets);
+        _visuals = new VoyageBuoyVisuals(Body, placement, assets, lights);
         _shapes = Body.GetChildren().OfType<CollisionShape3D>().ToArray();
         foreach (var shape in _shapes) shape.Disabled = true;
         var displacement = Body.GetNode<CollisionShape3D>("DisplacementHull");
@@ -41,6 +42,8 @@ internal sealed class VoyageBuoy
 
     internal AnimatableBody3D Body { get; }
     internal bool HasCollision { get; private set; }
+    internal string Label => _placement.Label;
+    internal VoyageBuoyLight Light => _visuals.Light;
 
     internal void SetEnabled(bool enabled)
     {
@@ -50,10 +53,11 @@ internal sealed class VoyageBuoy
         _sound.Stop();
     }
 
-    internal void Step(float delta, Vector2 origin, Vector3 view, SurveyBoat boat, Weather weather)
+    internal void Step(float delta, Vector2 origin, Vector3 view, SurveyBoat boat, Vector2 boatPoint, Weather weather)
     {
-        float viewDistance = Horizontal(view).DistanceTo(Horizontal(Body.GlobalPosition));
-        float boatDistance = Horizontal(boat.GlobalPosition).DistanceTo(Horizontal(Body.GlobalPosition));
+        var buoyPoint = Horizontal(Body.GlobalPosition);
+        float viewDistance = Horizontal(view).DistanceTo(buoyPoint);
+        float boatDistance = boatPoint.DistanceTo(buoyPoint);
         SetCollision(Mathf.Min(viewDistance, boatDistance) < (HasCollision ? CollisionLeaveMeters : CollisionEnterMeters));
         bool close = HasCollision || viewDistance <= VoyageBuoyVisuals.DetailFadeEnd;
         _sampleSeconds += delta;
@@ -89,7 +93,8 @@ internal sealed class VoyageBuoy
     private Vector2 SamplePose(Vector2 origin, Weather weather, float elapsed, float motion, bool showChain)
     {
         Vector2 local = _placement.Anchor - origin;
-        var wind = weather.SampleAt(new Vector3(local.X, _sea.TideLevel, local.Y)).Velocity;
+        float meanLevel = _sea.MeanVoyageSurfaceLevelAtChart(_placement.Anchor);
+        var wind = weather.SampleAt(new Vector3(local.X, meanLevel, local.Y)).Velocity;
         var flow = _sea.SampleVoyageWakeCurrent(local);
         var drift = (flow * CurrentDrag + wind * WindDrag).LimitLength(1f) * _placement.DriftRadius;
         float waterplaneRadius = HullRadius(_placement.Kind) * VoyageBuoyPlacement.ModelScale;
@@ -102,10 +107,14 @@ internal sealed class VoyageBuoy
         return wind;
     }
 
-    private void SetFarPose() => Body.Transform = Scaled(RestPose(_placement.Anchor));
+    private void SetFarPose()
+    {
+        var pose = Scaled(RestPose(_placement.Anchor));
+        if (Body.Transform != pose) Body.Transform = pose;
+    }
 
     private Transform3D RestPose(Vector2 anchor) => new(new Basis(Vector3.Up, _placement.Heading),
-        new Vector3(anchor.X, _sea.TideLevel, anchor.Y));
+        new Vector3(anchor.X, _sea.MeanVoyageSurfaceLevelAtChart(_placement.Anchor), anchor.Y));
 
     private static Transform3D Scaled(Transform3D pose) => new(pose.Basis.Scaled(ModelScale), pose.Origin);
 
@@ -115,8 +124,6 @@ internal sealed class VoyageBuoy
         HasCollision = enabled;
         foreach (var shape in _shapes) shape.Disabled = !enabled;
     }
-
-    internal void PresentLight(double time, float fogDensity) => _visuals.PresentLight(time, fogDensity);
 
     private static float HullRadius(VoyageBuoyKind kind) => kind switch
     {

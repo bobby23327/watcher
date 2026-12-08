@@ -22,7 +22,6 @@ internal static class CoastalImpactCells
     private const float MeshWeldMeters = 0.002f;
     private const float FaceProbeMeters = 0.008f;
     private static readonly Vector2 HalfExtent = Vector2.One * HalfExtentMeters;
-    private static readonly Vector2 SurveyOrigin = Vector2.One * (CellMeters * 0.5f) - HalfExtent;
     private readonly record struct Edge(Vector2 A, Vector2 B);
 
     public static CoastalImpactCell[] Build(CoastalBathymetry bed, float rise, IReadOnlyList<(Vector2 A, Vector2 B)> edges)
@@ -41,38 +40,22 @@ internal static class CoastalImpactCells
 
     private static void AddTerrain(List<CoastalImpactCell> candidates, CoastalBathymetry bed, float rise)
     {
-        var previousRow = new float[FieldSide];
+        IWaterlineSection section = new CoastalSurveyWaterline(bed);
+        var contacts = new List<WaterlineContact>();
+        section.CollectContacts(rise, contacts);
         var islets = new CoastalIslets(bed, rise);
-        for (int z = 0; z < FieldSide; z++)
+        foreach (var contact in contacts)
         {
-            float left = 0;
-            for (int x = 0; x < FieldSide; x++)
-            {
-                Vector2 point = SurveyOrigin + new Vector2(x, z) * CellMeters;
-                float depth = bed.SampleWaterColumn(point, rise).X;
-                if (x > 0) AddCrossing(candidates, bed, rise, islets, point, Vector2.Left, depth, left);
-                if (z > 0) AddCrossing(candidates, bed, rise, islets, point, Vector2.Up, depth, previousRow[x]);
-                left = previousRow[x] = depth;
-            }
+            var (point, outward, steepness) = contact;
+            var kind = TerrainKind(bed, point, outward, steepness);
+            var center = kind == CoastalImpactKind.Rock ? islets.CenterAt(contact.SolidSample.Value) : null;
+            AddWet(candidates, bed, rise, point + outward * WetOffsetMeters, outward, kind, center);
         }
     }
 
-    private static void AddCrossing(List<CoastalImpactCell> cells, CoastalBathymetry bed, float rise, CoastalIslets islets,
-        Vector2 point, Vector2 axis, float depth, float neighbor)
+    private static CoastalImpactKind TerrainKind(CoastalBathymetry bed, Vector2 contact, Vector2 outward, float steepness)
     {
-        if ((depth > 0) == (neighbor > 0)) return;
-        Vector2 zero = point + axis * (CellMeters * depth / (depth - neighbor));
-        Vector2 gradient = bed.DepthGradient(zero, rise);
-        Vector2 outward = gradient.IsZeroApprox() ? (depth > 0 ? -axis : axis) : gradient.Normalized();
-        var kind = TerrainKind(bed, zero, outward, gradient.LengthSquared());
-        var dry = depth > 0 ? point + axis * CellMeters : point;
-        var center = kind == CoastalImpactKind.Rock ? islets.CenterAt(dry) : null;
-        AddWet(cells, bed, rise, zero + outward * WetOffsetMeters, outward, kind, center);
-    }
-
-    private static CoastalImpactKind TerrainKind(CoastalBathymetry bed, Vector2 contact, Vector2 outward, float slopeSquared)
-    {
-        if (slopeSquared < MinimumCliffGradient * MinimumCliffGradient) return CoastalImpactKind.Beach;
+        if (steepness < MinimumCliffGradient) return CoastalImpactKind.Beach;
         // The seaward toe of a vertical cliff can sample sand. Its absorbing face lies just inland of the crossing.
         float rockFraction = (bed.Sample(contact).Y + bed.Sample(contact - outward * CliffProbeInlandMeters).Y) * 0.5f;
         return rockFraction >= MinimumRockFraction ? CoastalImpactKind.Rock : CoastalImpactKind.Beach;

@@ -24,9 +24,16 @@ internal static class IslandHlodLegacyRelief
         };
         if (archivePath == null) return false;
         var (vertices, indices, material) = ReadReference(section, pigments);
-        var candidate = CoalesceArchive(section, archivePath, material, pigments);
-        float error = IslandHlodError.Prepare(vertices, indices).Compare(candidate.Vertices, candidate.Triangles);
-        bool accepted = error <= IslandHlodGeometry.ErrorLimitMeters(tier) && candidate.Triangles.Length < indices.Length;
+        float limit = IslandHlodGeometry.ErrorLimitMeters(tier);
+        var candidate = CoalesceArchive(section, archivePath, material, pigments, limit * 0.8f);
+        var reference = IslandHlodError.Prepare(vertices, indices);
+        float error = reference.Compare(candidate.Vertices, candidate.Triangles);
+        if (error > limit)
+        {
+            candidate = CoalesceArchive(section, archivePath, material, pigments, limit * 0.4f);
+            error = reference.Compare(candidate.Vertices, candidate.Triangles);
+        }
+        bool accepted = error <= limit && candidate.Triangles.Length < indices.Length;
         GD.Print(FormattableString.Invariant($"LEGACY {tier} {section.Path}: {candidate.Triangles.Length / 3}/{indices.Length / 3} triangles, {error:F5} m sampled relief deviation, accepted={accepted}."));
         if (accepted)
             batches.Add(section.Part, candidate with { SourceTriangles = indices, LodErrorMeters = error });
@@ -50,25 +57,25 @@ internal static class IslandHlodLegacyRelief
     }
 
     private static IslandHlodGeometry CoalesceArchive(IslandHlodSelection section, string path, Material material,
-        IslandHlodPigments pigments)
+        IslandHlodPigments pigments, float maximumError)
     {
         using var archive = GD.Load<ArrayMesh>(path) ?? throw new FileNotFoundException("Missing LEGACY cliff archive.", path);
         if (archive.GetSurfaceCount() != 1 || archive.SurfaceGetPrimitiveType(0) != Mesh.PrimitiveType.Triangles)
             throw new InvalidDataException($"Expected one triangle surface in {path}.");
         using var arrays = archive.SurfaceGetArrays(0);
-        arrays[(int)Mesh.ArrayType.Index] = CoalescedIndices(arrays, path);
+        arrays[(int)Mesh.ArrayType.Index] = CoalescedIndices(arrays, path, maximumError);
         var source = new IslandHlodSurface(section.Path, section.Part, IslandHlodMeshSource.IslandTransform(section.Node),
             arrays.Duplicate(), material);
         return IslandHlodGeometry.CaptureSource(source, pigments);
     }
 
-    private static int[] CoalescedIndices(Array arrays, string path)
+    private static int[] CoalescedIndices(Array arrays, string path, float maximumError)
     {
         using var script = GD.Load<GDScript>(CoalescerPath) ?? throw new FileNotFoundException("Missing cliff wall coalescer.", CoalescerPath);
         using var value = script.New(arrays[(int)Mesh.ArrayType.Vertex], arrays[(int)Mesh.ArrayType.Index]);
         using var coalescer = value.AsGodotObject() as RefCounted
             ?? throw new InvalidDataException($"Could not initialize the LEGACY cliff coalescer for {path}.");
-        using var result = coalescer.Call("coalesced_exterior_indices");
+        using var result = coalescer.Call("coalesced_exterior_indices", maximumError);
         if (result.VariantType != Variant.Type.PackedInt32Array)
             throw new InvalidDataException($"The coalescer returned invalid wall indices for {path}.");
         var indices = result.AsInt32Array();

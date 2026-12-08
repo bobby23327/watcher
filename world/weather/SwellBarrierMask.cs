@@ -8,31 +8,40 @@ internal sealed class SwellBarrierMask
     internal const float CellMeters = 2f;
     internal const float HalfExtentMeters = GridSide * CellMeters / 2;
     private const int WidthBins = 32;
-    private readonly List<(int Index, float LastDryRise)> _land = [];
+    private readonly LandSurvey _land;
     private readonly uint[] _widths = new uint[GridSide * GridSide];
     private Vector2 _heading;
     public float[] Coverage { get; } = new float[GridSide * GridSide];
 
-    public SwellBarrierMask(CoastalBathymetry bed)
+    internal sealed class LandSurvey
     {
-        ArgumentNullException.ThrowIfNull(bed);
-        for (int z = 0; z < GridSide; z++)
-        for (int x = 0; x < GridSide; x++)
+        private readonly (int Index, float LastDryRise)[] _cells;
+        internal ReadOnlySpan<(int Index, float LastDryRise)> Cells => _cells;
+
+        internal LandSurvey(CoastalBathymetry bed)
         {
-            var point = (new Vector2(x, z) + Vector2.One * 0.5f) * CellMeters - Vector2.One * HalfExtentMeters;
-            if (!bed.Bounds.HasPoint(point)) continue;
-            float depth = bed.Sample(point).X;
-            if (depth > 0) continue;
-            float weight = bed.OffshoreRiseAt(point, 1);
-            _land.Add((z * GridSide + x, weight > 0 ? -depth / weight : float.PositiveInfinity));
+            ArgumentNullException.ThrowIfNull(bed);
+            var section = new CoastalSurveyWaterline(bed);
+            var cells = new List<(int, float)>();
+            for (int z = 0; z < GridSide; z++)
+            for (int x = 0; x < GridSide; x++)
+            {
+                var point = (new Vector2(x, z) + Vector2.One * 0.5f) * CellMeters - Vector2.One * HalfExtentMeters;
+                if (!section.Bounds.HasPoint(point)) continue;
+                float depth = section.SignedAt(point, 0);
+                if (depth <= 0) cells.Add((z * GridSide + x, section.LastDryElevation(point, depth)));
+            }
+            _cells = cells.ToArray();
         }
     }
+
+    public SwellBarrierMask(LandSurvey land) => _land = land;
 
     public void SetWaterline(IReadOnlyList<(Vector2 A, Vector2 B)> segments, Vector2 heading, float rise)
     {
         _heading = heading;
         Array.Clear(_widths);
-        foreach (var (index, lastDryRise) in _land)
+        foreach (var (index, lastDryRise) in _land.Cells)
             if (rise <= lastDryRise) _widths[index] = uint.MaxValue;
         foreach (var (a, b) in segments) RasterizeSegment(a, b);
         for (int i = 0; i < _widths.Length; i++)

@@ -3,6 +3,7 @@
 [ext_resource type="Texture2D" path="res://game/voyage/instruments/kittiwake_approach.svg" id="chart"]
 [ext_resource type="Material" path="res://game/voyage/boat/helm_varnish.tres" id="wood"]
 [ext_resource type="Material" path="res://game/voyage/boat/fitting_brass.tres" id="brass"]
+[ext_resource type="FontFile" path="res://game/ui/skin/fonts/B612Mono-Bold.ttf" id="chart_font"]
 
 [sub_resource type="BoxMesh" id="Backing"]
 material = ExtResource("wood")
@@ -21,10 +22,6 @@ size = Vector2(0.324, 0.22275)
 [sub_resource type="BoxMesh" id="Clip"]
 material = ExtResource("brass")
 size = Vector3(0.038, 0.014, 0.005)
-
-[sub_resource type="SystemFont" id="Press"]
-font_names = PackedStringArray("Consolas", "DejaVu Sans Mono", "monospace")
-font_weight = 700
 
 [node name="RecoveredChart" type="Node3D"]
 
@@ -49,7 +46,7 @@ position = Vector3(0.102, 0.083, 0.0009)
 cast_shadow = 0
 double_sided = false
 pixel_size = 0.00032
-font = SubResource("Press")
+font = ExtResource("chart_font")
 font_size = 39
 outline_size = 0
 modulate = Color(0.12, 0.27, 0.25, 1)
@@ -60,7 +57,7 @@ position = Vector3(0.102, 0.052, 0.0009)
 cast_shadow = 0
 double_sided = false
 pixel_size = 0.00032
-font = SubResource("Press")
+font = ExtResource("chart_font")
 font_size = 42
 outline_size = 0
 modulate = Color(0.43, 0.16, 0.10, 1)
@@ -71,7 +68,7 @@ position = Vector3(0.102, 0.034, 0.0009)
 cast_shadow = 0
 double_sided = false
 pixel_size = 0.00032
-font = SubResource("Press")
+font = ExtResource("chart_font")
 font_size = 32
 outline_size = 0
 modulate = Color(0.19, 0.27, 0.24, 1)
@@ -83,7 +80,7 @@ position = Vector3(0.102, -0.072, 0.0009)
 cast_shadow = 0
 double_sided = false
 pixel_size = 0.00032
-font = SubResource("Press")
+font = ExtResource("chart_font")
 font_size = 31
 outline_size = 0
 modulate = Color(0.12, 0.27, 0.25, 1)
@@ -95,7 +92,7 @@ position = Vector3(-0.131, 0.087, 0.0009)
 cast_shadow = 0
 double_sided = false
 pixel_size = 0.00032
-font = SubResource("Press")
+font = ExtResource("chart_font")
 font_size = 31
 outline_size = 0
 modulate = Color(0.12, 0.27, 0.25, 1)
@@ -106,7 +103,7 @@ position = Vector3(-0.023, 0.080, 0.0009)
 cast_shadow = 0
 double_sided = false
 pixel_size = 0.00032
-font = SubResource("Press")
+font = ExtResource("chart_font")
 font_size = 34
 outline_size = 0
 modulate = Color(0.19, 0.27, 0.24, 1)
@@ -117,7 +114,7 @@ position = Vector3(-0.016, -0.087, 0.0009)
 cast_shadow = 0
 double_sided = false
 pixel_size = 0.00032
-font = SubResource("Press")
+font = ExtResource("chart_font")
 font_size = 34
 outline_size = 0
 modulate = Color(0.19, 0.27, 0.24, 1)
@@ -128,7 +125,7 @@ position = Vector3(-0.111, -0.050, 0.0009)
 cast_shadow = 0
 double_sided = false
 pixel_size = 0.00032
-font = SubResource("Press")
+font = ExtResource("chart_font")
 font_size = 29
 outline_size = 0
 modulate = Color(0.43, 0.25, 0.11, 1)

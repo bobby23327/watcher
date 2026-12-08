@@ -1,0 +1,56 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/keeper/items/CompassItem.cs" id="item"]
+[ext_resource type="Script" path="res://game/keeper/items/HeldItemRigProfile.cs" id="rig"]
+[ext_resource type="PackedScene" path="res://game/keeper/items/compass.glb" id="model"]
+[ext_resource type="AudioStream" path="res://game/keeper/items/compass_glass_tap.wav" id="glass_tap"]
+[ext_resource type="AudioStream" path="res://game/keeper/items/compass_bezel_turn.wav" id="bezel_turn"]
+
+[sub_resource type="Resource" id="fit"]
+script = ExtResource("rig")
+Grip = 0
+GripRadius = 0.032
+BelowGrip = 0.025
+AboveGrip = 0.032
+CarryOffsetFromEye = Vector3(0.19, -0.22, -0.35)
+WalkSwingDegrees = 4.0
+HookPitchDegrees = 22.0
+Frequency = 5.4
+DampingRatio = 0.88
+Response = 0.10
+WindDrag = 0.004
+
+[node name="Compass" type="Node3D"]
+script = ExtResource("item")
+ItemLabel = "指南针"
+Profile = SubResource("fit")
+
+[node name="Model" parent="." instance=ExtResource("model")]
+
+[node name="LeftGrip" type="Marker3D" parent="."]
+position = Vector3(0, -0.015, 0.012)
+rotation = Vector3(0, 0, 1.5707963)
+
+[node name="RightGrip" type="Marker3D" parent="."]
+position = Vector3(0, -0.015, 0.012)
+rotation = Vector3(0, 0, 3.1415927)
+
+[node name="StowGrip" type="Marker3D" parent="."]
+position = Vector3(0, -0.010, 0.022)
+rotation = Vector3(-1.35, 0, 0)
+
+[node name="HookGrip" type="Marker3D" parent="."]
+position = Vector3(0, -0.028, 0.044)
+rotation = Vector3(0.38, 0, 0)
+
+[node name="GlassTap" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("glass_tap")
+unit_size = 0.45
+max_distance = 3.0
+max_db = -18.0
+
+[node name="BezelTurn" type="AudioStreamPlayer3D" parent="."]
+stream = ExtResource("bezel_turn")
+unit_size = 0.45
+max_distance = 2.5
+max_db = -20.0

@@ -15,18 +15,18 @@ const FIXED_CASTERS: Array[NodePath] = [
 	^"BoatHookRack/AftClip", ^"BoatHookRack/AftMount",
 	^"BoatHookRack/ForwardClip", ^"BoatHookRack/ForwardMount",
 	^"BilgeView/Hardware",
-	^"DeckDevices/AimStand", ^"DeckDevices/Lamp/Pedestal", ^"DeckDevices/Horn/Pedestal",
+	^"DeckDevices/Lamp/Pedestal", ^"DeckDevices/Horn/Pedestal",
 	^"DeckDevices/StrungCord", ^"DeckDevices/HornPull/EyeGuide",
 	^"IslandBearingReceiver/Housing/ReceiverCabinet",
 	^"Throttle/Foot", ^"Throttle/Column", ^"Throttle/Gate",
 	^"HelmPanel/Housing", ^"HelmPanel/Mount",
-	^"HelmPanel/Searchlight", ^"HelmPanel/Sounding", ^"HelmPanel/Bearing",
+	^"HelmPanel/Searchlight", ^"HelmPanel/Sounding", ^"HelmPanel/Bearing", ^"HelmPanel/Anchor",
 	^"HelmPanel/Engine", ^"HelmPanel/Wiper", ^"HelmPanel/Defrost", ^"HelmPanel/Bilge",
+	^"HelmPanel/LeaveHelm",
 ]
 
 const MOVING_CASTERS := {
 	"Wheel": [^"Launch/SteeringWheel", [^"."]],
-	"Aim": [^"DeckDevices/AimPivot", [^"Yoke", ^"Axle", ^"Grip/CrankKnob"]],
 	"Horn": [^"DeckDevices/Horn/Trumpet", [^"Diaphragm", ^"Bell", ^"Lining", ^"Lip"]],
 	"HookShaft": [^"BoatHookRack/BoatHook", [^"AshShaft", ^"HandGrip"]],
 	"HookHead": [^"BoatHookRack/BoatHook/SlidingHead", [

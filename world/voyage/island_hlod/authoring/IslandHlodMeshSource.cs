@@ -37,8 +37,13 @@ internal static class IslandHlodMeshSource
             if (!spatial.Visible) yield break;
             transform *= spatial.Transform;
         }
-        if (node is MeshInstance3D { Mesh: { } mesh } item && Renders(item))
-            foreach (var surface in ReadMesh(mesh, item, transform, part)) yield return surface;
+        if (node is MeshInstance3D { Mesh: { } mesh } item)
+        {
+            // Bake the complete surveyed rock before spatial batching so simplification never splits its shell.
+            if (WindowRockSections.IsRenderSection(item)) yield break;
+            if (Renders(item) || WindowRockSections.For(item) != null)
+                foreach (var surface in ReadMesh(mesh, item, transform, part)) yield return surface;
+        }
         if (node is MultiMeshInstance3D { Multimesh: { Mesh: { } } many } copies && Renders(copies))
             foreach (var surface in ReadMultiMesh(many, copies, transform, part)) yield return surface;
         foreach (var child in node.GetChildren())

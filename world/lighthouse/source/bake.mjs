@@ -80,7 +80,13 @@ function beamEnvelope() {
 writeObj(directory+'BeamEnvelope.obj',beamEnvelope());
 
 function bearingScene() {
-    const lines=['[gd_scene format=3]','','[node name="CompassRose" type="Node3D"]'];
+    const lines=[
+        '[gd_scene format=3]',
+        '',
+        '[ext_resource type="FontFile" path="res://game/ui/skin/fonts/DINish-Bold.ttf" id="bearing_font"]',
+        '',
+        '[node name="CompassRose" type="Node3D"]'
+    ];
     const radius=GLASS_RADIUS*Math.cos(BAY_ANGLE/2)-0.025;
     const cardinals={0:'N  ',90:'E  ',180:'S  ',270:'W  '};
     for(let i=0;i<LANTERN_BAYS;i++) {
@@ -88,7 +94,8 @@ function bearingScene() {
         const label=(cardinals[deg]||'')+String(deg).padStart(3,'0')+'°';
         const xyz=polar(radius,14.86,a).map(v=>Number(v.toFixed(5))).join(', ');
         lines.push('','[node name="Bearing'+deg+'" type="Label3D" parent="."]','position = Vector3('+xyz+')',
-            'rotation = Vector3(0, '+(a+Math.PI).toFixed(6)+', 0)','text = "'+label+'"','font_size = 36',
+            'rotation = Vector3(0, '+(a+Math.PI).toFixed(6)+', 0)','text = "'+label+'"',
+            'font = ExtResource("bearing_font")','font_size = 36',
             'pixel_size = 0.0029','outline_size = 0','modulate = Color(0.70, 0.75, 0.68, 0.83)','double_sided = false');
     }
     writeFileSync(directory+'CompassBearings.tscn',lines.join('\n')+'\n');

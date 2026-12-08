@@ -21,14 +21,15 @@ internal sealed partial class VoyageObstacleEffects : Node3D
     private MeshInstance3D _drip;
     private Shader _waterShader;
 
-    internal void Configure(VoyageChart chart, VoyageFrame frame, WatchStation station, VoyageObstacleStreaming stream)
+    internal void Configure(VoyageChart chart, VoyageFrame frame, WatchStation station, VoyageObstacleStreaming stream,
+        VoyageIslandContacts islandContacts)
     {
         _index = chart.ObstacleIndex;
         _frame = frame;
         _sea = station.Ocean.Sea;
         _station = station;
         _audio = new(this, station.Audio);
-        ConfigureStructureWater(stream);
+        ConfigureStructureWater(stream, islandContacts);
         _vents = Array.ConvertAll(Array.FindAll(chart.Obstacles, static o => o.Kind == VoyageObstacleKind.Blowhole),
             static o => new VoyageBlowhole(o));
     }
@@ -38,7 +39,7 @@ internal sealed partial class VoyageObstacleEffects : Node3D
         float seconds = _sea.VoyageWaveSeconds;
         _lastWaveSeconds = seconds;
         _presentedWaveSeconds = seconds;
-        ClearStructureImpact();
+        ClearWaterlineImpact();
         foreach (var vent in _vents) vent.Seek(seconds);
     }
 
@@ -53,7 +54,8 @@ internal sealed partial class VoyageObstacleEffects : Node3D
             if (vent.Obstacle.DistanceTo(chartPoint) > VisualRange) continue;
             Vector3 position = VentPosition(vent);
             Vector2 mouth = vent.Obstacle.DirectionToChart(new Vector2(0f, -12f));
-            float head = _sea.SampleVoyageHeight(new Vector2(position.X, position.Z) + mouth) - _sea.TideLevel;
+            Vector2 sampleLocal = new Vector2(position.X, position.Z) + mouth;
+            float head = _sea.SampleVoyageHeight(sampleLocal) - _sea.MeanVoyageSurfaceLevelAt(sampleLocal);
             vent.Observe(seconds, head);
             if (canHit && vent.Erupting) HitBoat(boat, vent, SurgePosition(vent));
         }
@@ -73,17 +75,21 @@ internal sealed partial class VoyageObstacleEffects : Node3D
         boat.ApplyHazardImpulse(vent.EventId, new(shove.X, lift, shove.Y), center + lever, extreme);
     }
 
-    internal float RainAccess(Vector3 position, AirConditions air)
+    internal float RainAccess(Vector3 position, AirConditions air) =>
+        SampleRainAccess(_index, ChartPoint(position), position.Y, air);
+
+    internal static float SampleRainAccess(VoyageObstacleIndex index, Vector2 chart, float height, AirConditions air)
     {
-        Vector2 chart = ChartPoint(position);
-        foreach (var obstacle in _index.CellAt(chart))
+        float access = 1f;
+        foreach (var obstacle in index.CellAt(chart))
         {
-            if (obstacle.Kind != VoyageObstacleKind.Platform || obstacle.DistanceTo(chart) > 90f)
-                continue;
-            float access = PlatformRain(obstacle, chart, position.Y, air);
-            if (access < 1f) return access;
+            if (obstacle.Kind == VoyageObstacleKind.Platform && obstacle.DistanceTo(chart) <= 90f)
+                access = Mathf.Min(access, PlatformRain(obstacle, chart, height, air));
+            if (obstacle.Kind is VoyageObstacleKind.Fortress or VoyageObstacleKind.Bridge &&
+                VoyageStructureKit.RoofBlocksRain(obstacle, chart, height, ExposureField.Rainward(air)))
+                return 0f;
         }
-        return 1f;
+        return access;
     }
 
     private static float PlatformRain(VoyageObstacle obstacle, Vector2 point, float height, AirConditions air)

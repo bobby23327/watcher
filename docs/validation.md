@@ -24,6 +24,8 @@ Godot 和 Windows 导出包直接启动。不同 worktree 的功能验证可以�
 
 ### 多 worktree 复用引擎
 
+在主 worktree 通过 `build_status_template.ps1` 登记补丁版自定义 MSVC 编辑器和发行模板后，`tools/godot.ps1` 会在 linked worktree 继承该编辑器、按需硬链接或复制 `watcher-windows-release.exe` 模板，并将 `WATCHER_SHADER_BAKER_CACHE` 指向按编辑器摘要隔离的主仓共享缓存（`.godot/shared-shader-baker-cache/<sha16>/`）。使用自定义 MSVC 模板的预设默认禁止回退到官方 MinGW 编辑器，可通过 `WATCHER_ALLOW_OFFICIAL_EDITOR_EXPORT=1` 显式放行。使用 `export_voyage_release.ps1 -Mode Clean` 清理本地导出记录和派生产物，加 `-NoSharedCache` 才移除本 worktree 的 Baker 缓存并在本次导出禁用共享缓存。 [原生引擎构建](../tools/native_startup/build_status_template.ps1) · [Godot 包装入口](../tools/godot.ps1) · [导出模式](guides/d3d12-shader-baking.md#增量导出与缓存复用)
+
 在本轮 PowerShell 会话中，将 `WATCHER_GODOT_ENGINE_CACHE` 指向所有任务可访问且可写的缓存根目录。可以直接用主 worktree 下已有的 `.godot/windows-godot/`，同一 Godot SDK 版本的多个 worktree 共用一份引擎文件。首次安装按版本加锁，工作区导入结果、编译产物、编辑器配置、`user://` 和 NuGet 包缓存仍各自在本 worktree 下。用完可用 `Remove-Item Env:WATCHER_GODOT_ENGINE_CACHE` 恢复默认模式。
 
 ```powershell
@@ -33,11 +35,14 @@ $env:WATCHER_GODOT_ENGINE_CACHE = Join-Path (Get-Location).Path '.godot/windows-
 
 ## 快速验证入口
 
-[tools/validate.ps1](../tools/validate.ps1) 按给出的顺序运行 `Docs`、`Domain`、`Import`、`Build` 或自选 `Godot` 命令。成功时输出步骤、耗时和日志路径。命令退出非零时打印退出码及最多 20 行日志，停止后续步骤。启动期异常直接抛出。每次运行在当前 worktree 的 `.godot/validation/` 下创建独立目录，便于从交接记录直接定位证据。
+`tools/validate.ps1` 按给出的顺序运行 `Docs`、`Domain`、`Import`、`Build`、`CloudShaders` 或自选 `Godot` 命令。`CloudShaders` 用 Debug 程序集在无头模式执行 `BakeCloudShaders.cs --check`，检查生成的云着色器是否最新。成功时输出步骤、耗时和日志路径。命令退出非零时打印退出码及最多 20 行日志，停止后续步骤。启动期异常直接抛出。每次运行在当前 worktree 的 `.godot/validation/` 下创建独立目录。 [验证入口](../tools/validate.ps1) · [云着色器生成器](../world/weather/cloud_rendering/authoring/BakeCloudShaders.cs)
 
 ```powershell
 # 文档改动
 & .\tools\validate.ps1 -Step Docs
+
+# 已导入资源时，编译并检查生成的云着色器
+& .\tools\validate.ps1 -Step Build,CloudShaders
 
 # 资源或 C# 改动，需要导入、编译并运行已选的站点用例
 & .\tools\validate.ps1 -Step Import,Build,Godot -GodotArguments @(
@@ -71,11 +76,38 @@ $env:WATCHER_GODOT_ENGINE_CACHE = Join-Path (Get-Location).Path '.godot/windows-
 # 纯 .NET 领域规则测试
 dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 
+# Windows Voyage 增量图形导出，输出目录须为新目录
+& .\tools\export_voyage_release.ps1 -OutputDirectory .godot/voyage-export
+
+# 音频绑定常规检查、发行来源检查及生成署名清单
+& .\tools\check_audio_assets.ps1
+& .\tools\check_audio_assets.ps1 -Release
+& .\tools\check_audio_assets.ps1 -Release -WriteNotice
+
+# 导出缓存、增量分流与排除闭包工具自检
+& .\tests\tools_export_cache_test.ps1
+& .\tests\tools_incremental_export_test.ps1
+& .\tests\verify_export_excludes.ps1
+
+# ShaderRD 合包和巡岛证据门禁自检（PowerShell 7.2+）
+& .\tests\test_opening_shader_cache_bundle.ps1
+& .\tests\test_patrol_capture_gate.ps1
+
 # 文档链接、锚点与索引完整性校验
 & .\tools\check_docs.ps1
 ```
 
 其他平台可用与项目 SDK 版本匹配的 Godot .NET，在以上命令中以 `godot --path .` 调用本工程。
+
+| 自检 | 核对内容 |
+| --- | --- |
+| [tools_export_cache_test.ps1](../tests/tools_export_cache_test.ps1) · [tools_incremental_export_test.ps1](../tests/tools_incremental_export_test.ps1) · [tools_shader_cache_fixture.ps1](../tests/tools_shader_cache_fixture.ps1) | 缓存预填与失效、导出分流和 PCK 迁移。两项自检从夹具脚本加载有效和破损的容器样本 |
+| [verify_export_excludes.ps1](../tests/verify_export_excludes.ps1) | 检查发行排除闭包 |
+| [test_opening_shader_cache_bundle.ps1](../tests/test_opening_shader_cache_bundle.ps1) | 合包自检覆盖构建身份、旧岛证据、体积门禁与缓存冲突 |
+| [test_patrol_capture_gate.ps1](../tests/test_patrol_capture_gate.ps1) | 巡岛配对证据、宿主采样和性能预算筛查 |
+| [check_audio_assets.ps1](../tools/check_audio_assets.ps1) | 常规检查音频需求表与运行时绑定，`-Release` 要求活跃素材的来源可查，`-WriteNotice` 写出 `.godot/audio/NOTICE.txt` |
+
+`export_voyage_release.ps1` 默认 `Auto`。无头 PCK 迁移要求显式提供 `-BaseRef` 和 `-BaselineReleaseDirectory`，且着色器、场景、材质、模型、`.import`、项目/导出预设配置和受跟踪的 C# 生成器均无改动。基线导出清单须匹配提交、预设、`ShaderSurfaceFingerprint` 及 `watcher.exe`、`watcher.pck`、`watcher.dll`、`Watcher.Domain.dll` 四个文件的 SHA-256。统一导出入口也会从导出日志捕获 Godot 退出 0 时仍可能上报的 .NET publish 失败。 [导出模式与参数](guides/d3d12-shader-baking.md#增量导出与缓存复用) · [跟踪的生成器](../tools/shader_export_inputs.ps1)
 
 ## 按改动选用例
 
@@ -101,6 +133,7 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 - **预期日志说明**：`StationSmoke` 会故意插入重复的 `fixture_id` 来验证索引拒绝行为，请以测试汇总与退出码判断结果。
 - **领域测试连接**：VSTest 需要本机回环连接，遇到套接字错误 10013 时在允许该连接的终端运行。
 - **步进与墙钟口径**：像素回归用夹具要求的固定步进（如 `--fixed-fps 60`）；帧时间对照须记录分辨率与内部缩放、画质、机位、天气与时钟、引擎与驱动、GPU 负载及预热条件，真实性能度量使用墙钟。
+- **Windows Release 审计**使用 **PowerShell 7.2+** 运行 `run_playthrough_audit.ps1`、`run_island_hlod_audit.ps1` 和 `measure_opening_pair.ps1`。游玩审计 `runs.jsonl` 收据验 `watcher.exe`、`watcher.pck`、`watcher.dll` 三个文件。核对 `Watcher.Domain.dll` 时，另按导出清单 `watcher-release-manifest.json` 验 SHA-256。补包改写 PCK 后，以 `opening-shader-cache-manifest.json` 的 `outputBuild` 核签补包身份。 [游玩审计](../tests/run_playthrough_audit.ps1) · [岛屿 HLOD 审计](../tests/run_island_hlod_audit.ps1) · [开场配对](../tools/measure_opening_pair.ps1) · [合包验收](guides/performance.md#release-正式开场)
 
 ## 扩展改动性能验证
 
@@ -110,18 +143,63 @@ dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj
 
 ## 辅助脚本（tools/）
 
-在 Windows 上双击仓库根目录的 [update-main.cmd](../update-main.cmd)，即可从 GitHub 的 `origin/main` 快进更新当前的本地 `main`。如果当前在其他分支、提交历史已分叉，或更新会覆盖本地文件，脚本会停止并保留提示窗口。
+### 启动、工作区与验证
 
 | 脚本 | 用途 |
 | --- | --- |
+| [update-main.cmd](../update-main.cmd) | 在 Windows 上双击，从 GitHub 更新本地 `main`。可快进时直接更新，历史分叉时先检查提交能否无冲突合并。合并有冲突或更新会覆盖本地修改时暂停并显示原因。 |
 | [godot.ps1](../tools/godot.ps1) | 准备本地 Godot .NET 副本并透传参数运行 |
 | [run_watcher_game.ps1](../tools/run_watcher_game.ps1) | 启动 Windows 导出包并透传回放参数 |
+| [godot_runtime.ps1](../tools/godot_runtime.ps1) · [watcher_game_executable.ps1](../tools/watcher_game_executable.ps1) | Godot 启动环境和 Windows 导出包路径校验的共用函数 |
+| [cleanup_stale_godot.ps1](../tools/cleanup_stale_godot.ps1) | 巡检并按需清理长时间卡死的自动化 Godot 进程（默认仅预览，保护交互式编辑器） |
 | [validate.ps1](../tools/validate.ps1) | 顺序执行指定检查，回传简明结果并保存完整日志 |
 | [worktree_status.ps1](../tools/worktree_status.ps1) | 汇总登记的 worktree，并按路径或分支筛选 |
 | [check_docs.ps1](../tools/check_docs.ps1) | 校验全库 Markdown 相对链接、标题锚点、任务/决策索引与专题结构 |
+| [audit_artifact_identity.ps1](../tools/audit_artifact_identity.ps1) | 供游玩及巡岛脚本读取检出状态和记录审计产物 SHA-256 |
+
+### Windows Voyage 导出与 ShaderRD
+
+| 脚本 | 用途 |
+| --- | --- |
+| [export_voyage_release.ps1](../tools/export_voyage_release.ps1) | 统一导出入口，执行增量图形烘焙或无头 PCK 迁移 |
+| [seed_export_cache.ps1](../tools/seed_export_cache.ps1) · [invalidate_export_shader_cache.ps1](../tools/invalidate_export_shader_cache.ps1) | 跨 worktree 预填已校验的缓存，沿着色器和生成器的传递依赖清除受影响的导出记录 |
+| [shader_export_inputs.ps1](../tools/shader_export_inputs.ps1) | 供导出和失效脚本共用的 C# 着色器生成器路径契约 |
+| [transfer_pck_shader_cache.ps1](../tools/transfer_pck_shader_cache.ps1) · [shader_cache_container.ps1](../tools/shader_cache_container.ps1) | 校验 D3D12 变体载荷，迁移同源 Release 的 PCK v4 容器并补齐同名空槽，可锁定源 PCK SHA-256 |
+| [capture_opening_shader_cache.ps1](../tools/capture_opening_shader_cache.ps1) · [opening_shader_cache_data.ps1](../tools/opening_shader_cache_data.ps1) | 跑正式路线或运行时着色器目录，记录同包身份、审计收据与缓存清单 |
+| [runtime_shader_probe.tscn](../tools/shader_bake_probe/runtime_shader_probe.tscn) · [runtime_shader_probe.gd](../tools/shader_bake_probe/runtime_shader_probe.gd) · [RuntimeModelPaintProbe.cs](../tools/shader_bake_probe/RuntimeModelPaintProbe.cs) | 现场组合刚性 `jetty_pile`，对照两份烘焙目录。探针日志需有 `validated` 和 `live_model_paint` |
+| [bundle_opening_shader_cache.ps1](../tools/bundle_opening_shader_cache.ps1) · [seed_debug_shader_cache.ps1](../tools/seed_debug_shader_cache.ps1) | 按同源捕获清单补包，或将校验后的缓存安装到 F5 worktree |
+
+### 原生引擎与诊断模板
+
+| 入口 | 用途 |
+| --- | --- |
+| [Windows D3D12 开局工具](../tools/native_startup/README.md) · [build_status_template.ps1](../tools/native_startup/build_status_template.ps1) | 构建和登记 Windows Voyage 正式模板与补丁版 MSVC 编辑器 |
+| [godot_startup_status.patch](../tools/native_startup/godot_startup_status.patch) · [godot_voyage_rendering.patch](../tools/native_startup/godot_voyage_rendering.patch) · [godot_shader_baker_cache.patch](../tools/native_startup/godot_shader_baker_cache.patch) | 开局原生状态栏与时序、航行渲染补丁、编辑器多线程及共享烘焙缓存 |
+| [patrol_qpc_phases.patch](../tools/native_startup/patrol_qpc_phases.patch) · [patrol_spike.wprp](../tools/patrol_spike.wprp) | 隔离诊断模板的原生帧阶段与 WPR 录制配置 |
+| [godot_canvas_startup.patch](../tools/native_startup/godot_canvas_startup.patch) · [build_template.ps1](../tools/native_startup/build_template.ps1) · [summarize_trace.ps1](../tools/native_startup/summarize_trace.ps1) | Canvas 实验模板与原生时序汇总 |
+| [prepare_canvas_fixture.py](../tools/native_startup/prepare_canvas_fixture.py) · [pack_canvas_probe.gd](../tools/native_startup/fixtures/pack_canvas_probe.gd) · [canvas_audit.json](../tools/native_startup/fixtures/canvas_audit.json) | 准备、打包和审计独立 Canvas 视口夹具 |
+
+### 性能采集与图形报告
+
+| 脚本 | 用途 |
+| --- | --- |
+| [measure_opening_pair.ps1](../tools/measure_opening_pair.ps1) | 采集 Release 开场冷、热配对及真实输入交接时序 |
 | [measure_patrol_pair.ps1](../tools/measure_patrol_pair.ps1) | 按 A1 / B1 / B2 / A2 顺序执行固定模拟步的巡岛配对性能采样 |
-| [compare_patrol_frames.ps1](../tools/compare_patrol_frames.ps1) | 重算并对比已采集的 `PatrolFrameAudit` 逐帧统计与 P95 / P99 分位数 |
+| [compare_patrol_frames.ps1](../tools/compare_patrol_frames.ps1) · [patrol_capture_schema.ps1](../tools/patrol_capture_schema.ps1) · [patrol_capture_validation.ps1](../tools/patrol_capture_validation.ps1) | 复算巡岛逐帧统计并验证采样身份、观察窗口和预算 |
+| [measure_patrol_spike.ps1](../tools/measure_patrol_spike.ps1) | 采集巡视尖峰帧窗，可选 WPR 与原生阶段追踪 |
+| [measure_rain_upgrade.ps1](../tools/measure_rain_upgrade.ps1) · [compare_rain_upgrade.mjs](../tools/compare_rain_upgrade.mjs) | 降雨专项的画面、GPU 与真实墙钟配对及汇总 |
+| [generate_rain_field.ps1](../tools/generate_rain_field.ps1) | 从共享雨场标量公式生成 C#，`-Check` 核对已生成版本 |
+| [cloud_replay_report.mjs](../tools/cloud_replay_report.mjs) · [kuwahara_cloud_report.mjs](../tools/kuwahara_cloud_report.mjs) | 汇总云回放配对及 Kuwahara 云边缘对照 |
 | [oil_paint_comparison.py](../tools/oil_paint_comparison.py) | 汇总 `OilPaintComparison` 回放截图与原始计时数据 |
 | [oil_paint_tile_report.py](../tools/oil_paint_tile_report.py) | 汇总 8 px 与 10 px 融合统计核的配对图像与耗时数据 |
 | [shore_spray_edges.py](../tools/shore_spray_edges.py) | 度量原生与半分辨率飞沫的遮挡边缘像素并生成对比条带 |
 | [shore_spray_replay_report.py](../tools/shore_spray_replay_report.py) | 合并同源风暴回放的逐帧 GPU 查询与屏幕覆盖率数据 |
+| [compare_ink_wavelets.py](../tools/compare_ink_wavelets.py) · [compare_reference_sea.py](../tools/compare_reference_sea.py) | 对比参考海面和墨线细浪的成对回放，读图与泡沫度量共用 [reference_sea_io.py](../tools/reference_sea_io.py) 和 [reference_sea_foam.py](../tools/reference_sea_foam.py) |
+
+### 音频制作与测量
+
+| 脚本 | 用途 |
+| --- | --- |
+| [check_audio_assets.ps1](../tools/check_audio_assets.ps1) · [measure_audio_pcm.py](../tools/measure_audio_pcm.py) | 音频需求与发行署名检查、Release `audio-probe` 导出的 PCM 测量 |
+| [process_raw_sounds.py](../tools/process_raw_sounds.py) · [process_sound2_leviathan.py](../tools/process_sound2_leviathan.py) · [process_evac_music.py](../tools/process_evac_music.py) | 离线制作通用声效、利维坦及补充环境声、撤离配乐 |
+| [build_wind_water_beds.py](../tools/build_wind_water_beds.py) · [build_boat_water_audio.py](../tools/build_boat_water_audio.py) · [build_shore_rain_audio.py](../tools/build_shore_rain_audio.py) · [blend_procedural_wind_water.py](../tools/blend_procedural_wind_water.py) | 制作风海底噪、艇上水声和岸雨循环，合成原程序噪声与实录母带 |

@@ -10,6 +10,9 @@ internal sealed partial class AnchorWindlass : Node3D
     private const float MotorButtonTravel = 0.003f;
     private const float LoweringPitch = 1.04f;
     private const float RaisingPitch = 0.88f;
+    private const float MotorFadeInSeconds = 0.22f;
+    private const float MotorFadeOutSeconds = 0.34f;
+    private const float SilentMotorFade = 0.002f;
     private const float GypsyPitchRadius = 0.055f;
     private const float RollerRadius = 0.034f;
     private const float RollerArcLength = Mathf.Pi * RollerRadius / 2f;
@@ -33,6 +36,8 @@ internal sealed partial class AnchorWindlass : Node3D
     private Operation _operation;
     private bool _anchored;
     private float _deployment;
+    private float _motorBaseLinear = 1f;
+    private float _motorFade;
 
     internal Vector3 ControlPosition
     {
@@ -53,6 +58,8 @@ internal sealed partial class AnchorWindlass : Node3D
         _stowedLens = ReadLens("Panel/StowedLens");
         _deployedLens = ReadLens("Panel/DeployedLens");
         _motor = GetNode<AudioStreamPlayer3D>("Motor");
+        _motorBaseLinear = Mathf.DbToLinear(_motor.VolumeDb);
+        _motorFade = 0f;
         _links = GetNode<MultiMeshInstance3D>("Chain").Multimesh;
         if (_links is not { ResourceLocalToScene: true, TransformFormat: MultiMesh.TransformFormatEnum.Transform3D })
             throw new InvalidOperationException("The windlass requires a scene-local 3D chain mesh.");
@@ -60,12 +67,43 @@ internal sealed partial class AnchorWindlass : Node3D
         _links.CustomAabb = new Aabb(ChainLead, Vector3.Zero).Expand(AnchorPosition(VisiblePayout)).Grow(LinkPitch);
         SetIndicators(false);
         SetDeployment(0f, snap: true);
+        SetProcess(false);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_audio == null || !AcousticPlayback.Enabled)
+        {
+            SetProcess(false);
+            return;
+        }
+        bool moving = _operation != Operation.Idle;
+        float target = moving ? 1f : 0f;
+        float duration = moving ? MotorFadeInSeconds : MotorFadeOutSeconds;
+        _motorFade = Mathf.MoveToward(_motorFade, target, (float)delta / duration);
+        if (!moving && _motorFade <= SilentMotorFade)
+        {
+            _motorFade = 0f;
+            _motor.VolumeLinear = 0f;
+            _audio.Voices.Stop(_motor);
+            SetProcess(false);
+            return;
+        }
+        _motor.VolumeLinear = _motorBaseLinear * _motorFade * _motorFade;
+        if (moving && _motorFade >= 1f)
+        {
+            _motorFade = 1f;
+            _motor.VolumeLinear = _motorBaseLinear;
+            SetProcess(false);
+        }
     }
 
     public override void _ExitTree()
     {
         _audio?.Voices.Detach(_motor);
         _operation = Operation.Idle;
+        _motorFade = 0f;
+        SetProcess(false);
         _button.Position = _releasedButton;
         RequestReady();
     }
@@ -130,11 +168,17 @@ internal sealed partial class AnchorWindlass : Node3D
         if (_audio == null || !AcousticPlayback.Enabled) return;
         if (!moving)
         {
-            _audio.Voices.Stop(_motor);
+            if (_motor.Playing || _motorFade > SilentMotorFade) SetProcess(true);
             return;
         }
         _motor.PitchScale = operation == Operation.Lowering ? LoweringPitch : RaisingPitch;
-        _audio.Voices.Play(_motor, AcousticVoiceClass.Focus, loop: true);
+        if (!_motor.Playing)
+        {
+            _motorFade = SilentMotorFade;
+            _motor.VolumeLinear = _motorBaseLinear * _motorFade;
+            _audio.Voices.Play(_motor, AcousticVoiceClass.Focus, loop: true);
+        }
+        SetProcess(true);
     }
 
     private void SetDeployment(float deployment, bool snap)

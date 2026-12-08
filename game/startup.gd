@@ -34,6 +34,8 @@ var loading_path: String
 var opening_audit := false
 var trace_opening := false
 var cloud_warmup: Node
+var cloud_warmup_ready := false
+var shown_warmup_status := ERR_UNAVAILABLE
 var shows_native_status := false
 var voyage_plan: Node
 var chart_pending := false
@@ -109,8 +111,12 @@ func begin_cloud_warmup() -> Error:
 	if cloud_warmup == null:
 		return ERR_CANT_CREATE
 	cloud_warmup.EnableOpeningWeatherPreparation()
-	get_tree().root.add_child.call_deferred(cloud_warmup)
+	attach_cloud_warmup.call_deferred()
 	return OK
+
+func attach_cloud_warmup() -> void:
+	if is_inside_tree() and is_instance_valid(cloud_warmup):
+		get_tree().root.add_child(cloud_warmup)
 
 func _process(_delta: float) -> void:
 	if preparing:
@@ -127,10 +133,13 @@ func _process(_delta: float) -> void:
 		prepare_assembly(warmup_status)
 
 func poll_warmup() -> Error:
-	if cloud_warmup == null:
+	if cloud_warmup == null or cloud_warmup_ready:
 		return OK
 	var status: Error = cloud_warmup.GetStatus()
-	if not shows_native_status and (status == OK or status == ERR_BUSY) and cloud_warmup.GetTotalCount() > 0:
+	cloud_warmup_ready = status == OK
+	if not shows_native_status and status != shown_warmup_status \
+			and (status == OK or status == ERR_BUSY) and cloud_warmup.GetTotalCount() > 0:
+		shown_warmup_status = status
 		opening_cover.show_project_warmup(status == ERR_BUSY)
 	return status
 
@@ -259,6 +268,7 @@ func open_patrol(scene: PackedScene) -> Error:
 	patrol.add_child(voyage_plan)
 	voyage_plan = null
 	patrol.set("StreamStationRegions", true)
+	patrol.set("EnableEvacuationCampaign", true)
 	if opening_audit:
 		patrol.set("SuspendOnFocusLoss", false)
 	status_label.text = "UI_STARTUP_DRAWING"
@@ -269,11 +279,11 @@ func handoff_to_patrol(patrol: Node) -> Error:
 	var warmup := cloud_warmup
 	cloud_warmup = null
 	if is_instance_valid(warmup):
-		patrol.tree_exiting.connect(warmup.queue_free, CONNECT_ONE_SHOT)
+		patrol.tree_exiting.connect(Callable(warmup, &"ReleaseAndFree"), CONNECT_ONE_SHOT)
 	var error := get_tree().change_scene_to_node(patrol)
 	if error != OK:
 		if is_instance_valid(warmup):
-			warmup.queue_free()
+			warmup.call(&"ReleaseAndFree")
 		patrol.free()
 	return error
 
@@ -296,7 +306,11 @@ func _exit_tree() -> void:
 	if is_instance_valid(voyage_plan):
 		voyage_plan.free()
 	if is_instance_valid(cloud_warmup):
-		cloud_warmup.queue_free()
+		if cloud_warmup.get_parent() != null:
+			cloud_warmup.call(&"ReleaseAndFree")
+		else:
+			cloud_warmup.free()
+		cloud_warmup = null
 
 func fail(message: String) -> void:
 	set_process(false)

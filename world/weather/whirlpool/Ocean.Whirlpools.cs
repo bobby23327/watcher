@@ -164,7 +164,13 @@ public partial class Ocean
     private void RefreshCombinedCullingBounds()
     {
         if (_baseCullingBounds == null) return;
-        var combined = new Vector2(_hillBound.X + _whirlpoolVerticalBound, _hillBound.Y);
+        var combined = new Vector2(_hillBound.X + _publishedOffshoreRiseCeiling + _whirlpoolVerticalBound + _rogueWaveVerticalBound + _ringWaveVerticalBound, _hillBound.Y);
+        if (_ringWaveBoostBound > 0f)
+        {
+            float wave = _oceanFft.PublishedDisplacementBound().Length();
+            var orbit = new Vector2(wave, wave * _choppiness) + _hillBound;
+            combined += (orbit * _ringWaveBoostBound).Ceil();
+        }
         SetHillCullingBounds(combined);
     }
 }

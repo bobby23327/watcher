@@ -8,6 +8,7 @@ internal sealed partial class OceanHillGpu : IDisposable
     private const int TileCount = 32 * 32;
     private const uint EntityBufferBytes = 64 * 3 * 4 * sizeof(float);
     private const uint TileBufferBytes = TileCount * 2 * sizeof(uint);
+    private const uint RollingBufferBytes = OceanHillSystem.RollingWaveCount * 4 * sizeof(float);
     private const int Layers = 2, WorkgroupWidth = 8;
     private const string ProgramPath = "res://world/weather/hills/ocean_hill_bake.glsl";
     private const RenderingDevice.DataFormat Format = RenderingDevice.DataFormat.R16G16B16A16Sfloat;
@@ -19,7 +20,8 @@ internal sealed partial class OceanHillGpu : IDisposable
 
     private readonly RenderingDevice _device = RenderingServer.GetRenderingDevice()
         ?? throw new NotSupportedException("The ocean hill texture requires an active RenderingDevice.");
-    private readonly Rid[] _entities = new Rid[Layers], _tiles = new Rid[Layers], _bindings = new Rid[Layers];
+    private readonly Rid[] _entities = new Rid[Layers], _tiles = new Rid[Layers],
+        _rolling = new Rid[Layers], _bindings = new Rid[Layers];
     private readonly OceanHillSnapshot[] _published = new OceanHillSnapshot[Layers];
     private Rid _shader, _pipeline, _volume;
     private bool _disposed;
@@ -45,6 +47,7 @@ internal sealed partial class OceanHillGpu : IDisposable
         {
             _entities[slot] = Require(_device.StorageBufferCreate(EntityBufferBytes), "entities");
             _tiles[slot] = Require(_device.StorageBufferCreate(TileBufferBytes), "tile masks");
+            _rolling[slot] = Require(_device.StorageBufferCreate(RollingBufferBytes), "rolling waves");
             _bindings[slot] = CreateBindings(slot);
         }
         Field.TextureRdRid = _volume;
@@ -68,7 +71,8 @@ internal sealed partial class OceanHillGpu : IDisposable
         using var texture = Binding(0, RenderingDevice.UniformType.Image, _volume);
         using var entities = Binding(1, RenderingDevice.UniformType.StorageBuffer, _entities[slot]);
         using var tiles = Binding(2, RenderingDevice.UniformType.StorageBuffer, _tiles[slot]);
-        var bindings = new Godot.Collections.Array<RDUniform> { texture, entities, tiles };
+        using var rolling = Binding(3, RenderingDevice.UniformType.StorageBuffer, _rolling[slot]);
+        var bindings = new Godot.Collections.Array<RDUniform> { texture, entities, tiles, rolling };
         using var storage = (Godot.Collections.Array)bindings;
         return Require(_device.UniformSetCreate(bindings, _shader, 0), "kernel bindings");
     }
@@ -111,6 +115,11 @@ internal sealed partial class OceanHillGpu : IDisposable
     {
         Upload(_entities[slot], MemoryMarshal.AsBytes(snapshot.Entities.AsSpan()));
         Upload(_tiles[slot], MemoryMarshal.AsBytes(snapshot.Bins.AsSpan()));
+        Span<Vector4> rolling = stackalloc Vector4[OceanHillSystem.RollingWaveCount];
+        rolling.Clear();
+        int copyCount = Math.Min(rolling.Length, snapshot.RollingWaves.Length);
+        snapshot.RollingWaves.AsSpan(0, copyCount).CopyTo(rolling);
+        Upload(_rolling[slot], MemoryMarshal.AsBytes(rolling));
         var bake = new Bake(snapshot.Field, new(slot, 0, 0, 0));
         var constants = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref bake, 1));
         if (timed) _device.CaptureTimestamp(BeginMarker);
@@ -144,6 +153,7 @@ internal sealed partial class OceanHillGpu : IDisposable
         foreach (var binding in _bindings) if (binding.IsValid) _device.FreeRid(binding);
         foreach (var buffer in _entities) if (buffer.IsValid) _device.FreeRid(buffer);
         foreach (var buffer in _tiles) if (buffer.IsValid) _device.FreeRid(buffer);
+        foreach (var buffer in _rolling) if (buffer.IsValid) _device.FreeRid(buffer);
         if (_volume.IsValid) _device.FreeRid(_volume);
         if (_pipeline.IsValid) _device.FreeRid(_pipeline);
         if (_shader.IsValid) _device.FreeRid(_shader);

@@ -76,12 +76,53 @@ public partial class KeeperHands : Node
 
     public HandheldItem GetEquipped(KeeperHand hand) => _slots[Slot(hand)].Assigned?.Item;
     public HandheldItem GetHeld(KeeperHand hand) => _slots[Slot(hand)].Held?.Item;
+    internal HandheldItem GetUsableHeld(KeeperHand hand) => _slots[Slot(hand)].CanUseHeldItem ? _slots[Slot(hand)].Held.Item : null;
+
+    internal HurricaneLanternItem FindActiveLantern(out KeeperHand? heldHand)
+    {
+        for (int i = 0; i < _slots.Length; i++)
+        {
+            if (_slots[i].Held?.Item is HurricaneLanternItem held)
+            {
+                heldHand = i == 0 ? KeeperHand.Left : KeeperHand.Right;
+                return held;
+            }
+        }
+        heldHand = null;
+        foreach (var item in _hookItems)
+            if (item is HurricaneLanternItem hooked) return hooked;
+        foreach (var slot in _slots)
+        {
+            if (MountedLantern(slot.Assigned) is { } assigned) return assigned;
+            foreach (var carry in slot.Parked)
+                if (MountedLantern(carry) is { } parked) return parked;
+        }
+        return null;
+    }
+
+    private static HurricaneLanternItem MountedLantern(Carry carry) =>
+        carry is { Holster: not null, Item: HurricaneLanternItem lantern } && lantern.GetParent() == carry.Holster
+            ? lantern : null;
+
     internal void SetGripOffset(KeeperHand hand, Vector3 offset)
     {
         var socket = _slots[Slot(hand)].Socket;
         if (socket.Position != offset) socket.Position = offset;
     }
     public bool IsStowed(KeeperHand hand) => _slots[Slot(hand)].Stowed;
+
+    internal bool CanToggleStow(KeeperHand hand)
+    {
+        var slot = _slots[Slot(hand)];
+        if (slot.LoanMount != null) return false;
+        return slot.Assigned != null ? slot.Assigned.Holster != null : slot.Parked.Count > 0;
+    }
+
+    internal bool IsHandStowedOrParked(KeeperHand hand)
+    {
+        var slot = _slots[Slot(hand)];
+        return slot.LoanMount == null && (slot.Assigned == null ? slot.Parked.Count > 0 : slot.Stowed && slot.Assigned.Holster != null);
+    }
 
     // An inventory owns every instance returned by Equip or Unequip, including a mid-transfer removal.
     public HandheldItem Equip(KeeperHand hand, HandheldItem item)

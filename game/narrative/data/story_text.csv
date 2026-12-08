@@ -1,0 +1,348 @@
+keys,zh_CN,en
+STORY_FACT_WATCH_TIDE_CAVE_TITLE,潮洞工作磁带,Tide cave work tape
+STORY_SOURCE_WATCH_TIDE_CAVE,WATCH 04 · 潮洞磁带盒,WATCH 04 · Tide cave case
+STORY_FACT_WATCH_TIDE_CAVE_BODY,霍尔特在潮尺负 0.6 米处看见石槛露出。他把涨水时能用的高岩台也录了下来。,Holt saw the sill clear at minus 0.6 metres on the tide gauge. He noted a high ledge for the return if the water rose.
+STORY_FACT_SPIT_BUOY_TITLE,搁浅的旧四号标,The stranded No. 4 mark
+STORY_SOURCE_SPIT_BUOY,SPIT · 旧四号浮标,SPIT · Old No. 4 buoy
+STORY_FACT_SPIT_BUOY_BODY,锚链在卸扣处拧断，吊环内侧磨了一圈。霍尔特说，他把接收机引线和草图收在平台内侧支腿的挂筒里。,The chain has twisted through at the shackle and the eye is worn all the way round inside. Holt says he left a receiver lead and sketch in a tube on the inner leg of the platform.
+STORY_FACT_PLATFORM_ECHO_TITLE,平台的两路载波,Two carriers at the platform
+STORY_SOURCE_PLATFORM_ECHO,近海平台一号 · 接收位,Platform 01 · Radio pocket
+STORY_FACT_PLATFORM_ECHO_BODY,平台的手台收到第七海事岸台的 06:00 校时，弱载波压在话音下面。值班室已记过同一个时刻。,The platform handset picked up Seven's 06:00 time check with a weaker carrier underneath. The watch room had already logged the same time.
+STORY_FACT_KITTIWAKE_LOG_TITLE,瞭望桌上的工作记录,Kittiwake lookout log
+STORY_SOURCE_KITTIWAKE_LOG,KITTIWAKE · 瞭望桌,KITTIWAKE · Lookout desk
+STORY_FACT_KITTIWAKE_LOG_BODY,霍尔特在转动测向机前，先用镜内刻线固定塔影。他记下旧海堡的背浪水域，也记了留在旧双岛瞭望哨的滤镜记录单。,Holt set the tower against a reticle division before turning the direction finder. He noted the lee at the old fort and the filter sheet he left at the Legacy lookout.
+STORY_FACT_FORTRESS_ECHO_TITLE,背浪处的二次回声,The second call in the lee
+STORY_SOURCE_FORTRESS_ECHO,海堡一号 · 背浪水域,Fortress 01 · Lee water
+STORY_FACT_FORTRESS_ECHO_BODY,两次呼号和指令完全相同，起音相隔四秒。后一次的“四”略低，字间距仍对得上。,"The same call sign and instruction started four seconds apart. The second Four was slightly lower, with the words spaced the same way."
+STORY_FACT_LEGACY_FILTER_TITLE,旧瞭望哨的滤镜记录单,The lookout's filter sheet
+STORY_SOURCE_LEGACY_FILTER,LEGACY · 副岛瞭望哨,LEGACY · Sub-island lookout
+STORY_FACT_LEGACY_FILTER_BODY,记录单把琥珀通航灯与验测项目分列。紫外光下能看见印章下的旧墨迹。远端光电管曾在玻璃起雾时收到红外回讯。,The sheet keeps amber navigation light and test entries in separate columns. Ultraviolet reveals old ink under the stamp. The far cell picked up an infrared return with mist on the glass.
+STORY_FACT_WRACK_CORE_TITLE,废浮标里的剩磁仪芯,The remanent core
+STORY_SOURCE_WRACK_CORE,WRACK · 废浮标堆,WRACK · Buoy graveyard
+STORY_FACT_WRACK_CORE_BODY,移开栏杆和散铁后，黄铜指南针仍朝一只废浮标下倾。仪芯断电后，偏转仍在。,"Clear of the rail and loose steel, the brass compass still dipped towards one dead buoy. The deflection persisted with the core disconnected."
+STORY_FACT_TROUGH_PULSE_TITLE,东深槽水下脉动,The East Trough pulse
+STORY_SOURCE_TROUGH_PULSE,东深槽 · 水听器,East Trough · Hydrophone
+STORY_FACT_TROUGH_PULSE_BODY,熄机下放水听器后，能辨出间隔规整的低频响声。艇已随流漂开，再计时，间隔依旧。,"With the engine stopped and hydrophone lowered, the low thuds came at regular intervals. The timing held after the boat drifted off the first listening point."
+STORY_FACT_BLACK_REEF_TITLE,三处黑礁外业测绘,Black reef field survey
+STORY_SOURCE_BLACK_REEF,南侧黑礁 · 磁倾测线,Southern black reef · Dip survey
+STORY_FACT_BLACK_REEF_BODY,残标环礁留下两组岸上视线。南侧黑礁附近，测向机摆动，黄铜磁针在两趟测线的同一段都敲到了表玻璃。,"Two shore sights were taken from Shoal. By the southern reef the direction finder wandered, while the brass needle struck its glass on the same stretch on both passes."
+STORY_FACT_MERIDIAN_WRECK_TITLE,子午线验测档案,The Meridian test archive
+STORY_SOURCE_MERIDIAN_WRECK,倾覆勘测船 · 记录匣,Survey wreck · Recorder case
+STORY_FACT_MERIDIAN_WRECK_BODY,岸台撤编记录里的断续载波，与海上收到的回讯相合。深槽脉动和黑礁测线落进同一份子午线验测档案，WATCH 04 被列为光学同步站。,"The break in the carrier on the closing reel matches the offshore return. The trough pulse and the black reef survey appear in the same Meridian test file, which lists WATCH 04 as the optical synchronisation station."
+STORY_FACT_WATCH_CLOUDWALL_TITLE,云墙过境的灯室记录,Lantern room log at the cloud wall
+STORY_SOURCE_WATCH_CLOUDWALL,WATCH 04 · 灯室,WATCH 04 · Lantern room
+STORY_FACT_WATCH_CLOUDWALL_BODY,云墙抵达时，WATCH 04 恢复供电。灯光扫过海面后，值班簿记下海面与收讯的变化，附本台钟读数。,"WATCH 04 restored power as the cloud wall came in. After the beam swept the water, the duty log recorded changes at sea and on the receiver against the station clock."
+STORY_SPEAKER_HOLT,前任守望员霍尔特,Former Keeper Holt
+STORY_SPEAKER_KEEPER,守望员,Keeper
+TX_STN07_ACT1_ROUTINE_01,守望零四，这里是第七海事岸台。,"WATCH Zero Four, this is Coast Station Seven."
+TX_STN07_ACT1_ROUTINE_02,守望台报，协调世界时 06:00 满潮。,WATCH reports high water at zero six hundred UTC.
+TX_STN07_ACT1_ROUTINE_03,气压 1008 百帕，平稳。,"Barometer one zero zero eight millibars, steady."
+TX_STN07_ACT1_ROUTINE_04,西北风，三级，轻浪。,"Wind northwest force three, sea slight."
+TX_STN07_ACT1_ROUTINE_05,能见度良好，无云。,"Visibility good, no cloud."
+TX_STN07_ACT1_ROUTINE_06,请报你台钟差，完毕。,"Report your clock error, over."
+TX_STN07_ACT2_PLATFORM_BLEED_01,守望零四，这里是第七海事岸台。,"WATCH Zero Four, Coast Station Seven."
+TX_STN07_ACT2_PLATFORM_BLEED_02,协调世界时 06:00，校时。,"Zero six hundred UTC, time check."
+TX_STN07_ACT2_PLATFORM_BLEED_03,平台值班员，各路载波一出来就记下。,"Platform watch, log each carrier as it comes up."
+TX_STN07_ACT2_PLATFORM_BLEED_04,弱载波消失以前，保持当前调谐，完毕。,"Hold your tuning till the weaker carrier drops, over."
+TX_STN07_ACT3_FORTRESS_ECHO_01,守望零四，在背浪处待命。,"WATCH Zero Four, hold in the lee."
+TX_STN07_ACT3_FORTRESS_ECHO_02,守望零四，在背浪处待命。,"WATCH Zero Four, hold in the lee."
+TX_STN07_ACT3_FORTRESS_ECHO_03,按秒针记下每次呼叫的时刻。,Mark each call on the seconds hand.
+TX_STN07_ACT3_FORTRESS_ECHO_04,间隔中保持接收，完毕。,"Keep the set open through the gap, over."
+TX_STN07_ACT3_LEGACY_ARCHIVE_01,旧双岛瞭望哨，这里是第七海事岸台。,"Legacy lookout, this is Coast Station Seven."
+TX_STN07_ACT3_LEGACY_ARCHIVE_02,艇还在航道里，先保持琥珀灯。,Keep amber showing while the boat's in the channel.
+TX_STN07_ACT3_LEGACY_ARCHIVE_03,看验测单上，盖章下面那层墨迹。,"On the test sheet, check the ink under the stamp."
+TX_STN07_ACT3_LEGACY_ARCHIVE_04,按灯的下一次扫过来记回讯时刻，完毕。,"Log the return against the lamp's next sweep, over."
+TX_STN07_ACT4_AURORA_DRIFT_01,守望零四，协调世界时 23:40。,"WATCH Zero Four, two three four zero UTC."
+TX_STN07_ACT4_AURORA_DRIFT_02,头顶有极光，光弧下方能见度良好。,"Aurora overhead, visibility good below the arc."
+TX_STN07_ACT4_AURORA_DRIFT_03,用岸标作方位参照。,Take your reference from the shore mark.
+TX_STN07_ACT4_AURORA_DRIFT_04,每趟经过都记下磁针的下倾，完毕。,"Log the needle's dip on each pass, over."
+TX_STN07_ACT4_DEAD_CALM_01,守望零四，西风五级，海面平静。,"WATCH Zero Four, wind west force five, sea smooth."
+TX_STN07_ACT4_DEAD_CALM_02,看看架上的杯子有没有震动。,Check the cup on the shelf for vibration.
+TX_STN07_ACT4_DEAD_CALM_03,远处海平线若有抬升，记下来。,Note the far horizon if it lifts.
+TX_STN07_ACT4_DEAD_CALM_04,海面观测和水下听测分开记录，完毕。,"Keep the surface log separate from the listening log, over."
+TX_STN07_ACT4_BOUNDARY_WARNING_01,各台注意，这里是第七海事岸台，现通报勘测水域边界。,"All stations, Coast Station Seven, survey limit notice."
+TX_STN07_ACT4_BOUNDARY_WARNING_02,海平线若有扭曲，回看船尾方向最后一个固定标志。,"If the horizon bends, check the last fixed mark astern."
+TX_STN07_ACT4_BOUNDARY_WARNING_03,留足掉头余地，在界线以内转向。,Turn inside the line with room to spare.
+TX_STN07_ACT4_BOUNDARY_WARNING_04,退出边界附近后，复核方位，通联结束。,"Recheck your bearing clear of the limit, out."
+TX_STN07_ACT5_CLOUDWALL_FINAL_01,各台注意，这里是第七海事岸台，协调世界时 17:40。,"All stations, Coast Station Seven, one seven four zero UTC."
+TX_STN07_ACT5_CLOUDWALL_FINAL_02,气压 976 百帕，快速下降。,"Barometer nine seven six millibars, falling quickly."
+TX_STN07_ACT5_CLOUDWALL_FINAL_03,西南风，九级，雨中能见度差。,"Southwest force nine, visibility poor in rain."
+TX_STN07_ACT5_CLOUDWALL_FINAL_04,本次通联结束后，本台撤编停播。,This station ceases service at the end of this transmission.
+TX_STN07_ACT5_CLOUDWALL_FINAL_05,只要还有艇没回来，港灯就亮着。,Keep the harbour light burning while there's a boat out.
+TX_STN07_ACT5_CLOUDWALL_FINAL_06,守望零四，楼梯上当心。通联结束。,"WATCH Zero Four, mind the steps. Out."
+TX_STN07_ACT5_EPILOGUE_RESPONSE_01,守望零四，这里是第七海事岸台。,"WATCH Zero Four, Coast Station Seven."
+TX_STN07_ACT5_EPILOGUE_RESPONSE_02,收到光学测试回讯。,Optical test return received.
+TX_STN07_ACT5_EPILOGUE_RESPONSE_03,请按你台的时钟记录回讯，完毕。,"Log the return on your own clock, over."
+TX_HOLT_01_TIDE_CAVE_01,霍尔特，守望零四，记一下潮洞情况。,"Holt, WATCH Zero Four, cave check."
+TX_HOLT_01_TIDE_CAVE_02,潮尺到负 0.6 米，洞口石槛才露出来。,The sill showed at minus zero point six metres on the gauge.
+TX_HOLT_01_TIDE_CAVE_03,等涌上来的水从石槛上退干净。,Give the wash a moment to drain off the lip.
+TX_HOLT_01_TIDE_CAVE_04,水要是开始漫过标线，出去时就踩高处的岩台。,"If the mark starts to cover, use the high ledge on the way out."
+TX_HOLT_01_TIDE_CAVE_05,来的时候，灯塔东边的沙脊正在落潮里露出来。,"On the way in, the bar east of the light was showing on the ebb."
+TX_HOLT_01_TIDE_CAVE_06,旧四号标搁干在那儿，链条拧断了。,"Old Four was high and dry there, its chain twisted clean through."
+TX_HOLT_02_SPIT_BUOY_01,浅潮沙嘴在守望灯的东面，落潮露出来了。,"Spit bar, east of the watch light, showing on the ebb."
+TX_HOLT_02_SPIT_BUOY_02,旧四号浮标横倒着，锚链在卸扣那儿给拧断了。,"Old Number Four's on its side, with the chain twisted through at the shackle."
+TX_HOLT_02_SPIT_BUOY_03,磨痕在吊环内侧，整整一圈。,The wear's all round the inside of the eye.
+TX_HOLT_02_SPIT_BUOY_04,我把接收机引线和草图装进一个挂筒，挂在平台内侧支腿上。,I hung the receiver lead and my sketch in a tube on the platform's inside leg.
+TX_HOLT_03_KITTIWAKE_01,Kittiwake 瞭望哨，雨里还能看清浮标。,"Kittiwake lookout, the float's still showing through the rain."
+TX_HOLT_03_KITTIWAKE_02,先用镜里的刻线对住塔，再转动测向机。,Put the tower on a division in the glass before you turn the set.
+TX_HOLT_03_KITTIWAKE_03,到了旧海堡背浪面，接收机就听得清些。,The set was easier to hear in the lee of the old fort.
+TX_HOLT_03_KITTIWAKE_04,我的滤镜记录单在旧双岛过桥那边的瞭望哨。,My filter sheet is in the old lookout across the Legacy bridge.
+TX_HOLT_04_LEGACY_OPTICS_01,还有艇往里走，琥珀滤镜就先留着。,Leave amber in while there's anybody coming in.
+TX_HOLT_04_LEGACY_OPTICS_02,紫外光一照，旧墨迹就显出来了，就在印章底下。,"The old ink came up under ultraviolet, right beneath the stamp."
+TX_HOLT_04_LEGACY_OPTICS_03,玻璃起雾的时候，远端光电管收到了红外。,The far cell picked up infrared with mist on the glass.
+TX_HOLT_04_LEGACY_OPTICS_04,旧拾波头让我收在浮木礁湾一个废浮标里了。,I packed the old pickup in a dead float at Wrack.
+TX_HOLT_05_WRACK_MAGNET_01,浮木礁湾。测向机已经关了，磁针还是被带偏。,"Wrack, needle's pulling even with the set off."
+TX_HOLT_05_WRACK_MAGNET_02,把黄铜指南针拿平，离铁栏杆远些。,Hold the brass compass level and well clear of the rail.
+TX_HOLT_05_WRACK_MAGNET_03,铁盖把针往旁边扯，这只却是往下拽。,"The caps pull it sideways, but this one pulls it down."
+TX_HOLT_05_WRACK_MAGNET_04,线圈断了电，针还是被它往下拉。,It still pulled with the coil off its supply.
+TX_HOLT_06_DEEP_TROUGH_01,测深一过陆架边缘，先看有没有足够的地方让船漂。,"When the bottom falls away on the sounder, check you've room to drift."
+TX_HOLT_06_DEEP_TROUGH_02,挂空挡，熄了机，再往下放水听器。,Get her in neutral and shut the engine down before you lower the hydrophone.
+TX_HOLT_06_DEEP_TROUGH_03,柴油机一运转，那下低沉的响声就听不见了。,The diesel covers that low thud while she's running.
+TX_HOLT_06_DEEP_TROUGH_04,拿表记下几声的间隔，等艇漂一段再测一遍。,"Time a few beats with the watch, then try again after she's drifted a bit."
+TX_HOLT_07_BLACK_REEF_01,在残标环礁的高岩上，用镜子找每处礁同一侧的边。,"From the high rock at Shoal, pick the same edge of each reef in the glass."
+TX_HOLT_07_BLACK_REEF_02,用天际线上的缺口数分划，再沿岸挪一段重看。,Count the divisions against the notch in the skyline and take another sight from farther along.
+TX_HOLT_07_BLACK_REEF_03,测向机开始乱跑，就看黄铜指南针下倾了多少。,"When the direction finder wanders, watch the dip on the brass compass."
+TX_HOLT_07_BLACK_REEF_04,两趟磁针都碰了玻璃，就在同一片水上。,"The needle hit the glass on both passes, same patch of water."
+TX_HOLT_07_BLACK_REEF_05,我上回看见勘测船，她停在南边那处黑礁的外侧。,The survey ship was lying beyond the southern reef the last time I saw her.
+TX_HOLT_08_FINAL_HANDOFF_01,勘测簿上，跨海桥的电缆标着子午线。,The bridge cable in the survey book is marked Meridian.
+TX_HOLT_08_FINAL_HANDOFF_02,磁带上有七号台的撤编播报，载波在同一个地方断了一下。,"Seven's closing call is on the reel, with that same break in the carrier."
+TX_HOLT_08_FINAL_HANDOFF_03,图上试验脉冲的位置，跟我记下磁倾的那几处礁对得上。,The test pulse on the chart sits under the same reefs as my dip marks.
+TX_HOLT_08_FINAL_HANDOFF_04,塔的回讯另有一栏，就在港灯那项旁边。,The tower's return has its own column beside the harbour light entry.
+TX_HOLT_08_FINAL_HANDOFF_05,先把供电稳住，再上塔。,Get the feed steady before you start up the tower.
+STORY_REMARK_MAGNETIC_CALM,磁场有问题。,Magnetic field's not right.
+STORY_REMARK_MAGNETIC_CALM_2,拿岬角对一下方位。,Check the bearing against the headland.
+STORY_REMARK_MAGNETIC_HURT,我都快拿不稳了……,I can barely hold it steady...
+STORY_REMARK_MAGNETIC_STORY,诡异的环境…,Eerie out here...
+STORY_REMARK_DEAD_CALM,浪涌没了，船壳还在嗡嗡响。,"No swell, but the hull's humming."
+STORY_REMARK_DEAD_CALM_STORY,给那阵脉动计个时。,Get a time on that pulse.
+STORY_REMARK_CLOUDWALL_CALM,主灯还能看见。,Main light's still showing.
+STORY_REMARK_CLOUDWALL_STORY,小心一点……,Careful now...
+STORY_REMARK_MAGNETIC_CALM_3,下趟经过，留神磁针怎么倾。,Watch the tilt on the next pass.
+STORY_REMARK_DEAD_CALM_2,风还在，海面却平了。,The wind's up and the sea's flat.
+STORY_REMARK_CLOUDWALL_CALM_2,雨快把岬角遮住了。,The rain's closing off the point.
+STORY_REMARK_CLOUDWALL_HURT,先腾只手抓稳栏杆。,Get a hand on the rail first.
+STORY_RECORD_HARBOUR_WALTZ,港口圆舞曲,The Harbour Waltz
+STORY_RECORD_ON_THE_EBB,落潮调,On the Ebb
+STORY_RECORD_LOW_WINTER_LIGHT,冬日薄光,Low Winter Light
+STORY_RECORD_WRACK_BALLAD,浮木礁湾歌谣,Wrack Cove Ballad
+EVAC_FACT_TOWER_AWAKE_TITLE,逃回内港与灯塔苏醒,"Harbour Made, Beacon Awake"
+EVAC_FACT_TOWER_AWAKE_SOURCE,守望零四 · 港边机房,WATCH Zero Four · Harbour engine room
+EVAC_FACT_TOWER_AWAKE_BODY,抢在云墙前逃回内港。我在顶层灯室合上离合拉杆，又回码头启动柴油机。主灯亮了，但外海气象站的自动回传被电磁静噪堵死。必须出海到三座观测站，从仪器上手动提取风场、气压与潮涌数据。,"Made harbour ahead of the wall. Engaged the clutch in the lantern room and started the harbour diesel. The beacon is back, but static cut off remote telemetry. I need to pull the wind, barograph, and tide datasets from the three offshore weather stations."
+EVAC_FACT_CORE_LEGACY_TITLE,旧双岛测风桩风场数据,Legacy Anemometer Wind Data
+EVAC_FACT_CORE_LEGACY_SOURCE,旧双岛 · 副岛测风观测桩,Legacy · Outer skerry anemometer post
+EVAC_FACT_CORE_LEGACY_BODY,我顶风走过悬索桥，在副岛风口找到高速旋转的三杯测风观测桩，拨转读数旋钮并拔出密封风场数据筒。切入本地校准后，测向指针稳了一些。,"Crossed the swaying rope bridge into the gale and found the three-cup anemometer spinning hard on the outer skerry. I turned the release dial and pulled the sealed wind-shear canister. With local sync logged, the bearing needle steadied."
+EVAC_FACT_CORE_KITTIWAKE_TITLE,Kittiwake 气压遥测数据,Kittiwake Barograph Climate Data
+EVAC_FACT_CORE_KITTIWAKE_SOURCE,Kittiwake · 信号屋气压遥测台,Kittiwake · Signal house barograph console
+EVAC_FACT_CORE_KITTIWAKE_BODY,穿出测向失锁海域后，我登上北岸走进红顶信号屋。木桌上的双盘气压仪指针正持续下坠，我从气压遥测台取出记录数据筒。电台里的载波又清晰了一截。,Cleared the dead band and stepped into the red-roofed signal house. The dual-dial barometer on the bench was plunging steadily; I extracted the barograph telemetry canister beside the valve receiver. Radio clarity climbed another notch.
+EVAC_FACT_CORE_SPIT_TITLE,浅滩水文绞盘潮涌数据,Spit Hydrograph Tide Data
+EVAC_FACT_CORE_SPIT_SOURCE,浅潮沙嘴 · 海岸水文探测绞盘,Spit Shoal · Coastal hydrograph winch
+EVAC_FACT_CORE_SPIT_BODY,我涉水走上沙脊干滩，在海岸水文探测绞盘的控制箱上拆下潮位与涌浪记录筒。云墙压得极低，海天之间只剩一线亮光。,"Waded onto the sandbar crest and pulled the tide-and-swell canister from the coastal hydrograph winch. The wall hung low across the horizon, leaving only a thin seam of light over the water."
+EVAC_FACT_WARNING_SENT_TITLE,黑暗中的撤离警报,Warning Into the Black
+EVAC_FACT_WARNING_SENT_SOURCE,守望零四 · 值班室发报机,WATCH Zero Four · Watchroom telegraph
+EVAC_FACT_WARNING_SENT_BODY,带齐三站气象数据冲回守望台时，云墙吞没灯塔、主电网跳闸。我借防风灯合上一层应急旁路，在发报键上坚持八秒，把全海域撤离警报与风暴读数发了出去。随后，电台只剩静电。,"With all three weather datasets aboard, the wall swallowed WATCH and tripped the main grid. By lantern light I closed the emergency bypass and held the key for eight seconds, sending the calibrated evacuation warning across North Reach. Only static followed."
+EVAC_SPEAKER_ALERT,对讲机警报,Radio Alert
+EVAC_SPEAKER_DISPATCH,海事调度,Coast Dispatch
+EVAC_ALERT_WALL_INBOUND,警告。西南方向云墙高速推进，请立即返航。,Warning. Squall wall advancing from southwest. Return to harbour immediately.
+EVAC_ALERT_ANOMALY_DETECTED,检测到异常。主频段出现强电磁干扰。,Anomaly detected. Severe electromagnetic interference on main band.
+EVAC_ALERT_BEARING_LOST,测向信号失锁，请转入目视航行。,Direction finder signal lost. Switch to visual navigation.
+EVAC_ALERT_TOWER_OFFLINE,零四号台离线。请先合上顶层灯室拉杆，再启动码头柴油机。,"WATCH Zero Four offline. Engage lantern clutch lever, then start harbour diesel."
+EVAC_ALERT_CLUTCH_ENGAGED,灯室拉杆已合闸，请前往码头启动柴油机恢复供电。,Lantern clutch engaged. Start harbour diesel to restore power.
+EVAC_ALERT_CORE_SYNCED,抗干扰信号源已锁定，载波清晰度回升。,Anti-jamming relay core locked. Signal clarity improving.
+EVAC_ALERT_OVERLOAD_TRIP,电网过载，主断路器跳闸，请合上应急旁路开关。,Power grid overloaded. Main breaker tripped. Engage emergency bypass.
+EVAC_ALERT_WARNING_SENT,全海域撤离警报已发出。,Evacuation warning transmitted across North Reach.
+TX_EVAC_WAKE_BRIEF_01,守望零四，云墙正从西南高速压境，,WATCH Zero Four. Wall front coming fast from southwest.
+TX_EVAC_WAKE_BRIEF_02,主频段已彻底堵死。,Main band is jammed solid.
+TX_EVAC_WAKE_BRIEF_03,请前往旧双岛、Kittiwake 和浅滩取回三枚抗干扰信号源，,"Pull the three offshore relay cores at Legacy, Kittiwake, and Spit,"
+TX_EVAC_WAKE_BRIEF_04,赶在被吞没前发出撤离警报。,then punch out the evacuation warning before it hits.
+TX_EVAC_CORE_LOCKED,信号源到手。干扰降下来了，抢在云墙前面继续走。,Core pulled. Signal is clearing. Keep ahead of that wall.
+TX_EVAC_RACE_HOME,三个全齐了。云墙要盖住内港了，全速冲回守望台。,All three aboard. Wall is closing on the harbour. Full throttle back to WATCH.
+TX_EVAC_BROADCAST_01,北海区所有船只，这里是守望零四。,"All vessels, North Reach, this is WATCH Zero Four."
+TX_EVAC_BROADCAST_02,超级云墙已压境，,Extreme wall front overhead.
+TX_EVAC_BROADCAST_03,立刻撤离开阔水域，循港灯避险。,Clear open water immediately. Hold for harbour light.
+TX_EVAC_BROADCAST_04,重复，立刻撤离。,"Repeat, evacuate open water."
+EVAC_HINT_RETURN_HARBOUR,气压降得太快，我得赶在风暴压境前驶回守望台内港。,Pressure is dropping too fast. I need to get back into WATCH harbour before the storm closes in.
+EVAC_HINT_LANTERN_CLUTCH,整座塔都黑着。我得先上三层灯室，合上主灯的离合拉杆。,The whole tower is dark. I need to climb to the third-floor lantern room and engage the main beacon clutch.
+EVAC_HINT_START_DIESEL,离合已经合上。我得回到码头机房启动柴油机，让主灯恢复供电。,The clutch is engaged. I need to head back to the harbour shed and start the diesel to restore power to the main light.
+EVAC_HINT_RELAY_CORES,外岛自动上传全断了。我得出海去旧双岛（LEGACY）、基蒂韦克（KITTIWAKE）和浅潮沙嘴（SPIT）取回三份气候数据，再带回灯塔上传。,"Offshore auto-uploads are down. I need to head out to Legacy (LEGACY), Kittiwake (KITTIWAKE), and Spit Shoal (SPIT) to retrieve the three climate logs, then bring them back to the tower to upload."
+EVAC_HINT_RACE_HOME,三份气候数据全收齐了。测向已经切回守望台，我得立刻返航，把数据汇总上传。,I have all three climate logs. The bearing is back on WATCH—I need to head back at once and upload them together.
+EVAC_HINT_EMERGENCY_BYPASS,主断路器跳了，我得去灯塔一层楼梯口，合上那根红色应急旁路拉杆。,The main breaker tripped. I need to get to the tower's ground-floor stairwell and close that red emergency bypass lever.
+EVAC_HINT_HOLD_TELEGRAPH,备用电源撑不了多久。我得立刻上二层值班室，长按 {interact} 把三份气候数据上传。,Backup power won't hold long. I need to get up to the second-floor watch room right away and hold {interact} to upload all three climate logs.
+EVAC_EPILOGUE_TITLE,撤离警报已发出,Evacuation Warning Sent
+EVAC_EPILOGUE_BODY,没有回音。窗外，雨还在下。,"No reply. Outside, the rain goes on."
+EVAC_EPILOGUE_JOURNAL,查看值班簿,View Logbook
+EVAC_EPILOGUE_FREE_SAIL,自由巡航,Free Sail
+EVAC_EPILOGUE_RESTART,重新值守,Start a New Watch
+EVAC_SPEAKER_LENA,第七海事岸台（莱娜）,Coast Station Seven (Lena)
+EVAC_SPEAKER_LUCAS,守望员（Lucas）,Keeper (Lucas)
+EVAC_SPEAKER_CALLUM,贼鸥号（卡勒姆船长）,MV Skua (Capt. Callum)
+EVAC_ACT0_WALL_INBOUND_01,Lucas，我们监测到气压正在骤降。,"Lucas, we're reading a sharp drop in pressure."
+EVAC_ACT0_WALL_INBOUND_02,立刻全速撤回守望台内港，不要在外海逗留，完毕。,"Make full speed for WATCH harbour now. Don't stay out in open water, over."
+EVAC_ACT0_DEBRIS_SIGHT,他妈的，偏偏在这时候？,Bloody hell... right now?
+EVAC_ACT0_DEBRIS_HIT,啧——撞上了！,Tsk—clipped one.
+EVAC_ACT0_SKUA_FIRST,……第七台？这里是渔船贼鸥号……我们在南边外海……听得见吗？,"...Station Seven? Trawler Skua... we're out south, offshore... do you read me?"
+EVAC_ACT1_HARBOUR_DARK,什么情况，整座灯塔全黑着，柴油机也停了,"What's going on... the whole lighthouse is dark, and the diesel's stopped."
+EVAC_ACT1_TOWER_OFFLINE_01,Lucas，岸台这边看不见你的灯——塔台处于离线状态。,"Lucas, we can't see your light from here—your station is offline."
+EVAC_ACT1_TOWER_OFFLINE_02,冲上顶层灯室先合主灯离合拉杆，再下码头打开柴油机。,"Get up to the lantern room, engage the beacon clutch first, then down to the pier to start the diesel."
+EVAC_ACT1_DIESEL_LOCKED,主灯离合还没扣上，现在还不能点火……我得先爬到灯塔拉闸。,Beacon clutch isn't engaged—can't crank it yet... I need to climb the tower and throw the lever.
+EVAC_ACT1_CLUTCH_ENGAGED,离合已经搞定了，我得去码头打开柴油机……,Clutch is set. I need to get down to the pier and start the diesel...
+EVAC_ACT1_BEACON_LIT,亮了！主灯已经成功上线……,She's lit... main beacon's back online.
+EVAC_ACT1_WAKE_BRIEF_01,Lucas，听我说，外海还有包括贼鸥号在内的十几条船、几百条人命被困在浓雾里。,"Lucas, listen to me—over a dozen boats, hundreds of lives, including the Skua, are trapped out there in the fog."
+EVAC_ACT1_WAKE_BRIEF_02,这场风暴气压异常、正在变向合围——现在我们还缺少数据来计算它的路径，,This storm's pressure is abnormal—shifting and closing in—and right now we still don't have the data to plot its track.
+EVAC_ACT1_WAKE_BRIEF_03,三座离岛的自动上传全坏了。立刻出海，去旧双岛、基蒂韦克和浅滩手动提取气候数据，再带回灯塔一起传给我。,"All three offshore uplinks are dead. Head out now to Legacy, Kittiwake, and Spit—pull the climate logs by hand, then bring them all back to the tower to send to me."
+EVAC_ACT1_WAKE_BRIEF_04,我需要你。,I need you.
+EVAC_ACT1_RDF_HINT,我船上的驾驶台测向仪能切各个岛屿的信标。,The direction finder on my helm panel can switch between each island's beacon.
+EVAC_ACT2_ANOMALY_ENTER,Lucas，你的信号正在消失！,"Lucas, I'm losing your signal!"
+EVAC_ACT2_BEARING_LOST,指南针已经没用了，看来得用双眼目测了……,Compass is useless now... looks like I'm navigating by eye.
+EVAC_ACT2_LEGACY_APPROACH,旧双岛到了。测风桩在副岛瞭望坪上——我得穿过那座悬索桥。,Made Legacy. The anemometer post's over on the outer skerry—I'll have to cross that rope bridge.
+EVAC_ACT2_LEGACY_BRIDGE,这横风快把人掀下去了……,This crosswind's nearly blowing me off...
+EVAC_ACT2_LEGACY_CORE,旧双岛的风场数据拿到了…时间不多了...我得回船了。,Got Legacy's wind data... time's running short... I need to get back to the boat.
+EVAC_ACT2_KITTIWAKE_APPROACH,看见北岸那座红顶信号屋了。靠着浮筒下锚，气压台就在里面。,There's the red-roofed signal house on the north shore. Drop anchor by the float—the barograph's inside.
+EVAC_ACT2_KITTIWAKE_CORE,基蒂韦克的气压数据到手了……我得尽快去下一处。,That's Kittiwake's barograph data... I need to get to the next one fast.
+EVAC_ACT2_SPIT_APPROACH,浅滩……水文绞盘应该就在东边的沙脊上。,Spit Shoal... the hydrograph winch should be up on the east bar.
+EVAC_ACT2_SPIT_CORE,浅滩的潮涌数据也拆下来了...该死，浪头快漫过沙脊了，我得赶紧回船。,"Pulled Spit's tide data too... damn, the swell's almost over the bar—I need to get back to the boat."
+EVAC_ACT2_PROGRESS_1OF3_01,Lucas，听得见吗？岸台这边气压跌得越来越快，风暴比预估来得快得多。,"Lucas, can you hear me? Shore pressure's dropping faster and faster—this storm's moving much quicker than we thought."
+EVAC_ACT2_PROGRESS_1OF3_02,凑齐三份带回塔台再一起上传，时间不多了。,Gather all three and bring them back to the tower to upload together. We're running out of time.
+EVAC_ACT2_SKUA_MID_01,四号监测站！我们看见你的灯了——这里是贼鸥号！,WATCH Zero Four! We see your light—this is the Skua!
+EVAC_ACT2_SKUA_MID_02,我船上二十七条命，只能指望你们了。,Twenty-seven souls aboard—we're counting on you.
+EVAC_ACT2_SKUA_MID_03,我们在天上的父……,"Our Father, who art in heaven..."
+EVAC_ACT2_PROGRESS_2OF3_01,Lucas，还剩最后一座岛。岸台气压已经跌破 967 百帕，风暴前沿正在聚拢。,"Lucas, one last island left. Shore pressure's dropped below nine six seven millibars—the storm front's gathering."
+EVAC_ACT2_PROGRESS_2OF3_02,接收天线已经在起电晕，拿到最后一份就立刻回塔上传。,The receiving aerials are already arcing—get that last log and head straight back to the tower to upload.
+EVAC_ACT2_WALL_PRESSURE,Lucas，西南风已经超过九级，海面上开始落雷。时间不多了。,"Lucas, southwest winds are past force nine, and lightning's hitting the water. We're running out of time."
+EVAC_SYS_RADIO_REPEAT,Lucas，把旧双岛、基蒂韦克和浅滩三份气候数据全带回灯塔，再一起传给岸台。,"Lucas, bring all three climate logs—Legacy, Kittiwake, and Spit—back to the tower, then send them to shore together."
+EVAC_ACT3_ALL_CORES_01,三份全拿到手了？太好了，Lucas。立刻赶回守望台。,"You got all three? Good, Lucas. Get back to WATCH now."
+EVAC_ACT3_ALL_CORES_02,二层值班室有大功率发报台，应该能把汇总数据传输过来。,There's a high-power transmitter in the upstairs watch room—that should get the combined data through to us.
+EVAC_ACT3_ALL_CORES_03,请务必小心！风暴正在变得更加凶猛！,Please be careful! The storm's growing much fiercer!
+EVAC_ACT3_RACE_HOME,三份气候数据全在我手上了。外海还有几百条人命等着……我得立刻赶回守望台上传。,Got all three climate logs. Hundreds of lives waiting out at sea... I need to get straight back to WATCH and upload them.
+EVAC_ACT3_SKUA_URGENT_01,四号监测站！天彻底黑下来了，舱里开始进水——,WATCH Zero Four! Sky's gone pitch black—we're taking water—
+EVAC_ACT3_SKUA_URGENT_02,风暴到底往哪边拐？我们还在等你们的消息！,Which way is this storm turning? We're still waiting on your word!
+EVAC_ACT3_HARBOUR_FLICKER,看见港灯了……灯在闪，电网快撑不住了。稳住，切进内港。,"There's the harbour light... it's flickering, grid's about to go. Steady—cut into the basin."
+EVAC_ACT4_BLACKOUT_TRIP,主断路器跳了，整座塔全黑了。一层楼梯口有红色应急旁路，我得先过去合上。,Main breaker tripped—whole tower's black. Red emergency bypass by the ground-floor stairs... I need to close it first.
+EVAC_ACT4_NEED_LANTERN,太黑了，什么都看不见……我得先把防风灯点起来。,"Too dark, can't see a thing... I need to get my storm lantern lit first."
+EVAC_ACT4_BYPASS_CLOSED,备用电源撑不了多久……我得立刻上二层值班室，把三份数据传出去。,Backup power won't hold long... I need to get straight to the upstairs watch room and transmit all three logs.
+EVAC_ACT4_TELEGRAPH_READY,电压还在掉……我必须得把整包数据一次性传完。,Voltage is still dropping... I have to send the whole packet through in one go.
+EVAC_ACT4_TELEGRAPH_ABORT,断了……不能松手，重新按住，把整段传完。,Cut out... can't let go. Hold it down again till the whole thing's through.
+EVAC_ACT4_BROADCAST_01,第七台，这里是四号监测站。,"Station Seven, this is WATCH Zero Four."
+EVAC_ACT4_BROADCAST_02,三岛气候数据已汇总，开始上传。,All three climate logs combined—uploading now.
+EVAC_ACT4_BROADCAST_03,风场、气压、潮涌，全组发送。,"Wind, pressure, tide—full packet away."
+EVAC_ACT4_BROADCAST_04,所有数据都传输完毕了,All data's been transmitted.
+EVAC_ACT4_POST_SILENCE,……莱娜？……数据收到了吗？……能听见吗？,...Lena? Did the data get through? ...Can you hear me?
+KEEPER_REMARK_WAVE_SLAM_NORMAL_01,小心一点！,Careful!
+KEEPER_REMARK_WAVE_SLAM_NORMAL_02,船头吃水太深了,Bow's digging too deep.
+KEEPER_REMARK_WAVE_SLAM_TENSE_01,顶住船头——,Hold the bow into it—
+KEEPER_REMARK_WAVE_SLAM_TENSE_02,妈的，……稳住。,Damn... hold steady.
+KEEPER_REMARK_BILGE_NORMAL_01,舱底积了点水，我应该先抽一抽。,Bit of water in the bilge. Best pump it out first.
+KEEPER_REMARK_BILGE_NORMAL_02,排水泵还在转，问题不大,Bilge pump's still running. Nothing serious.
+KEEPER_REMARK_BILGE_TENSE_01,舱里进水太快。,Taking water too fast.
+KEEPER_REMARK_BILGE_TENSE_02,再不把水排出去，这船就要沉了。,"If I don't clear this water, she's going down."
+KEEPER_REMARK_SHALLOW_NORMAL_01,水变浅了。,Water's getting shallow.
+KEEPER_REMARK_SHALLOW_NORMAL_02,底下是碎沙礁。,Sand and reef underneath.
+KEEPER_REMARK_SHALLOW_TENSE_01,刮到底了！,Scraping bottom!
+KEEPER_REMARK_SHALLOW_TENSE_02,水太浅了,Water's too shallow.
+KEEPER_REMARK_ENGINE_NORMAL_01,老柴油机还是这么挑脾气……,Old diesel's still temperamental...
+KEEPER_REMARK_ENGINE_NORMAL_02,转速稳住了,Revs are steady.
+KEEPER_REMARK_ENGINE_TENSE_01,别在这时候熄火……,Don't die on me now...
+KEEPER_REMARK_ENGINE_TENSE_02,我能穿过去的。,I can make it through.
+KEEPER_REMARK_ANCHOR_NORMAL_01,锚已经放下,Anchor's down.
+KEEPER_REMARK_ANCHOR_NORMAL_02,该出发了。,Time to head out.
+KEEPER_REMARK_ANCHOR_TENSE_01,风太大了。,Wind's too strong.
+KEEPER_REMARK_ANCHOR_TENSE_02,快起锚。,"Haul the anchor, quick."
+KEEPER_REMARK_WEATHER_NORMAL_01,风开始转向了。,Wind's starting to shift.
+KEEPER_REMARK_WEATHER_NORMAL_02,天压得很低,Sky's hanging low.
+KEEPER_REMARK_WEATHER_TENSE_01,雨糊得什么都看不清……,Can't see a thing through this rain...
+KEEPER_REMARK_WEATHER_TENSE_02,我被吹得睁不开眼了,Can't keep my eyes open in this wind.
+KEEPER_REMARK_THUNDER_NORMAL_01,哇，这个雷声。,God... that thunder.
+KEEPER_REMARK_THUNDER_NORMAL_02,操,Fuck.
+KEEPER_REMARK_THUNDER_TENSE_01,操——就在头顶上！,Shit—right overhead!
+KEEPER_REMARK_THUNDER_TENSE_02,越来越近了……,Getting closer...
+KEEPER_REMARK_SHELTER_NORMAL_01,还是室内暖和,"Warmer inside, at least."
+KEEPER_REMARK_SHELTER_NORMAL_02,外面又湿又冷……,Cold and wet out there...
+KEEPER_REMARK_SHELTER_TENSE_01,风快把门顶开了……,Wind's about to blow the door in...
+KEEPER_REMARK_SHELTER_TENSE_02,喘口气，我不能停下,Catch my breath... I can't stop.
+KEEPER_REMARK_LIGHT_NORMAL_01,天暗得真快,Getting dark fast.
+KEEPER_REMARK_LIGHT_NORMAL_02,有这点光，脚下清楚多了。,"With this bit of light, footing's much clearer."
+KEEPER_REMARK_LIGHT_TENSE_01,黑得伸手不见五指……,Can't see my hand in front of my face...
+KEEPER_REMARK_LIGHT_TENSE_02,漆黑一片,Pitch black.
+STORY_REMARK_DEAD_CALM_NORMAL_01,风怎么突然停了……,Why did the wind just stop...?
+STORY_REMARK_DEAD_CALM_NORMAL_02,安静过头了,Far too quiet.
+STORY_REMARK_DEAD_CALM_TENSE_01,这是暴风眼前的闷气……我得抓紧时间。,Dead calm before the storm... I need to hurry.
+STORY_REMARK_DEAD_CALM_TENSE_02,水底下不对劲,Something's not right under the water.
+KEEPER_REMARK_WATER_NORMAL_01,啧，海水真冰……,That water's freezing...
+KEEPER_REMARK_WATER_NORMAL_02,早知道多绕两步干石头。,Should've kept to the dry rocks.
+KEEPER_REMARK_WATER_TENSE_01,咳——太冷了！,It's too cold!
+KEEPER_REMARK_WATER_TENSE_02,浑身发僵……,Whole body's going stiff...
+KEEPER_REMARK_INJURY_LIGHT_01,嘶——差点扭着脚。,Nearly twisted my ankle.
+KEEPER_REMARK_INJURY_LIGHT_02,没事，还能走。,It's nothing. I can still walk.
+KEEPER_REMARK_INJURY_HEAVY_01,撑住，我还不能倒在这。,Hold on... I can't drop here.
+KEEPER_REMARK_INJURY_HEAVY_02,我能行的…,I can make it...
+KEEPER_REMARK_EXERTION_NORMAL_01,爬得我腿发酸。,Climb's got my legs aching.
+KEEPER_REMARK_EXERTION_NORMAL_02,锈得死紧……好，总算撬开了。,"Rusted shut... right, finally prised it open."
+KEEPER_REMARK_EXERTION_TENSE_01,抓紧扶手，一步一步上。,Grip the rail. One step at a time.
+KEEPER_REMARK_EXERTION_TENSE_02,别卡死，动啊……,Don't jam on me... move...
+KEEPER_REMARK_DUTY_NORMAL_01,守灯塔没什么花哨的。,Nothing fancy about keeping a lighthouse.
+KEEPER_REMARK_DUTY_NORMAL_02,日复一日…,Day after day...
+KEEPER_REMARK_DUTY_NORMAL_03,继续干活！,Back to work!
+KEEPER_REMARK_DUTY_TENSE_01,我不能止步于此…,I can't stop here...
+KEEPER_REMARK_DUTY_TENSE_02,稳住手，Lucas。一件事一件事做完。,"Steady hands, Lucas. One thing at a time."
+EVAC_TIP_BOAT_STEER,用 {forward}/{back} 控制油门，{left}/{right} 操舵。我得避开航道里的浮木残骸。,"{forward}/{back} for throttle, {left}/{right} to steer. I need to keep clear of the drifting wreckage in the channel."
+EVAC_TIP_HELM_DOCK,进港减速后，按住 {inspect} 看驾驶台面板，用 {helm_press} 放锚并离开驾驶位。,"Once I slow in the basin, hold {inspect} for the helm panel and use {helm_press} to drop anchor and leave the helm."
+EVAC_TIP_ONFOOT_INTERACT,按住 {fast} 可以加快脚步，靠近门、梯子和拉杆时按 {interact} 操作。,"Hold {fast} to move faster, and press {interact} at doors, ladders, and levers."
+EVAC_TIP_RDF_BEACON,按 {beacon} 或按住 {inspect} 操作驾驶台「切换测向」，我就能在主岛与三座离岛（LEGACY / KITTIWAKE / SPIT）间切换信标。,"Press {beacon}, or hold {inspect} to cycle Bearing on the helm panel, to switch beacons between WATCH and the three offshore stations (LEGACY / KITTIWAKE / SPIT)."
+EVAC_TIP_LOGBOOK_OPEN,按 Esc / Start 打开菜单，可以在「值班簿」里复核记下的气候读数。,Press Esc / Start to open the menu and review my logged weather readings in the Logbook.
+EVAC_TIP_STORM_HELM_GEAR,天色渐暗，雨也大了。按住 {inspect} 在驾驶台打开「远光灯」「雨刮」和「除雾」会稳妥些。,"Light is fading and the rain's getting heavier. Holding {inspect} to switch on the Searchlight, Wiper, and Defogger at the helm would be safer."
+EVAC_TIP_BEARING_LOST,干扰太强，测向仪暂时指不准了。我得靠岛影和岸灯目视导航。,Interference is too heavy—the direction finder can't hold a true bearing for now. I'll have to navigate by sight using island silhouettes and shore lights.
+EVAC_TIP_LEGACY_SITE,旧双岛的测风桩在副岛高处。我得走过悬索桥，按 {interact} 取出风场数据筒。,Legacy's anemometer post sits high on the outer islet. I need to cross the rope bridge and press {interact} to pull the wind canister.
+EVAC_TIP_KITTIWAKE_SITE,基蒂韦克的气压台在北岸红顶信号屋里。,Kittiwake's barograph is inside the red-roofed signal house on the north shore.
+EVAC_TIP_SPIT_SOUNDING,浅潮沙嘴（SPIT）一带水浅。我得小心,The water runs shallow around Spit Shoal (SPIT). I need to be careful.
+EVAC_HINT_EXTRACTION_PROGRESS,我已收好{dataset}（{reading}）· {collected}/3 · 还差：{remaining},I've secured {dataset} ({reading}) · {collected}/3 · Still need: {remaining}
+EVAC_TIP_RACE_RETURN,推满油门 {forward}，按住 {inspect} 打开雨刮和远光灯。,Push full throttle ({forward}) and hold {inspect} to switch on the Wiper and Searchlight.
+EVAC_TIP_USE_LANTERN,里面太黑了。按住 {inspect} 低头看胸前挂钩，用 {use_left}/{use_right} 取下防风灯，再按对应手按键点亮。,"It's pitch black in here. Hold {inspect} to look down at my chest hooks, use {use_left}/{use_right} to take the storm lantern, then press that same hand key to light it."
+EVAC_TIP_TELEGRAPH_HOLD,对准发报机持续按住 {interact} ，让三份汇总数据一次性传完，中途不能停下,Aim at the transmitter and keep holding {interact} so the three combined logs finish uploading in one pass—I can't stop midway.
+EVAC_TIP_TELEGRAPH_RETRY,上传断了。我得重新对准发报机，一直按住 {interact} 直到发送完成。,The upload cut out. I need to line up on the transmitter again and hold {interact} until the transmission finishes.
+EVAC_LEVIATHAN_AWAKE_01,……等等。刚才炸起那么大一道水柱，是什么东西？,...Wait. A column of water that size just shot up—what the hell was that?
+EVAC_LEVIATHAN_AWAKE_02,那绝不是普通的鲸……,That's no ordinary whale...
+EVAC_ACT2_SKUA_LEVIATHAN_01,大海的仆从已经降临…,The servants of the sea have come upon us...
+EVAC_ACT2_SKUA_LEVIATHAN_02,……水下有活物在绕船……,...Something alive is circling under the hull...
+KEEPER_REMARK_LEVIATHAN_CALL_NORMAL_01,听见了吗……是从深水底下传上来的。,Hear that...? Coming up from deep water.
+KEEPER_REMARK_LEVIATHAN_CALL_NORMAL_02,船壳在跟着那阵低鸣震动……,The hull's humming with that low call...
+KEEPER_REMARK_LEVIATHAN_CALL_TENSE_01,不只一只……,More than one...
+KEEPER_REMARK_LEVIATHAN_CALL_TENSE_02,声音近得发颤……,That sound's so close it makes you tremble...
+KEEPER_REMARK_LEVIATHAN_BREACH_NORMAL_01,水面在翻沸……,The water's boiling...
+KEEPER_REMARK_LEVIATHAN_BREACH_NORMAL_02,天哪……它比整条船大出好几倍。,Christ... it's ten times the size of this boat.
+KEEPER_REMARK_LEVIATHAN_BREACH_TENSE_01,该抓稳了！,Better hold fast!
+KEEPER_REMARK_LEVIATHAN_BREACH_TENSE_02,巨浪来袭！,Huge wave coming in!
+KEEPER_REMARK_LEVIATHAN_ATTACK_NORMAL_01,它要把浪拍过来！,It's about to throw a wave at us!
+KEEPER_REMARK_LEVIATHAN_ATTACK_NORMAL_02,水开始旋起来了！,The water's starting to spin!
+KEEPER_REMARK_LEVIATHAN_ATTACK_TENSE_01,它正贴着水面冲过来！,It's charging right at us along the surface!
+KEEPER_REMARK_LEVIATHAN_ATTACK_TENSE_02,我操，它撞上船壳了...,"Shit, it rammed the hull..."
+KEEPER_REMARK_LEVIATHAN_STALK_NORMAL_01,它正顺着船底往前滑。,It's gliding forward along the keel.
+KEEPER_REMARK_LEVIATHAN_STALK_NORMAL_02,……它就在我脚底下。,...It's right under my feet.
+KEEPER_REMARK_LEVIATHAN_STALK_TENSE_01,它在蹭船底……拉响雾笛，或者赶紧开走！,"It's brushing against the keel... blast the foghorn, or get moving!"
+KEEPER_REMARK_LEVIATHAN_STALK_TENSE_02,别再往下看了，Lucas……,"Stop looking down, Lucas..."
+KEEPER_REMARK_LEVIATHAN_DETER_LIGHT_01,还是探照灯管用,The searchlight still does the trick.
+KEEPER_REMARK_LEVIATHAN_DETER_HORN_01,雾笛把它惊走了……但短时间内未必还管用。,The foghorn scared it off... might not work again so soon.
+KEEPER_REMARK_LEVIATHAN_DETER_LIGHT_02,退下去了——也许应该把远光灯一直开着。,Backed off—maybe I should leave the searchlight on.
+KEEPER_REMARK_LEVIATHAN_DETER_SHALLOW_01,进浅水了……它过不来。,Into the shallows... it can't follow here.
+KEEPER_REMARK_LEVIATHAN_SHORE_01,从岸上看更吓人……整片海都在它背下起伏。,Looks even bigger from shore... the whole sea lifts under its back.
+KEEPER_REMARK_LEVIATHAN_SWIM_01,水里还有那东西——快游回船梯，别回头！,"That thing's in this water—swim for the boarding ladder, don't look back!"
+KEEPER_REMARK_LEVIATHAN_SWARM_01,风暴把它们全逼上水面了……,The storm drove them all up to the surface...
+KEEPER_REMARK_LEVIATHAN_CLOSE_PASS_01,差一点……离这片黑水越远越好。,Too damn close... get clear of this black water.
+KEEPER_REMARK_ROGUE_WAVE_NORMAL_01,侧面有道急流过来了。,Fast current coming in off the beam.
+KEEPER_REMARK_ROGUE_WAVE_NORMAL_02,我可以借着浪背滑过去……,I can ride the back slope across...
+KEEPER_REMARK_ROGUE_WAVE_TENSE_01,简直是一堵水墙…,It's a sheer wall of water...
+KEEPER_REMARK_ROGUE_WAVE_TENSE_02,浪顶砸下来了……,The crest's crashing down...
+KEEPER_REMARK_WHIRLPOOL_NORMAL_01,……是大漩涡，我得绕开它。,...It's a whirlpool—I've got to steer round it.
+KEEPER_REMARK_WHIRLPOOL_NORMAL_02,水流在拽船尾——,The current's pulling at the stern—
+KEEPER_REMARK_WHIRLPOOL_TENSE_01,漩涡眼在把我往下吸——,The whirlpool's eye is sucking me down—
+KEEPER_REMARK_WHIRLPOOL_TENSE_02,水底暗流在把我往下拉——,The undertow's dragging me down—
+KEEPER_REMARK_FIELD_GEAR_NORMAL_01,听听回声……前面应该有岩壁。,Listen for the echo... rock wall somewhere ahead.
+KEEPER_REMARK_FIELD_GEAR_NORMAL_02,雾里还能辨出一点轮廓。,Just enough silhouette left in this fog.
+KEEPER_REMARK_FIELD_GEAR_TENSE_01,绷带裹紧了……先止住血，继续走。,Dressing's tight... stops the bleeding. Keep moving.
+KEEPER_REMARK_FIELD_GEAR_TENSE_02,……浑身透湿。,...Soaked straight through.
+EVAC_TIP_LEVIATHAN_LIGHT,海下有庞然大物在逼近。按住 {inspect} 用 {helm_press} 打开驾驶台「远光灯」，也许能逼它退回深处。,Something massive is closing in beneath the surface. Hold {inspect} and use {helm_press} to switch on Searchlight at the helm—that might drive it back into the deep.
+EVAC_TIP_LEVIATHAN_HORN,那东西贴船太近了。按住 {helm_press} 拉响雾笛，能惊退逼近船身的巨兽。,That thing's too close to the boat. Hold {helm_press} to sound the foghorn—it can turn the beast back from the hull.
+EVAC_TIP_LEVIATHAN_FALSE_BOTTOM,巨兽正贴着船底潜行。稳住舵，拉响雾笛或尽快驶离。,"The beast is gliding right beneath my keel. Keep a steady helm, sound the foghorn, or get clear fast."
+EVAC_TIP_LEVIATHAN_SHALLOW,深水里无法甩开它！！,I can't shake it in deep water!
+EVAC_TIP_RING_ROGUE_WAVE,巨浪墙压过来了。我需要把船头正对或微斜切进浪峰，顺着浪背还能借势稳住航速。,"A wall of water is bearing down. I need to put the bow head-on or at a slight angle into the crest, and ride the back slope to hold my speed steady."
+EVAC_TIP_WHIRLPOOL_ESCAPE,卷进漩涡外缘了。我得顺着水流旋转切线推满油门 {forward} 往外切，就能挣脱吸力。,Caught in a whirlpool's outer rim. I need to push full throttle ({forward}) and cut outward along the current's spin tangent to break free of the pull.
+EVAC_TIP_SWIM_BOARD_BOAT,靠近后按 {interact} 就能爬回甲板。,Get close and press {interact} to climb back on deck.
+EVAC_TIP_HEAL_INJURY,我伤得不轻。体力会慢慢恢复；也可回塔在铁床休整，或从补给箱取急救包按 {use_left}/{use_right} 包扎。,"I'm badly hurt. My strength will recover slowly; I can also rest on the tower cot, or take a field dressing from a supply box and press {use_left}/{use_right} to bandage up."

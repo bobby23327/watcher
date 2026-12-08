@@ -17,12 +17,23 @@ internal sealed partial class VoyageRuntime
         _obstacleStreaming = new() { Name = "OffshoreObstacles" };
         _obstacleStreaming.Configure(_chart.Obstacles);
         AddChild(_obstacleStreaming);
+        var islandContacts = new VoyageIslandContacts(_chart, _stream);
+        Sea.ConfigureVoyageObstacleWater(_chart.Obstacles, VoyageReefKit.BedElevation,
+            VoyageObstacleWaterUpdates.Streamed, islandContacts.Shores);
         _obstacleEffects = new() { Name = "OffshoreEffects" };
-        _obstacleEffects.Configure(_chart, _frame, _station, _obstacleStreaming);
+        _obstacleEffects.Configure(_chart, _frame, _station, _obstacleStreaming, islandContacts);
         AddChild(_obstacleEffects);
-        Sea.ConfigureVoyageObstacleWater(_chart.Obstacles, VoyageReefKit.BedElevation, VoyageObstacleWaterUpdates.Streamed);
         _station.Ocean.Rain.TrackVoyageObstacles(_obstacleStreaming);
         _station.Exposure.SetOffshoreRainAccess(_obstacleEffects.RainAccess);
+        _station.MagneticField.BindVoyage(
+            world =>
+            {
+                var p = _frame.ChartPosition(world);
+                return new((float)p.X, p.Y, (float)p.Z);
+            },
+            chart => _frame.LocalPosition(chart),
+            _chart.ObstacleIndex.AccumulateMagnetic,
+            () => IsInstanceValid(_boat) ? _boat.GlobalTransform * new Vector3(-0.294f, 1.68f, -0.45f) : null);
     }
 
     private void PrepareObstacleBoat()
@@ -67,8 +78,10 @@ internal sealed partial class VoyageRuntime
 
     private float SoundHullDepth(Vector2 engineXZ)
     {
-        float elevation = _chart.ObstacleIndex.ReefElevationAt(_frame.ChartPoint(engineXZ));
-        return float.IsFinite(elevation) ? Sea.SampleVoyageHeight(engineXZ) - elevation : SoundBoatDepth(engineXZ);
+        var chartPoint = _frame.ChartPoint(engineXZ);
+        float elevation = _chart.ObstacleIndex.ReefElevationAt(chartPoint);
+        return float.IsFinite(elevation) ? Sea.SampleVoyageHeight(engineXZ) - elevation :
+            ResolveBoatDepth(engineXZ, chartPoint, elevation);
     }
 
     private void StepObstacleHull(Vector3 position, bool nearby)
@@ -79,29 +92,28 @@ internal sealed partial class VoyageRuntime
 
     private void PresentObstacleEffects(float delta)
     {
+        Camera3D observer = GetViewport().GetCamera3D() ?? _player.Lens;
         Vector3 eye = _player.Lens.GlobalPosition;
-        _station.Audio.SetRadioInterference(_chart.ObstacleIndex.InterferenceAt(_frame.ChartPoint(Xz(eye))));
-        _obstacleStreaming.PresentDetails(Sea.TideLevel, Sea.VoyageWaveSeconds, _player.Lens);
-        _obstacleEffects.Present(_player.Lens, delta);
+        var sample = _station.MagneticField.SampleAtWorld(eye);
+        _station.Audio.SetRadioInterference(sample.ElectromagneticInterference);
+        _obstacleStreaming.PresentDetails(Sea.TideLevel, Sea.VoyageWaveSeconds, observer);
+        _obstacleEffects.Present(observer, delta);
     }
 
     private void ReleaseObstacles()
     {
         if (!IsInstanceValid(_station)) return;
+        _station.MagneticField.UnbindVoyage();
         if (IsInstanceValid(_station.Exposure)) _station.Exposure.SetOffshoreRainAccess(null);
         if (IsInstanceValid(_station.Ocean) && IsInstanceValid(_station.Ocean.Rain))
             _station.Ocean.Rain.TrackVoyageObstacles(null);
         if (IsInstanceValid(_station.Audio) && _station.Audio.IsInsideTree()) _station.Audio.SetRadioInterference(0f);
     }
 
-    private bool SavedHullBlocked(Transform3D pose) =>
-        _obstacleStreaming.HasPhysicalObstacle(_frame.ChartPoint(Xz(pose.Origin))) &&
-        HullIntersectsObstacles(pose);
-
-    private bool HullIntersectsObstacles(Transform3D pose)
+    private bool SavedHullBlocked(Transform3D pose)
     {
         var space = GetWorld3D().DirectSpaceState;
-        using var query = new PhysicsShapeQueryParameters3D { CollisionMask = 1 };
+        using var query = new PhysicsShapeQueryParameters3D { CollisionMask = 1, Exclude = [_boat.GetRid()] };
         foreach (var child in _boat.GetChildren())
         {
             if (child is not CollisionShape3D { Disabled: false, Shape: { } shape } collider) continue;

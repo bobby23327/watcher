@@ -11,6 +11,7 @@ layout(std140, set=0, binding=0) uniform CloudCamera {
 	vec4 beacon_axis;
 	vec4 beacon_radiance;
 	vec4 history_control; // Cloud wall XZ travel km, accumulation enabled, transient light flags.
+	vec4 trace_depth_layout; // Full viewport XY, half-resolution depth input flag.
 };
 
 #ifdef CLOUD_MSAA
@@ -118,16 +119,8 @@ vec2 half_pixel_uv(ivec2 pixel, ivec2 size) {
 }
 
 float half_pixel_opaque_depth(ivec2 pixel, ivec2 size) {
-	ivec2 first = pixel * 2;
-	ivec2 last = min(first + ivec2(1), size - 1);
-	float depth = opaque_depth(last);
-#ifdef CLOUD_MSAA
-	// Keep one stable ray for reprojection, but retain background coverage anywhere in its footprint.
-	if (depth > 0.0 && first.x < last.x) { depth = min(depth, opaque_depth(ivec2(first.x, last.y))); }
-	if (depth > 0.0 && first.y < last.y) { depth = min(depth, opaque_depth(ivec2(last.x, first.y))); }
-	if (depth > 0.0 && all(lessThan(first, last))) { depth = min(depth, opaque_depth(first)); }
-#endif
-	return depth;
+	ivec2 anchor = min(pixel * 2 + ivec2(1), size - 1);
+	return opaque_depth(trace_depth_layout.z > 0.5 ? pixel : anchor);
 }
 
 struct HalfPixelView {

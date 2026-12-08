@@ -24,10 +24,11 @@ public partial class VoyageBuoysTest : WatchStartupTest
             else
             {
                 CheckChainDemand(marks, layout, voyage.Boat);
+                CheckLightBudget(marks);
                 CheckRingRebase(marks, layout);
                 CheckLodContinuity(marks, layout, voyage.Boat);
-                await CheckCollisions(marks, layout, voyage);
                 await CheckSignalCycles(marks, layout);
+                await CheckCollisions(marks, layout, voyage);
             }
             GD.Print($"F5 vessel navigation has {layout.Placements.Length} working buoy scenes, two spokes and revision {layout.Revision}.");
         }
@@ -185,9 +186,18 @@ public partial class VoyageBuoysTest : WatchStartupTest
             $"The visible {kind} fittings have no collision above the flotation hull.");
     }
 
+    private static void CheckLightBudget(VoyageBuoys marks)
+    {
+        var halos = marks.GetNodeOrNull<MultiMeshInstance3D>("SignalHalos");
+        Require(halos != null && halos.Multimesh != null, "Buoy signal halos must be rendered by a shared MultiMesh.");
+        int spillLights = marks.FindChildren("*", "OmniLight3D", recursive: true, owned: false).Count;
+        Require(spillLights <= 2, $"Expected at most 2 pooled buoy spill lights, found {spillLights}.");
+        GD.Print($"Verified batched buoy halo MultiMesh and {spillLights} pooled near-field spill lights.");
+    }
+
     private async Task CheckSignalCycles(VoyageBuoys marks, VoyageBuoyLayout layout)
     {
-        var observations = layout.Placements.Select(mark => new FlashObservation(mark, GlowOf(marks, mark))).ToArray();
+        var observations = layout.Placements.Select(mark => new FlashObservation(mark, LightOf(marks, mark))).ToArray();
         var clock = Station.Clock;
         double end = clock.PlaybackSeconds + 16d;
         double originalRate = clock.RateMultiplier;
@@ -203,17 +213,20 @@ public partial class VoyageBuoysTest : WatchStartupTest
         finally { clock.SetRateMultiplier(originalRate); }
         Require(clock.PlaybackSeconds >= end, "The environment clock did not complete the buoy flash playback.");
         foreach (var observation in observations) observation.Verify();
-        GD.Print($"Verified repeating flash groups on {observations.Length} buoy lights.");
+        GD.Print($"Verified repeating flash groups with thermal envelope on {observations.Length} buoy lights.");
     }
 
-    private sealed class FlashObservation(VoyageBuoyPlacement mark, MeshInstance3D glow)
+    private sealed class FlashObservation(VoyageBuoyPlacement mark, VoyageBuoyLight light)
     {
         private readonly List<double> _starts = [];
-        private bool _lit = glow.Visible;
+        private bool _lit = light.IsLit;
+        private bool _sawPartialEnvelope;
 
         internal void Record(double time)
         {
-            bool lit = glow.IsVisibleInTree();
+            float intensity = light.Intensity;
+            if (intensity is > 0.01f and < 0.90f) _sawPartialEnvelope = true;
+            bool lit = light.IsLit;
             if (lit && !_lit) _starts.Add(time);
             _lit = lit;
         }
@@ -222,6 +235,7 @@ public partial class VoyageBuoysTest : WatchStartupTest
         {
             var (count, period) = ExpectedCycle(mark);
             Require(_starts.Count > count, $"No repeat flash group on {mark.Id}.");
+            Require(_sawPartialEnvelope, $"Expected smooth thermal rise/afterglow envelope on {mark.Id}.");
             for (int index = count; index < _starts.Count; index++)
                 Require(Math.Abs(_starts[index] - _starts[index - count] - period) < 0.15d,
                     $"Wrong flash group cadence on {mark.Id}.");
@@ -236,10 +250,6 @@ public partial class VoyageBuoysTest : WatchStartupTest
         _ => throw new ArgumentOutOfRangeException(nameof(mark))
     };
 
-    private static MeshInstance3D GlowOf(VoyageBuoys marks, VoyageBuoyPlacement mark)
-    {
-        var body = marks.GetNode<AnimatableBody3D>("Buoy_" + mark.Label);
-        return body.FindChild("NavigationGlow", recursive: true, owned: false) as MeshInstance3D ??
-            throw new InvalidOperationException($"Missing navigation light on {mark.Id}.");
-    }
+    private static VoyageBuoyLight LightOf(VoyageBuoys marks, VoyageBuoyPlacement mark) =>
+        marks.LightFor(mark.Label);
 }

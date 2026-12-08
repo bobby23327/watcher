@@ -47,7 +47,7 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
     internal void BindBeacon(LighthouseSignal beacon)
     {
         _beacon = beacon ?? throw new ArgumentNullException(nameof(beacon));
-        _qualityDefault = Current() with { Offshore = LighthouseBeacon.BeamQuality.High };
+        _qualityDefault = RenderQuality.Authored;
     }
 
     internal void BindSolarLight(MaritimeLight lighting) =>
@@ -55,6 +55,15 @@ public partial class QualitySettingsPage : GridContainer, ISettingsPage
 
     internal RenderQuality Current() =>
         RenderQuality.Current(GetViewport(), _surf, _beacon, _solarLight);
+
+    internal RenderQualityPreset CurrentPreset()
+    {
+        var quality = Current();
+        if (quality == _qualityDefault.WithPreset(RenderQualityPreset.Performance)) return RenderQualityPreset.Performance;
+        if (quality == _qualityDefault.WithPreset(RenderQualityPreset.Balanced)) return RenderQualityPreset.Balanced;
+        if (quality == _qualityDefault.WithPreset(RenderQualityPreset.Quality)) return RenderQualityPreset.Quality;
+        return RenderQualityPreset.Balanced;
+    }
 
     internal void WriteDefaultPreset(ConfigFile state) => _qualityDefault.WithPreset(RenderQualityPreset.Balanced).Write(state);
 

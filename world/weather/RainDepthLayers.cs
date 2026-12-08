@@ -24,12 +24,14 @@ internal sealed class RainDepthLayers : IDisposable
         private uint _owned;
         private Transform3D _pose;
         private bool _visible;
+        internal Transform3D Pose => _pose;
+        internal bool Visible => _visible;
 
         internal bool PollMotion()
         {
             bool visible = source.IsVisibleInTree();
-            var pose = source.GlobalTransform;
-            bool changed = visible != _visible || (visible && pose != _pose);
+            var pose = visible ? source.GlobalTransform : _pose;
+            bool changed = visible != _visible || pose != _pose;
             (_visible, _pose) = (visible, pose);
             return changed;
         }
@@ -147,14 +149,25 @@ internal sealed class RainDepthLayers : IDisposable
         var set = moving ? _moving : _stationary;
         if (!set.TryAdd(source, new Member(source))) return false;
         if (moving) _movingChanged |= Eligible(source);
-        else _staticChanged |= Eligible(source);
+        else
+        {
+            // Node3D propagates this signal through visible children when an ancestor changes visibility.
+            source.VisibilityChanged += InvalidateStaticDepth;
+            _staticChanged |= Eligible(source);
+        }
         return true;
     }
+
+    private void InvalidateStaticDepth() => _staticChanged = true;
 
     private void Remove(Node node)
     {
         var source = (GeometryInstance3D)node;
-        if (_stationary.Remove(source, out var member)) _staticChanged |= (source.Layers & StaticLayer) != 0;
+        if (_stationary.Remove(source, out var member))
+        {
+            source.VisibilityChanged -= InvalidateStaticDepth;
+            _staticChanged |= (source.Layers & StaticLayer) != 0;
+        }
         else if (_moving.Remove(source, out member)) _movingChanged |= (source.Layers & MovingLayer) != 0;
         else return;
         member.Restore();
@@ -206,9 +219,9 @@ internal sealed class RainDepthLayers : IDisposable
         bool inView = false;
         foreach (var (source, member) in _moving)
         {
-            if (!member.Mark(MovingLayer, Eligible(source)) || !source.IsVisibleInTree()) continue;
+            if (!member.Mark(MovingLayer, Eligible(source)) || !member.Visible) continue;
             var bounds = source.CustomAabb == default ? source.GetAabb() : source.CustomAabb;
-            inView |= volume.Intersects((view * source.GlobalTransform) * bounds.Grow(source.ExtraCullMargin + 0.25f));
+            inView |= volume.Intersects((view * member.Pose) * bounds.Grow(source.ExtraCullMargin + 0.25f));
         }
         return inView;
     }
@@ -218,7 +231,11 @@ internal sealed class RainDepthLayers : IDisposable
         UnbindVoyageCoasts(_voyageCoasts);
         _scope.Dispose();
         _obstacleScope?.Dispose();
-        foreach (var member in _stationary.Values) member.Restore();
+        foreach (var (source, member) in _stationary)
+        {
+            source.VisibilityChanged -= InvalidateStaticDepth;
+            member.Restore();
+        }
         foreach (var member in _moving.Values) member.Restore();
         _stationary.Clear();
         _moving.Clear();

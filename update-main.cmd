@@ -12,16 +12,22 @@ exit /b %update_exit_code%
 
 :update_main
 pushd "%repo_root%" || exit /b 1
-call :fast_forward_main
+call :sync_main
 set "update_exit_code=%errorlevel%"
 popd
 exit /b %update_exit_code%
 
-:fast_forward_main
+:sync_main
 call :require_main || exit /b 1
 git fetch --no-tags origin "%main_ref%:%origin_main_ref%" || exit /b 1
 call :require_main || exit /b 1
-git merge --ff-only --no-autostash --no-overwrite-ignore "%origin_main_ref%"
+git merge-tree --write-tree --quiet HEAD "%origin_main_ref%"
+if errorlevel 2 exit /b %errorlevel%
+if errorlevel 1 (
+    echo Committed changes conflict between local main and origin/main. 1>&2
+    exit /b 1
+)
+git merge --ff --no-edit --no-autostash --no-overwrite-ignore "%origin_main_ref%"
 exit /b %errorlevel%
 
 :require_main

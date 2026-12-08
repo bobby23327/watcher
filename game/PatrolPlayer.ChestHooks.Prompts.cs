@@ -12,6 +12,8 @@ public partial class PatrolPlayer
 
     internal void ApplyInterfaceTextSize(UiPreferences preferences)
     {
+        _interfaceMotion = preferences.AnimateInterface;
+        _inspectionCursor?.SetMotion(_interfaceMotion && !Comfort.ReducedMotion);
         if (_hookTextScale == preferences.TextScale) return;
         _hookTextScale = preferences.TextScale;
         _hookHint.AddThemeFontSizeOverride("font_size", preferences.ScaleFontSize(HookHintFontSize));
@@ -22,6 +24,7 @@ public partial class PatrolPlayer
     {
         _hookHint.Visible = false;
         HookPromptLayer.Conceal();
+        if (!UsingHelmPanel) _inspectionCursor?.Conceal();
     }
 
     private void UpdateHookPrompts()
@@ -34,6 +37,32 @@ public partial class PatrolPlayer
         string text = HookHintText();
         if (_hookHint.Text != text) _hookHint.Text = text;
         PlaceHookHint(focus);
+        PresentHookCursor(focus);
+    }
+
+    private void PresentHookCursor() => PresentHookCursor(ActiveHookTarget() ?? SelectedHook());
+
+    private void PresentHookCursor(ChestHook? focus)
+    {
+        if (!InspectingHooks || _inspectionCursor == null) return;
+        var position = _hookSelector == HookSelector.Stick
+            ? (focus is { } stickHook ? HookScreenPoint(stickHook) : Lens.UnprojectPosition(HookFrame.Origin))
+            : _hookCursor;
+        bool regrasping = HookRegrasping(focus);
+        float progress = !regrasping && focus is { } activeHook ? HookProgress(activeHook) : 0f;
+        var state = regrasping ? InspectionCursorState.Busy
+            : _hookHand != null || progress > 0f ? InspectionCursorState.Pressed
+            : focus.HasValue ? InspectionCursorState.Hover : InspectionCursorState.Idle;
+        _inspectionCursor.Present(new(position, state, progress));
+    }
+
+    private bool HookRegrasping(ChestHook? focus)
+    {
+        if (_hookHand is { } hand && ReachOf(hand).Phase == HookPhase.Regrasping) return true;
+        if (focus is not { } hook) return false;
+        foreach (var reach in _reaches)
+            if (reach.Target == hook && reach.Phase == HookPhase.Regrasping) return true;
+        return false;
     }
 
     private float HookProgress(ChestHook hook)

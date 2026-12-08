@@ -25,15 +25,15 @@ public partial class Ocean
     private Vector4 _obstacleReturnPrimary, _obstacleReturnSecondary;
 
     internal void ConfigureVoyageObstacleWater(VoyageObstacle[] obstacles, Func<VoyageObstacle, Vector2, float> reefBedElevation,
-        VoyageObstacleWaterUpdates updates = VoyageObstacleWaterUpdates.Immediate)
+        VoyageObstacleWaterUpdates updates = VoyageObstacleWaterUpdates.Immediate, VoyageWaterline[] shores = null)
     {
         RequireVoyage();
         ArgumentNullException.ThrowIfNull(obstacles);
         if (obstacles.Length > 0) ArgumentNullException.ThrowIfNull(reefBedElevation);
         ClearVoyageObstacleWater();
-        if (obstacles.Length == 0) return;
+        if (obstacles.Length == 0 && (shores == null || shores.Length == 0)) return;
         RefreshFrame();
-        _voyageObstacleWater = new VoyageObstacleWaterField(obstacles, reefBedElevation, updates);
+        _voyageObstacleWater = new VoyageObstacleWaterField(obstacles, reefBedElevation, updates, shores);
         RefreshVoyageObstacleFrame();
         UpdateVoyageObstacleWater();
     }
@@ -49,7 +49,10 @@ public partial class Ocean
     }
 
     internal VoyageStructureWaterline VoyageStructureSection(VoyageObstacle obstacle) =>
-        (_voyageObstacleWater ?? throw new InvalidOperationException("Voyage obstacle water must be configured.")).StructureSection(obstacle);
+        (VoyageStructureWaterline)VoyageStructureWaterlineAt(obstacle).Section;
+
+    internal VoyageWaterline VoyageStructureWaterlineAt(VoyageObstacle obstacle) =>
+        (_voyageObstacleWater ?? throw new InvalidOperationException("Voyage obstacle water must be configured.")).StructureWaterline(obstacle);
 
     internal void SetVoyageStructureContact(VoyageObstacle? obstacle)
     {
@@ -57,16 +60,16 @@ public partial class Ocean
         if (RenderingServer.GetRenderingDevice() == null) return;
         if (obstacle is not { } structure)
         {
-            _water.SetShaderParameter(StructureSectionDomain, Vector4.Zero);
-            _water.SetShaderParameter(StructureSections, default(Variant));
+            WaterParameters.Set(StructureSectionDomain, Vector4.Zero);
+            WaterParameters.Set(StructureSections, (Texture2D)null);
             _structureContact = null;
             return;
         }
         var section = VoyageStructureSection(structure);
         Rect2 bounds = section.Bounds;
-        _water.SetShaderParameter(StructureSections, section.Texture);
-        _water.SetShaderParameter(StructureSectionDomain, new Vector4(bounds.Position.X, bounds.Position.Y, 1f / bounds.Size.X, 1f / bounds.Size.Y));
-        _water.SetShaderParameter(StructureSectionPose, new Vector4(structure.Center.X, structure.Center.Y, Mathf.Cos(structure.Yaw), Mathf.Sin(structure.Yaw)));
+        WaterParameters.Set(StructureSections, section.Texture);
+        WaterParameters.Set(StructureSectionDomain, new Vector4(bounds.Position.X, bounds.Position.Y, 1f / bounds.Size.X, 1f / bounds.Size.Y));
+        WaterParameters.Set(StructureSectionPose, new Vector4(structure.Center.X, structure.Center.Y, Mathf.Cos(structure.Yaw), Mathf.Sin(structure.Yaw)));
         _structureContact = structure;
     }
 
@@ -141,6 +144,11 @@ public partial class Ocean
     }
 
     private float VoyageWaveTransmissionAt(Vector2 coast) => 1f - VoyageObstacleMotionAt(coast, out _).X;
+
+    internal bool HasVoyageWaveShelterAt(Vector2 coast) => VoyageObstacleMotionAt(coast, out _) != Vector2.Zero;
+
+    internal float VoyageSolidCoverageAt(Vector2 coast) => _voyageObstacleWater is { HasCoverage: true } field
+        ? Mathf.Max(0f, -field.Sample(VoyageObstacleChartPoint(coast)).Z) : 0f;
 
     private float VoyageReflectedHeight(Vector2 chart, float span, float envelope) => envelope > 0f
         ? envelope * (ReflectedHeight(_obstacleReturnPrimary, chart, span) + ReflectedHeight(_obstacleReturnSecondary, chart, span)) : 0f;

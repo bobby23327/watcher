@@ -29,6 +29,7 @@
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/ClockworkCollision.tres" id="28_clockwork"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/FilterRackCollision.tres" id="29_rack"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/lighthouse/models/RotorCollision.tres" id="30_rotor"]
+[ext_resource type="FontFile" path="res://game/ui/skin/fonts/ZhuqueFangsong-Regular.ttf" id="plaque_font"]
 [sub_resource type="ShaderMaterial" id="Limewash"]
 shader = ExtResource("2_plaster")
 
@@ -85,6 +86,7 @@ rotation = Vector3(0,0.355,0)
 double_sided = false
 text = "04 号灯塔\n当海鸥全部离岛且海面呈镜面静止时\n立即锁闭铁窗并切入紫外滤镜"
 pixel_size = 0.00094
+font = ExtResource("plaque_font")
 font_size = 44
 line_spacing = 10.0
 outline_size = 0

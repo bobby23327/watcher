@@ -6,12 +6,16 @@ float hill_direct_light() {
 
 vec3 hill_water_tint() {
 	if (!hill_surface_active) return vec3(1.0);
-	float valley = smoothstep(0.0, 7.5, -hill_face.x);
-	// Filter soft paint bands by the incident light angle, so the same slope can brighten as the sun moves.
+	float valley = smoothstep(0.0, 12.0, -hill_face.x);
+	float crest = smoothstep(1.0, 16.0, hill_face.x);
+	// Keep directional hill-slope relief legible under overcast storm decks while strengthening it in direct sun.
 	float face = -dot(hill_face.yz, normalize(sea_scatter_to_sun).xz);
 	float bands = smoothstep(-0.26, -0.08, face) + smoothstep(-0.07, 0.07, face) + smoothstep(0.08, 0.26, face) - 1.5;
-	float shade = 1.0 + hill_direct_light() * (0.25 * face + 0.15 * hill_optical_controls.w * bands);
-	return shade * mix(vec3(1.0), vec3(0.42, 0.53, 0.88), valley);
+	float light_relief = mix(0.32, 1.0, hill_direct_light());
+	float shade = 1.0 + light_relief * (0.32 * face + 0.15 * hill_optical_controls.w * bands);
+	vec3 body = mix(vec3(1.0), vec3(0.30, 0.43, 0.78), valley);
+	body = mix(body, vec3(1.08, 1.13, 1.12), 0.55 * crest);
+	return shade * body;
 }
 
 vec3 hill_transmission_tint(vec3 eye_ray) {
@@ -19,7 +23,7 @@ vec3 hill_transmission_tint(vec3 eye_ray) {
 	float crest = sea_thin_crest(crest_height, crest_compression) * hill_face.w;
 	float toward_sun = smoothstep(0.18, 0.88, dot(eye_ray, normalize(sea_scatter_to_sun)));
 	float through = hill_optical_controls.z * crest * toward_sun * hill_direct_light();
-	return vec3(1.0) + vec3(0.10, 0.40, 0.72) * through;
+	return vec3(1.0) + vec3(0.08, 0.68, 0.82) * through;
 }
 
 vec3 hill_elevation_color(float height_m) {

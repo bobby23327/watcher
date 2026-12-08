@@ -1,0 +1,28 @@
+name: Voicebench core checks
+on: [push, pull_request]
+jobs:
+  core:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ['3.10', '3.12']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - if: runner.os != 'Windows'
+        run: make test PYTHON=python
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          set "VOICEBENCH_PYTHON=python"
+          call Start_Voicebench_V10.cmd --help || exit /b 1
+          python -m compileall -q voicebench tests || exit /b 1
+          python -m unittest discover -s tests -v || exit /b 1
+          for %%f in (web\*.js) do node --check "%%f" || exit /b 1
+          node tests\test_director_core.js

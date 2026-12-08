@@ -31,6 +31,17 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private const float BeamCullMarginMeters = 0.01f;
     private static readonly StringName DaylightParameter = "daylight";
     private static readonly StringName HandoffEndParameter = "offshore_handoff_end";
+    private static readonly StringName BeamShapeParameter = "beam_shape";
+    private static readonly StringName ProjectorAttenuationParameter = "projector_attenuation";
+    private static readonly StringName ProjectorRangeParameter = "projector_range";
+    private static readonly StringName ProjectorViewFadeParameter = "projector_view_fade";
+    private static readonly StringName MarineAirParameter = "marine_air";
+    private static readonly StringName VolumetricReachParameter = "volumetric_reach";
+    private static readonly StringName OpticalTintParameter = "optical_tint";
+    private static readonly StringName BeamColorParameter = "beam_color";
+    private static readonly StringName SkirtColorParameter = "skirt_color";
+    private static readonly StringName ArcTintParameter = "arc_tint";
+    private static readonly StringName ArcRadianceParameter = "arc_radiance";
     internal LighthouseSignal Signal { get; private set; } = new();
     [Export]
     public Shader ArcFilamentShader { get; set; }
@@ -47,6 +58,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
             if (Signal.Powered == value)
                 return;
             Signal.Powered = value;
+            if (!value) Signal.ResetWarmupEnvelope();
             if (_opticsBound)
             {
                 ApplyOptics();
@@ -77,19 +89,25 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private ShaderMaterial _apertureMaterial;
     private MarineFog _marineFog;
     private ShaderMaterial _beamMaterial;
-    private Aabb _handoffBounds;
+    private CylinderMesh _beamHull;
+    private float _beamScale;
+    private bool _offshoreHandoff;
     internal ShaderMaterial BeamScattering => _beamMaterial;
     internal void SetOffshoreHandoff(bool active)
     {
+        _offshoreHandoff = active;
         _beamMaterial.SetShaderParameter(HandoffEndParameter, active ? OffshoreBeam.HandoffEndMeters : 0f);
-        _beam.CustomAabb = active ? _handoffBounds : default;
+        _beam.CustomAabb = active ? GetHandoffBounds(_beamHull, _beamScale) : default;
     }
     private LanternWindowTransmission _window;
     private SpotLight3D _projector;
+    private float _projectorEnergy;
     private SpotLight3D _lensExit;
+    private float _lensExitEnergy;
     private SpotLight3D _lowerSpill;
     private float _nightSpillEnergy;
     private OmniLight3D _chamberLight;
+    private float _chamberEnergy;
     private OmniLight3D _exteriorFill;
     private float _nightExteriorFillEnergy;
     private StandardMaterial3D _crystal;
@@ -117,11 +135,14 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
             ?? throw new InvalidOperationException("The beam requires its scattering material.");
         _marineFog = GetNode<MarineFog>("%MarineFog");
         _projector = GetNode<SpotLight3D>("Projector");
+        _projectorEnergy = _projector.LightEnergy;
         BindBeamOptics();
         _lensExit = GetNode<SpotLight3D>("%LensExit");
+        _lensExitEnergy = _lensExit.LightEnergy;
         _lowerSpill = GetNode<SpotLight3D>("%LowerSpill");
         _nightSpillEnergy = _lowerSpill.LightEnergy;
         _chamberLight = GetNode<OmniLight3D>("%ChamberLight");
+        _chamberEnergy = _chamberLight.LightEnergy;
         _exteriorFill = _chamberLight.GetNode<OmniLight3D>("ExteriorFill");
         _nightExteriorFillEnergy = _exteriorFill.LightEnergy;
         _supportsVolumetricFog = RenderingServer.GetCurrentRenderingMethod() == "forward_plus";
@@ -139,7 +160,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _weather = weather;
         ScatterLight(weather.AtmosphereBlend());
         ApplyOptics();
-        _window.Update();
+        UpdateWindowTransmission();
     }
 
     private void BindOpticalSurfaces()
@@ -162,33 +183,43 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _aperture.Transform = _projector.Transform.RotatedLocal(Vector3.Up, Mathf.Pi);
         _apertureMaterial = _aperture.MaterialOverride as ShaderMaterial
             ?? throw new InvalidOperationException("The lens aperture requires its directional radiance material.");
-        var hull = _beam.Mesh as CylinderMesh
+        var hull = _beamHull = _beam.Mesh as CylinderMesh
             ?? throw new InvalidOperationException("The beam requires a closed tapered optical envelope.");
         if (hull.TopRadius <= 0 || hull.BottomRadius < hull.TopRadius || hull.Height <= 0)
             throw new InvalidOperationException("The beam envelope must widen from a nonzero lens aperture.");
         var centeredHull = new Transform3D(new Basis(Vector3.Right, Mathf.Pi * 0.5f), Vector3.Forward * (hull.Height * 0.5f));
         _beam.Transform = _projector.Transform * centeredHull;
-        _handoffBounds = GetHandoffBounds(hull);
-        _beamMaterial.SetShaderParameter("beam_shape", new Vector3(hull.TopRadius, hull.BottomRadius, hull.Height));
-        _beamMaterial.SetShaderParameter("projector_attenuation", _projector.SpotAttenuation);
-        _beamMaterial.SetShaderParameter("projector_range", _projector.SpotRange);
+        UpdateBeamDimensions();
+        _beamMaterial.SetShaderParameter(ProjectorAttenuationParameter, _projector.SpotAttenuation);
+        _beamMaterial.SetShaderParameter(ProjectorRangeParameter, _projector.SpotRange);
         if (_projector.DistanceFadeEnabled)
-            _beamMaterial.SetShaderParameter("projector_view_fade",
+            _beamMaterial.SetShaderParameter(ProjectorViewFadeParameter,
                 new Vector2(_projector.DistanceFadeBegin, _projector.DistanceFadeBegin + _projector.DistanceFadeLength));
         _marineFog.BindBeam(_beamMaterial);
         _window = new LanternWindowTransmission(GetNode<MeshInstance3D>("../LanternRoom/WindowUprights"),
             _projector, _beamMaterial, hull);
-        _window.Update();
+        UpdateWindowTransmission();
     }
 
-    private static Aabb GetHandoffBounds(CylinderMesh hull)
+    private void UpdateBeamDimensions()
     {
-        float run = Mathf.Min(hull.Height, OffshoreBeam.HandoffEndMeters);
+        float scale = _beam.GlobalBasis.Y.Length();
+        if (!float.IsFinite(scale) || scale <= 0f) throw new InvalidOperationException("The beam requires a positive mount scale.");
+        if (Mathf.IsEqualApprox(scale, _beamScale)) return;
+        _beamScale = scale;
+        var hull = _beamHull;
+        _beamMaterial.SetShaderParameter(BeamShapeParameter, new Vector3(hull.TopRadius, hull.BottomRadius, hull.Height) * scale);
+        if (_offshoreHandoff) _beam.CustomAabb = GetHandoffBounds(hull, scale);
+    }
+
+    private static Aabb GetHandoffBounds(CylinderMesh hull, float scale)
+    {
+        float run = Mathf.Min(hull.Height, OffshoreBeam.HandoffEndMeters / scale);
         float slope = (hull.BottomRadius - hull.TopRadius) / hull.Height;
         float radius = hull.TopRadius + slope * run;
         // The lens lies at the cylinder's top. The shader moves the far cap toward it.
         return new Aabb(new Vector3(-radius, hull.Height * 0.5f - run, -radius),
-            new Vector3(radius * 2f, run, radius * 2f)).Grow(BeamCullMarginMeters);
+            new Vector3(radius * 2f, run, radius * 2f)).Grow(BeamCullMarginMeters / scale);
     }
 
     public Error SetWeather(SeaState state)
@@ -221,19 +252,19 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private void ScatterLight(Vector2 blend)
     {
         _atmosphere = blend;
-        _beamMaterial.SetShaderParameter("marine_air", blend);
+        _beamMaterial.SetShaderParameter(MarineAirParameter, blend);
         _marineFog.SetWeatherBlend(blend);
     }
 
     public override void _Process(double deltaSeconds)
     {
         UpdateBeamReach();
+        UpdateBeamDimensions();
         float delta = (float)deltaSeconds * _environmentRate;
-        if (Powered)
-        {
-            RotateY(Mathf.Tau * RotationsPerMinute * delta / 60.0f);
-            _window.Update();
-        }
+        float effectiveRpm = RotationsPerMinute * Signal.RotorSpeedFraction;
+        if (Powered && effectiveRpm > 0f && delta != 0f)
+            RotateY(Mathf.Tau * effectiveRpm * delta / 60.0f);
+        UpdateWindowTransmission();
     }
 
     private void UpdateBeamReach()
@@ -244,7 +275,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         if (_volumetricReach == reach)
             return;
         _volumetricReach = reach;
-        _beamMaterial.SetShaderParameter("volumetric_reach", reach);
+        _beamMaterial.SetShaderParameter(VolumetricReachParameter, reach);
     }
 
     private void BindMaterial(MeshInstance3D prisms, int index)
@@ -256,6 +287,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         {
             _crystal = (StandardMaterial3D)original.Duplicate();
             _crystal.Metallic = 0.0f;
+            _crystal.EmissionEnabled = true;
             _crystal.AlbedoColor = new Color(_crystal.AlbedoColor, PrismSurfaceAlpha);
             prisms.SetSurfaceOverrideMaterial(index, _crystal);
         }
@@ -269,27 +301,68 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         }
     }
 
+    internal void RefreshWakeOptics()
+    {
+        if (!_opticsBound) return;
+        ApplyOptics();
+        ApplySolarDaylight(_daylight);
+    }
+
+    internal void AimForWakeSweep(Vector3 harbourWorldPosition, float leadDegrees = 22f)
+    {
+        var toHarbour = harbourWorldPosition - GlobalPosition;
+        var flat = new Vector2(toHarbour.X, toHarbour.Z);
+        if (flat.LengthSquared() < 1f) return;
+        float targetWorldYaw = Mathf.Atan2(-flat.X, -flat.Y);
+        float parentYaw = GetParent() is Node3D parent ? parent.GlobalBasis.GetEuler().Y : 0f;
+        float localYaw = targetWorldYaw - parentYaw - Mathf.DegToRad(leadDegrees);
+        Rotation = new(Rotation.X, localYaw, Rotation.Z);
+        if (_opticsBound) UpdateWindowTransmission();
+    }
+
+    private void UpdateWindowTransmission()
+    {
+        if (_window.Update()) UpdateProjectorEnergy();
+    }
+
+    private void UpdateProjectorEnergy() =>
+        _projector.LightEnergy = _projectorEnergy * Signal.BeamGain * _window.Transmission;
+
+    private static Color ScaleSrgbColor(Color srgb, float linearGain)
+    {
+        if (linearGain == 1f) return srgb;
+        float factor = linearGain <= 0f ? 0f : Mathf.Pow(linearGain, 1f / 2.2f);
+        return new(srgb.R * factor, srgb.G * factor, srgb.B * factor, srgb.A);
+    }
+
     private void ApplyOptics()
     {
-        var color = FilterColors[(int)CurrentOpticalFilter];
-        _beam.Visible = Powered;
-        _aperture.Visible = Powered;
-        _apertureMaterial.SetShaderParameter("optical_tint", color);
-        _projector.Visible = Powered;
-        _lensExit.Visible = Powered;
-        _chamberLight.Visible = Powered;
+        var color = Signal.EffectiveFilterColor();
+        bool beamActive = Powered && Signal.BeamGain > 0.001f;
+        bool chamberActive = Powered && Signal.ChamberGain > 0.001f;
+        _beam.Visible = beamActive;
+        _aperture.Visible = beamActive;
+        _apertureMaterial.SetShaderParameter(OpticalTintParameter, ScaleSrgbColor(color, Signal.BeamGain));
+        _projector.Visible = beamActive;
+        UpdateProjectorEnergy();
+        _lowerSpill.Visible = beamActive;
+        _lensExit.Visible = beamActive;
+        _lensExit.LightEnergy = _lensExitEnergy * Signal.BeamGain;
+        _chamberLight.Visible = chamberActive;
+        _chamberLight.LightEnergy = _chamberEnergy * Signal.ChamberGain;
         var skirt = CurrentOpticalFilter == OpticalFilter.Amber ? new Color("#f29930") : color.Darkened(0.15f);
+        if (Signal.ColorWarmth < 0.999f) skirt = color.Darkened(0.18f);
         _projector.LightColor = CurrentOpticalFilter == OpticalFilter.Amber ? color.Lerp(skirt, 0.38f) : color;
         _lowerSpill.LightColor = color.Lerp(skirt, SpillSkirtWeight);
         _lensExit.LightColor = color.Lerp(skirt, 0.24f);
         _chamberLight.LightColor = color;
         _exteriorFill.LightColor = color.Lerp(skirt, 0.18f);
-        _beamMaterial.SetShaderParameter("beam_color", color);
-        _beamMaterial.SetShaderParameter("skirt_color", skirt);
+        _beamMaterial.SetShaderParameter(BeamColorParameter, ScaleSrgbColor(color, Signal.BeamGain));
+        _beamMaterial.SetShaderParameter(SkirtColorParameter, ScaleSrgbColor(skirt, Signal.BeamGain));
         var prism = UnlitGlass.Darkened(0.48f).Lerp(color.Darkened(0.54f), 0.28f);
         TintPrism(prism);
-        _wick.SetShaderParameter("arc_tint", color);
-        _wick.SetShaderParameter("arc_radiance", Powered ? IncandescentWickEnergy : 0.0f);
+        _wick.SetShaderParameter(ArcTintParameter, color);
+        _wick.SetShaderParameter(ArcRadianceParameter, Powered ? IncandescentWickEnergy * Signal.FilamentGain : 0.0f);
     }
 
     public void SetSolarAltitude(float altitude) => SetExteriorDaylight(altitude, 1f);
@@ -304,18 +377,17 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
 
     private void ApplySolarDaylight(float daylight)
     {
-        _lowerSpill.LightEnergy = _nightSpillEnergy * Mathf.Lerp(1.0f, DaylightSpillFraction, daylight);
-        _exteriorFill.Visible = daylight < ExteriorFillDaylightCutoff;
-        _exteriorFill.LightEnergy = _nightExteriorFillEnergy * (1f - Mathf.SmoothStep(0f, ExteriorFillDaylightCutoff, daylight));
+        _lowerSpill.LightEnergy = _nightSpillEnergy * Mathf.Lerp(1.0f, DaylightSpillFraction, daylight) * Signal.BeamGain;
+        _exteriorFill.Visible = Powered && daylight < ExteriorFillDaylightCutoff && Signal.ChamberGain > 0.001f;
+        _exteriorFill.LightEnergy = _nightExteriorFillEnergy * (1f - Mathf.SmoothStep(0f, ExteriorFillDaylightCutoff, daylight)) * Signal.ChamberGain;
         _beamMaterial.SetShaderParameter(DaylightParameter, daylight);
         _apertureMaterial.SetShaderParameter(DaylightParameter, daylight);
     }
 
     private void TintPrism(Color tint)
     {
-        _crystal.EmissionEnabled = Powered;
         _crystal.Emission = tint;
-        _crystal.EmissionEnergyMultiplier = PrismScatterEnergy;
-        _crystal.AlbedoColor = new Color(Powered ? tint : UnlitGlass, PrismSurfaceAlpha);
+        _crystal.EmissionEnergyMultiplier = Powered ? PrismScatterEnergy * Signal.ChamberGain : 0.0f;
+        _crystal.AlbedoColor = new Color(Powered && Signal.ChamberGain > 0.001f ? tint : UnlitGlass, PrismSurfaceAlpha);
     }
 }

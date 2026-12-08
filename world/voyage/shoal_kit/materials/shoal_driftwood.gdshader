@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx, ambient_light_disabled;
+render_mode diffuse_burley, specular_schlick_ggx;
 
 #include "res://world/weather/rain_surfaces/rain_surface.gdshaderinc"
 #define PAINTED_FORM_LIGHT
@@ -29,7 +29,8 @@ void fragment() {
 	vec3 orm = texture(orm_map, uv).rgb;
 
 	// COLOR.rgb carries baked vertex AO and subtle per-log bleached silver / warm heartwood variation.
-	vec3 pigment = tex * COLOR.rgb;
+	vec3 vertex_tint = mix(vec3(0.50), vec3(1.08), pow(clamp(COLOR.rgb, vec3(0.0), vec3(1.0)), vec3(0.58)));
+	vec3 pigment = tex * vertex_tint;
 	float rel_h = wood_elevation - tide_level;
 	// Capillary wicking draws seawater slightly higher along deep wood splits (low orm.r).
 	float wick = (1.0 - orm.r) * 0.20 + 0.06 * sin(wood_local.x * 2.1 + wood_local.z * 1.7);
@@ -38,8 +39,8 @@ void fragment() {
 	float salt_band = smoothstep(0.26, 0.62, rel_h) * (1.0 - smoothstep(0.88, 1.45, rel_h));
 	float face_up = clamp(normalize(rain_face).y, 0.0, 1.0);
 	float salt_frost = salt_band * smoothstep(0.32, 0.82, orm.r) * (0.45 + 0.55 * face_up) * 0.34;
-	pigment = mix(pigment, salt_frost_tint.rgb * COLOR.rgb, salt_frost);
-	pigment *= mix(1.0, 0.48, tide_wet);
+	pigment = mix(pigment, salt_frost_tint.rgb * vertex_tint, salt_frost);
+	pigment *= mix(1.0, 0.58, tide_wet);
 
 	float roughness = clamp(mix(orm.g, 0.94, salt_frost * 0.65), 0.16, 0.96);
 	roughness = mix(roughness, mix(0.18, 0.32, orm.g), tide_wet);
@@ -48,17 +49,18 @@ void fragment() {
 	ROUGHNESS = roughness;
 	METALLIC = 0.0;
 	SPECULAR = mix(0.28, 0.52, tide_wet);
-	AO = orm.r;
-	AO_LIGHT_AFFECT = 0.72;
+	AO = mix(0.64, 1.0, orm.r);
+	AO_LIGHT_AFFECT = 0.32;
 	NORMAL_MAP = texture(normal_map, uv).rgb;
 	NORMAL_MAP_DEPTH = normal_strength;
 
 	float moisture = surface_moisture(rain_face);
-	rain_finish(moisture * (1.0 - tide_wet * 0.72), 1.0 - orm.r, 0.56, ALBEDO, ROUGHNESS);
+	rain_finish(moisture * (1.0 - tide_wet * 0.72), 1.0 - orm.r, 0.40, ALBEDO, ROUGHNESS);
 
 	vec3 world = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	land_sun_visibility = surface_directional_transmission(world, solar_direction);
 	land_specular = SPECULAR;
-	painted_form_strength = mix(0.45, 0.68, smoothstep(0.20, 0.80, ROUGHNESS));
-	IRRADIANCE = land_sky_fill(NORMAL, INV_VIEW_MATRIX, world);
+	painted_form_strength = mix(0.32, 0.50, smoothstep(0.20, 0.80, ROUGHNESS));
+	vec3 sky_n = normalize(mix(NORMAL, VIEW_MATRIX[1].xyz, 0.18));
+	IRRADIANCE = land_sky_fill(sky_n, INV_VIEW_MATRIX, world);
 }

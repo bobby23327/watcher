@@ -1,6 +1,19 @@
 using Godot;
 using System;
 
+[Flags]
+internal enum BoatSpeedModifiers
+{
+    None = 0,
+    HullDamage = 1 << 0,
+    BowWaveResistance = 1 << 1,
+    PropellerVentilation = 1 << 2,
+    PropellerFouling = 1 << 3,
+    BilgeWater = 1 << 4,
+    EngineFaults = 1 << 5,
+    All = HullDamage | BowWaveResistance | PropellerVentilation | PropellerFouling | BilgeWater | EngineFaults,
+}
+
 public partial class SurveyBoat : RigidBody3D
 {
     public Vector2 VelocityXZ => Xz(LinearVelocity);
@@ -16,12 +29,18 @@ public partial class SurveyBoat : RigidBody3D
     public Marker3D StarboardLadder { get; private set; }
     public IslandBearingReceiver BearingReceiver { get; private set; }
     internal HelmPanel Panel { get; private set; }
+    internal BoatFeedback Feedback => _feedback;
+    internal float GroundScrubStrength => _propeller.ScrubStrength;
+    internal event Action Grounded;
 
     private const float RemoteStepSeconds = 0.5f;
     private const float DeckContactSearchMeters = 6f;
     private const float BaseDraftWithClearance = 0.6f;
     private const float SoundingStrideMeters = 0.08f;
+    internal const int MaxSoundingSteps = 16;
     private const int ClearanceSearchSteps = 5;
+    private const float MaximumAnchorCorrectionSpeed = 4f;
+    private const float MaximumAnchorCorrectionAcceleration = 30f;
     private const string SoundingPointsMeta = "sounding_points";
     internal const float ShallowShelterDepth = 4f;
     internal const float ShelteredAnchorSwing = 0.65f;
@@ -33,6 +52,7 @@ public partial class SurveyBoat : RigidBody3D
     private Func<Vector2, float> _soundDepth;
     private Func<Vector2, float> _surfaceHeight;
     private Func<Vector2, float> _spraySurfaceHeight;
+    private BoatSpeedModifiers _speedModifiers = BoatSpeedModifiers.All;
     internal LaunchDeckProfile DeckProfile { get; private set; }
     private Vector2[] _soundingPoints;
     private float _hullSoundingRadius;
@@ -116,16 +136,21 @@ public partial class SurveyBoat : RigidBody3D
         _hullSoundingRadius = Mathf.Sqrt(radiusSquared);
     }
 
-    public void Configure(Func<Vector2, BoatWater> sample, Func<Vector2, float> soundDepth = null,
-        Func<Vector2, float> surfaceHeight = null, Func<Vector2, float> spraySurfaceHeight = null)
+    internal void Configure(Func<Vector2, BoatWater> sample, Func<Vector2, float> soundDepth = null,
+        Func<Vector2, float> surfaceHeight = null, Func<Vector2, float> spraySurfaceHeight = null,
+        BoatSpeedModifiers speedModifiers = BoatSpeedModifiers.All)
     {
         ArgumentNullException.ThrowIfNull(sample);
         if (_sample != null) throw new InvalidOperationException("The boat already has a water sampler.");
+        if ((speedModifiers & ~BoatSpeedModifiers.All) != 0) throw new ArgumentOutOfRangeException(nameof(speedModifiers));
         _sample = sample;
         _soundDepth = soundDepth ?? (at => Sample(at).Depth);
         _surfaceHeight = surfaceHeight ?? (at => Sample(at).Height);
         _spraySurfaceHeight = spraySurfaceHeight ?? _surfaceHeight;
+        _speedModifiers = speedModifiers;
     }
+
+    internal bool UsesSpeedModifier(BoatSpeedModifiers modifier) => (_speedModifiers & modifier) != 0;
 
     internal static bool IsDeckContactOffset(Vector3 offset) =>
         offset.LengthSquared() <= DeckContactSearchMeters * DeckContactSearchMeters;
@@ -176,7 +201,7 @@ public partial class SurveyBoat : RigidBody3D
         UpdateDriveContact(pose, relative, input.Y, nearby, delta);
         float pressure = _planing.LiftPressure(AheadThroughWaterSpeed);
         var (force, torque) = _buoyancy.Evaluate(pose, linear, angular, _surfaceHeight, nearby ? null : water.Height,
-            PlaningBlend, pressure, delta);
+            PlaningBlend, pressure, delta, UsesSpeedModifier(BoatSpeedModifiers.BowWaveResistance));
         var (driveForce, driveTorque) = ResolveDrive(pose, relative, Xz(linear), angular.Y, ref input, water.Wind, delta, nearby);
         ApplyCentralForce(force + driveForce);
         ApplyTorque(torque + driveTorque);
@@ -191,8 +216,10 @@ public partial class SurveyBoat : RigidBody3D
         _planing.Advance(_holdingPosition ? 0f : AheadThroughWaterSpeed, delta);
         if (nearby)
         {
-            _propeller.Observe(pose, _surfaceHeight, delta);
-            _propeller.StepKelp(_offshoreKelpDensity, throttle, ThroughWaterSpeed, delta);
+            _propeller.SetPose(pose);
+            if (UsesSpeedModifier(BoatSpeedModifiers.PropellerVentilation)) _propeller.ObserveSubmergence(_surfaceHeight, delta);
+            if (UsesSpeedModifier(BoatSpeedModifiers.PropellerFouling))
+                _propeller.StepKelp(_offshoreKelpDensity, throttle, ThroughWaterSpeed, delta);
         }
         ShaftLoad = _propeller.Load(throttle);
     }
@@ -210,7 +237,7 @@ public partial class SurveyBoat : RigidBody3D
             _feedback.Quiet();
             return;
         }
-        WakeInput = _propeller.Wake(_holdingPosition ? water.Flow : Xz(linear), water, throttle);
+        WakeInput = _propeller.Wake(_holdingPosition ? water.Flow : Xz(linear), water, throttle, FoulingCruiseFraction);
         if (!mechanicalHelm) _feedback.Present(Xz(linear).Length(), throttle, steering, WakeInput, _propeller.ScrubStrength, delta, EngineAuthority);
         var strike = _buoyancy.Strike;
         if (strike.Strength <= 0f) return;
@@ -234,16 +261,19 @@ public partial class SurveyBoat : RigidBody3D
     private (Vector3 Force, Vector3 Torque) ResolveDrive(Transform3D pose, Vector2 relative, Vector2 velocity, float yawRate,
         ref Vector2 input, Vector2 wind, float delta, bool nearby)
     {
-        var result = Navigate(pose, relative, velocity, yawRate, input, wind, delta, nearby, out bool grounded);
+        var handling = EvaluateHandlingModifiers(delta, pose, input.Y, nearby);
+        var result = Navigate(pose, relative, velocity, yawRate, input, wind, delta, nearby, in handling, out bool grounded);
         if (!grounded) return result;
+        Grounded?.Invoke();
         StallEngine();
         input.Y = 0f;
         ShaftLoad = _propeller.Load(0f);
-        return Navigate(pose, relative, velocity, yawRate, input, wind, delta, nearby, out _);
+        BoatHandlingAdjustment neutral = default;
+        return Navigate(pose, relative, velocity, yawRate, input, wind, delta, nearby, in neutral, out _);
     }
 
     private (Vector3 Force, Vector3 Torque) Navigate(Transform3D pose, Vector2 relative, Vector2 velocity, float yawRate,
-        Vector2 input, Vector2 wind, float delta, bool nearby, out bool grounded)
+        Vector2 input, Vector2 wind, float delta, bool nearby, in BoatHandlingAdjustment handling, out bool grounded)
     {
         grounded = false;
         float yaw = pose.Basis.GetEuler().Y;
@@ -251,32 +281,55 @@ public partial class SurveyBoat : RigidBody3D
         Vector2 windForce = BoatHydrodynamicMoments.WindForce(forward, velocity, wind);
         Vector3 heel = nearby ? BoatHydrodynamicMoments.FromWind(pose.Basis.Y, ToWorld(windForce)) : Vector3.Zero;
         if (_holdingPosition) return (Vector3.Zero, heel);
-        float cruiseFraction = HullCruiseFraction * _propeller.CruiseFraction;
-        var drive = BoatDrive.Forces(relative, forward, input.Y, ShaftLoad, PlaningBlend, _buoyancy.BaseMass,
-            cruiseFraction, _offshoreKelpDensity * _propeller.Grip);
-        float waveResistance = BoatDrive.BowWaveResistance(AheadThroughWaterSpeed, _buoyancy.BowWaveLoad, Mass);
-        Vector2 force = drive.Net + windForce - forward * waveResistance;
+        var drive = WaterDrive(relative, forward, input.Y, in handling);
+        Vector2 force = drive.Net + windForce;
         Vector2 travel = (velocity + force * (delta / Mass)) * delta;
         float steering = (BoatDrive.YawRate(AheadThroughWaterSpeed, input, _propeller.Grip) - yawRate) *
-            (RudderResponse * _buoyancy.YawInertia);
-        var moments = nearby ? DriveMoments(pose, drive, Vector2.Zero) + heel : Vector3.Zero;
+            (RudderResponse * _buoyancy.YawInertia) + handling.YawTorqueScale * _buoyancy.YawInertia;
+        Vector3 handlingRoll = nearby && handling.RollTorqueScale != 0f
+            ? pose.Basis.Z * (handling.RollTorqueScale * _baseInertia.Z) : Vector3.Zero;
+        var moments = nearby ? DriveMoments(pose, drive, Vector2.Zero) + heel + handlingRoll : Vector3.Zero;
         float retention = Mathf.Max(0f, 1f - AngularDamp * delta);
         float angularResponse = YawResponse(pose.Basis, retention, delta);
         float turn = yawRate * (retention * delta) + (steering + moments.Y) * angularResponse;
         var (safeTravel, safeTurn) = ConstrainSweep(pose, yaw, travel, turn, delta, out grounded);
         Vector2 constraint = (safeTravel - travel) * (Mass / (delta * delta));
         bool clippedTravel = safeTravel != travel;
-        if (nearby && clippedTravel) moments = DriveMoments(pose, drive, constraint) + heel;
+        if (nearby && clippedTravel) moments = DriveMoments(pose, drive, constraint) + heel + handlingRoll;
         if (angularResponse > 0f && (safeTurn != turn || clippedTravel))
             steering = (safeTurn - yawRate * retention * delta) / angularResponse - moments.Y;
         return (ToWorld(force + constraint), moments + Vector3.Up * steering);
+    }
+
+    private BoatDriveForces WaterDrive(Vector2 relative, Vector2 forward, float throttle, in BoatHandlingAdjustment handling)
+    {
+        float hullFraction = UsesSpeedModifier(BoatSpeedModifiers.HullDamage) ? HullCruiseFraction : 1f;
+        float kelpDensity = UsesSpeedModifier(BoatSpeedModifiers.PropellerFouling) ? _offshoreKelpDensity * _propeller.Grip : 0f;
+        var drive = BoatDrive.Forces(relative, forward, throttle, ShaftLoad, PlaningBlend, _buoyancy.BaseMass,
+            hullFraction * FoulingCruiseFraction, kelpDensity);
+        Vector2 net = drive.Net;
+        if (UsesSpeedModifier(BoatSpeedModifiers.BowWaveResistance))
+        {
+            float resistance = BoatDrive.BowWaveResistance(AheadThroughWaterSpeed, _buoyancy.BowWaveLoad, Mass)
+                * (1f - handling.DragReliefFraction);
+            net -= forward * resistance;
+        }
+        if (handling.ForwardAccelerationMps2 != 0f)
+            net += forward * (handling.ForwardAccelerationMps2 * _buoyancy.BaseMass);
+        if (handling.DragReliefFraction > 0f && AheadThroughWaterSpeed > 0.5f)
+        {
+            // Quartering cleanly or riding a wave back sheds a share of forward hull drag.
+            float forwardDrag = Mathf.Max(0f, (drive.Thrust - drive.Net).Dot(forward));
+            net += forward * (forwardDrag * handling.DragReliefFraction * 0.35f);
+        }
+        return drive with { Net = net };
     }
 
     private (Vector2 Travel, float Turn) ConstrainSweep(Transform3D pose, float yaw, Vector2 travel, float turn,
         float delta, out bool grounded)
     {
         grounded = false;
-        travel = LimitAnchorTravel(Xz(pose.Origin), travel);
+        travel = LimitAnchorTravel(Xz(pose.Origin), travel, delta);
         if (travel.IsZeroApprox() && Mathf.IsZeroApprox(turn)) return (travel, turn);
         // Soundings rotate about the mass center, which stays steady as the bow pitches.
         Vector2 center = Xz(pose * _buoyancy.CenterOfMass);
@@ -284,12 +337,14 @@ public partial class SurveyBoat : RigidBody3D
         return (travel * safe, turn * safe);
     }
 
-    private Vector2 LimitAnchorTravel(Vector2 start, Vector2 travel)
+    private Vector2 LimitAnchorTravel(Vector2 start, Vector2 travel, float delta)
     {
         if (Mooring != BoatMooring.Anchored) return travel;
-        var fromAnchor = start - AnchorXZ;
-        var reach = fromAnchor + travel;
-        return reach.LengthSquared() > AnchorLength * AnchorLength ? reach.LimitLength(AnchorLength) - fromAnchor : travel;
+        var reach = start - AnchorXZ + travel;
+        if (reach.LengthSquared() <= AnchorLength * AnchorLength) return travel;
+        // The sweep converts correction distance to force using mass / dt². Bound line tension as well as travel.
+        float correctionLimit = Mathf.Min(MaximumAnchorCorrectionSpeed, MaximumAnchorCorrectionAcceleration * delta) * delta;
+        return travel + (reach.LimitLength(AnchorLength) - reach).LimitLength(correctionLimit);
     }
 
     private float YawResponse(Basis basis, float retention, float delta)
@@ -321,7 +376,7 @@ public partial class SurveyBoat : RigidBody3D
         float limit = Mathf.Min(DraftWithClearance, ShallowestDepth(center, BoatDrive.Forward(yaw)));
         float radius = _hullSoundingRadius + Xz(_buoyancy.CenterOfMass).Length();
         float sweptDistance = travel.Length() + Mathf.Abs(turn) * radius;
-        int steps = Mathf.CeilToInt(sweptDistance / SoundingStrideMeters);
+        int steps = Mathf.CeilToInt(Mathf.Clamp(sweptDistance / SoundingStrideMeters, 1f, MaxSoundingSteps));
         float safe = 0f;
         for (int step = 1; step <= steps; step++)
         {
@@ -329,8 +384,8 @@ public partial class SurveyBoat : RigidBody3D
             if (ShallowestDepth(center + travel * next, BoatDrive.Forward(yaw + turn * next)) < limit)
             {
                 var (clear, blocked) = LastClearFraction(center, yaw, travel, turn, limit, safe, next);
-                grounded = IsSevereHazardGrounding(center + travel * blocked, BoatDrive.Forward(yaw + turn * blocked),
-                    limit, (1f - clear) * (travel.Length() / delta));
+                grounded = UsesSpeedModifier(BoatSpeedModifiers.EngineFaults) && IsSevereHazardGrounding(
+                    center + travel * blocked, BoatDrive.Forward(yaw + turn * blocked), limit, (1f - clear) * (travel.Length() / delta));
                 return clear;
             }
             safe = next;
@@ -442,6 +497,7 @@ public partial class SurveyBoat : RigidBody3D
         _propeller.Reset();
         _planing.Reset();
         ResetOffshorePlacement();
+        ResetHandlingModifiers();
         ThroughWaterSpeed = AheadThroughWaterSpeed = ShaftLoad = 0f;
         WakeInput = default;
         PlacementSerial++;

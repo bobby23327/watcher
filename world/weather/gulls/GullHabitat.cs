@@ -76,12 +76,18 @@ internal sealed class GullHabitat
     {
         if (!_validClearanceFrame) return false;
         var to = from + motion;
-        if (_towerPresent && !AwayFromTower(_towerFromWorld * from, _towerFromWorld * to)) return false;
         var start = _coastFromWorld * from;
         var end = _coastFromWorld * to;
+        if (_towerPresent && !AwayFromTower(_towerFromWorld * from, _towerFromWorld * to))
+            return _offshore.ClearsCells(space, start, end, WingSurveyPaddingMeters);
         return _heights.Clears(start, end, NearbyClearanceMeters, WingSurveyPaddingMeters) ||
-            _offshore.Clears(space, start, end, WingSurveyPaddingMeters);
+            _offshore.Clears(space, start, end, WingSurveyPaddingMeters) ||
+            _offshore.ClearsCells(space, start, end, WingSurveyPaddingMeters);
     }
+
+    internal bool OverlapsEmptyFlightCells(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 motion) =>
+        _validClearanceFrame && _offshore.ClearsCells(space, _coastFromWorld * from,
+            _coastFromWorld * (from + motion), WingSurveyPaddingMeters);
 
     private bool AwayFromTower(Vector3 from, Vector3 to)
     {

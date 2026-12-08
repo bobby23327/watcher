@@ -4,7 +4,6 @@ using System;
 public partial class PatrolPlayer
 {
     private const float ReachSeconds = .63f, WithdrawSeconds = .74f, ReachAcceleration = 20f;
-    private const float ViewAlignSeconds = .32f;
     private const float PressSeconds = .26f, DwellSeconds = .085f, ReleaseSeconds = .23f;
     private const float RowResponse = 15f, LiftResponse = 32f, SettleResponse = 12f;
     private const float RowArcHeight = .032f, TouchTolerance = .0015f;
@@ -16,8 +15,6 @@ public partial class PatrolPlayer
     private HelmButton _pressedKey;
     private bool _panelPressDown;
     private bool _panelUsesPad;
-    private bool _panelReturnSettle;
-    private float _panelViewWeight;
     private Vector2 _panelCursor;
     private float _panelReach, _handHeight, _heightSpeed, _handColumn, _columnSpeed, _strokeAmount;
     private float _rowLift, _liftSpeed, _reachSpeed, _dwellRemaining;
@@ -27,12 +24,23 @@ public partial class PatrolPlayer
     internal Vector3 HelmReachAngles => SeatedReach * (new Vector3(-.105f - .24f * _handHeight, -.10f, -.071f) +
         PadApproach * new Vector3(-.025f, -.01f, -.012f));
     private HelmButton? HandTarget => UsingHelmPanel ? (_stroke == ButtonStroke.Idle ? _hover : _pressedKey) : null;
-    internal string HelmPanelPrompt => (_deckGrip ?? _deckHover) switch
+    internal string HelmPanelPrompt => (_hornActive || _hornHover)
+        ? PanelActionHint(ControlText.Local("按住配重球拉响雾笛", "Hold the pull to sound the horn"))
+        : HandTarget is { } key ? PanelKeyHint(key) : PanelSelectionHint();
+
+    private string PanelKeyHint(HelmButton key)
     {
-        DeckGrip.Lamp => PanelActionHint(ControlText.Local("握住手柄并转动探照灯", "Hold and aim the searchlight")),
-        DeckGrip.Horn => PanelActionHint(ControlText.Local("按住配重球拉响雾笛", "Hold the pull to sound the horn")),
-        _ => HandTarget is { } key ? PanelActionHint(_helmBoat.Panel.Instruction(key)) : PanelSelectionHint(),
-    };
+        string action = _helmBoat.Panel.Instruction(key);
+        return _helmBoat.Panel.IsKeyBusy(key) ? PanelStatusHint(action) : PanelActionHint(action);
+    }
+
+    private string PanelStatusHint(string status)
+    {
+        if (!ShowButtonHints) return status;
+        var device = _panelUsesPad ? BindingDevice.Gamepad : BindingDevice.KeyboardMouse;
+        string opener = ControlPrompt.For(ControlCatalog.Inspect, device);
+        return $"{status}  ·  {ControlText.ReleaseInspection(opener)}";
+    }
 
     private string PanelSelectionHint()
     {
@@ -53,11 +61,7 @@ public partial class PatrolPlayer
     {
         if (input is InputEventMouseMotion move)
         {
-            if (!_panelUsesPad)
-            {
-                if (_deckHeld) PanHeldLamp(_controls.MouseDelta(move.ScreenRelative, DegreesPerMousePixel));
-                else SelectPanelKey(move.Position);
-            }
+            if (!_panelUsesPad && !_hornHeld) SelectPanelKey(move.Position);
             return true;
         }
 
@@ -73,20 +77,21 @@ public partial class PatrolPlayer
     {
         if (pressed && !_panelPressDown && _stroke == ButtonStroke.Idle)
         {
-            if (_hover is { } key)
+            if (_hover is { } key && !_helmBoat.Panel.IsKeyBusy(key))
             {
                 _pressedKey = key;
                 _stroke = ButtonStroke.WaitingForHand;
             }
-            else if (_deckHover is { } grip) BeginDeckGrip(grip);
+            else if (_hornHover) BeginHornGrip();
         }
-        if (!pressed && _deckHeld) ReleaseDeckGrip();
+        if (!pressed && _hornHeld) ReleaseHornGrip();
         _panelPressDown = pressed;
         if (!pressed && _pressedKey == HelmButton.Bilge && _stroke != ButtonStroke.Idle)
         {
             if (_stroke == ButtonStroke.Held) _helmBoat.Panel.SetPumpHeld(false);
             _stroke = ButtonStroke.Release;
         }
+        PresentHelmCursor();
     }
 
     internal void OpenHelmPanel(bool usesPad)
@@ -96,14 +101,18 @@ public partial class PatrolPlayer
         _handInput.CancelEquipment(this);
         ReleaseHelmGrips();
         _panelUsesPad = usesPad;
-        _panelReturnSettle = false;
         UsingHelmPanel = true;
+        RefreshActionContext();
         HelmPanelModeChanged?.Invoke();
         var viewport = GetViewport();
-        var pos = viewport.GetVisibleRect().GetCenter();
-        var panel = _helmBoat.Panel;
-        if (Lens.IsPositionInFrustum(panel.GlobalPosition))
-            pos = Lens.UnprojectPosition(panel.GlobalPosition);
+        var rect = viewport.GetVisibleRect();
+        var pos = rect.GetCenter();
+        var panelPosition = _helmBoat.Panel.GlobalPosition;
+        if (Lens.IsPositionInFrustum(panelPosition))
+        {
+            var projected = Lens.UnprojectPosition(panelPosition);
+            if (rect.HasPoint(projected)) pos = projected;
+        }
         viewport.WarpMouse(pos);
         SelectPanelKey(pos);
     }
@@ -111,61 +120,61 @@ public partial class PatrolPlayer
     private void SelectPanelKey(Vector2 cursor)
     {
         _panelCursor = cursor;
-        // Both grips sit in front of the button bank from the driving position.
-        _deckHover = FindDeckGrip(cursor);
-        var key = _deckHover.HasValue ? null : _helmBoat.Panel.KeyAt(Lens, cursor);
-        if (key == _hover) return;
-        _hover = key;
-        _helmBoat.Panel.Highlight(HandTarget);
+        // The horn pull hangs in front of the button bank from the driving position.
+        _hornHover = CursorHitsHornGrip(cursor);
+        var key = _hornHover ? null : _helmBoat.Panel.KeyAt(Lens, cursor);
+        if (key != _hover)
+        {
+            _hover = key;
+            _helmBoat.Panel.Highlight(HandTarget);
+        }
+        PresentHelmCursor();
     }
 
     internal void CloseHelmPanel(bool animateCap = false)
     {
-        if (!animateCap) _panelReturnSettle = false;
         if (_stroke == ButtonStroke.Held) _helmBoat.Panel.SetPumpHeld(false);
         if (animateCap && _strokeAmount > 0) _stroke = ButtonStroke.Release;
         else ResetButtonStroke();
         if (!UsingHelmPanel) return;
-        _panelReturnSettle = animateCap && _panelViewWeight > 0f;
         UsingHelmPanel = false;
         _handInput.CancelHelmInspection();
-        ReleaseDeckGrip();
-        _deckHover = null;
+        ReleaseHornGrip();
+        _hornHover = false;
         _helmBoat.Panel.Highlight(null);
         _hover = null;
         _panelPressDown = false;
+        if (!InspectingHooks) _inspectionCursor?.Conceal();
+        RefreshActionContext();
         HelmPanelModeChanged?.Invoke();
     }
 
     private void AdvanceHelmPanel(float delta)
     {
-        AdvancePanelAim(delta);
         if (UsingHelmPanel && _panelUsesPad) MovePanelCursor(delta);
         AdvanceDeckGrip(delta);
         var target = HandTarget;
         if (target is { } key) ApproachKey(_helmBoat.Panel.KeyCenter(key), delta);
         AdvancePanelReach(target.HasValue, delta);
         AdvanceButtonStroke(delta);
+        if (UsingHelmPanel) PresentHelmCursor();
     }
 
-    private void AdvancePanelAim(float delta)
+    private void PresentHelmCursor()
     {
-        float previous = _panelViewWeight;
-        float target = UsingHelmPanel ? 1f : 0f;
-        _panelViewWeight = Mathf.MoveToward(previous, target, delta / ViewAlignSeconds);
-        if (_panelViewWeight != target || previous == target || (!UsingHelmPanel && !_panelReturnSettle)) return;
-        _panelReturnSettle = false;
-        if (!HasControlInput) return;
-        float direction = HelmPanelAim().GetEuler().X <= _pitch ? -1f : 1f;
-        SettleHelmView(_helmBoat.Panel.GlobalPosition, UsingHelmPanel ? direction : -direction);
+        if (!UsingHelmPanel || _inspectionCursor == null) return;
+        _inspectionCursor.Present(new(_panelCursor, HelmCursorState()));
     }
 
-    private Basis HelmPanelAim()
+    private InspectionCursorState HelmCursorState()
     {
-        var toPanel = _helm.ToLocal(_helmBoat.Panel.GlobalPosition) - Vector3.Up * HelmEyeHeight;
-        // The panel shares this view with the port pull rope and starboard lamp handle.
-        toPanel.X *= .12f;
-        return Basis.LookingAt(toPanel.Normalized());
+        if (_hornHeld || _stroke is ButtonStroke.WaitingForHand or ButtonStroke.Press or ButtonStroke.Dwell or ButtonStroke.Held)
+            return InspectionCursorState.Pressed;
+        if (HandTarget is { } key && _helmBoat.Panel.IsKeyBusy(key))
+            return InspectionCursorState.Busy;
+        if (_hornHover || _hover.HasValue)
+            return InspectionCursorState.Hover;
+        return InspectionCursorState.Idle;
     }
 
     private void AdvancePanelReach(bool reaching, float delta)
@@ -180,7 +189,7 @@ public partial class PatrolPlayer
     {
         if (_panelReach == 0) SetHandKey(center);
         FollowKey(center, delta);
-        if (_stroke != ButtonStroke.WaitingForHand || _panelReach < 1 || _lampReach > 0f ||
+        if (_stroke != ButtonStroke.WaitingForHand || _panelReach < 1 ||
             Mathf.Abs(_handHeight - center.Y) >= TouchTolerance ||
             Mathf.Abs(_handColumn - center.X) >= TouchTolerance || _rowLift >= TouchTolerance) return;
         SetHandKey(center);
@@ -198,11 +207,7 @@ public partial class PatrolPlayer
     {
         var radians = _controls.LookDelta(delta);
         if (radians.IsZeroApprox()) return;
-        if (_deckHeld)
-        {
-            PanHeldLamp(radians);
-            return;
-        }
+        if (_hornHeld) return;
         Vector2 move = radians / Mathf.DegToRad(DegreesPerMousePixel * 2f);
         var bounds = GetViewport().GetVisibleRect();
         SelectPanelKey((_panelCursor + move).Clamp(bounds.Position, bounds.End));

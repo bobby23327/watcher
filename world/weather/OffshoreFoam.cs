@@ -34,6 +34,8 @@ public partial class OffshoreFoam : Node
         EnsureEnabledTargets();
     }
 
+    public override void _ExitTree() => _contactOrderReady = false;
+
     internal static Shader LoadWaveTransport() => GD.Load<Shader>("res://world/weather/offshore_foam_transport.gdshader")
         ?? throw new InvalidOperationException("The offshore foam transport shader is missing.");
 
@@ -56,13 +58,19 @@ public partial class OffshoreFoam : Node
 
     private void EnsureEnabledTargets()
     {
-        if (UsesFar) _far ??= new WaveLevel(this, _transport, "FarWave", CellMeters, "offshore_foam_domain", "offshore_foam_history");
-        if (UsesNear) _near ??= new WaveLevel(this, _transport, "NearWave", NearCellMeters, "offshore_foam_near_domain", "offshore_foam_near_history");
+        if (UsesFar) _far ??= CreateWaveLevel("FarWave", CellMeters, "offshore_foam_domain", "offshore_foam_history");
+        if (UsesNear) _near ??= CreateWaveLevel("NearWave", NearCellMeters, "offshore_foam_near_domain", "offshore_foam_near_history");
         if (_coverage != OffshoreFoamCoverage.Disabled && _contactsEnabled && _capture == null)
         {
             _capture = new WaterContactCapture { Name = "ContactCapture" };
             AddChild(_capture);
         }
+    }
+
+    private WaveLevel CreateWaveLevel(string name, float cellMeters, StringName domain, StringName history)
+    {
+        _contactOrderReady = false;
+        return new(this, _transport, name, cellMeters, domain, history);
     }
 
     internal void Advance(Vector2 eye, float seconds, float frameSeconds)
@@ -102,16 +110,6 @@ public partial class OffshoreFoam : Node
             AdvanceBandFilms(_near.Current.Domain);
         }
         UpdateContactFilm(occupied, nearBefore, farBefore);
-    }
-
-    private static void BindWater(ShaderMaterial water, ShaderMaterial pass)
-    {
-        FoamTransport.SyncSurface(water, pass);
-        foreach (var parameter in VoyageInputs)
-        {
-            using var value = water.GetShaderParameter(parameter);
-            pass.SetShaderParameter(parameter, value);
-        }
     }
 
     internal void ResetHistory()

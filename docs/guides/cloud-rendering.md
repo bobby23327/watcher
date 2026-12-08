@@ -1,17 +1,17 @@
 # 体积云、云影与天空倒影
 
-本页说明 `PostSky` 时域重投影体积云、乳状云、对流单体、两级直射云影、海面天空倒影方向图及三层海雾的衔接关系。
+本页说明 `PostSky` 的体积云、极光和远雨，以及两级直射云影、海面天空倒影和三层海雾的衔接。
 
 | 导览项 | 入口 |
 | --- | --- |
 | 核心所有者 | [CloudRenderEffect](../../world/weather/cloud_rendering/CloudRenderEffect.cs) · [CloudRenderGpu](../../world/weather/cloud_rendering/CloudRenderGpu.cs) · [CloudWind](../../world/weather/CloudWind.cs) · [SeaCloudShadows](../../world/weather/SeaCloudShadows.cs) · [SeaSkyReflection](../../world/weather/SeaSkyReflection.cs) |
 | 主要代码目录 | `world/weather/cloud_rendering/` · `world/weather/`（`sky.gdshader`、`maritime_*.gdshaderinc`、`Cloud*.cs`、`SeaCloudShadows.cs`、`SeaSkyReflection.cs`） |
 | 关联专题 | [天气过程与采样](weather-runtime.md) · [海面、海岸与潮池](coast.md) · [灯塔与体积光](lighting.md) |
-| 任务与决策索引 | [天气任务](../tasks/index/weather.md) · [历史渲染回归](../tasks/visual-regression-2026-11-25.md) · [昼夜升级配置](../tasks/daylight-upgrade.md) |
+| 任务与配置索引 | [天气任务](../tasks/index/weather.md) · [历史渲染回归](../tasks/visual-regression-2026-11-25.md) · [昼夜光照与大气配置](weather-runtime.md#昼夜光照与大气配置) |
 
 ## 统一雨场实验
 
-启用 `rain-upgrade=field` 后，现有 `PostSky` 计算在 70–110 m 与雨雾体交接，并在 1 km 内采用至多四个区间样本。更远雨幕也从同一场取得消光。雨贡献按深度与云体排序。紧凑历史编码额外标记含雨的积分终点，解析时用各 MSAA 样本自身的场景深度筛选。海面方向图读取相同的天气参数。有动态局地覆盖时，方向图采用已有的整图更新。 [雨幕积分](../../world/weather/cloud_rendering/cloud_rain.gdshaderinc) · [历史编码](../../world/weather/cloud_rendering/cloud_history.gdshaderinc) · [雨场验收记录](../tasks/rain-field-upgrade.md)
+使用共享雨场时，`PostSky` 在 70–110 m 与雨雾体交接，并在 1 km 内采用至多四个区间样本。更远雨幕也从同一场取得消光，雨贡献按深度与云体排序。紧凑历史额外标记含雨的积分终点，合成时用各 MSAA 样本自身的场景深度筛选。海面天空方向图读取相同的天气参数，遇动态局地覆盖时整图更新。[雨幕积分](../../world/weather/cloud_rendering/cloud_rain.gdshaderinc) · [历史编码](../../world/weather/cloud_rendering/cloud_history.gdshaderinc) · [雨场配置](weather-runtime.md#统一雨场实验)
 
 ## 普通云带、碎云与卷云
 
@@ -39,13 +39,13 @@
 ## 乳状云
 
 - **云囊场生成**：使用独立 512 × 512 HDR 子视口生成平铺云囊场，按云时钟最多每 0.05 秒请求绘制。场中保存云底高度、下垂程度及凝结形态，主云体再用三维噪声塑造细云瓣；云底基准下压约 550 m，地面风为零时仍可在自身时钟下变形。[云囊材质](../../world/weather/mammatus_flow.gdshader) · [绘制节流](../../world/weather/MaritimeLight.cs) · [密度形状](../../world/weather/mammatus.gdshaderinc)
-- **覆盖区与射线采样**。全域云锋从上风越过天顶，以海图原点为基准，前缘随云带平流起伏。局部圆形覆盖保留放置时的海图位置，或跟随过程单体。航行原点迁移后，云体、岛心光照、直射云影与天空倒影继续按海图位置采样覆盖。射线遇覆盖区时将低碎云与下垂云囊放进同一采样区间（近处步长可缩至 ~42 m，远处趋近 85 m），计算侧光、邻囊遮挡与地平线填充。岛心覆盖同步调暗环境光、月光和雾。[覆盖与射线](../../world/weather/mammatus.gdshaderinc) · [岛心覆盖](../../world/weather/MammatusCoverage.cs) · [云囊着色](../../world/weather/maritime_sky.gdshaderinc)
+- **覆盖区与射线采样**。全域云锋从上风越过天顶，以海图原点为基准，前缘随云带平流起伏。局部圆形覆盖保留放置时的海图位置，或跟随过程单体。航行原点迁移后，云体、观察点光照、直射云影与天空倒影继续按海图位置采样覆盖。射线遇覆盖区时将低碎云与下垂云囊放进同一采样区间（近处步长可缩至 ~42 m，远处趋近 85 m），计算侧光、邻囊遮挡与地平线填充。观察点及夜间月光射线路径上的覆盖同步调暗环境光、月光与雾：白昼沿用原有衰减，夜间全覆盖时月光保留 10% 并同步压低清夜月盘高光，夜间云囊着色、海面天空倒影与航行距离雾同步压暗为深墨蓝以保留云囊立体轮廓。[覆盖与射线](../../world/weather/mammatus.gdshaderinc) · [覆盖采样](../../world/weather/MammatusCoverage.cs) · [云囊着色](../../world/weather/maritime_sky.gdshaderinc) · [光照衰减](../../world/weather/MaritimeLight.cs)
 
 ## HP 超级单体与小雷雨云团
 
 对流单体使用局部坐标下的程序距离场和自适应光线步进。高降水型（HP）超级单体由两道翻卷低中层云带、上升云柱和厚云砧组成（高空风与单体平移差使云砧偏移）。前部雨核、后侧雨区和回钩雨带随单体转动，GPU 沿视线积分远雨（112 km 距离参数，近侧云体裁剪雨带并按深度合成），CPU 用同组雨瓣参数按世界点返回实际雨率。[对流距离场](../../world/weather/supercell.gdshaderinc) · [云砧光照](../../world/weather/maritime_sky.gdshaderinc) · [CPU 雨区](../../world/weather/CloudWind.cs)
 
-正式雷暴成形时从低空小云体长高、扩展，超级单体的云带和云砧稍后铺开。衰减先削弱雨区、降低云柱和云带密度，剩余云砧随单体移动并淡去。天空、云影和倒影使用相同的形态参数。乳状云的全域云锋有更宽的软边；附着云团的覆盖区平滑收放，并随单体淡去。[单体形态](../../world/weather/supercell.gdshaderinc) · [乳状云覆盖](../../world/weather/mammatus.gdshaderinc) · [过渡时序](weather-runtime.md#自动过程与剧情接管)
+过程和预览以 `mature: false` 放置新单体，玩法单体默认 `Forming`，可用 `StormCellStart.Mature` 显式进入成熟态。成形时云体从低空长高，超级单体稍后展开云带和云砧。衰减先削弱雨区和云柱，残余云砧与附着的乳状云覆盖随单体移动并淡去。天空、云影和倒影使用相同的形态参数。[单体形态](../../world/weather/supercell.gdshaderinc) · [乳状云覆盖](../../world/weather/mammatus.gdshaderinc) · [成形和衰减时序](weather-runtime.md#自动过程与剧情接管)
 
 | 项目 | HP 超级单体 | 小雷雨云团 |
 | --- | --- | --- |
@@ -53,9 +53,11 @@
 | 局地峰值 | 72 mm/h，按宽阔雨瓣和高度衰减，4.6 km 以上为零 | 24 mm/h，云底约 1.2 km，雨核半径 0.5 km，软边截止 1.65 km，雨柱随风倾斜 |
 | 生成与远离 | 正常退场上限 72 km（通常 60–72 km 渐隐）后在新上风侧再生 | 正常退场上限 18 km，其后同样再生 |
 
-过程或玩法首次放置直接进入可见阶段，再生云团用 90 环境秒渐显；若初始上风与横向偏移很远，退场半径至少为初始水平距离 1.5 倍。
+成形默认需 90 环境秒（超级单体）或 45 环境秒（小雷雨），短寿命单体受三分之一寿命上限约束。再生时重新从成形开始。退场半径至少为初始水平距离的 1.5 倍。[单体运动与生命周期](../../world/weather/CloudWind.cs)
 
 ## 终局云墙
+
+正式撤离新档用距站 15 km、速度 15 m/s 的成熟云墙。调试控制台默认从 8 km、8 m/s 开始形成，可沿环境时间观察云架逐步长出。原点迁移后仍用海图公里坐标定位云体和雨带，并同步云影和倒影的重新采样。[开场与调试入口](weather-runtime.md#终局云墙) · [原点迁移](../../world/weather/Weather.Voyage.cs)
 
 沿推进法线和沿锋方向建立以公里为单位的坐标。平面在横向贯穿海图，弯曲前缘之后的云区持续延伸。厚云主体从锋面后退，前侧分布大小不一的隆起和凹口。主底面约在海拔 185 m，局部碎云可逼近 30 m。高处云塔向后收拢并继续向上延伸。晴侧仰望时，天空射线以锋后的云体为终点，高处采用较疏的采样，每条射线最多步进 36 次。贴海雨幕按沿锋位置形成稀疏和浓密的区域。[共享前锋](../../world/weather/cloud_wall_field.gdshaderinc) · [体积与雨幕](../../world/weather/cloud_wall_volume.gdshaderinc)
 
@@ -69,7 +71,7 @@
 
 低空湿雾带完全位于广域湿霾带内。视线与广域湿霾无交集时，两层的消光都为零，可以直接结束裁剪与积分。
 
-航行中，云墙云体按四分之一光学厚度接收距离雾，保留暗部和云层轮廓。云墙内置雨幕按其遮挡占比过渡到完整雾化，独立雨层沿用共用积分。启用航行能见度时，云墙的手绘远霾由这套光程替代。主天空与海面天空方向图使用同一个云墙着色路径。[云体着色](../../world/weather/cloud_wall_volume.gdshaderinc) · [距离雾积分](../../world/weather/atmosphere/maritime_visibility_math.gdshaderinc)
+航行中，云墙云体按四分之一光学厚度接收距离雾，保留暗部和云层轮廓。云墙内置雨幕按遮挡占比过渡到完整雾化。手动雨率设为 0 时，传统暴雨远幕、单体雨层和海面雨图停绘，海况仍驱动云色，传统云墙内置雨幕仍走自身分支。使用共享雨场时，云墙降雨随快照进入同一套远雨积分。主天空与海面天空方向图共用云墙着色路径。[云体与内置雨幕](../../world/weather/cloud_wall_volume.gdshaderinc) · [传统雨层](../../world/weather/storm_cell_layers.gdshaderinc) · [雨率覆写与采样](weather-runtime.md#雷暴与局地影响)
 
 运行 `CloudWallRayReplay` 可在固定的近墙、远墙、掠视和遮挡光路记录首次遇云距离、末端透射率与退出原因。夹具还验证距离雾下的云墙暗部、高处湿霾、积云卷入、远端渐隐、夜间接缝连续性及低云囊运动和稀疏触海，将光路记录写入指定目录的 `cloud-wall-rays.csv`。[光路诊断](../../tests/CloudWallRayReplay.cs)
 
@@ -93,11 +95,15 @@ GPU 回放使用接近水平的夜间掠视和白天混合云层两种机位。
 
 进入弯曲锋线后约 220–920 m，主云底逐渐过渡到贴海的乳状云囊。云囊大小和深度随位置变化，横滚、膨胀及回缩采用不同周期。大多数云囊保留海面间隙，少数云囊在伸长的峰值阶段将细尖垂到潮面。近处云囊随视距在 12–24 km 淡入粗轮廓。断续碎云可下探至潮面上方约 30 m。贴水的雾舌、约 4–14 m 的雾带和局部抬高到约 28 m 的雾卷进入既有近景体积雾，在灯塔、船灯和雷闪中沿海图坐标横移。[下垂云底](../../world/weather/cloud_wall_volume.gdshaderinc) · [低雾密度](../../world/weather/fog/shelf_mist_density.gdshaderinc) · [同机位对照](../tasks/cloud-wall-refinement.md)
 
+陆架雾按每个世界采样点的局地水位裁掉水下密度，`FogVolume` 随外海抬升加高，覆盖从受保护近岸到抬升 24 m 的正式外海。传统远雨带与共享雨场都用观察点所在区域的平均水位裁切雨层。该水位同时包含潮位与局部外海抬升。[雾体位置与高度](../../world/weather/Weather.CloudWallMist.cs) · [局地水位裁切](../../world/weather/fog/shelf_mist_density.gdshaderinc) · [共享雨场发布](../../world/weather/Weather.RainField.cs) · [外海抬升](coast.md#全海图外海抬升与自适应归零)
+
 晴空、云墙和雷暴共用一处低云采样调用。按距离遍历雷暴与云墙之间的各段，普通云、碎云和乳状云在同一采样循环内选择各自的步长。这减少了着色器编译器内联时重复生成的密度与照明代码，采样位置和遮挡仍按各段的位置计算。[云带采样](../../world/weather/maritime_sky.gdshaderinc) · [雷暴与云墙排序](../../world/weather/storm_cell_layers.gdshaderinc) · [启动复测](../tasks/startup-shader-compilation-2026-11-28.md)
 
-体积云追踪与合成随工程发布 `cloud_programs.res`。八个 SPIR-V 程序覆盖追踪与合成、MSAA 开关和两种历史纹理格式。着色器包含文件修改后，用作者工具从同一份源码与绑定布局重新烘焙，再执行 `validate.ps1 -Step CloudShaders` 校验源码指纹及所有阶段。D3D12 开发机可另用 `--cache-d3d12` 在 `user://` 下生成该机器的驱动字节码，键包含驱动标识、引擎版本和源码指纹。发行包使用通用 SPIR-V，并由玩家的驱动建立管线。[烘焙器](../../world/weather/cloud_rendering/authoring/BakeCloudShaders.cs) · [编译产物](../../world/weather/cloud_rendering/cloud_programs.res)
+## 云与极光着色器烘焙
 
-正式巡视开场在读取场景依赖时准备云追踪的驱动着色器和计算管线。加载页等到设备所支持的历史纹理格式下，有多重采样和单样本深度的两套追踪都可用，再交出场景。玩家视口或平面倒影首次使用时接管对应程序；合成管线从实际颜色附件创建。直接打开场景时按实际视口准备。开场审计的 `--render-stages` 分别记录原生字节码生成、着色器对象、计算和合成管线耗时。[启动预备](../../world/weather/cloud_rendering/CloudStartupWarmup.cs) · [视口资源](../../world/weather/cloud_rendering/CloudRenderGpu.cs)
+`cloud_programs.res` 共发布 **8 个 SPIR-V 版本**。云追踪按两种历史纹理格式各烘焙 1 个，云合成按历史格式与 MSAA 开关组合烘焙 4 个，另有 1 个极光追踪与 1 个 `prepare_depth_msaa`。MSAA 先准备深度，再与单采样视口共用对应历史格式的追踪管线。修改包含文件后，从同一份源码和绑定布局重新烘焙，再用 `validate.ps1 -Step CloudShaders` 校验源码指纹与各阶段。D3D12 开发机可用 `--cache-d3d12` 在 `user://` 生成按驱动标识、引擎版本与源码指纹索引的字节码。[烘焙器](../../world/weather/cloud_rendering/authoring/BakeCloudShaders.cs) · [编译产物](../../world/weather/cloud_rendering/cloud_programs.res)
+
+正式开场在读取场景依赖时准备本机历史格式的云追踪、极光追踪、MSAA 深度预处理，以及与当前启动画质附件匹配的云合成管线。实际视口可接管已准备的资源，其他附件格式按需创建合成管线。直接打开场景时按实际视口准备。开场审计的 `--render-stages` 分别记录原生字节码、着色器对象、计算和合成管线耗时。[启动预备](../../world/weather/cloud_rendering/CloudStartupWarmup.cs) · [合成预备](../../world/weather/cloud_rendering/CloudResolveWarmup.cs) · [视口接管](../../world/weather/cloud_rendering/CloudRenderGpu.cs)
 
 D3D12 正式开场在首张加载画面后提交一次岸边泡沫和海面天空方向图绘制，与后台场景读取并行。两次离屏绘制共用正式画面的着色器资源和 HDR 视口配置。加载阶段完成后释放这两个临时目标，由实时天气和海浪继续发布正式纹理。[Canvas 管线准备](../../world/weather/OpeningWeatherWarmup.cs) · [正式首用管线回归](../../tests/OpeningWeatherWarmupTest.cs)
 
@@ -112,12 +118,13 @@ D3D12 正式开场在首张加载画面后提交一次岸边泡沫和海面天�
 | 输出 | 输入与更新 | 影响范围 |
 | --- | --- | --- |
 | 主天空 | 实际观察方向，读取云密度、漂移、单体、乳状云范围、日月与闪电。 | 可见云、远景雨幕、天空、日月与星点。 |
-| 直射云影 | 近级 1,024 × 1,024 m 与远级 8,192 × 8,192 m 各有两张 96 × 96 HDR 纹理；常规刷新至少间隔 0.30 环境秒与 50 ms 未缩放时间，两级轮流更新并插值，显式切换重建两级。 | 海面、浪冠、接入的陆地材质、岛心方向光与低空云隙光。 |
-| 海面天空倒影 | 正式天气持有三组 96 × 96 线性 HDR 方向图和 48 × 90 GGX 预滤波图。每次发布有 0.20 真实秒的过渡。原图与滤波分帧提交，天气跳转先发布原图。 | 海水和浪尖按反射方向及粗糙度采样。副岛观测台积水使用平面捕获。 |
+| 直射云影与海面雨足 | 两级各自双缓冲，近级 1,024 m / 96²，以站点为中心。远级 16,384 m / 256²，正式天气把远级中心吸附到观察点所在的 64 m 网格。常规刷新至少间隔 0.30 环境秒与 50 ms 未缩放时间，白天两级轮流更新并插值，夜间有雨源时远级仍更新。 | 海面、浪冠、接入的陆地材质、岛心方向光与低空云隙光。 |
+| 海面天空倒影 | 正式天气持有三组 96 × 96 线性 HDR 方向图和 48 × 90 GGX 预滤波图。两者分帧绘制完成后成组发布。常规发布在两份完整图集间过渡 0.20 真实秒，急刷发布时直接切换完整图集。 | 海水和浪尖按反射方向及粗糙度采样。副岛观测台积水使用平面捕获。 |
 
-- **直射云影与异步读回**：红通道存普通云层、对流单体和远雨总透射率，绿通道单独存单体与雨核透射率（供夜间月光）。白天普通方向光取近级岛心 2×2 纹素异步读回均值（数据从 73,728 字节缩至 32 字节）。海面及接入的玄武岩、沙滩、铺石、五金与塔身材质按各自世界位置反投影到海平面取样；岛心增益保留至少 `1/1024`，部分被遮日光按 14% 经验权重补入漫射，普通夜晚停算海面太阳投影。各站点以自身世界位置为投影中心，近级边缘过渡到远级、远级边缘过渡到默认直射；陆地逐位置云影依赖材质接入。[云影缓存](../../world/weather/SeaCloudShadows.cs) · [投影 shader](../../world/weather/sea_cloud_projection.gdshader) · [高度修正](../../world/weather/solar_cloud_projection.gdshaderinc) · [陆地直射](../../world/weather/solar_land_light.gdshaderinc) · [接收材质](../../world/weather/CloudShadowReceivers.cs)
+- 红通道存普通云层、对流单体和远雨的总透射率，绿通道存单体与雨核透射率，供月光计算。B 通道存海面雨足，夜间可继续发布该通道而停算太阳投影。岛心方向光取 2×2 纹素异步读回均值，增益至少 `1/1024`，部分被遮日光按 14% 权重补入漫射。海陆材质按世界位置反投影到投影平面，近级边缘过渡到远级，远级边缘回到默认直射。[云影缓存](../../world/weather/SeaCloudShadows.cs) · [投影通道](../../world/weather/sea_cloud_projection.gdshader) · [高度修正](../../world/weather/solar_cloud_projection.gdshaderinc)
+- `CloudShadowReceivers` 按 `solar_land_light.gdshaderinc` 识别接入的陆地材质，共享材质按站点复制，场景本地材质沿用原实例。几何退树时归还原覆盖材质，最后一个接收者解绑时恢复原参数。观测台 `PorchPuddle` 随树暂停或视口停绘时挂起平面倒影，恢复绘制后重新采样。[陆地直射](../../world/weather/solar_land_light.gdshaderinc) · [接收材质归属](../../world/weather/CloudShadowReceivers.cs) · [倒影挂起](../../world/lighting/reflections/PorchPuddle.cs)
 - **水体入水光程**。直接光照使用相对岛心的亮度倍数，海床的入水光程则使用局地 0–1 的太阳透过率，在漫射天光与直射太阳的入水方向间插值。岛心落入阴影时，同一片水体仍按其实际透过率计算吸收。[海面光照](../../world/weather/sea_cloud_light.gdshaderinc) · [水体吸收](../../world/weather/sea_scattering.gdshaderinc)
-- **低空云隙光与天空倒影**：合成器沿视线在海面以上 0–240 m 介质内做 8 次采样，最长 2.5 km（由不透明深度截断）读取混合后透射率。倒影缓存复用可见天空函数并保留大尺度天光、云与雨（日月紧凑亮斑由水面 BRDF 承担）。移动超 60 m、天气预览变化、天光跳变、太阳显著转动或闪电突变触发直接刷新。天光跳变也会更新陆海云影、云合成历史及方向天空光。等待新方向天空光采样期间使用常规补光，过期结果按代次丢弃。[云隙光积分](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [倒影缓存](../../world/weather/SeaSkyReflection.cs) · [方向天空光](../../world/weather/SkyDiffuseIrradiance.cs)
+- **低空云隙光与天空倒影**。合成器沿视线在海面以上 0–240 m 介质内做 8 次采样，最长 2.5 km（由不透明深度截断）读取混合后透射率。倒影缓存复用可见天空函数并保留大尺度天光、云与雨（日月紧凑亮斑由水面 BRDF 承担）。移动超 60 m、天气预览变化、天光跳变、太阳显著转动或闪电突变请求急刷。急刷启动间隔至少 50 ms，绘制期间合并请求，并保留等待期间的主闪电峰值供下一轮采集。天光跳变也会更新陆海云影、云合成历史及方向天空光。等待新方向天空光采样期间使用常规补光，过期结果按代次丢弃。[云隙光积分](../../world/weather/cloud_rendering/cloud_trace.gdshaderinc) · [倒影缓存](../../world/weather/SeaSkyReflection.cs) · [方向天空光](../../world/weather/SkyDiffuseIrradiance.cs)
 - **三层雾区分与跨剪影灯晕**：
 
 | 雾层 | 作用域与配置入口 |
@@ -134,9 +141,13 @@ D3D12 正式开场在首张加载画面后提交一次岸边泡沫和海面天�
 
 航行手绘天空的远景雾以同一消光曲线输运暖色迎光散射和冷色背光散射。色偏在低太阳角最明显，随高日照、雨雾和入夜收敛。低空云墙湿霾保留自己的冷色底，水平雾带与远景几何共用天空散射色。 [远景散射色](../../world/weather/atmosphere/maritime_visibility_math.gdshaderinc)
 
-海岛沿用北纬 61°、赤纬 −8° 的日出日落时刻与岸线方位，白天连续抬升日月轨道，正午太阳高度为 35°。晴天低角度太阳经过更长的大气路径，在东西海岸投下暖色掠射光。生产天气场景以 0.45 的权重将实际天空的方向漫射采样送到接入的陆海材质，地形可见天空的范围进一步约束石拱内侧的补光。地平线颜色也进入远雾、云层和倒影。[日月轨迹](../../world/weather/IslandClock.cs) · [日照与距离雾](../../world/weather/MaritimeLight.cs) · [日照和天气的实机对照](../tasks/coastal-daylight.md)
+海岛沿用北纬 61°、赤纬 −8° 的日出日落时刻与岸线方位，正午太阳高度为 35°。晴天低角度太阳经过更长的大气路径，在东西海岸投下暖色掠射光。地形可见天空的范围约束石拱内侧的方向天光，地平线颜色进入远雾、云层和倒影。[日月轨迹](../../world/weather/IslandClock.cs) · [昼夜配置](weather-runtime.md#昼夜光照与大气配置) · [日照实机对照](../tasks/coastal-daylight.md)
 
 太阳、月亮和片状闪电的阴影距离约为 170、100、135 m。`StormDischarges` 发布云内脉冲和落海通道，驱动可见云、地面片状光、海面局部光、发光闪电网格和天空反射。[灯光场景](../../world/weather/sky.tscn) · [放电调度](../../world/weather/StormDischarges.cs) · [闪电通道](../../world/lighting/hdr/LightningChannel.cs)
+
+## 北向极光
+
+极光默认按 `WeatherSeed` 和环境时钟运行，随入夜渐显并周期性增强。主视口在地球球壳上积分四层光幕，按不透明深度与云层透射合成。海面天空倒影和方向天光用简化积分。极光熄灭时释放 GPU 极光历史，云渲染器销毁时在渲染线程清理体积云和极光两类上下文。航程存档续接极光动画时钟。[极光状态](../../world/weather/AuroraState.cs) · [光幕积分](../../world/weather/aurora_curtain.gdshaderinc) · [渲染生命周期](../../world/weather/cloud_rendering/CloudRenderEffect.cs) · [天气续播](weather-runtime.md#自动过程与剧情接管)
 
 ## 回归
 
@@ -147,9 +158,10 @@ D3D12 正式开场在首张加载画面后提交一次岸边泡沫和海面天�
 | 改动 | 用例 |
 | --- | --- |
 | 云相机视差、天气权重、乳状云、对流单体 | [CloudVolume](../../tests/CloudVolume.cs) · [CloudWeatherTest](../../tests/CloudWeatherTest.cs) · [MammatusCoverageTest](../../tests/MammatusCoverageTest.cs) · [SupercellTest](../../tests/SupercellTest.cs) |
-| 乳状云覆盖随航行原点迁移保持连续 | [VoyageMammatusContinuity](../../tests/VoyageMammatusContinuity.cs)，可无图形检查岛心光照，也可用 D3D12 同时读回 GPU 覆盖与射线区间。 |
-| 附件重建、MSAA 切换、进出树，及 `--cloud-warmup` / `--cancel-cloud-warmup` 的追踪管线准备和退出 | [CloudBindingReplay](../../tests/CloudBindingReplay.gd) |
+| 乳状云覆盖随航行原点迁移保持连续，及夜间月光 10% 保留、离岛与月光射线遮光 | [VoyageMammatusContinuity](../../tests/VoyageMammatusContinuity.cs)，可无图形检查光照与覆盖，也可用 D3D12 同时读回 GPU 覆盖与射线区间。 |
+| 附件重建、MSAA 切换、进出树，及 `--cloud-warmup` / `--cancel-cloud-warmup` 的管线准备和退出 | [CloudBindingReplay](../../tests/CloudBindingReplay.gd) |
 | 绘制连接的重载前解绑、退树重进、分帧倒影发布 | [SeaSkyCachePipelineTest](../../tests/SeaSkyCachePipelineTest.cs) |
+| 海图原点迁移、雨层与局地海平面、暂停积水倒影和极光时钟连续性 | [Wave2BWeatherRebaseTest](../../tests/Wave2BWeatherRebaseTest.cs) · [AuroraRenderTest](../../tests/AuroraRenderTest.cs) |
 | 云追踪、全屏合成、MSAA 解析与剪影画面对照 | [CloudRenderReplay](../../tests/CloudRenderReplay.cs) · [复测命令与数据](../tasks/cloud-render-replay.md) |
 | 8 km 外仰视云塔、内缘望出、墙内云峰的 12 秒变化 | [CloudRenderReplay 的 `all wall` 工况](../../tests/CloudRenderReplay.cs) · [1080p 云通道预算与命令](../tasks/cloud-wall-replay.md#测量云通道) |
 | 低角度夕阳与锋前的天空、海面暖光 | [CloudWallSunsetTest](../../tests/CloudWallSunsetTest.cs) |

@@ -7,7 +7,8 @@ const KELP := "res://world/voyage/legacy_watch/materials/kelp.tres"
 const PROXY_DETAILS := preload("proxy_details_source.tscn")
 const WOODLAND := preload("woodland.scn")
 const MESH_LODS := preload("legacy_mesh_lods.gd")
-const CLIFF_COLUMNS := preload("legacy_cliff_columns.gd")
+const HABITAT_SURFACE := preload("legacy_habitat_surface.gd")
+const CLIFF_COLUMNS := preload("res://world/voyage/island_hlod/authoring/legacy_wall_bands.gd")
 const OCCLUDER := preload("legacy_occluder.gd")
 const SHAFT := "res://world/lighthouse/models/Shaft.obj"
 const PLANTS := "res://world/island/materials/fescue.tres"
@@ -16,10 +17,21 @@ const TURF_LOD_BIAS := 0.14
 const KELP_DETAIL_METRES := 34.0
 const KELP_MARGIN_METRES := 4.0
 const SHALLOW_BED_METRES := 0.3
+const CLIFF_RELIEF_ERROR_METRES := 0.052
+const CLIFF_SHADOW_CELL_METRES := Vector3(20.0, 16.0, 20.0)
+const CLIFF_SHADOW_LAYER := 1 << 8
 const PEAT_BANK_DETAIL_METRES := 15.0
 const PEAT_BANK_MARGIN_METRES := 2.0
 
 func _initialize() -> void:
+	if "--cliff-shadows-only" in OS.get_cmdline_user_args():
+		for name in ["meshes/basalt_columns", "meshes/satellite_columns"]:
+			var mesh := load(TERRAIN + name + ".res") as ArrayMesh
+			if not bake_cliff_shadows(name, mesh.surface_get_arrays(0)):
+				quit(1)
+				return
+		quit()
+		return
 	var sections := [
 		["meshes/basalt_columns", BASALT, Vector2i(3, 3), 1.0],
 		["meshes/satellite_columns", BASALT, Vector2i(3, 2), 1.0],
@@ -115,13 +127,15 @@ func bake(name: String, material_path: String, grid: Vector2i, lod_bias: float) 
 	var geometry := RenderingServer.mesh_get_surface(source.get_rid(), 0)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	if material_path == KELP:
+		indices = HABITAT_SURFACE.filter_fronds(arrays)
 	if material_path == BASALT:
 		var columns := CLIFF_COLUMNS.new(vertices, indices)
 		if not columns.matches_archive():
 			push_error("LEGACY cliff topology differs from the archived column layout: " + name)
 			return false
 		save_cliff_shadows(name, columns.shadow_mesh())
-		indices = columns.exterior_indices()
+		indices = columns.coalesced_exterior_indices(CLIFF_RELIEF_ERROR_METRES)
 	var sections := Node3D.new()
 	sections.name = "Sections"
 	var buckets := partition(vertices, indices, source.get_aabb(), grid)
@@ -148,10 +162,10 @@ func create_section(label: String, mesh: ArrayMesh, material: ShaderMaterial, lo
 	section.mesh = mesh
 	section.lod_bias = lod_bias
 	match material.resource_path:
+		BASALT:
+			section.mesh = cliff_foot_shading(mesh)
 		SEDIMENT:
-			if mesh.get_aabb().end.y < SHALLOW_BED_METRES:
-				mesh = MESH_LODS.reduced(mesh, 0.55)
-			section.mesh = MESH_LODS.make(mesh).get_mesh()
+			section.mesh = MESH_LODS.stitched_heightfield(mesh, 0.55 if mesh.get_aabb().end.y < SHALLOW_BED_METRES else 1.0)
 		PLANTS:
 			section.mesh = MESH_LODS.make(mesh).get_mesh()
 		KELP:
@@ -160,9 +174,104 @@ func create_section(label: String, mesh: ArrayMesh, material: ShaderMaterial, lo
 	return section
 
 
+func cliff_foot_shading(source: ArrayMesh) -> ArrayMesh:
+	var arrays := source.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var cap_vertices: Dictionary[int, int] = {}
+	for i in range(0, indices.size(), 3):
+		if not is_cliff_foot(points, indices[i], indices[i + 1], indices[i + 2]):
+			continue
+		for corner in range(i, i + 3):
+			var vertex := indices[corner]
+			if not cap_vertices.has(vertex):
+				cap_vertices[vertex] = points.size() + cap_vertices.size()
+			indices[corner] = cap_vertices[vertex]
+	if cap_vertices.is_empty():
+		return source
+	for channel in Mesh.ARRAY_INDEX:
+		if arrays[channel] != null and not arrays[channel].is_empty():
+			arrays[channel] = append_foot_channel(arrays[channel], channel, cap_vertices, points.size())
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func append_foot_channel(data: Variant, channel: int, vertices: Dictionary[int, int], count: int) -> Variant:
+	assert(data.size() % count == 0)
+	var stride: int = data.size() / count
+	var packed: Variant = data.duplicate()
+	for vertex: int in vertices:
+		match channel:
+			Mesh.ARRAY_NORMAL:
+				packed.append(Vector3.DOWN)
+			Mesh.ARRAY_TANGENT:
+				packed.append_array(PackedFloat32Array([1.0, 0.0, 0.0, 1.0]))
+			_:
+				for part in stride:
+					packed.append(data[vertex * stride + part])
+	return packed
+
+
+func is_cliff_foot(points: PackedVector3Array, a: int, b: int, c: int) -> bool:
+	var floor_y := CLIFF_COLUMNS.FOOT_Y_METRES
+	return points[a].y == floor_y and points[b].y == floor_y and points[c].y == floor_y
+
+
+func bake_cliff_shadows(name: String, arrays: Array) -> bool:
+	var columns := CLIFF_COLUMNS.new(arrays[Mesh.ARRAY_VERTEX], arrays[Mesh.ARRAY_INDEX])
+	if not columns.matches_archive():
+		push_error("LEGACY cliff topology differs from the archived column layout: " + name)
+		return false
+	save_cliff_shadows(name, columns.shadow_mesh())
+	return true
+
+
 func save_cliff_shadows(name: String, shadow: ArrayMesh) -> void:
-	var result := ResourceSaver.save(shadow, TERRAIN + name + "_shadows.res", ResourceSaver.FLAG_COMPRESS)
+	var faces := shadow.get_faces()
+	var tiles := shadow_tiles(faces)
+	var root := MeshInstance3D.new()
+	root.name = "CliffShadows"
+	var cells := tiles.keys()
+	cells.sort()
+	for cell: Vector3i in cells:
+		var caster := root if root.mesh == null else MeshInstance3D.new()
+		caster.layers = CLIFF_SHADOW_LAYER
+		caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		caster.mesh = shadow_cell(tiles[cell])
+		if caster != root:
+			caster.name = "Shadow_%d_%d_%d" % [cell.x, cell.y, cell.z]
+			root.add_child(caster)
+			caster.owner = root
+	var scene := PackedScene.new()
+	assert(scene.pack(root) == OK)
+	var result := ResourceSaver.save(scene, TERRAIN + name + "_shadows.scn", ResourceSaver.FLAG_COMPRESS)
 	assert(result == OK, "Cannot save LEGACY cliff shadows for " + name)
+	print(name, ": ", cells.size(), " shadow cells, ", faces.size() / 3, " triangles")
+	root.free()
+
+
+func shadow_tiles(faces: PackedVector3Array) -> Dictionary[Vector3i, PackedVector3Array]:
+	assert(not faces.is_empty() and faces.size() % 3 == 0)
+	var tiles: Dictionary[Vector3i, PackedVector3Array] = {}
+	for i in range(0, faces.size(), 3):
+		var center := (faces[i] + faces[i + 1] + faces[i + 2]) / 3.0
+		var cell := Vector3i((center / CLIFF_SHADOW_CELL_METRES).floor())
+		if not tiles.has(cell):
+			tiles[cell] = PackedVector3Array()
+		for corner in 3:
+			tiles[cell].append(faces[i + corner])
+	return tiles
+
+
+func shadow_cell(faces: PackedVector3Array) -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for point in faces:
+		surface.add_vertex(point)
+	surface.index()
+	return surface.commit()
 
 
 func save_occluder(name: String, occluder: ArrayOccluder3D) -> void:

@@ -18,7 +18,7 @@ public partial class SquareSeaSurveyTest : AsyncSceneTest
         Root.AddChild(_visit);
         _visit.Station.Ocean.ReplayPreview(WeatherPreset.SeaBreeze);
         _visit.Station.Clock.SetHour(11.5);
-        _visit.Station.Ocean.OffshoreRiseMeters = 0;
+        _visit.Station.Ocean.SetOffshoreRise(0);
         _visit.Camera.Fov = 62;
         _visit.Camera.LookAtFromPosition(new Vector3(-65, 180, -120), new Vector3(-48, 0, -55));
         _view = _visit.Camera.GlobalTransform;
@@ -38,7 +38,7 @@ public partial class SquareSeaSurveyTest : AsyncSceneTest
     private async Task Measure(bool square)
     {
         var sea = _visit.Station.Ocean.Sea;
-        sea.SquareSeaPreview = square;
+        sea.SetSquareSeaPreview(square);
         _visit.Station.Clock.SetRateMultiplier(1);
         var fft = sea.GetNode<FftSea>("FFTSea");
         int limit = 1200;

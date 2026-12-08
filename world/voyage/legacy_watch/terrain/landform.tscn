@@ -4,7 +4,7 @@
 [ext_resource type="Script" path="res://world/voyage/VoyageBakedSections.cs" id="baked_sections"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns_sections.scn" id="rock"]
 [ext_resource type="ArrayOccluder3D" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns_occluder.res" id="rock_occluder"]
-[ext_resource type="ArrayMesh" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns_shadows.res" id="rock_shadows"]
+[ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/meshes/basalt_columns_shadows.scn" id="rock_shadows"]
 [ext_resource type="ConcavePolygonShape3D" path="res://world/voyage/legacy_watch/terrain/meshes/cliff_collision.res" id="shape"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/meshes/vegetation_sections.scn" id="flora"]
 [ext_resource type="PackedScene" path="res://world/voyage/legacy_watch/terrain/routes/north.tscn" id="north"]
@@ -35,10 +35,7 @@ Source = ExtResource("rock")
 [node name="CliffOccluder" type="OccluderInstance3D" parent="ColumnarBasalt"]
 occluder = ExtResource("rock_occluder")
 
-[node name="CliffShadows" type="MeshInstance3D" parent="."]
-layers = 256
-cast_shadow = 3
-mesh = ExtResource("rock_shadows")
+[node name="CliffShadows" parent="." instance=ExtResource("rock_shadows")]
 
 [node name="CliffCollision" type="StaticBody3D" parent="." groups=["island_walkable"]]
 metadata/ground_surface = ExtResource("shore_stone_surface")

@@ -11,9 +11,14 @@ public partial class FftSea
     private const int AtlasBytes = 2 * EndpointBytes;
     private enum AtlasChange { ReplacePair, AdvanceEndpoint }
     private byte[] _uploadPixels;
-    private Image _uploadImage;
     private Texture2D _atlas;
+    private ImageTexture _lookbackImageAtlas;
+    private bool _hasLookbackEndpoint;
     private SnapshotAtlasGpu _gpuAtlas;
+
+    internal bool PreserveShoreLookback { get; set; }
+    internal Texture2D ShoreLookbackEndpoint => _hasPublishedPair && _hasLookbackEndpoint
+        ? (Texture2D)_gpuAtlas?.Lookback ?? _lookbackImageAtlas : null;
 
     internal enum SnapshotStage { Worker, Wait, Pack, TextureUpdate, TextureCopy, PreblendSubmit }
     // Worker measurements can arrive concurrently. The optional audit owns aggregation.
@@ -42,7 +47,7 @@ public partial class FftSea
         }
     }
 
-    private void PublishAtlas(AtlasChange change)
+    private void PublishAtlas(AtlasChange change, Frame previous)
     {
         if (_atlas == null)
         {
@@ -53,13 +58,16 @@ public partial class FftSea
         long started = BeginSnapshotStage();
         ReadOnlySpan<byte> pixels = advance ? MemoryMarshal.AsBytes(_upper.Samples.AsSpan()) : PackPair();
         EndSnapshotStage(SnapshotStage.Pack, started);
-        if (_gpuAtlas != null) _gpuAtlas.Upload(pixels, advance);
+        if (_gpuAtlas != null) _gpuAtlas.Upload(pixels, advance, previous != null);
         else
         {
             started = BeginSnapshotStage();
-            PublishImageAtlas(pixels);
+            _atlas = UploadImage(_atlas as ImageTexture, AtlasRows, pixels);
+            if (previous != null)
+                _lookbackImageAtlas = UploadImage(_lookbackImageAtlas, AtlasEndpointRows, MemoryMarshal.AsBytes(previous.Samples.AsSpan()));
             EndSnapshotStage(SnapshotStage.TextureUpdate, started);
         }
+        _hasLookbackEndpoint = previous != null;
     }
 
     private SnapshotAtlasGpu CreateGpuAtlas()
@@ -79,18 +87,13 @@ public partial class FftSea
         return pixels;
     }
 
-    private void PublishImageAtlas(ReadOnlySpan<byte> pixels)
+    private static ImageTexture UploadImage(ImageTexture atlas, int rows, ReadOnlySpan<byte> pixels)
     {
-        if (_atlas == null)
-        {
-            _uploadImage = Image.CreateFromData(Side, AtlasRows, false, Image.Format.Rgbaf, pixels);
-            _atlas = ImageTexture.CreateFromImage(_uploadImage);
-        }
-        else
-        {
-            _uploadImage.SetData(Side, AtlasRows, false, Image.Format.Rgbaf, pixels);
-            ((ImageTexture)_atlas).Update(_uploadImage);
-        }
+        // The render queue can still own this image when the next publication starts.
+        using var image = Image.CreateFromData(Side, rows, false, Image.Format.Rgbaf, pixels);
+        if (atlas == null) return ImageTexture.CreateFromImage(image);
+        atlas.Update(image);
+        return atlas;
     }
 
     private sealed class SnapshotAtlasGpu(FftSea owner, RenderingDevice device)
@@ -102,14 +105,15 @@ public partial class FftSea
         private static readonly Vector3 EndpointSize = new(Side, AtlasEndpointRows, 1);
         private static readonly Vector3 UpperOrigin = new(0, AtlasEndpointRows, 0);
         private readonly RenderingDevice _device = device;
-        private Rid _surface, _residentUpper;
+        private Rid _surface, _residentUpper, _lookback;
         private bool _residentMatchesUpper;
         internal Texture2Drd Texture { get; } = new();
+        internal Texture2Drd Lookback { get; private set; }
 
         internal static bool IsSupported(RenderingDevice device) => device.TextureIsFormatSupportedForUsage(Format, SurfaceUsage)
             && device.TextureIsFormatSupportedForUsage(Format, StagingUsage);
 
-        internal void Upload(ReadOnlySpan<byte> pixels, bool advance)
+        internal void Upload(ReadOnlySpan<byte> pixels, bool advance, bool preserveLower)
         {
             if (!_surface.IsValid) Initialize();
             if (!advance)
@@ -119,12 +123,23 @@ public partial class FftSea
                 Update(_surface, pixels);
                 return;
             }
+            if (preserveLower) SaveLower();
             if (!_residentMatchesUpper) Copy(_surface, _residentUpper, UpperOrigin, Vector3.Zero);
             // The rendering graph orders reads and writes of both textures ahead of sampling.
             Copy(_residentUpper, _surface, Vector3.Zero, Vector3.Zero);
             Update(_residentUpper, pixels);
             Copy(_residentUpper, _surface, Vector3.Zero, UpperOrigin);
             _residentMatchesUpper = true;
+        }
+
+        private void SaveLower()
+        {
+            if (!_lookback.IsValid)
+            {
+                _lookback = CreateTexture(AtlasEndpointRows, SurfaceUsage);
+                Lookback = new Texture2Drd { TextureRdRid = _lookback };
+            }
+            Copy(_surface, _lookback, Vector3.Zero, Vector3.Zero);
         }
 
         private void Initialize()
@@ -165,6 +180,12 @@ public partial class FftSea
 
         private void Release()
         {
+            if (Lookback != null)
+            {
+                Lookback.TextureRdRid = default;
+                Lookback.Dispose();
+                _device.FreeRid(_lookback);
+            }
             Texture.TextureRdRid = default;
             Texture.Dispose();
             if (_residentUpper.IsValid) _device.FreeRid(_residentUpper);

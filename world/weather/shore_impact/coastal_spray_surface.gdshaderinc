@@ -15,12 +15,12 @@ uniform sampler2D surge_light_positive : repeat_disable, filter_linear;
 uniform sampler2D surge_light_negative : repeat_disable, filter_linear;
 uniform sampler3D spray_billows : repeat_enable, filter_linear;
 uniform sampler2DArray crest_lace_variants : source_color, repeat_disable, filter_linear_mipmap;
-#ifndef COASTAL_HALF_PASS
+instance uniform int spray_parts = 0;
+const int SPRAY_SHEETS_ONLY = 1, SPRAY_MIST_ONLY = 2;
 #ifdef COASTAL_REPLAY_OPAQUE_DEPTH
 uniform sampler2D opaque_depth : repeat_disable, filter_nearest;
 #else
 uniform sampler2D opaque_depth : hint_depth_texture, repeat_disable, filter_nearest;
-#endif
 #endif
 uniform sampler2D coastal_wind_field : repeat_disable, filter_linear;
 uniform sampler2D coastal_spray_history : repeat_disable, filter_nearest;
@@ -509,10 +509,18 @@ float crest_lace_layer(vec2 cell, float birth, int panel) {
     return float(index == 2 ? shapes.z : shapes.w);
 }
 
+bool draws_spray_part(float key) {
+    if (spray_parts == 0) return true;
+    int packed = int(key + 0.5);
+    int part = packed % SPRAY_LANES;
+    bool mist = packed < CREST_INSTANCE_BASE && (part == SPRAY_MIST || part == SURGE_VEIL);
+    return spray_parts == (mist ? SPRAY_MIST_ONLY : SPRAY_SHEETS_ONLY);
+}
+
 void vertex() {
     CrestInput source = crest_input(INSTANCE_CUSTOM, MODEL_MATRIX);
     POSITION = CULLED_SPRAY_POSITION;
-    if (source.weight > 0.0 && spray_activity > 0.0) {
+    if (source.weight > 0.0 && spray_activity > 0.0 && draws_spray_part(source.custom.z)) {
         int packed = int(source.custom.z + 0.5);
         bool crest = packed >= CREST_INSTANCE_BASE;
         int card = (VERTEX_ID - BODY_VERTICES) / 4 - MAX_RIM_DROPS;
@@ -807,11 +815,11 @@ float droplet_density(vec2 uv) {
     return 1.0 - smoothstep(-width, width, edge);
 }
 
-#ifndef COASTAL_HALF_PASS
 vec3 spray_opaque_hit(vec2 screen, mat4 inv_projection) {
     return spray_unproject(screen, textureLod(opaque_depth, screen, 0.0).r, inv_projection);
 }
 
+#ifndef COASTAL_HALF_PASS
 float sheet_depth_fade(vec2 screen, float front_z, mat4 inv_projection, float thickness_z) {
     return smoothstep(0.0, max(THIN_SHEET_CONTACT_M, thickness_z), front_z - spray_opaque_hit(screen, inv_projection).z);
 }
@@ -868,9 +876,7 @@ SheetSample soft_spray_sample(float density) {
     return SheetSample(density, SOFT_SPRAY_POSITIVE_LIGHT, SOFT_SPRAY_NEGATIVE_LIGHT, vec3(0.0, 0.0, 1.0), 0.0, 0.0);
 }
 
-SheetSample sample_sheet(vec3 view_point, vec3 view, float lace_layer) {
-    vec2 uv = spray_uv();
-    float distance_m = length(view_point);
+SheetSample sample_sheet(vec2 uv, float distance_m, vec3 view, float lace_layer) {
     if (surge_sheet()) {
         SheetSample sheet = folded_surge(uv, distance_m, view);
         sheet.density = whitewater_density(sheet.density, uv, spray_contact_or_mist_center.xyz, distance_m, lace_layer);
@@ -893,9 +899,9 @@ float surge_edge_fade(vec2 uv) {
     return smoothstep(0.0, SURGE_EDGE_FADE_UV, min(uv.y, side));
 }
 
-float spray_envelope() {
-    if (lane == SURGE_RIM_DROP) return spray_uv_or_mist_radii.z * part_weight;
-    if (lane == SURGE_VEIL) return landing_mist_envelope(life) * part_weight;
+float spray_temporal_envelope() {
+    if (lane == SURGE_RIM_DROP) return 1.0;
+    if (lane == SURGE_VEIL) return landing_mist_envelope(life);
     vec2 rise = vec2(0.0, 0.095);
     float fall = 0.65;
     if (mist_lane()) {
@@ -905,9 +911,13 @@ float spray_envelope() {
         rise.y = mix(0.18, 0.21, seed);
         fall = 0.88;
     }
-    float gain = smoothstep(rise.x, rise.y, life) * (1.0 - smoothstep(fall, 1.0, life));
-    if (surge_sheet()) gain *= surge_edge_fade(spray_uv());
-    if (water_sheet()) gain *= 1.0 - smoothstep(1.0 - SHEET_BOTTOM_FEATHER_UV, 1.0, spray_uv().y);
+    return smoothstep(rise.x, rise.y, life) * (1.0 - smoothstep(fall, 1.0, life));
+}
+
+float spray_envelope(float gain, vec2 uv) {
+    if (lane == SURGE_RIM_DROP) return spray_uv_or_mist_radii.z * part_weight;
+    if (surge_sheet()) gain *= surge_edge_fade(uv);
+    if (water_sheet()) gain *= 1.0 - smoothstep(1.0 - SHEET_BOTTOM_FEATHER_UV, 1.0, uv.y);
     return gain * part_weight;
 }
 
@@ -969,14 +979,15 @@ float cliff_spume_coverage(float thickness, vec2 screen, float view_z, mat4 inv_
 }
 
 float sheet_coverage(vec2 screen, vec3 view_point, vec3 view, mat4 inv_projection, float lace_layer,
-        float root_stretch_m, out SheetSample sheet, out float live_clearance) {
+        float root_stretch_m, float temporal, out SheetSample sheet, out float live_clearance) {
     vec2 uv = spray_uv();
     if (surge_sheet() && (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1))))) discard;
-    sheet = sample_sheet(view_point, view, lace_layer);
-    float coverage = sheet.density * spray_envelope() * spray_activity;
+    sheet = sample_sheet(uv, length(view_point), view, lace_layer);
+    float coverage = sheet.density * spray_envelope(temporal, uv) * spray_activity;
     if (lane == SPRAY_COLUMN && root_stretch_m > 0.0) coverage *= 0.55 / (0.55 + root_stretch_m);
     if (coverage < MIN_SPRAY_ALPHA) discard;
     coverage *= spray_contact_alpha(view_point.z, live_clearance);
+    if (coverage == 0.0) discard;
 #ifndef COASTAL_HALF_PASS
     coverage *= sheet_depth_fade(screen, view_point.z, inv_projection, use_spray_history ? sheet.depth_m * view.z : 0.0);
 #endif
@@ -990,16 +1001,11 @@ float sheet_coverage(vec2 screen, vec3 view_point, vec3 view, mat4 inv_projectio
 }
 
 float mist_coverage(vec2 screen, ivec2 pixel, mat4 inv_projection, mat4 inv_view, mat4 view, mat4 projection,
-        out MistTrace trace, out float depth) {
+        float envelope, out MistTrace trace, out float depth) {
     SprayRay ray = spray_view_ray(screen, inv_projection, inv_view);
-#ifdef COASTAL_HALF_PASS
-    // The shared half-resolution capture receives scene depth during resolve.
-    float opaque_range = MIST_UNOCCLUDED_RANGE_M;
-#else
     float opaque_range = dot(spray_opaque_hit(screen, inv_projection) - ray.view_origin, ray.view_direction);
-#endif
-    trace = integrate_mist(ray, opaque_range, mat3(view), pixel);
-    float coverage = trace.opacity * spray_envelope() * spray_activity;
+    trace = integrate_mist(ray, opaque_range, mat3(view), pixel, envelope);
+    float coverage = trace.opacity * envelope * spray_activity;
     if (coverage < MIN_SPRAY_ALPHA) discard;
 #ifdef COASTAL_HALF_PASS
     depth = spray_fragment_depth(ray.origin + ray.direction * trace.front_m, view, projection);
@@ -1034,9 +1040,13 @@ float airborne_surface(vec2 screen, vec3 pixel, vec3 point, vec3 view, mat4 inv_
         out SheetSample sheet, out MistLighting mist, out float live_clearance, inout float depth) {
     mist = MistLighting(0.0, 0.0, 1.0);
     live_clearance = spray_contact_or_mist_center.w;
-    if (!mist_lane()) return sheet_coverage(screen, point, view, inv_projection, lace_layer, root_stretch_m, sheet, live_clearance);
+    float temporal = spray_temporal_envelope();
+    // Only the flat lifetime rejects the primitive here. UV feathering must retain neighboring derivatives.
+    if (temporal == 0.0) discard;
+    if (!mist_lane()) return sheet_coverage(screen, point, view, inv_projection, lace_layer, root_stretch_m, temporal, sheet, live_clearance);
     MistTrace trace;
-    float alpha = mist_coverage(screen, ivec2(pixel.xy), inv_projection, inv_view, view_matrix, projection, trace, depth);
+    float envelope = spray_envelope(temporal, spray_uv());
+    float alpha = mist_coverage(screen, ivec2(pixel.xy), inv_projection, inv_view, view_matrix, projection, envelope, trace, depth);
     sheet = soft_spray_sample(trace.opacity);
     mist = trace.light;
     return alpha;
@@ -1061,6 +1071,7 @@ float body_coverage(float opacity, vec2 screen, float view_z, mat4 inv_projectio
     if (base < MIN_SPRAY_ALPHA) discard;
     float unused_clearance;
     float contact = spray_contact_alpha(view_z, unused_clearance);
+    if (contact == 0.0) discard;
 #ifndef COASTAL_HALF_PASS
     contact *= sheet_depth_fade(screen, view_z, inv_projection, 0.0);
 #endif
@@ -1088,6 +1099,7 @@ vec4 foam_card_lace(vec2 uv, float layer) {
 }
 
 void fragment() {
+    if (part_weight == 0.0 || spray_activity == 0.0) discard;
     SheetSample sheet;
     MistLighting mist;
     float depth = FRAGCOORD.z;

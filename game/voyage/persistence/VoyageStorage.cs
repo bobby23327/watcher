@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
+using System.Threading.Tasks;
 
 public sealed partial class VoyageStorage
 {
@@ -53,6 +54,7 @@ public sealed partial class VoyageStorage
             new JsonStringEnumConverter<ChestHook>(allowIntegerValues: false),
             new JsonStringEnumConverter<TelescopeFilter>(allowIntegerValues: false),
             new JsonStringEnumConverter<SupplyDropStatus>(allowIntegerValues: false),
+            new JsonStringEnumConverter<MagneticStoryOverrideMode>(allowIntegerValues: false),
         },
     };
 
@@ -115,6 +117,25 @@ public sealed partial class VoyageStorage
     }
 
     public void Save(VoyageSnapshot snapshot) => Save(snapshot, checkpoint: null, punch: false);
+
+    internal Task<VoyageKeeperCheckpoint> WriteAsync(VoyageSnapshot snapshot, VoyageKeeperCheckpoint checkpoint, bool punch)
+    {
+        // The save caller can wait synchronously for the worker, so resolve the authored scene before handing off.
+        WeatherDirector.PrepareAuthoredAutomaticCatalog();
+        return Task.Run(() => Save(snapshot, checkpoint, punch)!);
+    }
+
+    internal void DeleteFiles()
+    {
+        using var gate = new Mutex(false, _fileGateName);
+        EnterFileGate(gate);
+        try
+        {
+            File.Delete(BackupPath);
+            File.Delete(_primaryPath);
+        }
+        finally { gate.ReleaseMutex(); }
+    }
 
     private VoyageKeeperCheckpoint? Save(VoyageSnapshot snapshot, VoyageKeeperCheckpoint? checkpoint, bool punch)
     {
@@ -618,6 +639,8 @@ public sealed partial class VoyageStorage
         }
         if (motion || swell || envelope.EnvironmentSchema != null)
             throw new InvalidDataException("The hull motion and offshore swell require a protected snapshot schema.");
+        if (schema == CloudWallSchemaVersion && envelope.Snapshot.Environment.CloudWall == null)
+            throw new InvalidDataException("The cloud-wall snapshot schema requires a cloud wall.");
         bool formingRecord = envelope.Snapshot.Environment.CloudWall is { FormationSeconds: > 0 };
         if (formingRecord != (envelope.SchemaVersion is CloudWallFormationSchemaVersion or OceanHillFormationSchemaVersion))
             throw new InvalidDataException("The cloud-wall formation duration does not match the snapshot schema.");

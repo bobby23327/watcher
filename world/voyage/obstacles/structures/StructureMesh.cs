@@ -33,6 +33,13 @@ internal sealed class StructureMesh
 
     internal int TriangleCount => _indices.Count / 3;
 
+    internal StructureRoof.Cover RainCover()
+    {
+        Aabb bounds = new(_vertices[0], Vector3.Zero);
+        foreach (Vector3 vertex in _vertices) bounds = bounds.Expand(vertex);
+        return new(_vertices.ToArray(), _indices.ToArray(), bounds);
+    }
+
     internal ArrayMesh Commit(Material material)
     {
         var arrays = new Godot.Collections.Array();

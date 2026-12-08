@@ -34,6 +34,7 @@ internal static class VoyagePipelineSources
             ReadScene($"{Hlod}{island}_{tier}.scn", add);
         ReadScene(Legacy + "coast.tscn", add);
         ReadScene(Kittiwake + "kittiwake_coast.tscn", add);
+        ReadReflection(add);
     }
 
     private static T Require<T>(string path) where T : Resource =>
@@ -64,6 +65,19 @@ internal static class VoyagePipelineSources
                 add(new($"{reef.Id}/{tier}", visual), mesh, surface, material);
         }
         finally { node.Free(); }
+    }
+
+    private static void ReadReflection(AddSurface add)
+    {
+        var fortress = new VoyageObstacle("fortress-01", VoyageObstacleKind.Fortress, 0, default, 0f, 0);
+        var root = VoyageStructureKit.CreateVisual(fortress, proxy: true);
+        try
+        {
+            var sector = root.GetChild<MeshInstance3D>(0);
+            sector.GIMode = GeometryInstance3D.GIModeEnum.Disabled;
+            add(new("fortress-01/reflection", sector), sector.Mesh, 0, VoyageStructureReflection.CreateCaptureMaterial());
+        }
+        finally { root.Free(); }
     }
 
     private static void ReadNode(Node node, string location, AddSurface add)

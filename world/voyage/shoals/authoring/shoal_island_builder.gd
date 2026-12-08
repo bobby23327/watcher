@@ -6,6 +6,15 @@ const ShoalEcology := preload("res://world/voyage/shoals/authoring/shoal_dune_ec
 const MIN_DEPTH_M := -2.0
 const OFFSHORE_DEPTH_M := 48.0
 const OFFSHORE_BLEND_M := 18.0
+const PERIMETER_EDGE_LOCK_M := 18.0
+const PERIMETER_BLEND_OUTER_M := 68.0
+const COLLISION_FLOOR_M := -8.0
+const DEEP_SUBMERGED_SHADOW_CUTOFF_M := -2.0
+const DEFAULT_SKIRT_DEPTH_M := 185.0
+const DEFAULT_SKIRT_EXTRA_M := 220.0
+const SKIRT_MAX_REDUCTIONS := 3
+const SKIRT_RING_RADII_T := [0.0, 0.08, 0.20, 0.38, 0.62, 0.84, 1.0]
+const SKIRT_RING_DEPTH_T := [0.0, 0.07, 0.20, 0.40, 0.64, 0.86, 1.0]
 const SECTIONS_PER_SIDE := 4
 const TERRAIN_LOD_MERGE_DEG := 2.0
 const PROP_LOD_MERGE_DEG := 25.0
@@ -74,12 +83,6 @@ func build_island(spec: Dictionary, sample_fn: Callable) -> void:
 	var landing_local: Vector3 = spec.landing_local
 
 	print("=== Baking shoal island: ", id, " (", grid_size, "x", grid_size, " m) ===")
-	var soundings_path := out_dir.path_join(id + "_soundings.res")
-	var soundings := _bake_soundings(grid_size, sample_fn)
-	_save_res(soundings, soundings_path, false)
-	var shoreline := _extract_shoreline(grid_size, sample_fn, int(spec.get("shore_rays", 72)))
-
-	# Build prop wind-drift sand grounding field BEFORE terrain mesh & collision so drift mounds rise around props.
 	var enriched_props := _enrich_wrack_clusters(
 		spec.get("props", []), landing_local, int(spec.get("colony_seed", 101)), sample_fn
 	)
@@ -88,6 +91,15 @@ func build_island(spec: Dictionary, sample_fn: Callable) -> void:
 	var wind_dir: Vector2 = eco_cfg.get("wind_dir", ShoalEcology.DEFAULT_WIND_DIR)
 	var prop_field := ecology.build_prop_drift_field(enriched_props, _manifests, wind_dir, sample_fn)
 	var grounded_sample_fn := _make_grounded_sampler(sample_fn, ecology, prop_field, landing_local)
+	var collision_grid := _terrain_collision_grid(half, maxf(step, 2.0), grounded_sample_fn)
+	var collision_sampler := _collision_height_sampler(half, collision_grid)
+	var soundings_path := out_dir.path_join(id + "_soundings.res")
+	var scene_path := out_dir.path_join(id + "_coast.tscn")
+	_save_res(_bake_soundings(grid_size, grounded_sample_fn, collision_sampler), soundings_path, false)
+	var shoreline := _extract_shoreline(grid_size, collision_sampler, int(spec.get("shore_rays", 72)))
+	if "--survey-only" in OS.get_cmdline_user_args():
+		_write_chart_tres(spec, soundings_path, scene_path, shoreline)
+		return
 
 	var root := Node3D.new()
 	root.name = _to_pascal(id) + "Coast"
@@ -106,7 +118,7 @@ func build_island(spec: Dictionary, sample_fn: Callable) -> void:
 
 	# 2. Terrain Collision (uses grounded terrain with wind-drift sand mounds)
 	var collision_path := out_dir.path_join(id + "_collision.tres")
-	var col_shape := _bake_terrain_collision(half, max(step, 2.0), grounded_sample_fn)
+	var col_shape := _bake_terrain_collision(collision_grid)
 	_save_res(col_shape, collision_path, true)
 	var terrain_body := StaticBody3D.new()
 	terrain_body.name = "TerrainCollision"
@@ -126,6 +138,9 @@ func build_island(spec: Dictionary, sample_fn: Callable) -> void:
 	_add_owned(root, root, terrain_root)
 	var sand_mat := _load_material(SAND_MATERIAL_PATH)
 	var total_terrain_tris := _build_terrain_sections(root, terrain_root, mesh_dir, half, step, sand_mat, grounded_sample_fn)
+
+	# 3b. Seamless deep continental-slope skirt welded to TerrainSections perimeter (no shadows/GI/HLOD)
+	var skirt_tris := _build_deep_shelf_skirt(root, mesh_dir, half, step, sand_mat, grounded_sample_fn, spec)
 
 	# 4. Spatial-chunked merged static wreckage + simplified collision + gull perches
 	var wreckage_root := Node3D.new()
@@ -205,7 +220,6 @@ func build_island(spec: Dictionary, sample_fn: Callable) -> void:
 	_add_owned(root, root, mooring_marker)
 
 	# Pack coast scene
-	var scene_path := out_dir.path_join(id + "_coast.tscn")
 	var packed := PackedScene.new()
 	var err := packed.pack(root)
 	assert(err == OK, "Failed to pack coast scene " + scene_path + ": " + error_string(err))
@@ -215,6 +229,7 @@ func build_island(spec: Dictionary, sample_fn: Callable) -> void:
 	# Write VoyageCoastDefinition chart .tres
 	_write_chart_tres(spec, soundings_path, scene_path, shoreline)
 	print("  -> Terrain tris LOD0: ", total_terrain_tris,
+		" | Abyss skirt tris: ", skirt_tris,
 		" | Wreckage draws: ", wreck_stats.draws, " (", wreck_stats.tris, " tris)",
 		" | Colliders: ", wreck_stats.colliders + pine_count,
 		" | Perches: ", wreck_stats.perches,
@@ -260,25 +275,29 @@ func _make_grounded_sampler(base_fn: Callable, ecology: ShoalEcology,
 
 
 func _radial_offshore_elev(x: float, z: float, half: float, raw_elev: float) -> float:
-	# Smooth circular/radial falloff to -48 m offshore so turquoise shallow water never reveals a square shelf edge.
-	var radial_margin := half - Vector2(x, z).length()
-	var radial_blend := smoothstep(4.0, 62.0, radial_margin)
+	# Organic perimeter envelope: smoothly converges outer bathymetry to -OFFSHORE_DEPTH_M inside
+	# SHELF_EDGE_BLEND_M (16 m) without stamping a rigid geometric circle into shallow coastal water.
+	var ang := atan2(z, x)
+	var warp := (sin(ang * 3.0 + 0.7) * 0.45 + cos(ang * 5.0 - 1.2) * 0.30 + sin(ang * 2.0 - 0.4) * 0.25) * 14.0
+	var radial_margin := half - Vector2(x, z).length() + warp
+	var box_margin := minf(half - absf(x), half - absf(z))
+	var margin := minf(radial_margin, box_margin)
+	var radial_blend := smoothstep(PERIMETER_EDGE_LOCK_M, PERIMETER_BLEND_OUTER_M, margin)
 	return lerpf(-OFFSHORE_DEPTH_M, raw_elev, radial_blend)
 
 
-func _bake_soundings(grid_size: int, sample_fn: Callable) -> Image:
+func _bake_soundings(grid_size: int, grounded_sample: Callable, collision_height: Callable) -> Image:
 	var half := float(grid_size) * 0.5
 	var img := Image.create(grid_size, grid_size, false, Image.FORMAT_RGBAH)
 	for gz in range(grid_size):
 		var z := -half + (float(gz) + 0.5)
 		for gx in range(grid_size):
 			var x := -half + (float(gx) + 0.5)
-			var s: Dictionary = sample_fn.call(x, z)
-			var blended_elev := _radial_offshore_elev(x, z, half, float(s.y))
-			var depth_m: float = clampf(-blended_elev, MIN_DEPTH_M, OFFSHORE_DEPTH_M)
+			var elevation: float = collision_height.call(x, z)
+			var depth_m: float = clampf(-elevation, MIN_DEPTH_M, OFFSHORE_DEPTH_M)
 			var depth_frac: float = clampf((depth_m - MIN_DEPTH_M) / (OFFSHORE_DEPTH_M - MIN_DEPTH_M), 0.0, 1.0)
-			var rock: float = clampf(float(s.color.r), 0.0, 1.0)
-			img.set_pixel(gx, gz, Color(depth_frac, rock, 0.0, blended_elev))
+			var rock: float = clampf(float(grounded_sample.call(x, z).color.r), 0.0, 1.0)
+			img.set_pixel(gx, gz, Color(depth_frac, rock, 0.0, elevation))
 	return img
 
 
@@ -293,7 +312,7 @@ func _extract_shoreline(grid_size: int, sample_fn: Callable, rays: int) -> Packe
 		var r := max_r
 		while r >= 4.0:
 			var p := dir * r
-			var y: float = float(sample_fn.call(p.x, p.y).y)
+			var y: float = sample_fn.call(p.x, p.y)
 			if y >= -0.05:
 				hit_r = r
 				break
@@ -305,7 +324,7 @@ func _extract_shoreline(grid_size: int, sample_fn: Callable, rays: int) -> Packe
 			for _iter in range(5):
 				var mid := (lo + hi) * 0.5
 				var mp := dir * mid
-				if float(sample_fn.call(mp.x, mp.y).y) >= 0.0:
+				if float(sample_fn.call(mp.x, mp.y)) >= 0.0:
 					lo = mid
 				else:
 					hi = mid
@@ -323,7 +342,7 @@ func _extract_hull_shoreline(grid_size: int, sample_fn: Callable) -> PackedVecto
 	var sum := Vector2.ZERO
 	for z_i in range(int(-half) + 12, int(half) - 12, 4):
 		for x_i in range(int(-half) + 12, int(half) - 12, 4):
-			if float(sample_fn.call(float(x_i), float(z_i)).y) >= 0.0:
+			if float(sample_fn.call(float(x_i), float(z_i))) >= 0.0:
 				var p := Vector2(float(x_i), float(z_i))
 				land_pts.append(p)
 				sum += p
@@ -350,7 +369,7 @@ func _extract_hull_shoreline(grid_size: int, sample_fn: Callable) -> PackedVecto
 	return result
 
 
-func _bake_terrain_collision(half: float, step: float, sample_fn: Callable) -> ConcavePolygonShape3D:
+func _terrain_collision_grid(half: float, step: float, sample_fn: Callable) -> PackedVector3Array:
 	var cells := int(round((half * 2.0) / step))
 	var actual_step := (half * 2.0) / float(cells)
 	var stride := cells + 1
@@ -362,6 +381,37 @@ func _bake_terrain_collision(half: float, step: float, sample_fn: Callable) -> C
 			var x := -half + float(gx) * actual_step
 			var y: float = float(sample_fn.call(x, z).y)
 			grid[gz * stride + gx] = Vector3(x, y, z)
+	return grid
+
+
+func _collision_height_sampler(half: float, grid: PackedVector3Array) -> Callable:
+	var stride := roundi(sqrt(grid.size()))
+	var cells := stride - 1
+	var step := (half * 2.0) / float(cells)
+	return func(x: float, z: float) -> float:
+		var gx := clampi(floori((x + half) / step), 0, cells - 1)
+		var gz := clampi(floori((z + half) / step), 0, cells - 1)
+		var a := grid[gz * stride + gx]
+		var b := grid[gz * stride + gx + 1]
+		var c := grid[(gz + 1) * stride + gx + 1]
+		var d := grid[(gz + 1) * stride + gx]
+		# Interpolate the two collision triangles across their shared A–C diagonal.
+		var u := (x - a.x) / (b.x - a.x)
+		var v := (z - a.z) / (d.z - a.z)
+		var y := a.y + u * (b.y - a.y) + v * (c.y - b.y) if u >= v \
+			else a.y + u * (c.y - d.y) + v * (d.y - a.y)
+		if _has_collision(a, b, c, d):
+			return y
+		return _radial_offshore_elev(x, z, half, y)
+
+
+func _has_collision(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> bool:
+	return maxf(maxf(a.y, b.y), maxf(c.y, d.y)) >= COLLISION_FLOOR_M
+
+
+func _bake_terrain_collision(grid: PackedVector3Array) -> ConcavePolygonShape3D:
+	var stride := roundi(sqrt(grid.size()))
+	var cells := stride - 1
 	var faces := PackedVector3Array()
 	for gz in range(cells):
 		for gx in range(cells):
@@ -370,7 +420,7 @@ func _bake_terrain_collision(half: float, step: float, sample_fn: Callable) -> C
 			var c := grid[(gz + 1) * stride + gx + 1]
 			var d := grid[(gz + 1) * stride + gx]
 			# Skip deep offshore floor where neither player nor boat hull can reach
-			if a.y < -8.0 and b.y < -8.0 and c.y < -8.0 and d.y < -8.0:
+			if not _has_collision(a, b, c, d):
 				continue
 			faces.append(a); faces.append(b); faces.append(c)
 			faces.append(a); faces.append(c); faces.append(d)
@@ -410,9 +460,184 @@ func _build_terrain_sections(root: Node3D, terrain_root: Node3D, mesh_dir: Strin
 			inst.name = "Sec_%d_%d" % [sx, sz]
 			inst.mesh = load(mpath)
 			inst.material_override = sand_mat
-			inst.add_to_group("sea_reflection_occluder", true)
+			if mesh.get_aabb().end.y >= DEEP_SUBMERGED_SHADOW_CUTOFF_M:
+				inst.add_to_group("sea_reflection_occluder", true)
+			else:
+				# Permanently submerged outer floor never shadows dry land or occludes sky reflections.
+				inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_add_owned(root, quadrants[q_idx], inst)
 	return total_tris
+
+
+func _build_deep_shelf_skirt(root: Node3D, mesh_dir: String, half: float, step: float,
+		sand_mat: Material, sample_fn: Callable, spec: Dictionary) -> int:
+	var section_span := (half * 2.0) / float(SECTIONS_PER_SIDE)
+	var cells_per_sec := maxi(16, int(round(section_span / step)))
+	var cell_m := section_span / float(cells_per_sec)
+	var side_cells := SECTIONS_PER_SIDE * cells_per_sec
+	var corner_r := half * sqrt(2.0)
+	var outer_radius := maxf(float(spec.get("skirt_outer_radius", half + DEFAULT_SKIRT_EXTRA_M)), corner_r + 32.0)
+	var skirt_depth := maxf(float(spec.get("skirt_depth_m", DEFAULT_SKIRT_DEPTH_M)), OFFSHORE_DEPTH_M + 40.0)
+
+	var perim := _collect_perimeter_points(half, side_cells, cell_m)
+	var built := _build_skirt_geometry(perim, half, outer_radius, skirt_depth, sample_fn)
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, built.arrays)
+	mesh.surface_set_material(0, sand_mat)
+	mesh.surface_set_name(0, "shoal_sand")
+	var mpath := mesh_dir.path_join("terrain_abyss_skirt.res")
+	_save_res(mesh, mpath, true)
+
+	var inst := MeshInstance3D.new()
+	inst.name = "DeepShelfSkirt"
+	inst.mesh = load(mpath)
+	inst.material_override = sand_mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	_add_owned(root, root, inst)
+	return int(built.tris)
+
+
+func _collect_perimeter_points(half: float, side_cells: int, cell_m: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	pts.resize(side_cells * 4)
+	var w := 0
+	for i in range(side_cells):
+		pts[w] = Vector2(-half + float(i) * cell_m, -half); w += 1
+	for i in range(side_cells):
+		pts[w] = Vector2(half, -half + float(i) * cell_m); w += 1
+	for i in range(side_cells):
+		pts[w] = Vector2(half - float(i) * cell_m, half); w += 1
+	for i in range(side_cells):
+		pts[w] = Vector2(-half, half - float(i) * cell_m); w += 1
+	return pts
+
+
+func _build_skirt_geometry(perim: PackedVector2Array, half: float, outer_radius: float,
+		skirt_depth: float, sample_fn: Callable) -> Dictionary:
+	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
+	var cols := PackedColorArray()
+	var indices := PackedInt32Array()
+	var ring0_norms := PackedVector3Array()
+	var base_dirs := PackedVector2Array()
+	var base_r := PackedFloat32Array()
+	var base_y := PackedFloat32Array()
+	base_dirs.resize(perim.size())
+	base_r.resize(perim.size())
+	base_y.resize(perim.size())
+	var eps := 1.0
+
+	for i in range(perim.size()):
+		var p := perim[i]
+		var r0 := maxf(p.length(), 1.0)
+		var y0 := _radial_offshore_elev(p.x, p.y, half, float(sample_fn.call(p.x, p.y).y))
+		base_dirs[i] = p / r0
+		base_r[i] = r0
+		base_y[i] = y0
+		var y_xp := _radial_offshore_elev(p.x + eps, p.y, half, float(sample_fn.call(p.x + eps, p.y).y))
+		var y_xm := _radial_offshore_elev(p.x - eps, p.y, half, float(sample_fn.call(p.x - eps, p.y).y))
+		var y_zp := _radial_offshore_elev(p.x, p.y + eps, half, float(sample_fn.call(p.x, p.y + eps).y))
+		var y_zm := _radial_offshore_elev(p.x, p.y - eps, half, float(sample_fn.call(p.x, p.y - eps).y))
+		ring0_norms.append(Vector3(y_xm - y_xp, 2.0 * eps, y_zm - y_zp).normalized())
+		_append_skirt_vertex(verts, uvs, uv2s, cols, Vector3(p.x, y0, p.y))
+
+	var prev_start := 0
+	var prev_count := perim.size()
+	var reductions := 0
+	for r_i in range(1, SKIRT_RING_RADII_T.size()):
+		var decimate := reductions < SKIRT_MAX_REDUCTIONS and (prev_count % 2 == 0)
+		var stride := 2 if decimate else 1
+		if decimate:
+			reductions += 1
+		var next_dirs := PackedVector2Array()
+		var next_r := PackedFloat32Array()
+		var next_y := PackedFloat32Array()
+		var next_start := verts.size()
+		var t_rad := float(SKIRT_RING_RADII_T[r_i])
+		var t_depth := float(SKIRT_RING_DEPTH_T[r_i])
+		for i in range(0, prev_count, stride):
+			var dir := base_dirs[i]
+			var r0 := base_r[i]
+			var y0 := base_y[i]
+			var ang := atan2(dir.y, dir.x)
+			var ang_warp := (sin(ang * 3.0 + 0.5) * 0.55 + cos(ang * 5.0 - 1.1) * 0.45) * 14.0 * t_rad
+			var r_target := lerpf(r0, outer_radius + ang_warp, t_rad)
+			var p_out := dir * r_target
+			var relief := 2.8 * t_depth * sin(p_out.x * 0.015) * cos(p_out.y * 0.017) if r_i >= 2 else 0.0
+			var y_out := lerpf(y0, -skirt_depth, t_depth) + relief
+			next_dirs.append(dir)
+			next_r.append(r0)
+			next_y.append(y0)
+			_append_skirt_vertex(verts, uvs, uv2s, cols, Vector3(p_out.x, y_out, p_out.y))
+		_append_skirt_strip(indices, prev_start, prev_count, next_start, next_dirs.size(), decimate)
+		prev_start = next_start
+		prev_count = next_dirs.size()
+		base_dirs = next_dirs
+		base_r = next_r
+		base_y = next_y
+
+	var norms := _compute_skirt_normals(verts, indices, ring0_norms)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+	arrays[Mesh.ARRAY_INDEX] = indices
+	return { "arrays": arrays, "tris": indices.size() / 3 }
+
+
+func _append_skirt_vertex(verts: PackedVector3Array, uvs: PackedVector2Array,
+		uv2s: PackedVector2Array, cols: PackedColorArray, pos: Vector3) -> void:
+	verts.append(pos)
+	uvs.append(Vector2(pos.x * 0.125, pos.z * 0.125))
+	uv2s.append(Vector2.ZERO)
+	cols.append(Color(0.0, 0.0, 0.0, 0.0))
+
+
+func _append_skirt_strip(indices: PackedInt32Array, inner_start: int, inner_count: int,
+		outer_start: int, outer_count: int, decimate: bool) -> void:
+	if decimate:
+		for k in range(outer_count):
+			var i0 := inner_start + (k * 2) % inner_count
+			var i1 := inner_start + (k * 2 + 1) % inner_count
+			var i2 := inner_start + (k * 2 + 2) % inner_count
+			var o0 := outer_start + k
+			var o1 := outer_start + (k + 1) % outer_count
+			indices.append(o0); indices.append(o1); indices.append(i1)
+			indices.append(o0); indices.append(i1); indices.append(i0)
+			indices.append(i1); indices.append(o1); indices.append(i2)
+	else:
+		for k in range(outer_count):
+			var i0 := inner_start + k
+			var i1 := inner_start + (k + 1) % inner_count
+			var o0 := outer_start + k
+			var o1 := outer_start + (k + 1) % outer_count
+			indices.append(o0); indices.append(o1); indices.append(i1)
+			indices.append(o0); indices.append(i1); indices.append(i0)
+
+
+func _compute_skirt_normals(verts: PackedVector3Array, indices: PackedInt32Array,
+		ring0_norms: PackedVector3Array) -> PackedVector3Array:
+	var norms := PackedVector3Array()
+	norms.resize(verts.size())
+	for i in range(0, indices.size(), 3):
+		var a := indices[i]
+		var b := indices[i + 1]
+		var c := indices[i + 2]
+		# Clockwise triangles in Godot face +Y when (c - a) x (b - a) points upward.
+		var fn := (verts[c] - verts[a]).cross(verts[b] - verts[a])
+		norms[a] += fn
+		norms[b] += fn
+		norms[c] += fn
+	for i in range(norms.size()):
+		norms[i] = norms[i].normalized() if norms[i].length_squared() > 1e-8 else Vector3.UP
+	for i in range(ring0_norms.size()):
+		norms[i] = ring0_norms[i]
+	return norms
 
 
 func _build_one_terrain_section(min_x: float, min_z: float, half: float, cells: int, cell_m: float,
@@ -447,9 +672,6 @@ func _build_one_terrain_section(min_x: float, min_z: float, half: float, cells: 
 			cols[idx] = s.color
 			uvs[idx] = Vector2(x * 0.125, z * 0.125)
 			uv2s[idx] = Vector2(u2, v2)
-
-	if max_y < -28.0:
-		return null
 
 	var indices := PackedInt32Array()
 	indices.resize(cells * cells * 6)
@@ -996,6 +1218,8 @@ func _write_chart_tres(spec: Dictionary, soundings_path: String, scene_path: Str
 		'SecondaryShoreline = PackedVector2Array()',
 		'Soundings = ExtResource("soundings")',
 		'SoundingsGrid = SubResource("grid")',
+		'WaterlineHeightPath = "%s"' % spec.out_dir.path_join(id + "_waterline.res"),
+		'WaterlineGrid = SubResource("grid")',
 		'Landing = Vector3(%.3f, %.3f, %.3f)' % [landing.x, landing.y, landing.z],
 		'Mooring = Vector3(%.3f, %.3f, %.3f)' % [mooring.x, mooring.y, mooring.z],
 		'Heading = %.5f' % float(spec.get("heading", 0.0)),

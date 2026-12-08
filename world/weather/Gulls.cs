@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using Watcher.Domain.Environment;
 using Activity = Watcher.Domain.Environment.GullActivity;
 using static Watcher.Domain.Environment.GullFlightDecisions;
@@ -18,17 +19,21 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
     private const float PreviewTerrainHeight = 17;
     private const int DecisionBatchSize = 4;
     private const int SpawnClearanceAttempts = 24;
+    private const int MaxCachedWingStarts = FlockSize * 8;
 
     private struct Bird
     {
         public Vector3 Position, AirVelocity, Heading, CruiseAir, Wind, WindTarget, LocalRunway;
         public Vector3 LaunchTarget, LaunchDirection, LandingStart, PlayerLook, CalmExit, AlarmAway;
+        public Vector3 ObstacleEscape;
         public float Pace, Endurance, RestIn, RetryIn, Bank, Lift, LiftDebt, BeatTime, YawRate;
         public float Size, Boldness, Gust, Flare, StrongLiftTime, LaunchAge, LandingPhase, LandingRate, LandingEnergy;
         public float RailGrip, CallIn, CallPose, AlarmIn;
+        public float ObstacleRetryTime;
         public GullFlightCycle Motion;
         public Activity Mode;
         public GullPerch Perch;
+        public Basis SupportBasis;
         public ApproachKind Approach;
         public TakeoffKind Takeoff;
         public readonly Vector3 GroundVelocity => AirVelocity + Wind;
@@ -50,6 +55,8 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
     private readonly GullModel[] _models = new GullModel[FlockSize];
     private readonly RandomNumberGenerator _random = new() { Seed = FlockSeed };
     private readonly RandomNumberGenerator _detailRandom = new() { Seed = FlockSeed };
+    private readonly Dictionary<Vector3, bool> _wingStarts = new(MaxCachedWingStarts);
+    private bool _inFlightStep;
     private PhysicsShapeQueryParameters3D _sweep, _flightSweep, _largeFlightSweep, _envelopeSweep;
     private PhysicsRayQueryParameters3D _bodyRay;
     private Shape3D _sweepShape;
@@ -172,10 +179,18 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
     public override void _PhysicsProcess(double delta)
     {
         var camera = GetViewport().GetCamera3D();
-        if (_spawned && _environmentRate == 0) { DrawFlock(camera, 0); return; }
+        if (_spawned && _environmentRate == 0)
+        {
+            foreach (ref var bird in _birds.AsSpan())
+                if (OnSupport(bird.Mode) && bird.Perch.Available) FollowSupport(ref bird);
+            DrawFlock(camera, 0);
+            return;
+        }
         if (_spawned && _allOffshore && DepartureWeight >= 0.99f) return;
         var space = GetWorld3D().DirectSpaceState;
         _habitat?.RefreshClearanceFrame();
+        _wingStarts.Clear();
+        _inFlightStep = true;
         if (!_spawned) Spawn(space);
         SampleLaunchSpeed();
         var observer = PatrolObserver(camera);
@@ -188,6 +203,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
             for (int i = 0; i < FlockSize; i++) Advance(space, i, observer, dt);
             elapsed -= dt;
         }
+        _inFlightStep = false;
         DrawFlock(camera, (float)delta);
     }
 
@@ -219,8 +235,10 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
         if (departing && radial.LengthSquared() >= OffshoreRadius * OffshoreRadius)
         {
             bird.Mode = Activity.Offshore;
+            bird.ObstacleEscape = Vector3.Zero;
             return;
         }
+        if (bird.ObstacleEscape != Vector3.Zero) return;
         var aim = departing ? EscapeFlight(ref bird, radial) : MobilePerchCourse(bird, index) ?? RidgeFlight(bird, radial, slope);
         aim += FlockSteering(index, departing);
         bird.CruiseAir = Avoid(space, bird, aim);
@@ -244,7 +262,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
         RespondToPerchDisturbance(space, ref bird, dt);
         var previousGround = bird.GroundVelocity;
         bird.Wind = bird.Wind.MoveToward(bird.WindTarget, WindResponse * dt);
-        if (OnSupport(bird.Mode)) bird.Position = Seat(bird.Perch, bird.Size);
+        if (OnSupport(bird.Mode)) FollowSupport(ref bird);
         if (bird.Mode == Activity.Settling && bird.Motion.Finished) bird.Mode = Activity.Perched;
         UpdateSocial(space, ref bird, index, observer, dt);
         if (bird.Mode == Activity.PushOff)
@@ -268,6 +286,16 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
         return Basis.LookingAt(heading, Vector3.Up, true);
     }
 
+    private static void FollowSupport(ref Bird bird)
+    {
+        bird.Position = Seat(bird.Perch, bird.Size);
+        if (!bird.Perch.Tilts) return;
+        var basis = bird.Perch.Surface.GlobalBasis.Orthonormalized();
+        if (basis == bird.SupportBasis) return;
+        bird.Heading = basis * (bird.SupportBasis.Transposed() * bird.Heading);
+        bird.SupportBasis = basis;
+    }
+
     internal float WingTravelFraction(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 motion)
     {
         return CanSkipSweep(space, from, motion) ? 1 : ExactWingTravel(space, from, motion);
@@ -275,7 +303,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
 
     private bool CanSkipSweep(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 motion)
     {
-        if (_habitat?.CanSkipWingSweep(space, from, motion) != true) return false;
+        if (!_inFlightStep || _habitat?.CanSkipWingSweep(space, from, motion) != true) return false;
         _broadPhaseSweeps++;
         return true;
     }
@@ -286,14 +314,27 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
     private PhysicsShapeQueryParameters3D WingSweepAt(PhysicsDirectSpaceState3D space, Vector3 from)
     {
         var pose = new Transform3D(Basis.Identity, from);
+        if (EnvelopeStartsClear(space, pose))
+        {
+            _envelopeSweep.Transform = pose;
+            return _envelopeSweep;
+        }
+        // Jolt skips colliders overlapping the starting shape. A smaller physical envelope can still test remaining travel.
+        _flightSweep.Transform = pose;
+        if (_habitat == null) return _flightSweep;
+        _largeFlightSweep.Transform = pose;
+        return _largeFlightSweep;
+    }
+
+    private bool EnvelopeStartsClear(PhysicsDirectSpaceState3D space, Transform3D pose)
+    {
+        if (_inFlightStep && _wingStarts.TryGetValue(pose.Origin, out bool clear)) return clear;
         _envelopeSweep.Transform = pose;
         _envelopeSweep.Motion = Vector3.Zero;
         using var overlaps = (Godot.Collections.Array)space.IntersectShape(_envelopeSweep, 1);
-        if (overlaps.Count == 0) return _envelopeSweep;
-        // Jolt skips colliders overlapping the starting shape. A smaller physical envelope can still test remaining travel.
-        _flightSweep.Transform = pose;
-        _largeFlightSweep.Transform = pose;
-        return _habitat == null ? _flightSweep : _largeFlightSweep;
+        clear = overlaps.Count == 0;
+        if (_inFlightStep && _wingStarts.Count < MaxCachedWingStarts) _wingStarts.Add(pose.Origin, clear);
+        return clear;
     }
 
     private float CastWingMotion(PhysicsDirectSpaceState3D space, PhysicsShapeQueryParameters3D wings, Vector3 motion)
@@ -352,7 +393,7 @@ public partial class Gulls : Node3D, IEnvironmentPlayback, ISerializationListene
     private void PresentBird(GullModel model, in Bird bird, Transform3D inverse, in GullView view, float delta)
     {
         float fade = 1 - Mathf.SmoothStep(OffshoreRadius - 20, OffshoreRadius, Flat(bird.Position - Home).Length());
-        var basis = OnSupport(bird.Mode) && bird.Perch.Tilts
+        var basis = OnSupport(bird.Mode) && bird.Perch.Tilts && bird.Perch.Available
             ? Basis.LookingAt(bird.Heading.Slide(bird.Perch.Up).Normalized(), bird.Perch.Up, true)
             : Facing(bird.Heading) * new Basis(Vector3.Back, bird.Bank);
         var placement = inverse * new Transform3D(basis.Scaled(Vector3.One * (bird.Size * fade)), bird.Position);

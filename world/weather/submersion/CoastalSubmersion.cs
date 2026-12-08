@@ -107,11 +107,7 @@ public partial class CoastalSubmersion : Node3D
             else DrawAirView(camera, immersion, seconds);
             return;
         }
-        var size = camera.GetViewport().GetVisibleRect().Size;
-        var depths = new Vector4(_sea.SampleObserverDepth(camera.ProjectPosition(Vector2.Zero, camera.Near)),
-            _sea.SampleObserverDepth(camera.ProjectPosition(new Vector2(size.X, 0), camera.Near)),
-            _sea.SampleObserverDepth(camera.ProjectPosition(new Vector2(0, size.Y), camera.Near)),
-            _sea.SampleObserverDepth(camera.ProjectPosition(size, camera.Near)));
+        var depths = NearPlaneDepths(camera);
         _lens.ObserveCamera(camera, Surface, depths, seconds);
         if (depths[(int)depths.MaxAxisIndex()] < -WetLens.MeniscusMarginMeters)
         {
@@ -120,6 +116,22 @@ public partial class CoastalSubmersion : Node3D
         }
         bool covered = depths[(int)depths.MinAxisIndex()] > WetLens.MeniscusMarginMeters;
         DrawWaterView(camera, new(depths, immersion, covered), seconds);
+    }
+
+    private Vector4 NearPlaneDepths(Camera3D camera)
+    {
+        var size = camera.GetViewport().GetVisibleRect().Size;
+        float near = camera.Near;
+        Span<Vector3> corners = stackalloc Vector3[]
+        {
+            camera.ProjectPosition(Vector2.Zero, near),
+            camera.ProjectPosition(new(size.X, 0), near),
+            camera.ProjectPosition(new(0, size.Y), near),
+            camera.ProjectPosition(size, near)
+        };
+        Span<float> depths = stackalloc float[corners.Length];
+        _sea.SampleObserverDepths(corners, depths);
+        return new(depths[0], depths[1], depths[2], depths[3]);
     }
 
     private void DrawWaterView(Camera3D camera, WaterlineView.Contact contact, float seconds)

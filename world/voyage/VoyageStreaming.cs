@@ -62,6 +62,7 @@ public partial class VoyageStreaming : Node3D
         var tree = GetTree();
         foreach (var slot in _working) slot.LeaveTree(tree);
         _lastHlodView = null;
+        _projectedHlodFrame = null;
         _needsHlodPublication = false;
     }
 
@@ -127,21 +128,27 @@ public partial class VoyageStreaming : Node3D
         CaptureMetrics(started);
     }
 
-    public bool CanEnter(Vector2 globalXz) => !TryGetBlockedTerrain(globalXz, out _);
+    public bool CanEnter(Vector2 globalXz) => !TryGetBlockedCoast(globalXz, out _);
+
+    internal bool IsWaterlineVisible(VoyageCoastDefinition coast)
+    {
+        var slots = _coasts[coast];
+        return slots.Terrain.Presented || slots.Middle?.Presented == true || slots.Proxy.Presented;
+    }
 
     internal string ApproachBlockReason(Vector2 globalXz) =>
-        TryGetBlockedTerrain(globalXz, out var coast) ? DescribeBlockage(coast, _coasts[coast].Terrain.Failure) : "";
+        TryGetBlockedCoast(globalXz, out var coast) ? DescribeBlockage(coast, _coasts[coast].Failure) : "";
 
-    private bool TryGetBlockedTerrain(Vector2 globalXz, out VoyageCoastDefinition blocked)
+    private bool TryGetBlockedCoast(Vector2 globalXz, out VoyageCoastDefinition blocked)
     {
         QuerySafety(globalXz, SafeApproachDistance);
         blocked = null;
         foreach (var coast in _safety)
         {
-            var terrain = _coasts[coast].Terrain;
-            if (terrain.CollisionAvailable) continue;
+            var slots = _coasts[coast];
+            if (slots.ReadyForLanding) continue;
             blocked ??= coast;
-            if (terrain.Failure.Length == 0) continue;
+            if (slots.Failure.Length == 0) continue;
             blocked = coast;
             return true;
         }
@@ -215,14 +222,16 @@ public partial class VoyageStreaming : Node3D
 
     private void SetNear(CoastSlots coast, float distance, float forecast)
     {
-        SetNearSlot(coast.Terrain, distance, forecast, 0f);
+        SetNearSlot(coast.Terrain, distance, forecast, 0f, installAlongForecast: coast.IsHome);
         if (coast.Facilities != null) SetNearSlot(coast.Facilities, distance, forecast, CoastSlots.FacilitiesPriorityOffset);
     }
 
-    private void SetNearSlot(VoyageSceneSlot slot, float distance, float forecast, float priorityBias)
+    private void SetNearSlot(VoyageSceneSlot slot, float distance, float forecast, float priorityBias,
+        bool installAlongForecast = false)
     {
         bool insideRelease = distance <= ReleaseDistance;
-        bool wantsEntry = distance <= InstallDistance || (insideRelease && slot.HasScene);
+        bool wantsEntry = distance <= InstallDistance || (installAlongForecast && forecast <= InstallDistance) ||
+            (insideRelease && slot.HasScene);
         bool wantsRead = wantsEntry || distance <= PrefetchDistance || forecast <= PrefetchDistance
             || (insideRelease && slot.WantsRead);
         float priority = wantsEntry ? distance : MathF.Min(distance, forecast);
@@ -291,7 +300,8 @@ public partial class VoyageStreaming : Node3D
         VoyageSceneSlot retired = null;
         foreach (var slot in _working)
         {
-            if ((!slot.WantsRead && slot.HasAsset) || (!slot.WantsEntry && slot.HasScene))
+            if (slot.State == VoyageSceneSlot.Phase.Retiring ||
+                (!slot.WantsRead && slot.HasAsset) || (!slot.WantsEntry && slot.HasScene))
             {
                 if (HoldNearForHandoff(slot)) continue;
                 retired ??= slot;
@@ -341,11 +351,8 @@ public partial class VoyageStreaming : Node3D
 
     private void Release(VoyageSceneSlot slot)
     {
-        if (slot.WantsRead)
-        {
-            slot.Deactivate();
-            return;
-        }
+        if (slot.HasScene && !slot.RetireStep()) return;
+        if (slot.WantsRead) return;
         var resource = slot.Release();
         if (slot.Detail == VoyageSceneSlot.Layer.Near) _cache.Keep(slot, resource);
     }
@@ -392,7 +399,8 @@ public partial class VoyageStreaming : Node3D
                 case VoyageSceneSlot.Phase.Staged:
                 case VoyageSceneSlot.Phase.Installing:
                 case VoyageSceneSlot.Phase.AwaitingGraphics:
-                case VoyageSceneSlot.Phase.Warming: prepared++; break;
+                case VoyageSceneSlot.Phase.Warming:
+                case VoyageSceneSlot.Phase.Retiring: prepared++; break;
                 case VoyageSceneSlot.Phase.Installed: installed++; break;
             }
         }

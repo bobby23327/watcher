@@ -54,11 +54,13 @@ internal sealed class CrestFrontTracker
     private readonly CoastalBathymetry _bed;
     private readonly CrestSurveySites _sites;
     private readonly Func<Vector2, float, Vector3> _publishedSurface;
-    private readonly Func<Vector2, bool> _usesHillWaves;
+    private readonly Func<Vector2, bool> _usesPublishedSurface;
     private Func<Vector2, float> _voyageDepthAt;
+    private Func<Vector2, float> _voyageRiseHeightAt;
     public float OffshoreRiseMeters { get; set; }
     public float TideLevel { get; set; }
-    public float MeanHeightAt(Vector2 point) => _bed.OffshoreRiseAt(point, OffshoreRiseMeters);
+    public float MeanHeightAt(Vector2 point) =>
+        _voyageRiseHeightAt != null ? _voyageRiseHeightAt(point) : _bed.OffshoreRiseAt(point, OffshoreRiseMeters);
     private float _surveyClock = float.NegativeInfinity;
     private int _sequence;
     internal Vector3I LastSurveyWork { get; private set; }
@@ -76,7 +78,7 @@ internal sealed class CrestFrontTracker
     private enum Observation { Regular, MissedSurveys }
 
     public CrestFrontTracker(Vector2 wind, float steepness, CoastalBathymetry bed,
-        Func<Vector2, float, Vector3> publishedSurface, Func<Vector2, bool> usesHillWaves)
+        Func<Vector2, float, Vector3> publishedSurface, Func<Vector2, bool> usesPublishedSurface)
     {
         if (!float.IsFinite(steepness) || steepness is < 0.0f or > 1.0f)
             throw new ArgumentOutOfRangeException(nameof(steepness));
@@ -85,13 +87,14 @@ internal sealed class CrestFrontTracker
         _bed = bed ?? throw new ArgumentNullException(nameof(bed));
         _sites = new(_bed);
         _publishedSurface = publishedSurface;
-        _usesHillWaves = usesHillWaves;
+        _usesPublishedSurface = usesPublishedSurface;
     }
 
-    internal void EnableVoyageSoundings(Func<Vector2, float> depthAt)
+    internal void EnableVoyageSoundings(Func<Vector2, float> depthAt, Func<Vector2, float> riseHeightAt = null)
     {
         _voyageDepthAt = depthAt ?? throw new ArgumentNullException(nameof(depthAt));
-        _sites.EnableVoyageSoundings(depthAt);
+        _voyageRiseHeightAt = riseHeightAt;
+        _sites.EnableVoyageSoundings(depthAt, riseHeightAt);
     }
 
     internal void SetWindHeading(Vector2 heading)
@@ -202,12 +205,14 @@ internal sealed class CrestFrontTracker
 
     private Probe ReadInstability(Vector2 source, float waveScale, float storm, FftSea sea, Observation observation)
     {
-        bool published = _publishedSurface != null && (observation == Observation.MissedSurveys || _usesHillWaves(source));
+        bool published = _publishedSurface != null && (observation == Observation.MissedSurveys || _usesPublishedSurface(source));
         Vector3 wave = SampleParcel(source, sea, published);
         float high = Mathf.SmoothStep(SeedHeightInSeaScales.X, SeedHeightInSeaScales.Y, wave.Y / waveScale);
         if (wave.Y <= 0 || (high <= 0 && observation == Observation.Regular)) return new Probe(0.0f, _wind);
         var point = source + _steepness * new Vector2(wave.X, wave.Z);
-        float depth = _voyageDepthAt is null ? _bed.SampleWaterColumn(point, OffshoreRiseMeters).X : _voyageDepthAt(point);
+        float depth = _voyageDepthAt is null
+            ? _bed.SampleWaterColumn(point, OffshoreRiseMeters).X
+            : _voyageDepthAt(point) + MeanHeightAt(point);
         if (_voyageDepthAt != null || observation == Observation.MissedSurveys) depth += TideLevel;
         if (depth + wave.Y < MinimumWaterColumnM) return new Probe(0.0f, _wind);
         Vector3 dx = (SampleParcel(source + Vector2.Right * ProbeStepM, sea, published) - wave) / ProbeStepM;

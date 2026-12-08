@@ -5,6 +5,7 @@ internal partial class VoyageSurfacePreparation : Node
 {
     internal const string ResourceKey = "VoyageSurfaces";
     internal const string ScenePath = "res://world/voyage/pipeline_preparation/voyage_surfaces.scn";
+    internal const string ReflectionSample = "StructureReflection";
     private const int SamplesPerDraw = 8;
     private static readonly Aabb SampleBounds = new(-Vector3.One, 2f * Vector3.One);
     private ResourcePreloader _catalog;
@@ -41,13 +42,15 @@ internal partial class VoyageSurfacePreparation : Node
     {
         _batch?.Free();
         _batch = new Node3D();
+        _view.AddChild(_batch);
         for (int i = 0; i < SamplesPerDraw && HasPending; i++)
         {
             // Instantiating a MeshInstance registers geometry even before it enters the scene tree.
-            var sample = VoyageOpeningPlan.Require<PackedScene>(_catalog, _samples[_nextSample++]).Instantiate<Node3D>();
-            _batch.AddChild(sample);
+            string key = _samples[_nextSample++];
+            var sample = VoyageOpeningPlan.Require<PackedScene>(_catalog, key).Instantiate<Node3D>();
+            if (key == ReflectionSample) VoyageStructureReflection.DrawWarmup(this, (MeshInstance3D)sample);
+            else _batch.AddChild(sample);
         }
-        _view.AddChild(_batch);
         _view.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 

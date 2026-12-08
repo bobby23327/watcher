@@ -5,13 +5,37 @@ internal sealed class StormRigging : IDisposable
 {
     private const float RangeMeters = 60;
     private const float ThresholdMps = 7;
+
+    internal struct FixedStepClock
+    {
+        private const int StepsPerSecond = 180;
+        internal const float StepSeconds = 1f / StepsPerSecond;
+        private const double MaxCatchUpSeconds = 0.1;
+        private const int PhasePeriodSteps = 4096 * StepsPerSecond;
+        private double _pendingSteps;
+        private int _phaseStep;
+
+        internal (float Phase, int Steps) Advance(double seconds)
+        {
+            _pendingSteps += Math.Min(seconds, MaxCatchUpSeconds) * StepsPerSecond;
+            int steps = (int)Math.Floor(_pendingSteps + 1e-9);
+            _pendingSteps = Math.Max(0d, _pendingSteps - steps);
+            float phase = (float)_phaseStep / StepsPerSecond;
+            _phaseStep = (_phaseStep + steps) % PhasePeriodSteps;
+            return (phase, steps);
+        }
+
+        internal void ClearRemainder() => _pendingSteps = 0d;
+    }
+
     private readonly Node3D _root;
     private readonly StormRigSurvey _survey;
     private readonly ShaderMaterial _material;
     private readonly MeshInstance3D _mesh;
     private readonly Vector4[] _winds = new Vector4[4];
     private FlutterCompute _solver;
-    private float _phase, _pressure;
+    private FixedStepClock _clock;
+    private float _pressure;
     private bool _active;
 
     internal StormRigging(Node3D root, WatchStation station)
@@ -26,7 +50,7 @@ internal sealed class StormRigging : IDisposable
     internal void Pressure(float load) => _pressure = Mathf.Max(load,_pressure);
     internal void PrepareSolver() => _solver ??= new FlutterCompute(_survey.Spans);
 
-    internal void Advance(float delta, Weather weather, Vector3 eye)
+    internal void Advance(double delta, Weather weather, Vector3 eye)
     {
         var local = _root.ToLocal(eye);
         bool active = SampleWinds(weather, local);
@@ -35,13 +59,14 @@ internal sealed class StormRigging : IDisposable
             if (_active) _material.SetShaderParameter("solving",false);
             _active = false;
             _pressure = 0;
+            _clock.ClearRemainder();
             return;
         }
-        _phase = (_phase + delta) % 4096;
+        var (phase, steps) = _clock.Advance(delta);
+        if (steps == 0) return;
         PrepareSolver();
-        float substep = Mathf.Min(delta,1f/30)/3;
-        _solver.Advance(new(_winds[0],_winds[1],_winds[2],_winds[3],new(local.X,local.Y,local.Z,_phase),
-            new(substep,_pressure,_active ? 0 : 1,0)));
+        _solver.Advance(new(_winds[0], _winds[1], _winds[2], _winds[3], new(local.X, local.Y, local.Z, phase),
+            new(FixedStepClock.StepSeconds, _pressure, _active ? 0 : 1, steps)));
         if (!_active)
         {
             _material.SetShaderParameter("node_positions",_solver.Positions);

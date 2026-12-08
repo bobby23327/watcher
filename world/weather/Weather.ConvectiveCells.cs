@@ -15,14 +15,15 @@ public partial class Weather
     private readonly StormNeighborUniforms _stormNeighbors = new();
     private readonly Vector4[] _nearbyShowers = new Vector4[MaxEventStorms];
     private bool HasConvectiveCells => _stormEvents.Count > 0 || _cloudWind?.HasCell == true;
-    private bool NaturalWindVaries => !_atmosphere.OverridesWind && (CloudWallStrength > 0f || HasConvectiveCells);
+    private bool NaturalWindVaries => !_atmosphere.OverridesWind
+        && (RegionalClimateWindWeight > 0f || CloudWallStrength > 0f || HasConvectiveCells);
     internal bool HasSpatialWind => NaturalWindVaries || (_influences.HasWind && _influences.HasLocalAir);
     internal bool NaturalSpatialWindOnly => NaturalWindVaries && !_influences.HasWind;
 
     public HorizontalWind WindAt(Vector3 worldPosition)
     {
         if (!worldPosition.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldPosition));
-        var reading = _atmosphere.Current.Wind;
+        var reading = EscalateWind(BlendRegionalClimateWind(_atmosphere.Current.Wind, worldPosition));
         var wind = new HorizontalWind(reading.FromDegrees, reading.Speed);
         if (NaturalWindVaries)
             wind = ApplyCloudWallWind(ApplyConvectiveWind(wind, worldPosition), worldPosition);
@@ -53,20 +54,25 @@ public partial class Weather
         if (!NaturalWindVaries) return false;
         if (_wall != null && _wall.WindCanReach((double)center.X + _voyageOrigin.X,
                 (double)center.Y + _voyageOrigin.Y, radiusMetres)) return true;
-        if (!HasConvectiveCells) return false;
-        var centerKm = center * WeatherKilometresPerMetre;
-        float radiusKm = radiusMetres * WeatherKilometresPerMetre;
-        if (_cloudWind.OutflowCanReach(centerKm, radiusKm)) return true;
-        foreach (var storm in _stormEvents)
-            if (storm.Cloud.OutflowCanReach(centerKm, radiusKm)) return true;
-        return false;
+        if (HasConvectiveCells)
+        {
+            var centerKm = center * WeatherKilometresPerMetre;
+            float radiusKm = radiusMetres * WeatherKilometresPerMetre;
+            if (_cloudWind.OutflowCanReach(centerKm, radiusKm)) return true;
+            foreach (var storm in _stormEvents)
+                if (storm.Cloud.OutflowCanReach(centerKm, radiusKm)) return true;
+        }
+        return ClimateWindVariesWithin(center, radiusMetres);
     }
 
-    private sealed class StormEvent(Weather owner, CloudWind cloud, StormDischarges discharges, double seconds, int rainId) : IDisposable
+    private sealed class StormEvent(Weather owner, CloudWind cloud, StormDischarges discharges, double seconds, int rainId,
+        int? climateWindowIndex) : IDisposable
     {
         internal readonly CloudWind Cloud = cloud;
         internal readonly StormDischarges Discharges = discharges;
         internal readonly int RainId = rainId;
+        internal readonly bool IsClimateManaged = climateWindowIndex.HasValue;
+        internal readonly int ClimateWindowIndex = climateWindowIndex.GetValueOrDefault(-1);
         internal double Remaining = seconds;
         public void Dispose()
         {
@@ -81,16 +87,44 @@ public partial class Weather
         if (!centerMeters.IsFinite()) throw new ArgumentOutOfRangeException(nameof(centerMeters));
         if (!double.IsFinite(durationSeconds) || durationSeconds <= 0) throw new ArgumentOutOfRangeException(nameof(durationSeconds));
         if (!Enum.IsDefined(start)) throw new ArgumentOutOfRangeException(nameof(start));
-        if (_stormEvents.Count == MaxEventStorms) throw new InvalidOperationException($"A station supports {MaxEventStorms} concurrent gameplay storms.");
+        int replacement = _stormEvents.Count == MaxEventStorms ? ClimateStormToReplace() : -1;
+        if (replacement < 0 && _stormEvents.Count == MaxEventStorms)
+            throw new InvalidOperationException($"A station supports {MaxEventStorms} concurrent gameplay storms.");
         var cell = new CloudWind(BackgroundAir);
         cell.SetCourse(CellPreset(kind), RegionalAir, centerMeters * WeatherKilometresPerMetre, 0, 0, seed,
             mature: start == StormCellStart.Mature, lifetime: durationSeconds);
+        var storm = CreateEventStorm(cell, durationSeconds, seed);
+        if (replacement >= 0) _stormEvents.RemoveAt(replacement);
+        int firstClimate = _stormEvents.FindIndex(static existing => existing.IsClimateManaged);
+        _stormEvents.Insert(firstClimate >= 0 ? firstClimate : _stormEvents.Count, storm);
+        if (replacement >= 0) PublishEventCells();
+        else RefreshCell();
+        return storm;
+    }
+
+    private StormEvent CreateEventStorm(CloudWind cloud, double remaining, int seed, int? climateWindowIndex = null)
+    {
         var discharges = CreateDischarges();
         discharges.Reseed(seed);
-        var storm = new StormEvent(this, cell, discharges, durationSeconds, checked(++_rainEventId));
-        _stormEvents.Add(storm);
-        RefreshCell();
-        return storm;
+        return new(this, cloud, discharges, remaining, checked(++_rainEventId), climateWindowIndex);
+    }
+
+    private int ClimateStormToReplace()
+    {
+        var observerKm = CoastalLayout.Horizontal(RainObserverPosition) * WeatherKilometresPerMetre;
+        int best = -1;
+        float farthest = 0f;
+        for (int i = 0; i < _stormEvents.Count; i++)
+        {
+            var storm = _stormEvents[i];
+            if (!storm.IsClimateManaged) continue;
+            if (storm.Cloud.IsDissipating) return i;
+            float distance = storm.Cloud.CenterKm.DistanceSquaredTo(observerKm);
+            if (best >= 0 && distance <= farthest) continue;
+            best = i;
+            farthest = distance;
+        }
+        return best;
     }
 
     private void ReleaseEventCell(StormEvent storm)
@@ -134,10 +168,17 @@ public partial class Weather
         return field;
     }
 
-    private AirConditions SteeringAt(CloudWind cloud, AirConditions air, StormOutflow flow)
+    private AirConditions SteeringAt(CloudWind cloud, AirConditions air, StormOutflow flow, bool climateManaged = false)
     {
         var center = cloud.CenterKm / WeatherKilometresPerMetre;
-        var wind = ApplyCloudWallWind(flow.Apply(air.Wind), new Vector3(center.X, 0f, center.Y));
+        var position = new Vector3(center.X, 0f, center.Y);
+        var background = air.Wind;
+        if (climateManaged)
+        {
+            var local = BlendRegionalClimateWind(air.Reading.Wind, position);
+            background = new(local.FromDegrees, local.Speed);
+        }
+        var wind = ApplyCloudWallWind(flow.Apply(background), position);
         return new(wind.FromDegrees, wind.Speed, air.RainRate);
     }
 
@@ -157,9 +198,9 @@ public partial class Weather
         _cloudWind.Advance(steering, delta, flow.Tendency);
         for (int i = 0; i < _stormEvents.Count; i++)
         {
-            var cell = _stormEvents[i].Cloud;
+            var storm = _stormEvents[i];
             var disturbance = _stormOutflows[i];
-            cell.Advance(SteeringAt(cell, regional, disturbance), delta, disturbance.Tendency);
+            storm.Cloud.Advance(SteeringAt(storm.Cloud, regional, disturbance, storm.IsClimateManaged), delta, disturbance.Tendency);
         }
     }
 

@@ -1,13 +1,14 @@
-[gd_resource type="Resource" script_class="WeatherProcess" format=3]
+[gd_resource type="Resource" script_class="WeatherProcess" format=3 uid="uid://bgbvi24k4xv3f"]
 
-[ext_resource type="Script" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
-[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
-[ext_resource type="Script" path="res://world/weather/WeatherProfile.cs" id="profile"]
+[ext_resource type="Script" uid="uid://b6ly5dfvn3hux" path="res://world/weather/processes/WeatherStageEffect.cs" id="3_aeaui"]
+[ext_resource type="Script" uid="uid://bwhlxij2h8vo1" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
+[ext_resource type="Script" uid="uid://cxqw63xtlqu2b" path="res://world/weather/WeatherProfile.cs" id="profile"]
+[ext_resource type="Script" uid="uid://cy5d3hkugblut" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
 [ext_resource type="Resource" path="res://world/weather/processes/swell/prefrontal.tres" id="swell"]
 
 [sub_resource type="Resource" id="wind"]
 script = ExtResource("profile")
-WindSpeed = 14
+WindSpeed = 14.0
 
 [sub_resource type="Resource" id="Stage1"]
 script = ExtResource("stage")
@@ -35,7 +36,7 @@ Sea = 1
 Air = SubResource("wind")
 Cell = 1
 Mammatus = 2
-MammatusStrength = 1
+MammatusStrength = 1.0
 MammatusRadiusKm = 14.0
 
 [sub_resource type="Resource" id="Stage4"]
@@ -57,4 +58,4 @@ DurationSeconds = 90.0
 script = ExtResource("process")
 DisplayName = "风暴登陆"
 Stages = Array[ExtResource("stage")]([SubResource("Stage1"), SubResource("Stage2"), SubResource("Stage3"), SubResource("Stage4"), SubResource("Stage5")])
-SpawnDistanceKm = 18
+SpawnDistanceKm = 18.0

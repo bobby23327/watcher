@@ -1,10 +1,20 @@
 # 灯塔岛音频素材搜集与试听指南
 
-**第一批先找远海、礁石拍浪、石缝退水和石面靴步。** 用这四种声音就能试听「塔内 → 门廊 → 岩岸」这段路。站在门廊，海应该听起来有距离。走到礁边，能指出刚才哪块石头挨了浪。转身回塔，同一双靴子的落脚声应该让人察觉已经进屋。
+先沿「塔内 → 门廊 → 岩岸」试听现役的远海、礁石拍浪、石缝退水和石面靴步，再按听感扩充。站在门廊，海应该听起来有距离。走到礁边，能指出刚才哪块石头挨了浪。转身回塔，从同一双靴子的落脚声就能听出已经进屋。
 
-## 第一批怎么搜
+## 现役素材
 
-表里的数量指可剪出的独立片段。一条录音里有四次间隔清楚的拍浪，就可以剪出四个变体。时长和数量都是首轮试听的建议值。
+7 路风水文件以 75% 实录、25% 程序声的振幅比例离线混合，成品均为 48 kHz WAV。风底 `wind.wav` 为 18 s 双声道，定向阵风 `wind_gust.wav` 为 18 s 单声道。其余五路是入水 `plunge.wav`、出水 `resurface.wav`、14.2 s 海面雨 `sea.wav`、6.2 s 艇体破浪 `hull_surf_loop.wav` 和 5.1 s 桨水 `propeller_scrub_loop.wav`，均为单声道。另有独立的双声道远海 `surf.wav`（20 s）和水下底轨 `water_bed.wav`（14 s）。[风水母带](../tools/build_wind_water_beds.py) · [75/25 混合脚本](../tools/blend_procedural_wind_water.py)
+
+岸浪和桩脚使用独立的 3D 事件声库。礁石轻浪 3 条、重浪 3 条、岩缝退水 2 条、沙湾回洗 3 条、木桩拍水 2 条，均为 48 kHz 单声道实录片段。试听时沿栈桥转身，再走向礁石与沙湾，核对木桩方位和不同水声的起落。[岸声录音和母带](../world/soundscape/shore/recordings/SOURCES.md) · [3D 声源](../world/soundscape/shore/ShoreAcoustics.cs)
+
+工作艇用上述破浪及桨水循环配合主机。正式驾驶发动机的基础音量由怠速 −28 dB 过渡到满功率 −13.2 dB，启动声为 −16 dB。试听从起动、怠速到加油的衔接，再改变航速和负载，辨认船体与桨水的空间位置。[工作艇水声母带](../tools/build_boat_water_audio.py) · [发动机与艇体混音](../game/voyage/boat/BoatFeedback.cs)
+
+深海巨兽 8 个槽位均已使用 48 kHz、16-bit 单声道 PCM WAV。六个单次槽是出水破浪、跃前沸腾、落水冲击、尾拍、喷气和远鸣。两个循环槽是环浪轰鸣和潜没低鸣。水听器混音在下放与收起时采用 0.40 s 过渡。[八个槽位的文件与来源](../game/voyage/leviathan/audio/SOURCES.md) · [巨兽混音](../game/voyage/leviathan/VoyageLeviathanAudio.cs)
+
+## 扩充巡岛基础素材
+
+用现役版本做响度对齐的试听基准。表里的数量指可剪出的独立片段，一条录音里有四次间隔清楚的拍浪，就可以剪出四个变体。时长和数量是每轮入选候选的建议值。
 
 | 要找的声音 | 可直接复制的英文关键词 | 建议带回 | 试听时留意 |
 | --- | --- | --- | --- |
@@ -21,15 +31,15 @@
 | 小浪与退水 | bruno.auzet 在法国布列塔尼贴近礁石录制，约 3 分 48 秒，立体声，CC0。[Ocean's quiet lapping on rocks](https://freesound.org/people/bruno.auzet/sounds/654444/) | 标出水拍过后能单独听到回流的时间段。试取一个声道，检查水声细节是否适合放在单块礁石上。 |
 | 石面靴步 | Fission9 录了 6 个分隔开的登山靴脚步，48 kHz、24 bit、单声道，CC0。[Hiking Boot Footsteps on Stone](https://freesound.org/people/Fission9/sounds/521590/) | 挑出鞋重一致、起音略有不同的几步，按角色步速交替试听。 |
 
-## 第二批按地点补素材
+## 按地点补素材
 
-第一批能听出距离之后，再按巡岛地点补声音。每次只加一种，听得出它给这个地点增加了什么，再找下一种。
+巡岛基础素材的远近层次确认后，再按地点试听扩充。每次只加一种，听清它给这个地点增加了什么，再找下一种。
 
 | 地点与声音 | 可直接复制的英文关键词 | 建议带回与筛选标准 |
 | --- | --- | --- |
 | 山脊、塔角、松林的风 | `open moorland wind steady` · `wind round stone corner gust` · `wind in pine needles close` | 开阔风底 1 条 60–120 秒，塔角阵风 3 次，近处松针 1 条 30–60 秒。三者应分别能听出宽而平的风、掠过墙角的窄啸、针叶摩擦。耳机里忽然出现的低频扑声常是风直吹话筒。 |
 | 沙湾的进浪与回洗 | `small waves sandy beach swash backwash close` | 2–3 个完整来回。听水铺开后沿沙面慢慢收回。明显的滚石声会把沙湾听成卵石滩。 |
-| 塔内与门洞的空间参考 | `small stone stairwell hand clap short reverb` · `stone room footsteps natural reverb` | 1 条实录参考即可。听掌声或一步靴声后，墙面反射持续多久。用于对照室内混响，门外的海继续沿用第一批底声。 |
+| 塔内与门洞的空间参考 | `small stone stairwell hand clap short reverb` · `stone room footsteps natural reverb` | 1 条实录参考即可。听掌声或一步靴声后，墙面反射持续多久。用现役远海底声和门洞开合对照室内混响。 |
 | 灯室玻璃、柴油棚帆布、石阶上的雨 | `rain on window pane close` · `light rain on canvas awning` · `rain on stone paving close` | 每种材质先留 1 条 30–60 秒录音。玻璃有清脆小点，帆布发闷，石面有碎溅。优先同一场雨分别收音的素材，比较时容易保留相近雨势。 |
 | 雨后的松枝与水洼 | `water dripping from pine branches after rain` · `single water drop shallow puddle` | 各留 4–6 个间隔清楚的滴答。末尾雨幕已经退去，才方便在游戏停雨后继续播放。 |
 | 绳桥的受力声 | `hemp rope under tension creak` · `weathered plank flex creak` | 木板弯曲、麻绳拉紧各 3 次。选能与脚步分开剪辑的录音，角色停在桥上时也能单独播放风吹绳响。 |
@@ -37,7 +47,7 @@
 | 港湾浮标与柴油机房 | `buoy bell single strike isolated` · `stationary marine diesel idle steady` | 浮标收轻、重敲各 2 次，听到余音自然消失。柴油机收 1 段 30–60 秒稳定怠速，节拍持续，便于从门外渐渐走近。 |
 | 入水、水下、出水 | `water entry single splash` · `underwater coastal ambience hydrophone` · `breaking surface water drips` | 入水和出水各 2 次，水下底声 1 条。分别听扑水的起音、水下持续的涌动和离水后落下的几滴水。呼吸器节拍会让人误以为角色带了潜水装备。 |
 
-工程已接入浮标撞钟、逐次拍岸与退水、方向风和门洞遮蔽、参数室内混响。石面、木面脚步和近岸浪击已有一组可替换的实录。玻璃与檐沟雨声使用可复现的合成素材。优先通过需求表定位当前绑定，再沿试听路线比较候选和现用版本。[音频架构](guides/audio.md) · [素材需求表](audio-requirements.csv) · [桥体声音](tasks/coastal-bridge-audio.md)
+浮标撞钟、方向风、门洞遮蔽和室内短混响已接入。石面与木面脚步已有实录，玻璃与檐沟雨声使用可复现的合成素材。通过需求表定位当前绑定，再沿试听路线比较候选和现用版本。[音频架构](guides/audio.md) · [素材需求表](audio-requirements.csv) · [桥体声音](tasks/coastal-bridge-audio.md)
 
 ## 下载之前怎么选
 

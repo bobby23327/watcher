@@ -18,14 +18,21 @@ internal sealed class BoatBuoyancy
     private const float WaveLeadSeconds = 0.17f;
     private const float WaveLeadFilterSeconds = 0.13f;
     private const float MaximumWaveLeadMeters = 0.30f;
+    private const float RightingStartUpDot = 0.25f;
+    private const float RightingFullUpDot = -0.5f;
+    private const float ReserveBuoyancyLeverMeters = 2.6f;
+    private const float InvertedMinimumSine = 0.015f;
 
     private readonly Vector4[] _probes;
     private readonly BoatSurfaceSample[] _surface;
+    private readonly BoatSurfaceSamples _stepSamples;
     private readonly float[] _riseRates;
     private readonly float[] _localLeads;
     private readonly BoatWavePreview _preview;
     private readonly BoatBowImpact _bowImpact = new();
     private readonly float _bowProbeZ;
+    private readonly float _bowSternSpan;
+    private readonly float _beamSpan;
     private readonly float _gravity;
     private readonly float _pressurePerMeter;
     private readonly float _baseYawInertia;
@@ -39,6 +46,8 @@ internal sealed class BoatBuoyancy
     internal Vector3 AddedInertia { get; private set; }
     internal float AddedDraft { get; private set; }
     internal float BowWaveLoad { get; private set; }
+    internal float ForwardWaterSlope { get; private set; }
+    internal float SideWaterSlope { get; private set; }
     internal BoatSlam Strike => _bowImpact.Strike;
 
     internal BoatBuoyancy(Vector4[] probes, float gravity)
@@ -49,6 +58,7 @@ internal sealed class BoatBuoyancy
         var (volume, area, moment, yawMoment, bow) = MeasureHull(probes);
         _probes = probes;
         _surface = new BoatSurfaceSample[probes.Length];
+        _stepSamples = new(2 * probes.Length + BoatWavePreview.MaximumExtraSamples);
         _riseRates = new float[probes.Length];
         _localLeads = new float[probes.Length];
         _gravity = gravity;
@@ -59,6 +69,23 @@ internal sealed class BoatBuoyancy
         YawInertia = _baseYawInertia = SeawaterDensity * (yawMoment - moment * CenterOfMass.Z);
         _preview = new BoatWavePreview(probes, CenterOfMass.Z);
         _bowProbeZ = bow;
+        (_bowSternSpan, _beamSpan) = MeasureSlopeSpans(probes, _baseCenterOfMass.Z);
+    }
+
+    private static (float BowSternSpan, float BeamSpan) MeasureSlopeSpans(Vector4[] probes, float centerZ)
+    {
+        float bowZ = 0f, sternZ = 0f, portX = 0f, starX = 0f;
+        int bowN = 0, sternN = 0, portN = 0, starN = 0;
+        foreach (var p in probes)
+        {
+            if (p.Z < centerZ) { bowZ += p.Z; bowN++; }
+            else { sternZ += p.Z; sternN++; }
+            if (p.X < 0f) { portX += p.X; portN++; }
+            else if (p.X > 0f) { starX += p.X; starN++; }
+        }
+        float bowStern = bowN > 0 && sternN > 0 ? Mathf.Max(0.5f, (sternZ / sternN) - (bowZ / bowN)) : 4f;
+        float beam = portN > 0 && starN > 0 ? Mathf.Max(0.5f, (starX / starN) - (portX / portN)) : 2f;
+        return (bowStern, beam);
     }
 
     private static (float Volume, float Area, float Moment, float YawMoment, float Bow) MeasureHull(Vector4[] probes)
@@ -98,12 +125,15 @@ internal sealed class BoatBuoyancy
     {
         _hasWaveHistory = false;
         BowWaveLoad = 0f;
+        ForwardWaterSlope = 0f;
+        SideWaterSlope = 0f;
         _preview.Reset();
         _bowImpact.Reset();
     }
 
     internal (Vector3 Force, Vector3 Torque) Evaluate(Transform3D pose, Vector3 velocity, Vector3 spin,
-        Func<Vector2, float> surfaceHeight, float? sharedHeight, float planingBlend, float planingPressure, float delta)
+        Func<Vector2, float> surfaceHeight, float? sharedHeight, float planingBlend, float planingPressure, float delta,
+        bool measureBowWaveLoad)
     {
         _bowImpact.Begin(delta);
         if (sharedHeight is float level)
@@ -113,10 +143,24 @@ internal sealed class BoatBuoyancy
         }
         else ObserveSurface(pose, surfaceHeight, planingBlend, delta);
         var (lift, torque) = EvaluateProbes(pose, velocity.Y, spin, sharedHeight, planingPressure);
-        BowWaveLoad = _preview.ApproachingBowFace * Mathf.Clamp(lift / (Mass * _gravity), 0f, 1f);
+        torque += CapsizeRightingMoment(pose.Basis, lift);
+        if (measureBowWaveLoad)
+            BowWaveLoad = _preview.ApproachingBowFace * Mathf.Clamp(lift / (Mass * _gravity), 0f, 1f);
         if (sharedHeight.HasValue) return (Vector3.Up * lift, torque);
         var (impactLift, impactMoment) = _bowImpact.Resolve(pose, CenterOfMass, Mass, delta);
         return (Vector3.Up * (lift + impactLift), torque + impactMoment);
+    }
+
+    private Vector3 CapsizeRightingMoment(Basis basis, float lift)
+    {
+        if (basis.Y.Y >= RightingStartUpDot || lift <= 0f) return Vector3.Zero;
+        float reserve = 1f - Mathf.SmoothStep(RightingFullUpDot, RightingStartUpDot, basis.Y.Y);
+        var rightingAxis = basis.Y.Cross(Vector3.Up);
+        float sine = rightingAxis.Length();
+        // At exact inversion, choose a roll direction for the small imbalance of the buoyant wheelhouse.
+        var direction = Mathf.IsZeroApprox(sine) ? basis.Z : rightingAxis / sine;
+        float rightingForce = Mathf.Min(lift, Mass * _gravity) * reserve;
+        return direction * (rightingForce * ReserveBuoyancyLeverMeters * Mathf.Max(sine, InvertedMinimumSine));
     }
 
     private (float Lift, Vector3 Torque) EvaluateProbes(Transform3D pose, float verticalSpeed, Vector3 spin,
@@ -160,24 +204,34 @@ internal sealed class BoatBuoyancy
 
     private void ObserveSurface(Transform3D pose, Func<Vector2, float> surfaceHeight, float planingBlend, float delta)
     {
+        _stepSamples.Begin(surfaceHeight);
+        var sampleHeight = _stepSamples.Sample;
         float inverseDelta = 1f / delta;
         float blend = 1f - Mathf.Exp(-delta / SurfaceVelocityFilterSeconds);
         float leadBlend = 1f - Mathf.Exp(-delta / WaveLeadFilterSeconds);
+        float bowY = 0f, sternY = 0f, portY = 0f, starY = 0f;
+        int bowN = 0, sternN = 0, portN = 0, starN = 0;
         for (int i = 0; i < _probes.Length; i++)
         {
             var probe = _probes[i];
             var point = pose * new Vector3(probe.X, probe.Y, probe.Z);
-            var sample = BoatSurfaceSample.Read(new(point.X, point.Z), surfaceHeight);
+            var sample = BoatSurfaceSample.Read(new(point.X, point.Z), sampleHeight);
             float rise = 0f;
-            bool continuous = _hasWaveHistory && sample.TryRiseSince(_surface[i], surfaceHeight, delta, out rise);
+            bool continuous = _hasWaveHistory && sample.TryRiseSince(_surface[i], sampleHeight, delta, out rise);
             if (probe.Z == _bowProbeZ) _bowImpact.Observe(probe, point, sample.Height, continuous, inverseDelta);
             // The moving probe includes both wave travel and the hull's advance into the slope.
             _riseRates[i] = continuous ? Mathf.Lerp(_riseRates[i], rise, blend) : 0f;
             float target = continuous ? Mathf.Clamp(rise * WaveLeadSeconds, -MaximumWaveLeadMeters, MaximumWaveLeadMeters) : 0f;
             _localLeads[i] = _hasWaveHistory ? Mathf.Lerp(_localLeads[i], target, leadBlend) : 0f;
             _surface[i] = sample;
+            if (probe.Z < _baseCenterOfMass.Z) { bowY += sample.Height; bowN++; }
+            else { sternY += sample.Height; sternN++; }
+            if (probe.X < 0f) { portY += sample.Height; portN++; }
+            else if (probe.X > 0f) { starY += sample.Height; starN++; }
         }
-        _preview.Advance(pose, surfaceHeight, _surface, planingBlend, delta);
+        ForwardWaterSlope = bowN > 0 && sternN > 0 ? (bowY / bowN - sternY / sternN) / _bowSternSpan : 0f;
+        SideWaterSlope = portN > 0 && starN > 0 ? (starY / starN - portY / portN) / _beamSpan : 0f;
+        _preview.Advance(pose, sampleHeight, _surface, planingBlend, delta);
         _hasWaveHistory = true;
     }
 

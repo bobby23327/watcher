@@ -1,7 +1,7 @@
-[gd_resource type="Resource" script_class="SeaWaveProfile" format=3]
+[gd_resource type="Resource" script_class="SeaWaveProfile" format=3 uid="uid://b38cj7mv6ejaw"]
 
-[ext_resource type="Script" path="res://world/weather/processes/SeaWaveProfile.cs" id="profile"]
-[ext_resource type="Script" path="res://world/weather/processes/WindWaveBandProfile.cs" id="band"]
+[ext_resource type="Script" uid="uid://coxmd2jj2jte1" path="res://world/weather/processes/WindWaveBandProfile.cs" id="band"]
+[ext_resource type="Script" uid="uid://bm13t5pb52m1x" path="res://world/weather/processes/SeaWaveProfile.cs" id="profile"]
 
 [sub_resource type="Resource" id="Chop"]
 script = ExtResource("band")
@@ -12,11 +12,14 @@ DepthMeters = 3.0
 DirectionalSpread = 7.5
 CrossingFraction = 0.24
 ShortWaveCutoffRatio = 2.75
-OrbitGain = 0.85
-GroupContrast = 0.44
+PeakEnhancement = 3.3
+CrossingAngleDegrees = 39.0
+CrossingFetchRatio = 0.67
+CrossingWindSpeedRatio = 0.84
+OrbitGain = 0.92
+GroupContrast = 0.50
 PhaseWarpFraction = 0.055
 AdvectedNoiseFraction = 0.14
-CrossingAngleDegrees = 39.0
 
 [sub_resource type="Resource" id="Ripple"]
 script = ExtResource("band")
@@ -27,16 +30,20 @@ DepthMeters = 1.1
 DirectionalSpread = 4.8
 CrossingFraction = 0.29
 ShortWaveCutoffRatio = 3.1
+PeakEnhancement = 3.3
+CrossingAngleDegrees = -32.0
+CrossingFetchRatio = 0.67
+CrossingWindSpeedRatio = 0.84
 OrbitGain = 0.65
 GroupContrast = 0.52
 PhaseWarpFraction = 0.065
 AdvectedNoiseFraction = 0.17
-CrossingAngleDegrees = -32.0
 
 [resource]
 script = ExtResource("profile")
 Chop = SubResource("Chop")
 Ripple = SubResource("Ripple")
+BackgroundMediumSwellRmsMeters = 0.22
 BackgroundShortSwellRmsMeters = Vector2(0.048, 0.016)
-ChopContribution = 1.12
-RippleContribution = 1.17
+ChopContribution = 1.22
+RippleContribution = 1.10

@@ -45,6 +45,7 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         VerifyAtmosphericTakeover();
         VerifyGustCoordinates();
         VerifyOutflowSpeedLimit();
+        VerifyInterruptedCellSwitch();
         VerifyFormalCellLife(landfall, 90f, 150f);
         VerifyFormalCellLife(offshore, 90f, 150f);
         VerifyFormalCellLife(LoadProcess("coastal_shower"), 45f, 75f);
@@ -168,6 +169,7 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
 
     private (Vector4 Cell, Vector4 Patch) ReplayToLocalCloud(WeatherProcess storm)
     {
+        SettleClearSky();
         _weather.PlayProcess(storm, ReplaySeed);
         Require(_weather.ControlMode == WeatherControlMode.Directed && _weather.CurrentProcess == storm &&
             _weather.CurrentStage == storm.Stages[0], "Specified weather did not restart at its opening stage.");
@@ -183,6 +185,7 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
 
     private void VerifyFormalWeatherResume(WeatherProcess storm)
     {
+        SettleClearSky();
         _weather.PlayProcess(storm, -ReplaySeed);
         const double toSquall = 25.5;
         Advance(storm.Stages[0].DurationSeconds + storm.Stages[1].DurationSeconds - toSquall);
@@ -452,6 +455,30 @@ public partial class WeatherProcessIntegration : AsyncSceneTest
         const double step = 10;
         for (double elapsed = 0; elapsed < seconds; elapsed += step)
             _weather._Process(Math.Min(step, seconds - elapsed));
+    }
+
+    private void SettleClearSky()
+    {
+        _weather.ReplayPreview(WeatherPreset.SeaBreeze);
+        Advance(150);
+    }
+
+    private void VerifyInterruptedCellSwitch()
+    {
+        SettleClearSky();
+        _weather.ReplayPreview(WeatherPreset.Supercell);
+        Advance(90);
+        var tower = Cloud;
+        _weather.ReplayPreview(WeatherPreset.Thundershower);
+        Require(Cloud == tower, "Switching to a shower replaced the active tower in one frame.");
+        Advance(30);
+        var fading = Cloud;
+        Require(fading.Z > 0f && fading.Z < tower.Z, "The tower did not start to dissipate.");
+        _weather.ReplayPreview(WeatherPreset.SeaBreeze);
+        Require(Cloud == fading, "Interrupting a transition changed the departing cell immediately.");
+        Advance(165);
+        Require(Cloud.Z == 0f && _weather.Preset == WeatherPreset.SeaBreeze,
+            "The superseded shower appeared after the transition to fair weather.");
     }
 
     private static void Require(bool condition, string message)

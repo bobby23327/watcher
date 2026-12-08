@@ -43,7 +43,7 @@ public partial class RustedBox : StaticBody3D, IKeeperHandAction
         _wedgeRest = _wedge.Transform;
         BindContents();
         BuildVoices();
-        _readout = new Label3D { FontSize = 32, PixelSize = .0038f, OutlineSize = 4, Position = new(0, 1.08f, 0),
+        _readout = new Label3D { Font = InkUiTheme.CreateWorldReadoutFont(), FontSize = 32, PixelSize = .0038f, OutlineSize = 4, Position = new(0, 1.08f, 0),
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Modulate = new Color(.86f, .87f, .72f),
             VisibilityRangeEnd = 4, Visible = false };
         AddChild(_readout);

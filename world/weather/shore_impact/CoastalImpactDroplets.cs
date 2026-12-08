@@ -18,7 +18,7 @@ internal sealed class CoastalImpactDroplets : IDisposable
         beads.RenderPriority = 3;
         _drops = new GpuParticles3D { Name = "ImpactDroplets", Amount = CoastalCrestSelection.Capacity * DropsPerCrest,
             ProcessMaterial = _motion, DrawPass1 = new QuadMesh { Material = beads }, LocalCoords = true,
-            FixedFps = 0, Interpolate = false, Explosiveness = 1, Emitting = true, Visible = false,
+            FixedFps = 0, Interpolate = false, Explosiveness = 1, Emitting = false, Visible = false,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, VisibilityAabb = owner.CustomAabb };
         owner.AddChild(_drops);
     }
@@ -42,6 +42,7 @@ internal sealed class CoastalImpactDroplets : IDisposable
     internal void PrepareView(Vector3 eye, float activity, uint layers)
     {
         bool visible = activity > 0;
+        if (_drops.Emitting != visible) _drops.Emitting = visible;
         if (_drops.Visible != visible) _drops.Visible = visible;
         if (_drops.Layers != layers) _drops.Layers = layers;
         if (!visible) return;

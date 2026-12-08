@@ -150,7 +150,8 @@ WhirlpoolOptics sample_whirlpool_optics(vec2 coast_xz, float pixel_m, float view
 		}
 
 		// Multi-turn lively spiral arms & gleaming concentric-spiral wavelets accelerating into the pointed tip.
-		float theta = atan(ell.y, ell.x);
+		float theta = 0.0;
+		if (rho >= 1e-5) theta = atan(ell.y, ell.x);
 		float log_r = log(rho + 0.085);
 		float warp = (n_coarse - 0.5) * 2.55 + (n_mid - 0.5) * 1.15;
 		float psi1 = arms * (theta - spin * phase * 1.15) + spin * 8.6 * log_r + warp;

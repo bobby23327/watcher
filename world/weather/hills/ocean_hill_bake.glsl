@@ -13,6 +13,7 @@ struct Hill {
 
 layout(std430, set = 0, binding = 1) readonly buffer Entities { Hill hills[]; };
 layout(std430, set = 0, binding = 2) readonly buffer TileMasks { uvec2 masks[]; };
+layout(std430, set = 0, binding = 3) readonly buffer Rolling { vec4 waves[4]; } rolling;
 layout(push_constant, std430) uniform Bake {
     vec4 warp_mean;
     ivec4 destination;
@@ -37,6 +38,18 @@ vec3 accumulate_candidates(uint mask, int first, vec2 warped) {
     return result;
 }
 
+vec3 accumulate_rolling(vec2 warped) {
+    vec3 result = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+        vec4 wave = rolling.waves[i];
+        if (wave.z == 0.0) continue;
+        float theta = dot(wave.xy, warped) + wave.w;
+        result.x += wave.z * cos(theta);
+        result.yz -= (wave.z * sin(theta)) * wave.xy;
+    }
+    return result;
+}
+
 vec4 nearest_half(vec4 value) {
     // Some storage-image conversions truncate. Publish the same ties-to-even nodes as System.Half.
     const float min_normal = 1.0 / 16384.0, subnormal_scale = 16777216.0;
@@ -51,11 +64,16 @@ void main() {
     ivec2 tile = pixel >> 4;
     uvec2 nearby = masks[tile.y * 32 + tile.x];
     vec3 field = vec3(-bake.warp_mean.w, 0.0, 0.0);
-    if (any(notEqual(nearby, uvec2(0u)))) {
+    bool has_rolling = any(notEqual(
+        vec4(rolling.waves[0].z, rolling.waves[1].z, rolling.waves[2].z, rolling.waves[3].z), vec4(0.0)));
+    bool has_entities = any(notEqual(nearby, uvec2(0u)));
+    if (has_rolling || has_entities) {
         vec2 shear;
         vec2 chart = vec2(pixel) * CELL;
         vec2 warped = chart + ocean_hill_warp_offset(chart, bake.warp_mean.xyz, shear);
-        vec3 local = accumulate_candidates(nearby.x, 0, warped) + accumulate_candidates(nearby.y, 32, warped);
+        vec3 local = has_rolling ? accumulate_rolling(warped) : vec3(0.0);
+        if (has_entities)
+            local += accumulate_candidates(nearby.x, 0, warped) + accumulate_candidates(nearby.y, 32, warped);
         field += ocean_hill_warp_gradient(local, shear);
     }
     // Wider datum steps keep most fixed-function interpolation in the low-magnitude residual.

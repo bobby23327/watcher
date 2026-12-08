@@ -1,0 +1,368 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "sfx.keeper.breath_idle_normal",
+      "mood": "normal",
+      "loop": true,
+      "cooldownSeconds": 0,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_breath_idle_normal_loop.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.breath_exert_recover_normal",
+      "mood": "normal",
+      "loop": false,
+      "cooldownSeconds": 18,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_breath_recover_normal_01.wav",
+        "res://game/keeper/audio/vocal/keeper_breath_recover_normal_02.wav",
+        "res://game/keeper/audio/vocal/keeper_breath_recover_normal_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.breath_tense_loop",
+      "mood": "tense",
+      "loop": true,
+      "cooldownSeconds": 0,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_breath_tense_loop.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.breath_sprint_pant_tense",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 12,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_breath_pant_tense_01.wav",
+        "res://game/keeper/audio/vocal/keeper_breath_pant_tense_02.wav",
+        "res://game/keeper/audio/vocal/keeper_breath_pant_tense_03.wav",
+        "res://game/keeper/audio/vocal/keeper_breath_pant_tense_04.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.breath_injured_loop",
+      "mood": "critical",
+      "loop": true,
+      "cooldownSeconds": 0,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_breath_injured_loop.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.effort_light_normal",
+      "mood": "normal",
+      "loop": false,
+      "cooldownSeconds": 4,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_effort_light_normal_01.wav",
+        "res://game/keeper/audio/vocal/keeper_effort_light_normal_02.wav",
+        "res://game/keeper/audio/vocal/keeper_effort_light_normal_03.wav",
+        "res://game/keeper/audio/vocal/keeper_effort_light_normal_04.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.effort_climb_rung_normal",
+      "mood": "normal",
+      "loop": false,
+      "cooldownSeconds": 2.5,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_climb_normal_01.wav",
+        "res://game/keeper/audio/vocal/keeper_climb_normal_02.wav",
+        "res://game/keeper/audio/vocal/keeper_climb_normal_03.wav",
+        "res://game/keeper/audio/vocal/keeper_climb_normal_04.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.effort_pull_heavy_normal",
+      "mood": "normal",
+      "loop": false,
+      "cooldownSeconds": 6,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_effort_pull_normal_01.wav",
+        "res://game/keeper/audio/vocal/keeper_effort_pull_normal_02.wav",
+        "res://game/keeper/audio/vocal/keeper_effort_pull_normal_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.effort_heavy_tense",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 5,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_effort_heavy_tense_01.wav",
+        "res://game/keeper/audio/vocal/keeper_effort_heavy_tense_02.wav",
+        "res://game/keeper/audio/vocal/keeper_effort_heavy_tense_03.wav",
+        "res://game/keeper/audio/vocal/keeper_effort_heavy_tense_04.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.effort_climb_rung_tense",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 1.8,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_climb_tense_01.wav",
+        "res://game/keeper/audio/vocal/keeper_climb_tense_02.wav",
+        "res://game/keeper/audio/vocal/keeper_climb_tense_03.wav",
+        "res://game/keeper/audio/vocal/keeper_climb_tense_04.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.effort_helm_brace",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 8,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_effort_helm_brace_01.wav",
+        "res://game/keeper/audio/vocal/keeper_effort_helm_brace_02.wav",
+        "res://game/keeper/audio/vocal/keeper_effort_helm_brace_03.wav",
+        "res://game/keeper/audio/vocal/keeper_effort_helm_brace_04.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.land_light_normal",
+      "mood": "normal",
+      "loop": false,
+      "cooldownSeconds": 2,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_land_normal_01.wav",
+        "res://game/keeper/audio/vocal/keeper_land_normal_02.wav",
+        "res://game/keeper/audio/vocal/keeper_land_normal_03.wav",
+        "res://game/keeper/audio/vocal/keeper_land_normal_04.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.hurt_light",
+      "mood": "normal",
+      "loop": false,
+      "cooldownSeconds": 3,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_hurt_light_01.wav",
+        "res://game/keeper/audio/vocal/keeper_hurt_light_02.wav",
+        "res://game/keeper/audio/vocal/keeper_hurt_light_03.wav",
+        "res://game/keeper/audio/vocal/keeper_hurt_light_04.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.hurt_heavy",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 4,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_hurt_heavy_01.wav",
+        "res://game/keeper/audio/vocal/keeper_hurt_heavy_02.wav",
+        "res://game/keeper/audio/vocal/keeper_hurt_heavy_03.wav",
+        "res://game/keeper/audio/vocal/keeper_hurt_heavy_04.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.defeat_collapse",
+      "mood": "critical",
+      "loop": false,
+      "cooldownSeconds": 10,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_defeat_collapse_01.wav",
+        "res://game/keeper/audio/vocal/keeper_defeat_collapse_02.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.water_wade_cold_normal",
+      "mood": "normal",
+      "loop": false,
+      "cooldownSeconds": 20,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_water_wade_normal_01.wav",
+        "res://game/keeper/audio/vocal/keeper_water_wade_normal_02.wav",
+        "res://game/keeper/audio/vocal/keeper_water_wade_normal_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.cold_exhale_normal",
+      "mood": "normal",
+      "loop": false,
+      "cooldownSeconds": 45,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_cold_exhale_normal_01.wav",
+        "res://game/keeper/audio/vocal/keeper_cold_exhale_normal_02.wav",
+        "res://game/keeper/audio/vocal/keeper_cold_exhale_normal_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.water_plunge_gasp",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 6,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_water_plunge_gasp_01.wav",
+        "res://game/keeper/audio/vocal/keeper_water_plunge_gasp_02.wav",
+        "res://game/keeper/audio/vocal/keeper_water_plunge_gasp_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.water_resurface_cough",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 6,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_water_resurface_cough_01.wav",
+        "res://game/keeper/audio/vocal/keeper_water_resurface_cough_02.wav",
+        "res://game/keeper/audio/vocal/keeper_water_resurface_cough_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.cold_shiver_tense",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 25,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_cold_shiver_tense_01.wav",
+        "res://game/keeper/audio/vocal/keeper_cold_shiver_tense_02.wav",
+        "res://game/keeper/audio/vocal/keeper_cold_shiver_tense_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.startle_mild_normal",
+      "mood": "normal",
+      "loop": false,
+      "cooldownSeconds": 20,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_startle_normal_01.wav",
+        "res://game/keeper/audio/vocal/keeper_startle_normal_02.wav",
+        "res://game/keeper/audio/vocal/keeper_startle_normal_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.flinch_thunder_arc_tense",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 15,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_flinch_tense_01.wav",
+        "res://game/keeper/audio/vocal/keeper_flinch_tense_02.wav",
+        "res://game/keeper/audio/vocal/keeper_flinch_tense_03.wav",
+        "res://game/keeper/audio/vocal/keeper_flinch_tense_04.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.tsk_frustration_tense",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 12,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_tsk_tense_01.wav",
+        "res://game/keeper/audio/vocal/keeper_tsk_tense_02.wav",
+        "res://game/keeper/audio/vocal/keeper_tsk_tense_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.exhale_relief_normal",
+      "mood": "normal",
+      "loop": false,
+      "cooldownSeconds": 30,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_relief_normal_01.wav",
+        "res://game/keeper/audio/vocal/keeper_relief_normal_02.wav",
+        "res://game/keeper/audio/vocal/keeper_relief_normal_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.hum_ack_normal",
+      "mood": "normal",
+      "loop": false,
+      "cooldownSeconds": 18,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_hum_ack_normal_01.wav",
+        "res://game/keeper/audio/vocal/keeper_hum_ack_normal_02.wav",
+        "res://game/keeper/audio/vocal/keeper_hum_ack_normal_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.exhale_steel_tense",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 25,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_steel_tense_01.wav",
+        "res://game/keeper/audio/vocal/keeper_steel_tense_02.wav",
+        "res://game/keeper/audio/vocal/keeper_steel_tense_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.exhausted_sigh_end",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 60,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_exhausted_sigh_end_01.wav",
+        "res://game/keeper/audio/vocal/keeper_exhausted_sigh_end_02.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.dread_gasp_leviathan",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 14,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_dread_gasp_leviathan_01.wav",
+        "res://game/keeper/audio/vocal/keeper_dread_gasp_leviathan_02.wav",
+        "res://game/keeper/audio/vocal/keeper_dread_gasp_leviathan_03.wav",
+        "res://game/keeper/audio/vocal/keeper_dread_gasp_leviathan_04.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.underhull_breath_hold",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 20,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_underhull_breath_hold_01.wav",
+        "res://game/keeper/audio/vocal/keeper_underhull_breath_hold_02.wav",
+        "res://game/keeper/audio/vocal/keeper_underhull_breath_hold_03.wav"
+      ]
+    },
+    {
+      "id": "sfx.keeper.dread_exhale_aftermath",
+      "mood": "tense",
+      "loop": false,
+      "cooldownSeconds": 18,
+      "status": "planned",
+      "wavPaths": [
+        "res://game/keeper/audio/vocal/keeper_dread_exhale_aftermath_01.wav",
+        "res://game/keeper/audio/vocal/keeper_dread_exhale_aftermath_02.wav",
+        "res://game/keeper/audio/vocal/keeper_dread_exhale_aftermath_03.wav"
+      ]
+    }
+  ]
+}

@@ -50,7 +50,7 @@ internal static class KeeperGroundPerformance
 
     private static Transform3D SprintRadio(Transform3D palm, Vector3 stride, float drive, float recoil)
     {
-        var position = new Vector3(.007f + .008f * stride.X, -.006f - .009f * recoil - .012f * drive, -.020f + .024f * drive);
+        var position = new Vector3(.002f + .008f * stride.X, -.006f - .009f * recoil - .012f * drive, -.020f + .024f * drive);
         var angles = new Vector3(-.066f + .036f * drive, -.037f * drive, .038f);
         return OffsetCarry(palm, position, angles);
     }

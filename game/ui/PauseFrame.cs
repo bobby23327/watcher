@@ -1,14 +1,19 @@
 using Godot;
 using System;
+using System.Threading;
 
 internal sealed class PauseFrame : IDisposable
 {
     internal Texture2Drd Sharp { get; }
     internal Texture2Drd Mist { get; }
-    private bool _disposed;
+    private readonly RenderingDevice _device;
+    private readonly Rid _sharp, _mist;
+    private int _disposed;
 
-    internal PauseFrame(Rid sharp, Rid mist)
+    internal PauseFrame(RenderingDevice device, Rid sharp, Rid mist)
     {
+        _device = device;
+        (_sharp, _mist) = (sharp, mist);
         Sharp = Wrap(sharp);
         try { Mist = Wrap(mist); }
         catch
@@ -20,13 +25,23 @@ internal sealed class PauseFrame : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        var sharp = Sharp.TextureRdRid;
-        var mist = Mist.TextureRdRid;
-        Unbind(Sharp);
-        Unbind(Mist);
-        Release(sharp, mist);
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        if (RenderingServer.IsOnRenderThread()) Release();
+        else RenderingServer.CallOnRenderThread(Callable.From(Release));
+    }
+
+    private void Release()
+    {
+        try { Unbind(Sharp); }
+        finally
+        {
+            try { Unbind(Mist); }
+            finally
+            {
+                _device.FreeRid(_sharp);
+                _device.FreeRid(_mist);
+            }
+        }
     }
 
     private static Texture2Drd Wrap(Rid source)
@@ -35,6 +50,8 @@ internal sealed class PauseFrame : IDisposable
         try
         {
             texture.TextureRdRid = source;
+            if (texture.TextureRdRid != source)
+                throw new InvalidOperationException("Cannot bind a captured pause texture.");
             return texture;
         }
         catch
@@ -49,12 +66,4 @@ internal sealed class PauseFrame : IDisposable
         texture.TextureRdRid = default;
         texture.Dispose();
     }
-
-    internal static void Release(Rid sharp, Rid mist) => RenderingServer.CallOnRenderThread(Callable.From(() =>
-    {
-        var device = RenderingServer.GetRenderingDevice();
-        if (device == null) return;
-        if (sharp.IsValid) device.FreeRid(sharp);
-        if (mist.IsValid) device.FreeRid(mist);
-    }));
 }

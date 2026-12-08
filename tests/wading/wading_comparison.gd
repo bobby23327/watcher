@@ -69,7 +69,7 @@ func save_report(off: bool, camera: Vector3, wall: PackedFloat64Array, gpu: Pack
     if file == null: return fail("Cannot write timing samples.")
     var data := {"mode": mode, "camera": [camera.x, camera.y, camera.z], "extent": [EXTENT.x, EXTENT.y],
         "steps": steps, "wet_ticks": wet_ticks, "wall_ms": Array(wall), "viewport_gpu_ms": Array(gpu),
-        "start_unix": timing_start_unix, "end_unix": timing_end_unix}
+        "start_unix": timing_start_unix, "end_unix": timing_end_unix, "process_id": OS.get_process_id()}
     file.store_string(JSON.stringify(data))
     file.close()
     print("Wading ", mode, " camera=", camera, " wet ticks=", wet_ticks, " compute steps=", steps)

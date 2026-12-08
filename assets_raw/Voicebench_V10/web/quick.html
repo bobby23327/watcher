@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voicebench · 配音台词</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/quick.css">
+  <script defer src="/quick.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="brand"><span class="mark" aria-hidden="true">▮▍▮</span>Voicebench<span class="engine">GPT‑Live</span></div>
+      <div class="actions">
+        <button id="show-characters" type="button" aria-controls="character-panel" aria-expanded="false">角色卡</button>
+        <button id="open-output" type="button">打开 Output</button>
+        <label for="import" class="button">导入 CSV</label>
+        <input id="import" class="file-input" type="file" accept=".csv,text/csv">
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div><h1>配音台词</h1><p id="sheet-count"></p></div>
+      <label class="field key-field">OpenAI API Key<input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴一次，本次运行可用"></label>
+    </div>
+    <details class="settings">
+      <summary>全局导演说明和模型</summary>
+      <div class="settings-fields">
+        <label class="field">全局导演说明<textarea id="guidance" rows="2" maxlength="4000" placeholder="例如，语气自然克制，保留句间停顿。"></textarea></label>
+        <label class="field model-field">模型<select id="model"></select><small>GPT‑Live 按调用计费</small></label>
+      </div>
+    </details>
+    <p id="feedback" class="feedback" role="status" hidden></p>
+    <section id="character-panel" class="surface character-panel" aria-labelledby="character-title" hidden>
+      <div class="character-heading"><h2 id="character-title">角色人物卡</h2><small>修改后自动保存。中英文台词共用一张卡。</small></div>
+      <div id="character-cards" class="character-cards"></div>
+      <datalist id="voice-presets"></datalist>
+    </section>
+    <div class="desk">
+      <section class="surface" aria-label="台词列表">
+        <div class="filters">
+          <label class="field">语言<select id="locale"><option value="en">英文</option><option value="zh-CN">中文</option></select></label>
+          <label class="field">演员<select id="cast"></select></label>
+          <label class="field search">查找台词<input id="search" type="search" placeholder="搜原文、Cue 或通联 ID"></label>
+        </div>
+        <div class="batch">
+          <label class="pick"><input id="all" type="checkbox">全选当前列表</label>
+          <span id="selection-count"></span>
+          <button id="stop" type="button" hidden>停止后续</button>
+          <button id="generate" class="primary" type="button" disabled>生成所选</button>
+        </div>
+        <div id="rows"></div>
+      </section>
+      <aside id="directive-anchor" class="surface director" aria-label="导演面板">
+        <div class="director-heading"><h2>导演</h2><span id="cue-key" class="cue"></span></div>
+        <p id="director-empty">选择一条台词，调整它的情境和前后文。</p>
+        <div id="director-form" hidden>
+          <div class="quote"><span id="speaker"></span><p id="line"></p></div>
+          <div class="director-fields">
+            <div class="character-link"><span>角色音色 <code id="cue-voice"></code></span><button id="edit-character" class="quiet" type="button">编辑角色卡</button></div>
+            <label class="field">情境和前后文<textarea id="context" rows="4" maxlength="4000" placeholder="输入给 GPT‑Live 参考的情境。"></textarea></label>
+            <small>前后文用于指导表演，朗读正文是当前台词。</small>
+            <button id="reset" class="quiet" type="button">恢复表格上下文</button>
+          </div>
+          <div id="take" class="take" hidden>
+            <audio id="player" controls preload="none" aria-label="试听生成语音"></audio>
+            <a id="download" class="button" download>下载 WAV</a>
+          </div>
+          <div class="director-footer"><span id="cue-status" role="status"></span><button id="record-line" class="primary" type="button">生成本句</button></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

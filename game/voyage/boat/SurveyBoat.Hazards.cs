@@ -22,14 +22,16 @@ public partial class SurveyBoat
 {
     private const float SevereGroundingSpeedLoss = 2.5f;
     private const float MaximumUpwardHazardSpeed = 7f;
+    private const int HazardImpulseHistoryCapacity = 128;
     private readonly HashSet<ulong> _appliedHazardImpulses = new();
+    private readonly Queue<ulong> _hazardImpulseHistory = new();
     private Func<Vector2, bool> _hazardShoalAt;
     private VoyageBoatFaultStage _hazardFaultStage;
     private double _hazardFaultRemaining;
 
     internal VoyageBoatFault HazardFault => new(_hazardFaultStage, (float)_hazardFaultRemaining);
 
-    private float EngineAuthority => _hazardFaultStage switch
+    private float EngineAuthority => !UsesSpeedModifier(BoatSpeedModifiers.EngineFaults) ? 1f : _hazardFaultStage switch
     {
         VoyageBoatFaultStage.Stalled => 0f,
         VoyageBoatFaultStage.Recovering => Mathf.SmoothStep(0f, VoyageBoatFault.RecoverySeconds,
@@ -62,8 +64,11 @@ public partial class SurveyBoat
         Vector3 offset = worldPosition - GlobalPosition;
         if (!offset.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldPosition));
         if (!_appliedHazardImpulses.Add(eventId)) return false;
+        if (_hazardImpulseHistory.Count == HazardImpulseHistoryCapacity)
+            _appliedHazardImpulses.Remove(_hazardImpulseHistory.Dequeue());
+        _hazardImpulseHistory.Enqueue(eventId);
         ApplyImpulse(impulse, offset);
-        if (stall) StallEngine();
+        if (stall && UsesSpeedModifier(BoatSpeedModifiers.EngineFaults)) StallEngine();
         return true;
     }
 
@@ -90,7 +95,8 @@ public partial class SurveyBoat
 
     internal bool TryTriggerWhirlpoolStall()
     {
-        if (!IsNodeReady() || _holdingPosition || Mooring != BoatMooring.Free || _hazardFaultStage != VoyageBoatFaultStage.Ready)
+        if (!UsesSpeedModifier(BoatSpeedModifiers.EngineFaults) || !IsNodeReady() || _holdingPosition ||
+            Mooring != BoatMooring.Free || _hazardFaultStage != VoyageBoatFaultStage.Ready)
             return false;
         StallEngine();
         return true;
@@ -104,7 +110,7 @@ public partial class SurveyBoat
 
     private void AdvanceHazardFault(float delta)
     {
-        if (_hazardFaultStage == VoyageBoatFaultStage.Ready) return;
+        if (!UsesSpeedModifier(BoatSpeedModifiers.EngineFaults) || _hazardFaultStage == VoyageBoatFaultStage.Ready) return;
         _hazardFaultRemaining -= delta;
         if (_hazardFaultRemaining > 0d) return;
         if (_hazardFaultStage == VoyageBoatFaultStage.Stalled)

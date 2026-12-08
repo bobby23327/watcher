@@ -27,22 +27,26 @@ public sealed class WeatherProgramDefinition
 }
 
 public readonly record struct WeatherStageStart(WeatherProgramDefinition Program, int Index, PlaybackMode Mode, int Seed);
+public readonly record struct WeatherTimelineContinuation(int AutomaticDraws, int LastAutomaticIndex);
 
 public sealed class WeatherTimeline
 {
     private readonly WeatherProgramDefinition[] _catalog;
-    private readonly Random _automatic;
+    private Random _automatic;
+    private readonly Func<int, int, int?>? _selectAutomatic;
     private readonly int _seed;
     private int _lastAutomatic = -1;
+    private int _automaticDraws;
     private int _revision;
-    private (int Index, WeatherStageStart Stage)? _pendingAutomatic;
+    private (int Index, WeatherStageStart Stage, int DrawsBefore)? _pendingAutomatic;
     private bool _preparing;
     public WeatherStageStart Stage { get; private set; }
     public double Elapsed { get; private set; }
     public event Action<WeatherStageStart>? Preparing;
     public event Action? Changed;
 
-    public WeatherTimeline(IEnumerable<WeatherProgramDefinition> automatic, int seed)
+    public WeatherTimeline(IEnumerable<WeatherProgramDefinition> automatic, int seed,
+        Func<int, int, int?>? selectAutomatic = null)
     {
         ArgumentNullException.ThrowIfNull(automatic);
         _catalog = automatic.ToArray();
@@ -50,6 +54,7 @@ public sealed class WeatherTimeline
             throw new ArgumentException("The automatic catalog must contain distinct programs.", nameof(automatic));
         _seed = seed;
         _automatic = new Random(seed);
+        _selectAutomatic = selectAutomatic;
     }
 
     public void Play(WeatherProgramDefinition program, PlaybackMode mode, int? seed = null)
@@ -59,13 +64,28 @@ public sealed class WeatherTimeline
         Install(new WeatherStageStart(program, 0, mode, seed ?? _seed));
     }
 
-    public void Restore(WeatherStageStart saved, double elapsed, Action<double> warmStage)
+    // A rejected transition must make the same pending choice when replayed after restore.
+    public WeatherTimelineContinuation CaptureContinuation() =>
+        new(_pendingAutomatic?.DrawsBefore ?? _automaticDraws, _lastAutomatic);
+
+    public bool CanRestore(WeatherStageStart stage, double elapsed, out string? error)
+    {
+        error = ValidateRestore(stage, elapsed, out _)?.Message;
+        return error is null;
+    }
+
+    public void Restore(WeatherStageStart saved, double elapsed, Action<double> warmStage) =>
+        Restore(saved, elapsed, warmStage, null);
+
+    public void Restore(WeatherStageStart saved, double elapsed, Action<double> warmStage,
+        WeatherTimelineContinuation? continuation)
     {
         ArgumentNullException.ThrowIfNull(warmStage);
-        int automaticIndex = ValidateRestore(saved, elapsed);
+        if (ValidateRestore(saved, elapsed, out int automaticIndex) is { } error) throw error;
+        if (continuation is { AutomaticDraws: < 0 }) throw new ArgumentOutOfRangeException(nameof(continuation));
         var first = saved with { Index = 0 };
         Prepare(first);
-        if (automaticIndex >= 0) _lastAutomatic = automaticIndex;
+        RestoreAutomaticState(automaticIndex, continuation);
         _pendingAutomatic = null;
         Commit(first);
         for (int index = 0; index < saved.Index; index++)
@@ -74,19 +94,33 @@ public sealed class WeatherTimeline
         if (elapsed > 0) warmStage(elapsed);
     }
 
-    private int ValidateRestore(WeatherStageStart stage, double elapsed)
+    private void RestoreAutomaticState(int automaticIndex, WeatherTimelineContinuation? continuation)
     {
-        ArgumentNullException.ThrowIfNull(stage.Program);
+        if (continuation is { } saved)
+        {
+            _automatic = new Random(_seed);
+            _automaticDraws = 0;
+            while (_automaticDraws < saved.AutomaticDraws) NextAutomaticDraw();
+            _lastAutomatic = (uint)saved.LastAutomaticIndex < (uint)_catalog.Length
+                ? saved.LastAutomaticIndex : automaticIndex;
+        }
+        else if (automaticIndex >= 0) _lastAutomatic = automaticIndex;
+    }
+
+    private Exception? ValidateRestore(WeatherStageStart stage, double elapsed, out int automaticIndex)
+    {
+        automaticIndex = -1;
+        if (stage.Program is null) return new ArgumentNullException(nameof(stage.Program));
         if (stage.Mode is not (PlaybackMode.Automatic or PlaybackMode.Directed))
-            throw new ArgumentOutOfRangeException(nameof(stage), "Only formal weather can be restored.");
+            return new ArgumentOutOfRangeException(nameof(stage), "Only formal weather can be restored.");
         if (stage.Index < 0 || stage.Index >= stage.Program.StageCount)
-            throw new ArgumentOutOfRangeException(nameof(stage));
+            return new ArgumentOutOfRangeException(nameof(stage));
         bool held = stage.Index + 1 == stage.Program.StageCount && stage.Program.Completion == ProgramCompletion.HoldFinalStage;
         if (!double.IsFinite(elapsed) || elapsed < 0 || (!held && elapsed > stage.Program.DurationAt(stage.Index)))
-            throw new ArgumentOutOfRangeException(nameof(elapsed));
-        if (stage.Mode == PlaybackMode.Directed) return -1;
-        int index = Array.IndexOf(_catalog, stage.Program);
-        return index >= 0 ? index : throw new ArgumentException("The restored automatic program is not in the catalog.", nameof(stage));
+            return new ArgumentOutOfRangeException(nameof(elapsed));
+        if (stage.Mode == PlaybackMode.Directed) return null;
+        automaticIndex = Array.IndexOf(_catalog, stage.Program);
+        return automaticIndex >= 0 ? null : new ArgumentException("The restored automatic program is not in the catalog.", nameof(stage));
     }
 
     public void NextAutomatic()
@@ -98,15 +132,33 @@ public sealed class WeatherTimeline
         Commit(pending.Stage);
     }
 
-    private (int Index, WeatherStageStart Stage) ChooseAutomatic()
+    private (int Index, WeatherStageStart Stage, int DrawsBefore) ChooseAutomatic()
     {
+        int drawsBefore = _automaticDraws;
         int index = 0;
         if (_catalog.Length > 1 && _lastAutomatic >= 0)
         {
-            index = _automatic.Next(_catalog.Length - 1);
-            if (index >= _lastAutomatic) index++;
+            int? chosen = _selectAutomatic?.Invoke(_lastAutomatic, _catalog.Length);
+            if (chosen is int preferred)
+            {
+                if (preferred < 0 || preferred >= _catalog.Length)
+                    throw new ArgumentOutOfRangeException(nameof(preferred), "Automatic program selector returned an invalid index.");
+                index = preferred;
+            }
+            else
+            {
+                index = NextAutomaticDraw(_catalog.Length - 1);
+                if (index >= _lastAutomatic) index++;
+            }
         }
-        return (index, new WeatherStageStart(_catalog[index], 0, PlaybackMode.Automatic, _automatic.Next()));
+        return (index, new WeatherStageStart(_catalog[index], 0, PlaybackMode.Automatic, NextAutomaticDraw()), drawsBefore);
+    }
+
+    private int NextAutomaticDraw(int? limit = null)
+    {
+        int value = limit is int max ? _automatic.Next(max) : _automatic.Next();
+        _automaticDraws++;
+        return value;
     }
 
     public void Advance(double seconds, Action<double> advanceSlice)

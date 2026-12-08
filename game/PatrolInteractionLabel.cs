@@ -6,6 +6,8 @@ internal static class PatrolInteractionLabel
 {
     internal static string For(Kind kind, Node3D target)
     {
+        if (kind == Kind.ExtractClimateData && target is EvacuationClimateInstrument instrument)
+            return instrument.InteractionActionLabel();
         var action = Action(kind);
         string subject = target switch
         {
@@ -21,6 +23,10 @@ internal static class PatrolInteractionLabel
         Kind.ClimbLadder => ControlText.Action(ControlCommand.Climb),
         Kind.TuneBearing => ControlText.Local("切换测向", "Switch bearing"),
         Kind.LeaveHelm => ControlText.Local("离开驾驶位", "Leave the helm"),
+        Kind.PullLanternLever => ControlText.Local("合上灯室离合拉杆", "Engage lantern clutch lever"),
+        Kind.ExtractClimateData => ControlText.Local("提取气象观测数据", "Extract climate station data"),
+        Kind.ToggleEmergencyBreaker => ControlText.Local("合上应急旁路开关", "Close emergency bypass breaker"),
+        Kind.HoldEvacTelegraph => ControlText.Local("按住发报键 (8秒)", "Hold telegraph key (8s)"),
         Kind.RetryPlacement or Kind.RetryGeometry => UiText.Label("UI_RETRY_LANDING"),
         _ => UiText.Label(ActionKey(kind)),
     };

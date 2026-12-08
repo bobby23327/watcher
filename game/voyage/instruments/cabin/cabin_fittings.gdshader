@@ -5,12 +5,16 @@ shader_type spatial;
 
 uniform sampler2D cabin_atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 instance uniform vec3 compass_pivot;
-instance uniform vec3 compass_axis = vec3(0.0, 0.847, 0.532);
+instance uniform vec3 compass_axis = vec3(0.0, 0.9135, 0.4067);
 instance uniform vec3 pendulum_pivot;
 instance uniform vec3 key_pivot;
+// x = clockwise needle yaw, y = inclinometer angle, z = gimbal pitch, w = gimbal roll
 instance uniform vec4 cabin_dials;
 instance uniform vec4 cabin_accessories;
+instance uniform float compass_dip = 0.0;
 instance uniform float cabin_voltage = 1.0;
+
+varying flat float binnacle_part;
 
 vec3 rotate_axis(vec3 v, vec3 axis, float angle) {
 	float c = cos(angle);
@@ -35,14 +39,24 @@ void bend_chart(inout vec3 p, inout vec3 n, float edge) {
 void vertex() {
 	paint_position = VERTEX.zyx / BRUSH_TILE_METRES;
 	paint_face = NORMAL.zyx;
-	// UV2 carries the animated part and the chart's distance from its clip in the shared opaque mesh.
+	// UV2.x encodes the animated part:
+	// 1 = 3D magnetic needle, 2 = inclinometer pendulum, 3 = key fob, 4 = chart page,
+	// 5 = outer gimbal pitch ring, 6 = inner gimbal roll ring + binnacle bowl & fixed dial.
 	int part = int(round(UV2.x));
+	binnacle_part = part == 1 ? 1.0 : (part == 6 ? 0.5 : 0.0);
 	vec3 x = vec3(1.0, 0.0, 0.0);
 	vec3 z = vec3(0.0, 0.0, 1.0);
+	vec3 gimbal_fwd = normalize(cross(compass_axis, x));
 	if (part == 1) {
-		pivot_axis(VERTEX, NORMAL, compass_pivot, compass_axis, cabin_dials.x);
+		pivot_axis(VERTEX, NORMAL, compass_pivot, x, compass_dip);
+		pivot_axis(VERTEX, NORMAL, compass_pivot, compass_axis, -cabin_dials.x);
+		pivot_axis(VERTEX, NORMAL, compass_pivot, gimbal_fwd, -cabin_dials.w);
 		pivot_axis(VERTEX, NORMAL, compass_pivot, x, cabin_dials.z);
-		pivot_axis(VERTEX, NORMAL, compass_pivot, z, cabin_dials.w);
+	} else if (part == 5) {
+		pivot_axis(VERTEX, NORMAL, compass_pivot, x, cabin_dials.z);
+	} else if (part == 6) {
+		pivot_axis(VERTEX, NORMAL, compass_pivot, gimbal_fwd, -cabin_dials.w);
+		pivot_axis(VERTEX, NORMAL, compass_pivot, x, cabin_dials.z);
 	} else if (part == 2) {
 		pivot_axis(VERTEX, NORMAL, pendulum_pivot, z, cabin_dials.y);
 	} else if (part == 3) {
@@ -65,9 +79,29 @@ void fragment() {
 	METALLIC = metal ? 0.54 : 0.0;
 	SPECULAR = 0.47;
 	NORMAL = bristle_normal(NORMAL, VIEW_MATRIX * MODEL_MATRIX, stroke, metal ? 0.18 : 0.32);
-	float luminous_ink = smoothstep(0.12, 0.66, max(pigment.r, max(pigment.g, pigment.b)));
-	float backlight = swatch <= 5 || swatch == 15 ? 0.22 : (swatch == 6 ? 0.065 : 0.0);
-	EMISSION = pigment * vec3(1.0, 0.77, 0.51) * (luminous_ink * backlight * cabin_voltage * cabin_voltage);
+	float peak = max(pigment.r, max(pigment.g, pigment.b));
+	float v2 = cabin_voltage * cabin_voltage;
+	vec3 warm = vec3(1.0, 0.82, 0.58);
+	// Hooded binnacle lamp bathes the engraved teal dial (swatch 5), 3D dual-color needle (part 1), lubber mark and inner brass rim.
+	if (swatch == 5) {
+		float dial_ink = smoothstep(0.055, 0.34, peak);
+		vec3 hood_wash = (pigment * 0.42 + vec3(0.036, 0.044, 0.036)) * warm;
+		EMISSION = (hood_wash + pigment * warm * (1.25 * dial_ink)) * v2;
+	} else if (binnacle_part > 0.75) {
+		vec3 needle_glow = swatch == 11
+			? (pigment * vec3(1.35, 0.90, 0.65) + vec3(0.14, 0.035, 0.015)) * 0.95
+			: (swatch == 15 ? pigment * warm * 0.72 : pigment * warm * 0.28);
+		EMISSION = needle_glow * v2;
+	} else if (binnacle_part > 0.25 && (swatch == 15 || swatch == 11 || swatch == 8)) {
+		vec3 bowl_glow = swatch == 15
+			? pigment * vec3(1.0, 0.78, 0.45) * 1.45
+			: (swatch == 11 ? (pigment * vec3(1.25, 0.85, 0.58) + vec3(0.10, 0.025, 0.012)) * 0.85 : pigment * vec3(1.0, 0.76, 0.46) * 0.09);
+		EMISSION = bowl_glow * v2;
+	} else {
+		float luminous_ink = smoothstep(0.12, 0.66, peak);
+		float backlight = swatch < 5 ? 0.24 : (swatch == 6 ? 0.065 : (swatch == 15 ? 0.28 : 0.0));
+		EMISSION = pigment * vec3(1.0, 0.80, 0.56) * (luminous_ink * backlight * v2);
+	}
 	vec3 world_point = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	painted_form_strength = metal ? 0.43 : 0.77;
 	land_sun_visibility = surface_directional_transmission(world_point, solar_direction);

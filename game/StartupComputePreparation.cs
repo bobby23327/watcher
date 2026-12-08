@@ -15,13 +15,16 @@ public partial class StartupComputePreparation : RefCounted
     private RenderingDevice _device;
     private Task _worker;
     private int _completed;
+    private bool _closed;
 
     internal void Begin(RenderingDevice device)
     {
+        ObjectDisposedException.ThrowIf(_closed, this);
         if (_worker != null) throw new InvalidOperationException("Startup pipelines are already being prepared.");
         _device = device ?? throw new ArgumentNullException(nameof(device));
         bool trace = Array.IndexOf(OS.GetCmdlineUserArgs(), "--render-stages") >= 0;
-        _worker = Task.Run(() => Prepare(trace, _closing.Token));
+        var closing = _closing.Token;
+        _worker = Task.Run(() => Prepare(trace, closing), closing);
     }
 
     internal int CompletedCount => Volatile.Read(ref _completed);
@@ -40,6 +43,7 @@ public partial class StartupComputePreparation : RefCounted
         if (!IsReady()) throw new InvalidOperationException("Coastal pipelines are still preparing.");
         lock (Gate)
         {
+            ObjectDisposedException.ThrowIf(_closed, this);
             if (_active != null) throw new InvalidOperationException("Startup pipelines already have an active owner.");
             _active = this;
         }
@@ -47,7 +51,17 @@ public partial class StartupComputePreparation : RefCounted
 
     private void Prepare(bool trace, CancellationToken closing)
     {
-        foreach (string path in CoastalKernels) PrepareOne(path, trace, closing);
+        bool prepared = false;
+        try
+        {
+            foreach (string path in CoastalKernels) PrepareOne(path, trace, closing);
+            closing.ThrowIfCancellationRequested();
+            prepared = true;
+        }
+        finally
+        {
+            if (!prepared) ReleaseUnclaimed();
+        }
     }
 
     private static (Rid Shader, Rid Pipeline) CompileFile(RenderingDevice device, string path)
@@ -58,13 +72,24 @@ public partial class StartupComputePreparation : RefCounted
     }
 
     internal static (Rid Shader, Rid Pipeline) TakeOrCompile(RenderingDevice device, string path) =>
-        TryTake(path, out var kernel) ? kernel : CompileFile(device, path);
+        TryTake(device, path, out var kernel) ? kernel : CompileFile(device, path);
 
     private void PrepareOne(string path, bool trace, CancellationToken closing)
     {
         closing.ThrowIfCancellationRequested();
         ulong start = Time.GetTicksMsec();
-        _ready.Add(path, CompileFile(_device, path));
+        var kernel = CompileFile(_device, path);
+        bool owned = false;
+        try
+        {
+            closing.ThrowIfCancellationRequested();
+            _ready.Add(path, kernel);
+            owned = true;
+        }
+        finally
+        {
+            if (!owned) Release(_device, kernel.Shader, kernel.Pipeline);
+        }
         Interlocked.Increment(ref _completed);
         if (trace) GD.Print($"Startup compute={path} engine_ms={Time.GetTicksMsec()} duration_ms={Time.GetTicksMsec() - start}");
     }
@@ -75,17 +100,24 @@ public partial class StartupComputePreparation : RefCounted
         if (!string.IsNullOrEmpty(error)) throw new InvalidOperationException($"{name}: {error}");
         var shader = device.ShaderCreateFromSpirV(spirv);
         if (!shader.IsValid) throw new InvalidOperationException($"Cannot create startup shader {name}.");
-        var pipeline = device.ComputePipelineCreate(shader);
-        if (pipeline.IsValid) return (shader, pipeline);
-        ReleaseShader(device, shader);
-        throw new InvalidOperationException($"Cannot create startup compute pipeline {name}.");
+        Rid pipeline = default;
+        try
+        {
+            pipeline = device.ComputePipelineCreate(shader);
+            if (!pipeline.IsValid) throw new InvalidOperationException($"Cannot create startup compute pipeline {name}.");
+            return (shader, pipeline);
+        }
+        finally
+        {
+            if (!pipeline.IsValid) Release(device, shader, default);
+        }
     }
 
-    private static bool TryTake(string key, out (Rid Shader, Rid Pipeline) kernel)
+    private static bool TryTake(RenderingDevice device, string key, out (Rid Shader, Rid Pipeline) kernel)
     {
         lock (Gate)
         {
-            if (_active != null) return _active._ready.Remove(key, out kernel);
+            if (_active != null && _active._device == device) return _active._ready.Remove(key, out kernel);
             kernel = default;
             return false;
         }
@@ -94,7 +126,11 @@ public partial class StartupComputePreparation : RefCounted
     internal void Close()
     {
         lock (Gate)
+        {
+            if (_closed) return;
+            _closed = true;
             if (_active == this) _active = null;
+        }
         _closing.Cancel();
         try
         {
@@ -108,12 +144,21 @@ public partial class StartupComputePreparation : RefCounted
         }
         finally
         {
-            foreach (var kernel in _ready.Values) ReleaseShader(_device, kernel.Shader);
-            _ready.Clear();
+            ReleaseUnclaimed();
             _closing.Dispose();
         }
     }
 
-    private static void ReleaseShader(RenderingDevice device, Rid shader) =>
-        RenderingServer.CallOnRenderThread(Callable.From(() => device.FreeRid(shader)));
+    private void ReleaseUnclaimed()
+    {
+        foreach (var kernel in _ready.Values) Release(_device, kernel.Shader, kernel.Pipeline);
+        _ready.Clear();
+    }
+
+    private static void Release(RenderingDevice device, Rid shader, Rid pipeline) =>
+        RenderingServer.CallOnRenderThread(Callable.From(() =>
+        {
+            if (pipeline.IsValid) device.FreeRid(pipeline);
+            device.FreeRid(shader);
+        }));
 }

@@ -6,8 +6,15 @@ internal readonly record struct UiLogEntry(string Id, string Title, string Sourc
 
 internal partial class WatchLogbook : Control
 {
+    private const int InkBackdropLayer = 4;
     private readonly List<(string Id, Button Button)> _entryRows = [];
+    private CanvasLayer _inkLayer;
+    private InkModalController _ink;
     private string _lastFocusedId;
+    private UiPreferences _preferences = UiPreferences.Defaults;
+    private InkQualityTier _quality = InkQualityTier.Balanced;
+    private Vector2 _wind;
+    private float _gale;
 
     internal event Action BackRequested;
 
@@ -16,21 +23,77 @@ internal partial class WatchLogbook : Control
         ProcessMode = ProcessModeEnum.Always;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         BuildPage();
+        EnsureInkLayer();
         Resized += FitPage;
         FitPage();
         Hide();
     }
 
+    private void EnsureInkLayer()
+    {
+        if (_ink != null) return;
+        _inkLayer = new CanvasLayer { Name = "LogbookInkLayer", Layer = InkBackdropLayer, ProcessMode = ProcessModeEnum.Always };
+        AddChild(_inkLayer);
+        _ink = new InkModalController { Name = "LogbookInk" };
+        _inkLayer.AddChild(_ink);
+        _ink.Configure(InkModalConfig.FloatingPanel, _pageContent, animateContentOffset: false);
+    }
+
     internal void Open(IReadOnlyList<UiLogEntry> entries, Theme theme)
     {
-        ArgumentNullException.ThrowIfNull(entries);
         ArgumentNullException.ThrowIfNull(theme);
+        SetEntries(entries);
+        Open(theme);
+    }
+
+    internal void SetEntries(IReadOnlyList<UiLogEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
         if (!IsNodeReady()) throw new InvalidOperationException("Add the logbook to the tree before opening it.");
         ValidateEntries(entries);
-        Theme = theme;
         RebuildIndex(entries);
+        ConnectIndexFocus();
+    }
+
+    internal void Open(Theme theme)
+    {
+        ArgumentNullException.ThrowIfNull(theme);
+        if (!IsNodeReady()) throw new InvalidOperationException("Add the logbook to the tree before opening it.");
+        if (Theme != theme) Theme = theme;
+        FitPage();
         Show();
         ShowIndex();
+        EnsureInkLayer();
+        _ink.SetQuality(_quality);
+        _ink.SetWind(_wind, _gale);
+        _ink.SetAppearance(_preferences.InkOpacity, !_preferences.AnimateInterface, _preferences.ReduceFlashes);
+        _ink.OpenModal(_sheet, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
+    }
+
+    internal void CloseBook(bool immediate = false)
+    {
+        Hide();
+        if (_ink == null) return;
+        if (immediate || !_preferences.AnimateInterface) _ink.ResetImmediate();
+        else _ink.CloseModal();
+    }
+
+    internal void ApplyAppearance(UiPreferences preferences)
+    {
+        _preferences = preferences;
+        _ink?.SetAppearance(preferences.InkOpacity, !preferences.AnimateInterface, preferences.ReduceFlashes);
+    }
+
+    internal void SetQuality(InkQualityTier quality)
+    {
+        _quality = quality;
+        _ink?.SetQuality(quality);
+    }
+
+    internal void SetWind(Vector2 wind, float gale)
+    {
+        (_wind, _gale) = (wind, gale);
+        _ink?.SetWind(wind, gale);
     }
 
     internal bool GoBack()
@@ -75,10 +138,10 @@ internal partial class WatchLogbook : Control
 
     private void ShowIndex()
     {
+        if (_detail.Visible) ConnectIndexBack();
         _detail.Hide();
         _index.Show();
         _back.Text = UiText.Label("UI_LOGBOOK_BACK_PAUSE");
-        ConnectIndexFocus();
         foreach (var row in _entryRows)
         {
             if (row.Id != _lastFocusedId) continue;
@@ -112,12 +175,7 @@ internal partial class WatchLogbook : Control
 
     private void ConnectIndexFocus()
     {
-        if (_entryRows.Count == 0)
-        {
-            SetNeighbors(_back, _back, _back);
-            return;
-        }
-        SetNeighbors(_back, _entryRows[^1].Button, _entryRows[0].Button);
+        ConnectIndexBack();
         for (int i = 0; i < _entryRows.Count; i++)
         {
             var previous = i == 0 ? _back : _entryRows[i - 1].Button;
@@ -125,6 +183,10 @@ internal partial class WatchLogbook : Control
             SetNeighbors(_entryRows[i].Button, previous, next);
         }
     }
+
+    private void ConnectIndexBack() => SetNeighbors(_back,
+        _entryRows.Count == 0 ? _back : _entryRows[^1].Button,
+        _entryRows.Count == 0 ? _back : _entryRows[0].Button);
 
     private static void SetNeighbors(Control current, Control previous, Control next)
     {

@@ -2,6 +2,9 @@ using Godot;
 
 public partial class Main : IslandVisit
 {
+    private static readonly StringName[] EpilogueNavigationActions =
+        ["ui_focus_next", "ui_focus_prev", "ui_up", "ui_down", "ui_left", "ui_right", "ui_accept"];
+
     public enum Session
     {
         Patrol,
@@ -13,9 +16,11 @@ public partial class Main : IslandVisit
         ReturningToBerth,
         Opening,
         KeeperDefeat,
+        Epilogue,
     }
 
     [Export] public bool EnableVoyage { get; set; }
+    [Export] public bool EnableEvacuationCampaign { get; set; }
     [Export] public bool StreamStationRegions { get; set; }
     [Export] public string VoyageSavePath { get; set; } = VoyageStorage.DefaultPath;
     internal bool SuspendOnFocusLoss { get; set; } = true;
@@ -25,11 +30,13 @@ public partial class Main : IslandVisit
     private bool _ownsTreePause;
     public PatrolPlayer Player { get; private set; }
     public Marker3D Start { get; private set; }
-    private CanvasLayer _breakPanel;
+    private PatrolMenu _breakPanel;
     private SettingsPanel _settings;
     private CoastalSubmersion _submersion;
     private VoyageRuntime _voyage;
     internal VoyageRuntime Voyage => _voyage;
+    internal EvacuationDirector Evacuation => _evacuation;
+    internal ShiftEpilogueOverlay EpilogueOverlay => _epilogue;
     private Session _session = Session.Patrol;
 
     public override void _EnterTree()
@@ -44,7 +51,7 @@ public partial class Main : IslandVisit
     {
         Player = GetNode<PatrolPlayer>("Player");
         Start = GetNode<Marker3D>("PlayerStart");
-        _breakPanel = GetNode<CanvasLayer>("PatrolBreak");
+        _breakPanel = GetNode<PatrolMenu>("PatrolBreak");
         _settings = GetNode<SettingsPanel>("SettingsPanel");
         base._Ready();
         var assets = GetNodeOrNull<ResourcePreloader>("OpeningAssets");
@@ -58,8 +65,13 @@ public partial class Main : IslandVisit
         SpawnPlayer();
         if (!OpeningComplete) SetSession(Session.Opening);
         if (EnableVoyage) PrepareVoyage(departure, assets);
+        if (EnableVoyage && EnableEvacuationCampaign) PrepareEvacuation(departure);
         assets?.QueueFree();
-        if (OpeningComplete) SetSession(Session.Patrol);
+        if (OpeningComplete)
+        {
+            SetSession(_mouseCaptureSuspended ? Session.WindowUnfocused : Session.Patrol);
+            _evacuation?.OnGameplayStarted();
+        }
         else BeginOpening();
     }
 
@@ -86,11 +98,15 @@ public partial class Main : IslandVisit
     private void BindWindow()
     {
         _window = GetWindow();
+        _mouseCaptureSuspended = IsWindowFocusSuspended();
         if (EnableVoyage) BindVoyageExitWindow();
         if (!SuspendOnFocusLoss) return;
         _window.FocusExited += SuspendForFocusLoss;
         _window.FocusEntered += ResumeOnFocus;
     }
+
+    private bool IsWindowFocusSuspended() =>
+        SuspendOnFocusLoss && DisplayServer.GetName() != "headless" && !_window.HasFocus();
 
     private void PrepareVoyage(VoyageOpeningPlan.Departure departure, ResourcePreloader assets)
     {
@@ -136,10 +152,13 @@ public partial class Main : IslandVisit
     {
         var save = GetNode<Button>("%SaveAndExit");
         var recover = GetNode<Button>("%RecoverVoyage");
+        var restart = GetNode<Button>("%RestartVoyage");
         save.Show();
         recover.Show();
+        restart.Show();
         BindVoyageExitMenu(save);
         recover.Pressed += () => ShowRecoveryPrompt(recover);
+        restart.Pressed += () => ShowRestartPrompt(restart);
     }
 
     private void ShowRecoveryPrompt(Button opener)
@@ -147,6 +166,13 @@ public partial class Main : IslandVisit
         _presentation.Prompts.Present(LiquidPromptKind.ReturnToBerth, new(UiText.Label("UI_RECOVERY"),
             UiText.Label("UI_RECOVERY_EXPLAIN"), new(UiText.Label("UI_CONFIRM_RETURN"), ReturnToBerth),
             new(UiText.Label("UI_CANCEL"), opener.GrabFocus)), opener);
+    }
+
+    private void ShowRestartPrompt(Button opener)
+    {
+        _presentation.Prompts.Present(LiquidPromptKind.RestartVoyage, new(UiText.Label("UI_RESTART_VOYAGE"),
+            UiText.Label("UI_RESTART_VOYAGE_EXPLAIN"), new(UiText.Label("UI_CONFIRM_RESTART"), RestartShift),
+            new(UiText.Label("UI_CANCEL"), opener.GrabFocus), InitialFocus: LiquidPromptSlot.Cancel), opener);
     }
 
     private void ReturnToBerth()
@@ -209,7 +235,10 @@ public partial class Main : IslandVisit
     {
         _session = next;
         UpdateSessionPhysics();
-        _breakPanel.Visible = next == Session.PauseMenu;
+        if (next == Session.PauseMenu)
+            _breakPanel.OpenMenu(_settings.PresentationPreferences, _settings.CurrentInkQuality, _presentation.CurrentWind, _presentation.CurrentGale);
+        else
+            _breakPanel.CloseMenu(immediate: next is Session.Opening or Session.KeeperDefeat);
         if (previous != Session.CapturingPause || next != Session.PauseMenu) ApplyPatrolActivity();
         SyncWorldPause();
         ApplyMouseMode();
@@ -233,17 +262,27 @@ public partial class Main : IslandVisit
     private void ApplyPatrolActivity()
     {
         bool active = !VoyageExitOpen && _session != Session.KeeperDefeat && (_session == Session.Patrol || HasDebugControl);
-        if (_voyage != null) _voyage.SetPlayerActive(active);
-        else Player.SetControlled(active);
+        bool preserveStormOptics = _session == Session.CapturingPause;
+        if (_voyage != null) _voyage.SetPlayerActive(active, preserveStormOptics);
+        else Player.SetControlled(active, preserveStormOptics);
     }
+
+    private bool IsWorldFrozen() => VoyageExitOpen ? !WaitingForExitSettlement : !HasDebugControl && _session != Session.Opening &&
+        (UsesPauseBackdrop(_session) || _session == Session.WindowUnfocused || _mouseCaptureSuspended);
 
     private void SyncWorldPause()
     {
-        bool freeze = VoyageExitOpen ? !WaitingForExitSettlement : !HasDebugControl &&
-            (UsesPauseBackdrop(_session) || _session == Session.WindowUnfocused || _mouseCaptureSuspended);
-        if (!freeze) ReleaseWorldPause();
-        else if (!GetTree().Paused)
+        // Opening needs live physics and weather frames for placement and sky reflection; FinishOpening applies WindowUnfocused afterwards.
+        bool freeze = IsWorldFrozen();
+        if (!freeze)
         {
+            ReleaseWorldPause();
+            if (IsInstanceValid(Station?.Audio)) Station.Audio.SessionFade.EndTreePause();
+            return;
+        }
+        if (!GetTree().Paused)
+        {
+            if (IsInstanceValid(Station?.Audio)) Station.Audio.SessionFade.BeginTreePause();
             _ownsTreePause = true;
             GetTree().Paused = true;
         }
@@ -282,8 +321,14 @@ public partial class Main : IslandVisit
     {
         bool patrol = _session == Session.Patrol && !HasDebugControl;
         bool fly = DebugFlightActive && !_debugPanelOpen;
-        bool captured = !VoyageExitOpen && !_mouseCaptureSuspended &&
-            ((patrol && !Player.UsingHelmPanel && !Player.InspectingHooks) || fly);
+        bool inspecting = patrol && !VoyageExitOpen && !_mouseCaptureSuspended &&
+            (Player.UsingHelmPanel || Player.InspectingHooks);
+        if (inspecting)
+        {
+            Input.MouseMode = Input.MouseModeEnum.ConfinedHidden;
+            return;
+        }
+        bool captured = !VoyageExitOpen && !_mouseCaptureSuspended && (patrol || fly);
         Input.MouseMode = captured ? Input.MouseModeEnum.Captured : Input.MouseModeEnum.Visible;
     }
 
@@ -325,6 +370,7 @@ public partial class Main : IslandVisit
     private bool HandleSessionKey(Key key, InputEventKey keyboard = null)
     {
         if (_session == Session.KeeperDefeat) return true;
+        if (_session == Session.Epilogue) return !IsEpilogueNavigationKey(key, keyboard);
         if (_session == Session.CapturingPause)
         {
             if (key != Key.Escape) return false;
@@ -349,4 +395,16 @@ public partial class Main : IslandVisit
         SetSession(_session == Session.PauseMenu ? Session.Patrol : Session.PauseMenu);
         return true;
     }
+
+    private static bool IsEpilogueNavigationKey(Key physicalKey, InputEventKey keyboard)
+    {
+        if (keyboard == null) return false;
+        if (IsNavigationKey(physicalKey) || IsNavigationKey(keyboard.Keycode)) return true;
+        foreach (var action in EpilogueNavigationActions)
+            if (keyboard.IsAction(action)) return true;
+        return false;
+    }
+
+    private static bool IsNavigationKey(Key key) =>
+        key is Key.Tab or Key.Up or Key.Down or Key.Left or Key.Right or Key.Enter or Key.KpEnter or Key.Space;
 }

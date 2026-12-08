@@ -147,6 +147,16 @@ public partial class VoyageRouteReplay : Node
             await RunWhirlpoolProbes();
             return;
         }
+        if (HasOption("rogue-wave-probe"))
+        {
+            await RunRogueWaveProbes();
+            return;
+        }
+        if (HasOption("leviathan-probe"))
+        {
+            await RunLeviathanProbes();
+            return;
+        }
         if (HasOption("buoy-probe"))
         {
             Runtime.SetPlayerActive(true);

@@ -1,14 +1,19 @@
 using Godot;
+using System;
 using System.Collections.Generic;
 
 internal sealed class RegionalGraphicsSources
 {
-    internal readonly record struct MeshSource(GeometryInstance3D Instance, Transform3D Pose, Aabb Bounds, int SurfaceCount)
+    internal readonly record struct MeshSource(GeometryInstance3D Instance, Transform3D Pose, Aabb Bounds, int SurfaceCount,
+        Skeleton3D Rig, Transform3D RigPose)
     {
-        internal GeometryInstance3D CreateProbe()
+        internal int PassesPerSurface => Instance.MaterialOverlay == null ? 1 : 2;
+
+        internal Node3D CreateProbe(int start, int count)
         {
-            var copy = Instance is MeshInstance3D mesh ? CopyMesh(mesh) : new MultiMeshInstance3D
-                { Multimesh = ((MultiMeshInstance3D)Instance).Multimesh };
+            bool full = start == 0 && count == SurfaceCount;
+            var copy = Instance is MeshInstance3D mesh ? CopyMesh(mesh, start, count, full) :
+                CopyMultiMesh((MultiMeshInstance3D)Instance, start, count, full);
             copy.Transform = Pose;
             copy.Layers = Instance.Layers;
             copy.MaterialOverride = Instance.MaterialOverride;
@@ -17,16 +22,69 @@ internal sealed class RegionalGraphicsSources
             copy.GIMode = Instance.GIMode;
             copy.Transparency = Instance.Transparency;
             copy.CustomAabb = Instance.CustomAabb;
+            return Rig != null ? BindSkin((MeshInstance3D)copy) : copy;
+        }
+
+        private Skeleton3D BindSkin(MeshInstance3D copy)
+        {
+            var source = (MeshInstance3D)Instance;
+            var skeleton = new Skeleton3D { Transform = RigPose };
+            int count = Rig.GetBoneCount();
+            for (int i = 0; i < count; i++) skeleton.AddBone(Rig.GetBoneName(i));
+            for (int i = 0; i < count; i++)
+            {
+                skeleton.SetBoneParent(i, Rig.GetBoneParent(i));
+                skeleton.SetBoneRest(i, Rig.GetBoneRest(i));
+                skeleton.SetBonePose(i, Rig.GetBonePose(i));
+                skeleton.SetBoneEnabled(i, Rig.IsBoneEnabled(i));
+            }
+            copy.Transform = RigPose.AffineInverse() * Pose;
+            copy.Skeleton = "..";
+            copy.Skin = source.Skin;
+            CopyInstanceUniforms(source, copy);
+            skeleton.AddChild(copy);
+            return skeleton;
+        }
+
+        private static void CopyInstanceUniforms(MeshInstance3D source, MeshInstance3D copy)
+        {
+            const string prefix = "instance_shader_parameters/";
+            using var properties = (Godot.Collections.Array)source.GetPropertyList();
+            foreach (var property in properties)
+            {
+                using var info = property.AsGodotDictionary();
+                var name = info["name"].AsStringName();
+                if (name.ToString().StartsWith(prefix, StringComparison.Ordinal))
+                    copy.Set(name, source.Get(name));
+            }
+        }
+
+        private static GeometryInstance3D CopyMesh(MeshInstance3D source, int start, int count, bool full)
+        {
+            var mesh = full ? source.Mesh : VoyagePipelineMesh.CreateProbeSlice(source.Mesh, start, count);
+            var copy = new MeshInstance3D { Mesh = mesh };
+            int overrides = source.GetSurfaceOverrideMaterialCount();
+            for (int i = 0; i < count && start + i < overrides; i++)
+                if (source.GetSurfaceOverrideMaterial(start + i) is { } material)
+                    copy.SetSurfaceOverrideMaterial(i, material);
             return copy;
         }
 
-        private static GeometryInstance3D CopyMesh(MeshInstance3D source)
+        private static GeometryInstance3D CopyMultiMesh(MultiMeshInstance3D source, int start, int count, bool full)
         {
-            var copy = new MeshInstance3D { Mesh = source.Mesh };
-            for (int i = 0; i < source.GetSurfaceOverrideMaterialCount(); i++)
-                if (source.GetSurfaceOverrideMaterial(i) is { } material)
-                    copy.SetSurfaceOverrideMaterial(i, material);
-            return copy;
+            var original = source.Multimesh;
+            if (full) return new MultiMeshInstance3D { Multimesh = original };
+            var mesh = new MultiMesh
+            {
+                TransformFormat = original.TransformFormat, UseColors = original.UseColors, UseCustomData = original.UseCustomData,
+                Mesh = VoyagePipelineMesh.CreateProbeSlice(original.Mesh, start, count), InstanceCount = 1
+            };
+            var center = source.GetAabb().GetCenter();
+            if (mesh.TransformFormat == MultiMesh.TransformFormatEnum.Transform3D)
+                mesh.SetInstanceTransform(0, new(Basis.Identity, center));
+            else mesh.SetInstanceTransform2D(0, new(0f, new Vector2(center.X, center.Y)));
+            if (mesh.UseColors) mesh.SetInstanceColor(0, Colors.White);
+            return new MultiMeshInstance3D { Multimesh = mesh };
         }
     }
 
@@ -45,16 +103,16 @@ internal sealed class RegionalGraphicsSources
     {
         var result = new RegionalGraphicsSources();
         var pose = source.IsInsideTree() ? source.GlobalTransform : source.Transform;
-        result.ReadNode(source, pose);
+        result.ReadNode(source, pose, source);
         return result;
     }
 
-    private void ReadNode(Node node, Transform3D pose)
+    private void ReadNode(Node node, Transform3D pose, Node3D root)
     {
         switch (node)
         {
-            case MeshInstance3D { Mesh: { } mesh } visual: AddMesh(visual, mesh, pose); break;
-            case MultiMeshInstance3D { Multimesh: { Mesh: { } mesh } } batch: AddMesh(batch, mesh, pose); break;
+            case MeshInstance3D { Mesh: { } mesh } visual: AddMesh(visual, mesh, pose, root); break;
+            case MultiMeshInstance3D { Multimesh: { Mesh: { } mesh } } batch: AddMesh(batch, mesh, pose, root); break;
             case VoxelGI { Data: { } data } volume when data.GetBounds().HasVolume():
                 Volumes.Add(new(data, pose, volume.Layers));
                 break;
@@ -62,10 +120,12 @@ internal sealed class RegionalGraphicsSources
             case SpotLight3D { ShadowEnabled: true }: SpotShadows = true; break;
         }
 
-        foreach (var child in node.GetChildren())
+        int count = node.GetChildCount();
+        for (int i = 0; i < count; i++)
         {
+            var child = node.GetChild(i);
             if (child is Viewport or Node3D { Visible: false }) continue;
-            ReadNode(child, ChildPose(node, child, pose));
+            ReadNode(child, ChildPose(node, child, pose), root);
         }
     }
 
@@ -75,12 +135,28 @@ internal sealed class RegionalGraphicsSources
         return parent is Node3D && !spatial.TopLevel ? pose * spatial.Transform : spatial.Transform;
     }
 
-    private void AddMesh(GeometryInstance3D instance, Mesh mesh, Transform3D pose)
+    private void AddMesh(GeometryInstance3D instance, Mesh mesh, Transform3D pose, Node3D root)
     {
         int surfaces = mesh.GetSurfaceCount();
         if (surfaces == 0 || instance.Layers == 0) return;
         var bounds = instance.CustomAabb != default ? instance.CustomAabb : instance.GetAabb();
-        if (instance.MaterialOverlay != null) surfaces *= 2;
-        Meshes.Add(new(instance, pose, pose * bounds, surfaces));
+        Skeleton3D rig = null;
+        if (instance is MeshInstance3D { Skin: { } } skinned)
+            rig = skinned.GetNodeOrNull<Skeleton3D>(skinned.Skeleton)
+                ?? throw new InvalidOperationException($"Skinned warmup mesh {skinned.Name} has no skeleton at {skinned.Skeleton}.");
+        var rigPose = rig == null ? Transform3D.Identity : SourcePose(rig, root);
+        Meshes.Add(new(instance, pose, pose * bounds, surfaces, rig, rigPose));
+    }
+
+    private static Transform3D SourcePose(Node3D node, Node3D root)
+    {
+        if (node.IsInsideTree()) return node.GlobalTransform;
+        var pose = node.Transform;
+        while (node != root && !node.TopLevel && node.GetParent() is Node3D parent)
+        {
+            pose = parent.Transform * pose;
+            node = parent;
+        }
+        return pose;
     }
 }

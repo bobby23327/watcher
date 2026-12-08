@@ -6,4 +6,8 @@
 script = ExtResource("hills")
 Seed = 62417
 HillCount = 48
-HeightScale = 1.6
+HeightScale = 1.95
+DomainWarpStrength = 4.0
+CrestCouplingStrength = 0.42
+NormalProjectionMix = 0.34
+SssIntensity = 1.15

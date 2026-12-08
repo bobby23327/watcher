@@ -41,9 +41,9 @@ func initialize(rd: RenderingDevice) -> void:
 
 func _render_callback(_stage: int, data: RenderData) -> void:
 	var rd := RenderingServer.get_rendering_device()
-	if not pipeline.is_valid():
+	if not rd.compute_pipeline_is_valid(pipeline):
 		initialize(rd)
-		if not pipeline.is_valid(): return
+		if not rd.compute_pipeline_is_valid(pipeline): return
 	var buffers: RenderSceneBuffersRD = data.get_render_scene_buffers()
 	var texture := RDUniform.new()
 	texture.uniform_type = RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE
@@ -56,7 +56,11 @@ func _render_callback(_stage: int, data: RenderData) -> void:
 	storage.add_id(counts)
 	var uniforms := UniformSetCacheRD.get_cache(shader, 0, [texture, storage])
 	var size := buffers.get_internal_size()
+	if not rd.uniform_set_is_valid(uniforms) or size.x <= 0 or size.y <= 0:
+		return
 	var cmd := rd.compute_list_begin()
+	if cmd == RenderingDevice.INVALID_ID:
+		return
 	rd.compute_list_bind_compute_pipeline(cmd, pipeline)
 	rd.compute_list_bind_uniform_set(cmd, uniforms, 0)
 	rd.compute_list_dispatch(cmd, ceili(float(size.x) / WORKGROUP), ceili(float(size.y) / WORKGROUP), 1)

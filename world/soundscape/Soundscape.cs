@@ -22,15 +22,27 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
     internal ImmersionAudio Audio => _immersion;
     internal StringName AmbienceBus => _immersion.AmbienceBus;
     private StormThunder _thunder;
+    internal void ClearPendingThunder() => _thunder?.ClearPendingArrivals();
     private AudioStreamPlayer _surf;
     private AudioStreamPlayer _wind;
     private const float MaxWindPan = 0.62f;
     private const float WindPanResponseSeconds = 0.85f;
+    private const float WindwardStartPhase = 0.36f;
     private AudioStreamPlayer _windward;
     private float _windwardGain;
     private AudioStreamPlayer3D _surfPortal, _windPortal;
+    private const float DieselAttackSeconds = 0.45f;
+    private const float DieselReleaseSeconds = 0.65f;
+    private const float DieselPitchResponseSeconds = 0.25f;
     private AudioStreamPlayer3D _bell;
     private AudioStreamPlayer3D _diesel;
+    private LighthouseFoghorn _fogHorn;
+    internal LighthouseFoghorn Foghorn => _fogHorn;
+    private float _dieselBaseLinear = 1f;
+    private float _dieselTargetGain = 1f;
+    private float _dieselCurrentGain;
+    private float _dieselTargetPitch = 1f;
+    private float _dieselCurrentPitch = 1f;
     private ShoreAcoustics _shore;
     private readonly List<ScopedSceneNodes> _sourceScopes = new();
     private BuoyClapper _clapper;
@@ -50,6 +62,7 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
             _immersion.Voices.Pause(_windPortal, paused);
             _immersion.Voices.Pause(_bell, paused);
             _immersion.Voices.Pause(_diesel, paused);
+            if (_fogHorn != null) _fogHorn.EnvironmentRate = value;
         }
     }
 
@@ -62,6 +75,8 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         _windward = GetNode<AudioStreamPlayer>("Windward");
         _bell = GetNode<AudioStreamPlayer3D>("BuoyBell");
         _diesel = GetNode<AudioStreamPlayer3D>("Diesel");
+        _fogHorn = GetNode<LighthouseFoghorn>("FogHorn");
+        _dieselBaseLinear = Mathf.DbToLinear(_diesel.VolumeDb);
         _surf.Bus = _wind.Bus = _diesel.Bus = _immersion.AmbienceBus;
         _bell.Bus = _immersion.WorldEffectsBus;
         _windward.Bus = _immersion.WindBus;
@@ -87,6 +102,7 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         _immersion.TrackSpaces(GetParent());
         TrackSources(GetParent());
         _thunder.ListenTo(Listener.Surface, _immersion);
+        _fogHorn.Bind(_immersion);
         if (!AcousticPlayback.Enabled)
             return;
         if (_shore == null)
@@ -109,14 +125,58 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
 
     internal void TrackRemoteShore(Node scope) => _shore?.TrackRemote(scope);
 
+    internal void SetDieselOutput(float gain, float pitchScale = 1f)
+    {
+        _dieselTargetGain = Mathf.Clamp(gain, 0f, 1.5f);
+        _dieselTargetPitch = Mathf.Clamp(pitchScale, 0.4f, 1.4f);
+        if (_diesel == null || _immersion == null) return;
+        if (_dieselTargetGain > 0.001f && _clockRate != 0 && AcousticPlayback.Enabled && !_diesel.Playing)
+        {
+            _diesel.VolumeLinear = _dieselBaseLinear * _dieselCurrentGain;
+            _diesel.PitchScale = _dieselCurrentPitch;
+            _immersion.Voices.Play(_diesel, AcousticVoiceClass.Bed, loop: true);
+        }
+    }
+
+    private void MixDiesel(float delta)
+    {
+        if (_diesel == null || _immersion == null) return;
+        float tau = _dieselTargetGain >= _dieselCurrentGain ? DieselAttackSeconds : DieselReleaseSeconds;
+        float gainBlend = 1f - Mathf.Exp(-delta / tau);
+        _dieselCurrentGain = Mathf.Lerp(_dieselCurrentGain, _dieselTargetGain, gainBlend);
+        _dieselCurrentPitch = Mathf.Lerp(_dieselCurrentPitch, _dieselTargetPitch, 1f - Mathf.Exp(-delta / DieselPitchResponseSeconds));
+        _diesel.PitchScale = _dieselCurrentPitch;
+        if (_dieselCurrentGain <= 0.001f && _dieselTargetGain <= 0.001f)
+        {
+            _dieselCurrentGain = 0f;
+            _diesel.VolumeLinear = 0f;
+            _immersion.Voices.Stop(_diesel);
+            return;
+        }
+        _diesel.VolumeLinear = _dieselBaseLinear * _dieselCurrentGain;
+        if (_clockRate != 0 && AcousticPlayback.Enabled && !_diesel.Playing)
+            _immersion.Voices.Play(_diesel, AcousticVoiceClass.Bed, loop: true);
+    }
+
     private void StartBeds()
     {
         if (_clockRate == 0) return;
         if (!_surf.Playing) _immersion.Voices.Play(_surf, AcousticVoiceClass.Bed, loop: true);
         if (!_wind.Playing) _immersion.Voices.Play(_wind, AcousticVoiceClass.Bed, loop: true);
         if (!_windward.Playing)
-            _immersion.Voices.Play(_windward, AcousticVoiceClass.Bed, loop: true, offset: (float)_wind.Stream.GetLength() * 0.36f);
-        if (!_diesel.Playing) _immersion.Voices.Play(_diesel, AcousticVoiceClass.Bed, loop: true);
+            _immersion.Voices.Play(_windward, AcousticVoiceClass.Bed, loop: true,
+                offset: (float)_windward.Stream.GetLength() * WindwardStartPhase);
+        if (_dieselTargetGain > 0.001f || _dieselCurrentGain > 0.001f)
+        {
+            _diesel.VolumeLinear = _dieselBaseLinear * _dieselCurrentGain;
+            _diesel.PitchScale = _dieselCurrentPitch;
+            if (!_diesel.Playing) _immersion.Voices.Play(_diesel, AcousticVoiceClass.Bed, loop: true);
+        }
+        else
+        {
+            _diesel.VolumeLinear = 0f;
+            _immersion.Voices.Stop(_diesel);
+        }
     }
 
     private void UpdateEmitters()
@@ -137,22 +197,20 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         return voice;
     }
 
-    private void MixPortal(AudioStreamPlayer bed, AudioStreamPlayer3D portal, float targetDb, float blend)
+    private void MixPortal(AudioStreamPlayer bed, AudioStreamPlayer3D portal, float targetDb, float blend, ImmersionAudio.BedMix mix)
     {
-        float amount = _immersion.PortalMix;
+        float amount = mix.Portal;
         bed.VolumeDb = Mathf.Lerp(bed.VolumeDb, targetDb + Mathf.LinearToDb(1 - amount), blend);
         portal.VolumeLinear = Mathf.Lerp(portal.VolumeLinear, amount * Mathf.DbToLinear(targetDb), blend);
-        if (portal.VolumeLinear < 0.001f || !IsInstanceValid(_immersion.ListenerPortal))
+        if (portal.VolumeLinear < 0.001f || mix.PortalPosition is not { } position)
         {
             _immersion.Voices.Stop(portal);
             return;
         }
-        portal.GlobalPosition = _immersion.ListenerPortal.GlobalPosition;
+        portal.GlobalPosition = position;
         if (!portal.Playing && _clockRate != 0)
             _immersion.Voices.Play(portal, AcousticVoiceClass.Bed, loop: true, offset: (float)bed.GetPlaybackPosition());
     }
-
-    private float DiffuseWallLoss => _wallLoss * (1 - _immersion.PortalMix);
 
     public void SetWeather(WatchStation.SeaState state)
     {
@@ -164,39 +222,56 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
     public void SetSheltered(bool inside)
     {
         _wallLoss = inside ? MuffledLevel : 0.0f;
-        _thunder.Sheltered = _immersion.Sheltered = inside;
+        _thunder.Sheltered = _fogHorn.Sheltered = _immersion.Sheltered = inside;
+    }
+
+    internal void EmitLighthouseFoghorn(Func<Vector3> sourceProvider)
+    {
+        if (_fogHorn == null || _immersion == null) return;
+        _fogHorn.Bind(_immersion);
+        _fogHorn.Emit(sourceProvider);
     }
 
     public override void _Process(double deltaSeconds)
     {
         float delta = (float)deltaSeconds;
-        UpdateBell(delta);
+        var bell = UpdateBell(delta);
+        var eye = bell.HasValue ? GetViewport().GetCamera3D() : null;
+        if (bell is { } source && eye != null && eye.GlobalPosition.DistanceSquaredTo(source) < _bell.MaxDistance * _bell.MaxDistance)
+            _immersion.CaptionKey("UI_CAPTION_NAV_BELL", source, AcousticCaptionPriority.Essential, eye);
         foreach (var scope in _sourceScopes) scope.Flush();
         _bedElapsed += delta;
         // Fast-forward is a stress mode. Keep transient timing separate from continuous bed controls.
         if (_clockRate >= AcousticPlayback.StressRate && _bedElapsed < FastBedUpdateSeconds) return;
-        UpdateEmitters();
-        var blend = 1.0f - Mathf.Exp(-GainResponse * _bedElapsed);
-        float wash = _shore == null ? 0 : 4 * _shore.Crowding;
-        MixPortal(_surf, _surfPortal, SurfDb[(int)_state] + wash + DiffuseWallLoss - 6f * _immersion.WaterMix, blend);
-        if (GetViewport().GetCamera3D() is Camera3D eye) MixWind(eye, _bedElapsed);
+        if (!bell.HasValue) eye = GetViewport().GetCamera3D();
+        MixBeds(eye);
         _bedElapsed = 0;
         StartBeds();
     }
 
-    private void UpdateBell(float delta)
+    private void MixBeds(Camera3D eye)
     {
-        if (_clockRate == 0) return;
+        UpdateEmitters();
+        var mix = _immersion.SampleBedMix();
+        var blend = 1.0f - Mathf.Exp(-GainResponse * _bedElapsed);
+        float wash = _shore == null ? 0 : 4 * _shore.Crowding;
+        float diffuseLoss = _wallLoss * (1 - mix.Portal);
+        MixPortal(_surf, _surfPortal, SurfDb[(int)_state] + wash + diffuseLoss - 6f * mix.Water, blend, mix);
+        MixDiesel(_bedElapsed);
+        if (eye != null) MixWind(eye.GetCameraTransform(), _bedElapsed, mix);
+    }
+
+    private Vector3? UpdateBell(float delta)
+    {
+        if (_clockRate == 0) return null;
         _bellWait = Mathf.Max(0, _bellWait - delta);
         var vertical = _bellMount.GlobalBasis.Y;
         float impact = _clapper.Advance(new Vector2(vertical.X, vertical.Z), delta * _clockRate);
-        if (impact <= 0 || _bellWait > 0) return;
+        if (impact <= 0 || _bellWait > 0) return null;
         _bellWait = 0.55f;
         _bell.GlobalPosition = _bellMount.GlobalPosition;
         _bell.VolumeDb = BellDb[(int)_state] + _wallLoss + Mathf.Lerp(-11, 0, impact);
-        if (_immersion.Voices.Play(_bell, AcousticVoiceClass.World) && GetViewport().GetCamera3D() is Camera3D eye &&
-            eye.GlobalPosition.DistanceSquaredTo(_bell.GlobalPosition) < _bell.MaxDistance * _bell.MaxDistance)
-            _immersion.CaptionKey("UI_CAPTION_NAV_BELL", _bell.GlobalPosition, AcousticCaptionPriority.Essential);
+        return _immersion.Voices.Play(_bell, AcousticVoiceClass.World) ? _bell.GlobalPosition : null;
     }
 
     public override void _ExitTree()
@@ -206,25 +281,26 @@ public partial class Soundscape : Node3D, IEnvironmentPlayback
         RequestReady();
     }
 
-    internal void MixWind(Camera3D eye, float delta)
+    internal void MixWind(Camera3D eye, float delta) => MixWind(eye.GetCameraTransform(), delta, _immersion.SampleBedMix());
+
+    private void MixWind(Transform3D pose, float delta, ImmersionAudio.BedMix mix)
     {
         const float WheelhouseWindLossDb = 7f;
         const float WheelhouseGustGain = 0.32f;
-        bool inWheelhouse = _immersion.ListenerRoom == AcousticRoom.Wheelhouse;
+        bool inWheelhouse = mix.Room == AcousticRoom.Wheelhouse;
         var weather = Listener.Surface;
-        var pose = eye.GetCameraTransform();
         var wind = weather.SampleAt(pose.Origin).Wind;
         var upwind = new Vector3(-wind.Heading.X, 0, -wind.Heading.Y);
         float panBlend = 1f - Mathf.Exp(-delta / WindPanResponseSeconds);
         float pan = Mathf.Lerp(_immersion.WindPanner.Pan, MaxWindPan * upwind.Dot(pose.Basis.X), panBlend);
         _immersion.WindPanner.Pan = pan;
         float gale = Mathf.SmoothStep(HorizontalWind.FairSpeed, HorizontalWind.GaleSpeed, wind.Speed);
-        float level = WindLevelDb(wind.Speed) + DiffuseWallLoss - 15f * _immersion.WaterMix;
+        float level = WindLevelDb(wind.Speed) + _wallLoss * (1 - mix.Portal) - 15f * mix.Water;
         if (inWheelhouse) level -= WheelhouseWindLossDb;
-        float exposed = (_wallLoss == 0 ? 1f : 0.15f) * (1f - _immersion.WaterMix);
+        float exposed = (_wallLoss == 0 ? 1f : 0.15f) * (1f - mix.Water);
         float gust = weather.GustAt(pose.Origin);
         float blend = 1f - Mathf.Exp(-GainResponse * delta);
-        MixPortal(_wind, _windPortal, level - gale * exposed * 4.5f, blend);
+        MixPortal(_wind, _windPortal, level - gale * exposed * 4.5f, blend, mix);
         float rush = -13f + gale * (8f + 4f * (gust - 0.5f));
         float gustGain = exposed * (inWheelhouse ? WheelhouseGustGain : 1f);
         _windwardGain = Mathf.Lerp(_windwardGain, Mathf.DbToLinear(level + rush) * gustGain, blend);

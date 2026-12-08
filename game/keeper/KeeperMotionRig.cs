@@ -10,28 +10,68 @@ internal readonly record struct KeeperFootPose(Transform3D Sole, float Pitch, fl
     internal KeeperFootPose RelativeTo(Transform3D space) => this with { Sole = space * Sole };
 }
 
+internal struct KeeperBoneRotation
+{
+    private readonly int _bone;
+    private readonly Quaternion _basePose;
+    private Quaternion _previous;
+
+    internal KeeperBoneRotation(Skeleton3D rig, int bone)
+    {
+        _bone = bone;
+        _previous = _basePose = rig.GetBonePoseRotation(bone);
+    }
+
+    internal void Set(Skeleton3D rig, Quaternion pose)
+    {
+        if (pose == _previous && pose == rig.GetBonePoseRotation(_bone)) return;
+        Write(rig, pose);
+    }
+
+    internal void Modify(Skeleton3D rig, Quaternion pose)
+    {
+        // Godot restores the base pose after skinning. A transition back to it must still publish.
+        if (pose == _basePose && pose == _previous && pose == rig.GetBonePoseRotation(_bone)) return;
+        Write(rig, pose);
+    }
+
+    private void Write(Skeleton3D rig, Quaternion pose)
+    {
+        rig.SetBonePoseRotation(_bone, pose);
+        _previous = pose;
+    }
+}
+
 internal sealed class KeeperMotionRig
 {
     private static readonly float HeadPitchDown = Mathf.DegToRad(50f), HeadPitchUp = Mathf.DegToRad(36f);
     private static readonly float HeadYaw = Mathf.DegToRad(55f), HeadRoll = Mathf.DegToRad(16f);
     private readonly Skeleton3D _rig;
-    private readonly int _pelvis, _chest, _head;
+    private readonly int _pelvis, _chest;
+    private KeeperBoneRotation _hipsRotation, _chestRotation, _headRotation;
+    private Vector3 _hipsPosition;
     private readonly Leg _left, _right;
+    private readonly Aabb _collarBounds;
 
     internal KeeperMotionRig(Skeleton3D rig)
     {
         _rig = rig;
         _pelvis = KeeperBody.RequireBone(rig, "Pelvis");
         _chest = KeeperBody.RequireBone(rig, "Chest");
-        _head = KeeperBody.RequireBone(rig, "Head");
+        _hipsRotation = new(rig, _pelvis);
+        _chestRotation = new(rig, _chest);
+        _headRotation = new(rig, KeeperBody.RequireBone(rig, "Head"));
+        _hipsPosition = rig.GetBonePosePosition(_pelvis);
+        PelvisRest = rig.GetBoneRest(_pelvis).Origin;
         var uniform = rig.GetNode<MeshInstance3D>("Uniform").Mesh.SurfaceGetArrays(0);
         var vertices = uniform[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+        _collarBounds = KeeperCollarBounds.Measure(vertices, rig.GetBoneGlobalRest(_chest).AffineInverse());
         _left = new(rig, KeeperHand.Left, vertices);
         _right = new(rig, KeeperHand.Right, vertices);
     }
 
     internal Vector3 StandPoint(KeeperHand hand) => (hand == KeeperHand.Left ? _left : _right).StandPoint;
-    internal Vector3 PelvisRest => _rig.GetBoneRest(_pelvis).Origin;
+    internal Vector3 PelvisRest { get; }
 
     internal KeeperFootPose PlaceFoot(KeeperHand hand, KeeperMotionFoot foot) =>
         (hand == KeeperHand.Left ? _left : _right).Authored(foot);
@@ -39,27 +79,35 @@ internal sealed class KeeperMotionRig
     internal void Apply(KeeperMotionFrame pose) =>
         Apply(pose, _left.Authored(pose.LeftFoot), _right.Authored(pose.RightFoot));
 
-    internal void ResetLegPoses()
-    {
-        _left.ResetPose();
-        _right.ResetPose();
-    }
-
     internal void Apply(KeeperMotionFrame pose, KeeperFootPose plantedLeft, KeeperFootPose plantedRight)
     {
         var hips = new Transform3D(Basis.FromEuler(pose.PelvisAngles),
-            _rig.GetBoneRest(_pelvis).Origin + pose.PelvisOffset);
+            PelvisRest + pose.PelvisOffset);
         var left = _left.Target(plantedLeft);
         var right = _right.Target(plantedRight);
         const float MaximumCompensatingDrop = .13f;
         float ceiling = Mathf.Min(_left.HipCeiling(hips, left), _right.HipCeiling(hips, right));
         hips.Origin.Y = Mathf.Clamp(ceiling, hips.Origin.Y - MaximumCompensatingDrop, hips.Origin.Y);
-        _rig.SetBonePosePosition(_pelvis, hips.Origin);
-        _rig.SetBonePoseRotation(_pelvis, hips.Basis.GetRotationQuaternion());
-        _rig.SetBonePoseRotation(_chest, Quaternion.FromEuler(pose.ChestAngles).Normalized());
-        _rig.SetBonePoseRotation(_head, HeadRotation(pose.HeadAngles));
+        SetHipsPosition(hips.Origin);
+        _hipsRotation.Set(_rig, hips.Basis.GetRotationQuaternion());
+        _chestRotation.Set(_rig, Quaternion.FromEuler(pose.ChestAngles).Normalized());
+        _headRotation.Set(_rig, HeadRotation(pose.HeadAngles));
         _left.Apply(hips, left);
         _right.Apply(hips, right);
+    }
+
+    private void SetHipsPosition(Vector3 position)
+    {
+        if (position == _hipsPosition && position == _rig.GetBonePosePosition(_pelvis)) return;
+        _rig.SetBonePosePosition(_pelvis, position);
+        _hipsPosition = position;
+    }
+
+    internal void KeepCollarBehindLens(Camera3D lens, Vector3 aim, Transform3D rigToWorld)
+    {
+        var chest = rigToWorld * _rig.GetBoneGlobalPose(_chest);
+        float pitch = KeeperCollarBounds.FitPitch(_collarBounds, chest, lens, aim);
+        if (pitch > aim.X) lens.Rotation = new(pitch, aim.Y, aim.Z);
     }
 
     private static Quaternion HeadRotation(Vector3 angles)
@@ -76,7 +124,7 @@ internal sealed class KeeperMotionRig
     {
         private const float SoleBand = .060f, ContactBand = .005f, KneeSlack = .0005f;
         private readonly Skeleton3D _rig;
-        private readonly int _thigh, _shin, _boot;
+        private KeeperBoneRotation _thigh, _shin, _boot;
         private readonly Vector3 _hip, _ankle, _pole, _heel, _toe;
         private readonly Vector2[] _soleOutline;
         private readonly Vector3 _freeAnkle;
@@ -88,13 +136,16 @@ internal sealed class KeeperMotionRig
         {
             _rig = rig;
             string suffix = hand == KeeperHand.Left ? "L" : "R";
-            _thigh = KeeperBody.RequireBone(rig, "Thigh" + suffix);
-            _shin = KeeperBody.RequireBone(rig, "Shin" + suffix);
-            _boot = KeeperBody.RequireBone(rig, "Boot" + suffix);
-            _hip = rig.GetBoneRest(_thigh).Origin;
-            _ankle = rig.GetBoneGlobalRest(_boot).Origin;
-            var upper = rig.GetBoneRest(_shin).Origin;
-            var lower = rig.GetBoneRest(_boot).Origin;
+            int thigh = KeeperBody.RequireBone(rig, "Thigh" + suffix);
+            int shin = KeeperBody.RequireBone(rig, "Shin" + suffix);
+            int boot = KeeperBody.RequireBone(rig, "Boot" + suffix);
+            _thigh = new(rig, thigh);
+            _shin = new(rig, shin);
+            _boot = new(rig, boot);
+            _hip = rig.GetBoneRest(thigh).Origin;
+            _ankle = rig.GetBoneGlobalRest(boot).Origin;
+            var upper = rig.GetBoneRest(shin).Origin;
+            var lower = rig.GetBoneRest(boot).Origin;
             (_upperLength, _lowerLength) = (upper.Length(), lower.Length());
             _pole = upper.Slide((upper + lower).Normalized()).Normalized();
             var normal = upper.Cross(lower).Normalized();
@@ -113,13 +164,6 @@ internal sealed class KeeperMotionRig
 
         internal KeeperFootPose Authored(KeeperMotionFoot foot) =>
             new(new(Basis.Identity, StandPoint + foot.Offset), foot.Pitch);
-
-        internal void ResetPose()
-        {
-            _rig.ResetBonePose(_thigh);
-            _rig.ResetBonePose(_shin);
-            _rig.ResetBonePose(_boot);
-        }
 
         internal FootTarget Target(KeeperFootPose foot)
         {
@@ -159,13 +203,13 @@ internal sealed class KeeperMotionRig
             var normal = upper.Cross(lower).Normalized();
             var thigh = SegmentBasis(upper, normal) * _upperFrameInverse;
             var shin = SegmentBasis(lower, normal) * _lowerFrameInverse;
-            SetRotation(_thigh, hips.Basis, thigh);
-            SetRotation(_shin, thigh, shin);
-            SetRotation(_boot, shin, foot.BootBasis);
+            _thigh.Set(_rig, LocalRotation(hips.Basis, thigh));
+            _shin.Set(_rig, LocalRotation(thigh, shin));
+            _boot.Set(_rig, LocalRotation(shin, foot.BootBasis));
         }
 
-        private void SetRotation(int bone, Basis parent, Basis basis) =>
-            _rig.SetBonePoseRotation(bone, (parent.Transposed() * basis).GetRotationQuaternion());
+        private static Quaternion LocalRotation(Basis parent, Basis basis) =>
+            (parent.Transposed() * basis).GetRotationQuaternion();
 
         private static Basis SegmentBasis(Vector3 segment, Vector3 normal)
         {

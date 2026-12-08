@@ -4,6 +4,9 @@ using System;
 [Tool]
 public partial class CrestFronts : MultiMeshInstance3D
 {
+    private static readonly StringName OffshoreRiseMParameter = "offshore_rise_m";
+    private static readonly StringName WindSeaDetailParameter = "wind_sea_detail";
+    private static readonly StringName BreakupParameter = "breakup";
     private const float CalmCutoff = 0.992f;
     private const float MaximumEyeHeightM = 105.0f;
     private const float AerialFadeStartM = 72.0f;
@@ -37,9 +40,12 @@ public partial class CrestFronts : MultiMeshInstance3D
     private ShaderMaterial _lip;
     internal ShaderMaterial SkyReflectionMaterial => _lip;
     private ShaderMaterial _beachLip;
+    private OceanShaderParameters _lipParameters, _beachParameters;
     private MultiMesh _beachRibbons;
     private WaveParticles _localWaves;
     private bool _surfaceFieldsBound;
+    private readonly ulong[] _lipRevisions = new ulong[3], _beachRevisions = new ulong[3];
+    private ulong _lipWaveRevision, _beachWaveRevision;
     private bool _frontMaskPublished;
     internal bool DrawBeachRollers { get; set; } = true;
     private static readonly StringName[] StaticSurfaceInputs =
@@ -71,9 +77,9 @@ public partial class CrestFronts : MultiMeshInstance3D
     private Vector2 _lastEye;
     private bool _voyageSoundings;
 
-    internal void EnableVoyageSoundings(Func<Vector2, float> depthAt)
+    internal void EnableVoyageSoundings(Func<Vector2, float> depthAt, Func<Vector2, float> riseHeightAt = null)
     {
-        _tracker.EnableVoyageSoundings(depthAt);
+        _tracker.EnableVoyageSoundings(depthAt, riseHeightAt);
         _voyageSoundings = true;
     }
 
@@ -82,8 +88,8 @@ public partial class CrestFronts : MultiMeshInstance3D
     internal void SetOffshoreRise(float meters)
     {
         _tracker.OffshoreRiseMeters = meters;
-        _lip.SetShaderParameter("offshore_rise_m", meters);
-        _beachLip.SetShaderParameter("offshore_rise_m", meters);
+        _lip.SetShaderParameter(OffshoreRiseMParameter, meters);
+        _beachLip.SetShaderParameter(OffshoreRiseMParameter, meters);
     }
 
     public void Setup(Vector2 wind, float steepness, ShaderMaterial water, CoastalBathymetry bed)
@@ -94,26 +100,33 @@ public partial class CrestFronts : MultiMeshInstance3D
     {
         ArgumentNullException.ThrowIfNull(water);
         _ocean = GetParent() as Ocean;
-        _tracker = new CrestFrontTracker(wind, steepness, bed, publishedSurface, SampleHillWavesAt);
+        _tracker = new CrestFrontTracker(wind, steepness, bed, publishedSurface, UsePublishedSurfaceAt);
         _state = SurveyState.Unobserved;
         LastResetReason = ResetReason.None;
         _field = new CrestFrontField();
         _lip = MaterialOverride as ShaderMaterial ?? throw new InvalidOperationException("A spilling crest requires its water material.");
         BindBeachRollers(water);
+        _lipParameters = OceanShaderParameters.For(_lip);
+        _beachParameters = OceanShaderParameters.For(_beachLip);
         _ocean?.BindHillMaterial(_lip);
         _ocean?.BindHillMaterial(_beachLip);
         _localWaves = localWaves;
         _surfaceFieldsBound = false;
+        Array.Clear(_lipRevisions);
+        Array.Clear(_beachRevisions);
+        _lipWaveRevision = _beachWaveRevision = 0;
         _frontMaskPublished = false;
         Multimesh.InstanceCount = CrestFrontTracker.Capacity;
         Multimesh.VisibleInstanceCount = 0;
-        _lip.SetShaderParameter("wind_sea_detail", water.GetShaderParameter("wind_sea_detail"));
-        water.SetShaderParameter(FieldParameter, _field.Texture);
-        water.SetShaderParameter(DomainParameter, Vector4.Zero);
+        using var windDetail = water.GetShaderParameter(WindSeaDetailParameter);
+        _lip.SetShaderParameter(WindSeaDetailParameter, windDetail);
+        OceanShaderParameters.For(water).Set(FieldParameter, _field.Texture);
+        OceanShaderParameters.For(water).Set(DomainParameter, Vector4.Zero);
     }
 
-    private bool SampleHillWavesAt(Vector2 source)
+    private bool UsePublishedSurfaceAt(Vector2 source)
     {
+        if (_ocean?.HasVoyageWaveShelterAt(source) == true) return true;
         if (_ocean?.HillSurfaceActive != true) return false;
         var config = _ocean.HillConfig;
         if (config.WaveFreqScale != 1f || config.WaveAmpScale != 1f || config.WaveSteepness != 1f)
@@ -130,8 +143,10 @@ public partial class CrestFronts : MultiMeshInstance3D
         _beachLip = beach.MaterialOverride as ShaderMaterial
             ?? throw new InvalidOperationException("Beach rollers require a shader material.");
         _beachRibbons.VisibleInstanceCount = 0;
-        _beachLip.SetShaderParameter("breakup", water.GetShaderParameter("breakup"));
-        _beachLip.SetShaderParameter("wind_sea_detail", water.GetShaderParameter("wind_sea_detail"));
+        using var breakup = water.GetShaderParameter(BreakupParameter);
+        using var windDetail = water.GetShaderParameter(WindSeaDetailParameter);
+        _beachLip.SetShaderParameter(BreakupParameter, breakup);
+        _beachLip.SetShaderParameter(WindSeaDetailParameter, windDetail);
     }
 
     public string GetResetReason() => LastResetReason.ToString();
@@ -245,7 +260,7 @@ public partial class CrestFronts : MultiMeshInstance3D
         Multimesh.VisibleInstanceCount = count;
         int beachCount = DrawBeachRollers && _localWaves != null ? _localWaves.DrawBreakers(_beachRibbons, _field, eye, coverage) : 0;
         _beachRibbons.VisibleInstanceCount = beachCount;
-        water.SetShaderParameter(DomainParameter, _field.Publish(coverage));
+        OceanShaderParameters.For(water).Set(DomainParameter, _field.Publish(coverage));
         _frontMaskPublished = true;
         if (count > 0 || beachCount > 0) SyncLip(water, count > 0, beachCount > 0);
     }
@@ -255,7 +270,7 @@ public partial class CrestFronts : MultiMeshInstance3D
         if (!_frontMaskPublished) return;
         _frontMaskPublished = false;
         _field.Begin(_lastEye);
-        water.SetShaderParameter(DomainParameter, _field.Publish(0f));
+        OceanShaderParameters.For(water).Set(DomainParameter, _field.Publish(0f));
     }
 
     private int CollectSegments(Vector2 eye, float clock, float storm, float coverage, out Vector2 nearest)
@@ -267,6 +282,7 @@ public partial class CrestFronts : MultiMeshInstance3D
         {
             if (!_tracker.TrySegment(i, clock, storm, coverage, out var segment)) continue;
             var tip = segment.RollingTip();
+            if (_ocean != null && _ocean.VoyageSolidCoverageAt(tip.Center) > 0.65f) continue;
             _activeSegments[count] = segment;
             _rollingTips[count++] = tip;
             var offset = (tip.Center - eye).Abs();
@@ -291,9 +307,30 @@ public partial class CrestFronts : MultiMeshInstance3D
     private void SyncLip(ShaderMaterial water, bool lip, bool beach)
     {
         CopyWallLighting(water);
+        foreach (var parameter in LipLighting) CopyParameter(water, parameter, lip, beach);
+        if (_ocean != null)
+        {
+            if (lip) BindPublishedSurface(_lipParameters, _lipRevisions, ref _lipWaveRevision);
+            if (beach) BindPublishedSurface(_beachParameters, _beachRevisions, ref _beachWaveRevision);
+        }
+        else BindStandaloneSurface(water, lip, beach);
+    }
+
+    private void BindPublishedSurface(OceanShaderParameters pass, ulong[] revisions, ref ulong waveRevision)
+    {
+        var source = _ocean.WaterParameters;
+        source.CopyTo(pass, StaticSurfaceInputs, ref revisions[0]);
+        source.CopyTo(pass, AnimatedSurfaceInputs, ref revisions[1]);
+        if (_voyageSoundings) source.CopyTo(pass, VoyageSurfaceInputs, ref revisions[2]);
+        if (source.TryGet<Transform3D>(CoastFrame, out var pose)) pass.Set(CoastFrame, pose);
+        _ocean.BindSeaSurfaceWaves(pass, ref waveRevision);
+    }
+
+    private void BindStandaloneSurface(ShaderMaterial water, bool lip, bool beach)
+    {
+        if (lip) Ocean.SyncSeaSurfaceWaves(water, (ShaderMaterial)MaterialOverride);
+        if (beach) Ocean.SyncSeaSurfaceWaves(water, _beachLip);
         CopyParameter(water, CoastFrame, lip, beach);
-        foreach (var parameter in LipLighting)
-            CopyParameter(water, parameter, lip, beach);
         if (!_surfaceFieldsBound)
         {
             foreach (StringName parameter in StaticSurfaceInputs)
@@ -313,15 +350,15 @@ public partial class CrestFronts : MultiMeshInstance3D
         bool active = front.VariantType == Variant.Type.Vector4 && front.AsVector4().W > 0f;
         if (!active && !_hadWall) return;
         _hadWall = active;
-        _lip.SetShaderParameter(WallFront, front);
-        _beachLip.SetShaderParameter(WallFront, front);
+        _lipParameters.SetVariant(WallFront, front);
+        _beachParameters.SetVariant(WallFront, front);
         foreach (var name in WallInputs) CopyParameter(water, name);
     }
 
     private void CopyParameter(ShaderMaterial water, StringName parameter, bool lip = true, bool beach = true)
     {
         using var value = water.GetShaderParameter(parameter);
-        if (lip) _lip.SetShaderParameter(parameter, value);
-        if (beach) _beachLip.SetShaderParameter(parameter, value);
+        if (lip) _lipParameters.SetVariant(parameter, value);
+        if (beach) _beachParameters.SetVariant(parameter, value);
     }
 }

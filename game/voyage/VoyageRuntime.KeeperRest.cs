@@ -8,6 +8,7 @@ internal sealed partial class VoyageRuntime
     private const float CotReachMeters = 1.65f, CotFacingCosine = .82f;
     private const float CotHeightAboveFloorMin = .25f, CotHeightAboveFloorMax = .7f;
     private Marker3D _restPoint;
+    internal event System.Action KeeperRested;
 
     private void PrepareKeeperRest()
     {
@@ -44,6 +45,10 @@ internal sealed partial class VoyageRuntime
         var choice = KeeperRestChoice();
         if (!choice.Offered || !ReferenceEquals(choice.Target, target) ||
             !ClearHookRay(_player.Lens.GlobalPosition, target.GlobalPosition)) return;
-        if (_player.Vitals.TryHeal(KeeperVitals.FullHealth)) NotifyPlayer(UiText.Label("UI_KEEPER_RESTED"));
+        if (_player.Vitals.TryHeal(KeeperVitals.FullHealth))
+        {
+            KeeperRested?.Invoke();
+            NotifyPlayer(UiText.Label("UI_KEEPER_RESTED"));
+        }
     }
 }

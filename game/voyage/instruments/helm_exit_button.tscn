@@ -1,0 +1,39 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://game/voyage/instruments/helm_key_icons.svg" id="icons"]
+[ext_resource type="ArrayMesh" path="res://game/voyage/instruments/helm_exit_bezel.res" id="bezel"]
+[ext_resource type="ArrayMesh" path="res://game/voyage/instruments/helm_exit_cap.res" id="cap"]
+
+[sub_resource type="StandardMaterial3D" id="ExitLamp"]
+albedo_color = Color(1, 0.82, 0.44, 1)
+emission_enabled = true
+emission = Color(1, 0.65, 0.22, 1)
+emission_energy_multiplier = 1.15
+
+[sub_resource type="BoxMesh" id="Pilot"]
+material = SubResource("ExitLamp")
+size = Vector3(0.0042, 0.017, 0.0014)
+
+[node name="ExitButton" type="MeshInstance3D"]
+mesh = ExtResource("bezel")
+
+[node name="Cap" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0.025)
+cast_shadow = 0
+mesh = ExtResource("cap")
+
+[node name="Icon" type="Sprite3D" parent="Cap"]
+position = Vector3(-0.006, 0, 0.0106)
+texture = ExtResource("icons")
+hframes = 3
+vframes = 4
+frame = 8
+pixel_size = 0.00022
+double_sided = false
+cast_shadow = 0
+
+[node name="Power" type="MeshInstance3D" parent="Cap"]
+visible = false
+position = Vector3(0.052, 0, 0.0104)
+cast_shadow = 0
+mesh = SubResource("Pilot")

@@ -11,12 +11,12 @@ internal sealed class VoyageStructureWaterlineContacts(byte[] pixels, Vector2I s
     private readonly record struct Edge(int Cell, bool AlongX);
 
     private readonly List<Edge> _edges = [];
-    private readonly List<VoyageStructureContactPoint> _points = [];
+    private readonly List<WaterlineContact> _points = [];
     private readonly Dictionary<Vector2I, Vector2> _spacedPoints = [];
     private int? _edgeLayer;
     private float? _pointLayer;
 
-    internal void Collect(float layer, List<VoyageStructureContactPoint> points)
+    internal void Collect(float layer, List<WaterlineContact> points)
     {
         int lower = Math.Min(Mathf.FloorToInt(layer), LayerCount - 2);
         if (_edgeLayer != lower) FindEdges(lower);
@@ -62,15 +62,28 @@ internal sealed class VoyageStructureWaterlineContacts(byte[] pixels, Vector2I s
         int cell = edge.Cell;
         float start = Level(cell, lower, blend);
         float end = Level(cell + along, lower, blend);
-        if ((start < 0f) == (end < 0f)) return;
-        float fraction = start / (start - end);
+        if (!WaterlineContact.TryCrossing(start, end, out float fraction)) return;
         var axis = edge.AlongX ? Vector2.Right : Vector2.Down;
         var texel = new Vector2(cell % size.X + 0.5f, cell / size.X + 0.5f) + axis * fraction;
         Vector2 contact = corner + texel * CellMeters;
         if (!TrySpace(contact)) return;
         float lateral = Mathf.Lerp(Slope(cell, across, lower, blend), Slope(cell + along, across, lower, blend), fraction);
         Vector2 outward = edge.AlongX ? new(end - start, lateral) : new(lateral, end - start);
-        _points.Add(new(contact, outward.Normalized()));
+        float steepness = WallSteepness(cell, cell + along, fraction, lower);
+        _points.Add(new(contact, outward.Normalized(), steepness));
+    }
+
+    private float WallSteepness(int firstCell, int secondCell, float fraction, int lower)
+    {
+        int below = Math.Max(0, lower - 1);
+        int above = Math.Min(LayerCount - 1, lower + 1);
+        float verticalSpan = (above - below) * ElevationStep;
+        if (verticalSpan <= 0f) return 1f;
+        int cells = size.X * size.Y;
+        float dBelow = Mathf.Lerp(pixels[below * cells + firstCell], pixels[below * cells + secondCell], fraction);
+        float dAbove = Mathf.Lerp(pixels[above * cells + firstCell], pixels[above * cells + secondCell], fraction);
+        float horizontalShiftPerMeter = Mathf.Abs(dAbove - dBelow) / ZeroByte * DistanceRange / verticalSpan;
+        return Mathf.Clamp(1f / Mathf.Max(0.15f, horizontalShiftPerMeter), 0.15f, 1f);
     }
 
     private float Slope(int cell, int stride, int lower, float blend) =>

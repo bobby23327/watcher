@@ -49,8 +49,77 @@ public partial class VoyageMammatusContinuity : AsyncSceneTest
         using (var local = _weather.AddInfluence(new(area, InfluenceSeconds,
                    mammatus: 1f, fadeInSeconds: 0, fadeOutSeconds: 0)))
             await VerifyRebase("round patch feather", clearFog);
+        VerifyNightMammatusAttenuation();
+        _probeView?.QueueFree();
+        _weather.QueueFree();
+        await ToSignal(_weather, Node.SignalName.TreeExited);
         GD.Print("Mammatus preserves the front and local coverage at the same chart point through repeated origin changes.");
         Quit();
+    }
+
+    private void VerifyNightMammatusAttenuation()
+    {
+        _weather.Position = Vector3.Zero;
+        _observer.Position = new(0f, 6f, 0f);
+        _weather.SetVoyageOrigin(Vector2.Zero);
+        _weather.Clock.SetRateMultiplier(0d);
+        _weather.Clock.SetHour(12d);
+        var air = _weather.Atmosphere;
+        var noon = _weather.Clock.Daylight;
+        air.Illuminate(noon.SunDirection, noon.Moon, Vector2.Zero, 0f, 1f, 1f);
+        float clearDayAmb = air.Environment.AmbientLightEnergy;
+        float clearDayFog = air.Environment.FogLightEnergy;
+        air.Illuminate(noon.SunDirection, noon.Moon, Vector2.Zero, 1f, 1f, 1f);
+        Require(Mathf.Abs(air.Environment.AmbientLightEnergy / clearDayAmb - 0.70f) < 0.005f, "Daytime mammatus ambient changed.");
+        Require(Mathf.Abs(air.Environment.FogLightEnergy / clearDayFog - 0.68f) < 0.005f, "Daytime mammatus fog changed.");
+        VerifyNightCoverLevels(air);
+        VerifyOffshoreAndLunarRayCover(air);
+    }
+
+    private void VerifyNightCoverLevels(MaritimeLight air)
+    {
+        _weather._Process(0);
+        _weather.Clock.SetHour(0.5d);
+        _weather.PrepareVoyageView(_observer);
+        float clearMoon = air.Moon.LightEnergy;
+        float clearSpecular = air.Moon.LightSpecular;
+        float clearAmb = air.Environment.AmbientLightEnergy;
+        float clearFog = air.Environment.FogLightEnergy;
+        Require(clearMoon > 0.20f, $"Expected measurable clear moonlight, got {clearMoon:F4}.");
+        using var full = _weather.AddInfluence(new(WeatherArea.Global, InfluenceSeconds, mammatus: 1f, fadeInSeconds: 0, fadeOutSeconds: 0));
+        _weather.PrepareVoyageView(_observer);
+        Require(Mathf.Abs(air.Moon.LightEnergy / clearMoon - 0.10f) < 0.005f,
+            $"Expected 10% moonlight under full mammatus, got {air.Moon.LightEnergy / clearMoon:P1}.");
+        Require(air.Moon.LightSpecular < clearSpecular * 0.10f, "Full mammatus must suppress clear-sky moon specular.");
+        Require(air.Environment.AmbientLightEnergy < clearAmb * 0.45f && air.Environment.FogLightEnergy < clearFog * 0.35f,
+            "Nighttime mammatus did not darken ambient and distance fog.");
+    }
+
+    private void VerifyOffshoreAndLunarRayCover(MaritimeLight air)
+    {
+        _weather._Process(0);
+        _weather.PrepareVoyageView(_observer);
+        float clearMoon = air.Moon.LightEnergy;
+        var offshore = new Vector2(3000f, -2000f);
+        var localArea = WeatherArea.Circle(offshore, 900f, 200f);
+        using (var patch = _weather.AddInfluence(new(localArea, InfluenceSeconds, mammatus: 1f, fadeInSeconds: 0, fadeOutSeconds: 0)))
+        {
+            _observer.Position = new(offshore.X, 6f, offshore.Y);
+            _weather.PrepareVoyageView(_observer);
+            Require(Mathf.Abs(air.Moon.LightEnergy / clearMoon - 0.10f) < 0.005f,
+                "Offshore observer under local mammatus did not attenuate moonlight.");
+        }
+        _weather._Process(0);
+        var moonDir = _weather.Clock.SampleMoon().Direction;
+        var moonHit = new Vector2(moonDir.X, moonDir.Z) * (1500f / moonDir.Y);
+        var rayArea = WeatherArea.Circle(moonHit, 1200f, 200f);
+        using (var rayPatch = _weather.AddInfluence(new(rayArea, InfluenceSeconds, mammatus: 1f, fadeInSeconds: 0, fadeOutSeconds: 0)))
+        {
+            _observer.Position = new(0f, 6f, 0f);
+            _weather.PrepareVoyageView(_observer);
+            Require(Mathf.Abs(air.Moon.LightEnergy / clearMoon - 0.10f) < 0.005f,
+                "Mammatus crossing the lunar ray did not attenuate moonlight.");
+        }
     }
 
     private void SetUp()

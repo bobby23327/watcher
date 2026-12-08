@@ -22,6 +22,7 @@
 [ext_resource type="Resource" path="res://world/weather/processes/dead_calm.tres" id="dead_calm"]
 
 [ext_resource type="Resource" path="res://world/weather/processes/previews/standard.tres" id="previews"]
+[ext_resource type="Resource" path="res://world/weather/climate/north_reach_climate.tres" id="regional_climate"]
 
 [sub_resource type="Resource" id="FairProfile"]
 script = ExtResource("profile")
@@ -44,6 +45,7 @@ PreviewCatalog = ExtResource("previews")
 FairWeather = SubResource("FairProfile")
 StormWeather = SubResource("StormProfile")
 CalmWeather = SubResource("CalmProfile")
+RegionalClimate = ExtResource("regional_climate")
 
 [node name="Wind" parent="." instance=ExtResource("wind")]
 

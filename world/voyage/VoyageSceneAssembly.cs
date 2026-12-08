@@ -13,16 +13,21 @@ internal sealed class VoyageSceneAssembly
     private readonly Branch[] _branches;
     private readonly VoyageBakedSections[] _sections;
     private readonly Action _complete;
+    private readonly Func<Node, bool> _splitRetiringBranch;
     private IEnumerator<Action> _branchSteps;
     private int _attached;
     private int _sectionGroup;
+    private int _retiredSectionGroup;
+    private int _nextRetiringBranch;
+    private VoyageSceneRetirement _retiringBranch;
 
     public VoyageSceneAssembly(Node3D scene, NodePath[] paths, Action complete, NodePath[] sections = null,
-        Func<Node, IEnumerable<Action>> prepareBranch = null)
+        Func<Node, IEnumerable<Action>> prepareBranch = null, Func<Node, bool> splitRetiringBranch = null)
     {
         if (scene.IsInsideTree() || paths.Length == 0)
             throw new InvalidOperationException("A voyage assembly needs detached scene branches.");
         _complete = complete;
+        _splitRetiringBranch = splitRetiringBranch;
         _branches = ResolveBranches(scene, paths, prepareBranch);
         _sections = ResolveSections(scene, sections ?? []);
         foreach (var section in _sections) section.Prepare();
@@ -51,9 +56,42 @@ internal sealed class VoyageSceneAssembly
 
     public void FreeUnattached()
     {
+        StopBranchPreparation();
+        for (; _attached < _branches.Length; _attached++)
+            if (GodotObject.IsInstanceValid(_branches[_attached].Root)) _branches[_attached].Root.Free();
+    }
+
+    internal void BeginRetirement()
+    {
+        StopBranchPreparation();
+        _nextRetiringBranch = _branches.Length;
+    }
+
+    private void StopBranchPreparation()
+    {
         _branchSteps?.Dispose();
         _branchSteps = null;
-        for (; _attached < _branches.Length; _attached++) _branches[_attached].Root.Free();
+    }
+
+    internal bool RetireNext()
+    {
+        if (_retiredSectionGroup < _sections.Length)
+        {
+            if (_sections[_retiredSectionGroup].RetireNext()) _retiredSectionGroup++;
+            return false;
+        }
+        if (_nextRetiringBranch == 0) return true;
+        if (_retiringBranch == null)
+        {
+            var root = _branches[_nextRetiringBranch - 1].Root;
+            _retiringBranch = new(root, _splitRetiringBranch?.Invoke(root) == true);
+        }
+        if (_retiringBranch.Advance())
+        {
+            _retiringBranch = null;
+            _nextRetiringBranch--;
+        }
+        return false;
     }
 
     private bool AdvanceBranch()
@@ -131,4 +169,45 @@ internal sealed class VoyageSceneAssembly
             for (int i = 0; i < node.GetChildCount(); i++) SuspendOwners(node.GetChild(i));
         }
     }
+}
+
+internal sealed class VoyageSceneRetirement
+{
+    private const int UnitsPerStep = 8;
+    private readonly Stack<Node> _pending = new();
+    private readonly Node _root;
+    private readonly bool _splitRoot;
+
+    internal VoyageSceneRetirement(Node root, bool splitRoot = false)
+    {
+        _root = root;
+        _splitRoot = splitRoot;
+        _pending.Push(root);
+    }
+
+    internal bool Advance()
+    {
+        for (int unit = 0; unit < UnitsPerStep && _pending.TryPeek(out var node); unit++)
+        {
+            // Preserve authored lifecycle callbacks on scripted roots and their dependencies.
+            int count = node.GetChildCount(includeInternal: true);
+            if (count != 0 && ((_splitRoot && node == _root) || CanSplit(node)))
+            {
+                _pending.Push(node.GetChild(count - 1, includeInternal: true));
+                continue;
+            }
+            _pending.Pop().Free();
+        }
+        return _pending.Count == 0;
+    }
+
+    internal void FreeRemaining()
+    {
+        if (GodotObject.IsInstanceValid(_root)) _root.Free();
+        _pending.Clear();
+    }
+
+    private static bool CanSplit(Node node) => node.GetScript().AsGodotObject() == null &&
+        (node is GeometryInstance3D || node.GetType() == typeof(Node3D) || node.GetType() == typeof(Node) ||
+        node.GetType() == typeof(StaticBody3D));
 }

@@ -64,7 +64,7 @@ PeelingSection peeling_section(vec2 ridge, vec2 dir, float age, float end_distan
 	// Backtrack the moving ridge so a tongue keeps its identity as it crosses a survey triangle.
 	vec2 footprint = ridge - dir * (PEEL_TRAVEL_M * age);
 	vec4 bed = coastal_bed_sample(ridge);
-	float depth = u_TideLevel + offshore_rise_m * bed.b - bed.a;
+	float depth = u_TideLevel + offshore_height(ridge) - bed.a;
 	float shoal = 1.0 - smoothstep(SHOAL_PEEL_DEPTH_M.x, SHOAL_PEEL_DEPTH_M.y, depth);
 	float width = textureLod(whitewater_density, footprint / (4.0 * TONGUE_SCALE_M), 4.5).r;
 	float texture_phase = textureLod(whitewater_density, footprint / (2.2 * TONGUE_SCALE_M), 4.0).r;

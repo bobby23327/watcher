@@ -1,6 +1,9 @@
 using Godot;
 using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 public partial class AuroraRenderTest : AsyncSceneTest
@@ -9,6 +12,9 @@ public partial class AuroraRenderTest : AsyncSceneTest
     private const string SkyScenePath = "res://world/weather/sky.tscn";
     private const string CaptureArgPrefix = "--capture=";
     private const string SkyOnlyArg = "--sky-only";
+    private const string BenchmarkArg = "--benchmark";
+
+    private readonly record struct GpuStamp(ulong Frame, ulong Cpu, ulong Begin, ulong Trace, ulong Aurora, ulong Composite, ulong Msaa);
 
     protected override async Task RunTest()
     {
@@ -19,7 +25,11 @@ public partial class AuroraRenderTest : AsyncSceneTest
             Quit();
             return;
         }
-        if (HasArg(SkyOnlyArg))
+        if (HasArg(BenchmarkArg))
+        {
+            await BenchmarkAuroraGpu();
+        }
+        else if (HasArg(SkyOnlyArg))
         {
             await VerifySkyOnlyAurora();
             GD.Print("Aurora sky-only rendering, substorm density progression, and daytime early-out passed.");
@@ -300,13 +310,124 @@ public partial class AuroraRenderTest : AsyncSceneTest
         clouds.Invalidate();
         await WaitFrames(20);
         using var overheadImage = Capture("sky_dense_overhead", captureDir);
+        var upperBand = MeanRegion(overheadImage, 0.15f, 0.02f, 0.85f, 0.24f);
+        var midBand = MeanRegion(overheadImage, 0.15f, 0.34f, 0.85f, 0.62f);
 
         if (quietSky.Y <= offSky.Y + 0.003f)
             throw new InvalidOperationException($"Quiet aurora did not brighten night sky (off={offSky}, quiet={quietSky}).");
         if (denseSky.Y <= quietSky.Y + 0.015f)
             throw new InvalidOperationException($"Dense substorm must raise aurora coverage over quiet arc (quiet={quietSky}, dense={denseSky}).");
-        GD.Print($"Sky-only aurora metrics: off={offSky} quiet={quietSky} mid={midSky} dense={denseSky}");
+        float upperPeak = Mathf.Max(upperBand.X, Mathf.Max(upperBand.Y, upperBand.Z));
+        float midPeak = Mathf.Max(midBand.X, Mathf.Max(midBand.Y, midBand.Z));
+        if (upperPeak <= offSky.Z + 0.020f || midPeak <= offSky.Z + 0.040f)
+            throw new InvalidOperationException($"Multi-altitude aurora must populate both mid and lofty upper sky tiers (off={offSky}, midBand={midBand}, upperBand={upperBand}).");
+        GD.Print($"Sky-only aurora metrics: off={offSky} quiet={quietSky} mid={midSky} dense={denseSky} overheadMid={midBand} overheadUpper={upperBand}");
     }
+
+    private async Task BenchmarkAuroraGpu()
+    {
+        var device = RenderingServer.GetRenderingDevice() ?? throw new NotSupportedException("Aurora benchmark requires Forward+.");
+        Root.Size = new Vector2I(384, 216);
+        var view = new SubViewport
+        {
+            Size = new Vector2I(1920, 1080), OwnWorld3D = true, UseHdr2D = true, Msaa3D = Viewport.Msaa.Msaa2X,
+            Scaling3DScale = 1f, RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+            PhysicsInterpolationMode = Node.PhysicsInterpolationModeEnum.Off,
+        };
+        var camera = new Camera3D { Current = true, Fov = 74f, Far = 8000f };
+        var air = GD.Load<PackedScene>(SkyScenePath).Instantiate<MaritimeLight>();
+        Root.AddChild(view);
+        view.AddChild(camera);
+        view.AddChild(air);
+        await WaitFrames(4);
+
+        var clouds = MaritimeLight.RendererFor(air.Environment)
+            ?? throw new InvalidOperationException("Sky scene did not install CloudRenderEffect.");
+        air.Clouds.SetShaderParameter("solar_direction", new Vector3(0f, -0.35f, -0.936f).Normalized());
+        air.Clouds.SetShaderParameter("squall", 0f);
+        air.Clouds.SetShaderParameter("anomaly", 0f);
+        air.Clouds.SetShaderParameter("cloud_drift", Vector2.Zero);
+        air.Clouds.SetShaderParameter("cloud_clock", 10f);
+        GD.Print($"Aurora GPU benchmark 1920x1080 {view.Msaa3D} {RenderingServer.GetVideoAdapterName()}");
+
+        await MeasureAuroraCase(device, air, camera, clouds, "quiet_north", 0.46f, 0.22f, new(0f, 44f, -120f), false);
+        await MeasureAuroraCase(device, air, camera, clouds, "substorm_north", 0.92f, 0.94f, new(0f, 44f, -120f), false);
+        await MeasureAuroraCase(device, air, camera, clouds, "substorm_overhead", 0.92f, 0.94f, new(0f, 102f, -95f), false);
+        await MeasureAuroraCase(device, air, camera, clouds, "substorm_overhead_reset", 0.92f, 0.94f, new(0f, 102f, -95f), true);
+    }
+
+    private async Task MeasureAuroraCase(RenderingDevice device, MaritimeLight air, Camera3D camera,
+        CloudRenderEffect clouds, string label, float intensity, float substorm, Vector3 target, bool forceReset)
+    {
+        float ovalShift = Mathf.Lerp(-0.15f, 0.35f, substorm);
+        air.Clouds.SetShaderParameter("aurora_params", new Vector4(intensity, substorm, 14f, ovalShift));
+        air.Clouds.SetShaderParameter("aurora_ambient", new Vector3(0.014f, 0.084f, 0.080f)
+            .Lerp(new Vector3(0.048f, 0.208f, 0.194f), substorm) * intensity);
+        camera.LookAtFromPosition(new Vector3(0f, 18f, 0f), target, Vector3.Up);
+        clouds.Invalidate();
+        await WaitFrames(36);
+
+        var samples = new ConcurrentQueue<GpuStamp>();
+        ulong lastFrame = ulong.MaxValue;
+        int sampleFrames = forceReset ? 40 : 120;
+        var wallMs = new double[sampleFrames];
+        var sw = Stopwatch.StartNew();
+        clouds.CaptureGpuTimings = true;
+        try
+        {
+            for (int i = 0; i < sampleFrames; i++)
+            {
+                if (forceReset) clouds.Invalidate();
+                double t0 = sw.Elapsed.TotalMilliseconds;
+                await ToSignal(this, SignalName.ProcessFrame);
+                wallMs[i] = sw.Elapsed.TotalMilliseconds - t0;
+                RenderingServer.CallOnRenderThread(Callable.From(() => CollectAuroraTimestamps(device, samples, ref lastFrame)));
+            }
+            for (int i = 0; i < 16; i++)
+            {
+                await ToSignal(this, SignalName.ProcessFrame);
+                RenderingServer.CallOnRenderThread(Callable.From(() => CollectAuroraTimestamps(device, samples, ref lastFrame)));
+            }
+        }
+        finally { clouds.CaptureGpuTimings = false; }
+        ReportAuroraCase(label, samples.ToArray(), wallMs);
+    }
+
+    private static void CollectAuroraTimestamps(RenderingDevice device, ConcurrentQueue<GpuStamp> samples, ref ulong lastFrame)
+    {
+        ulong frame = device.GetCapturedTimestampsFrame();
+        if (frame == lastFrame) return;
+        lastFrame = frame;
+        uint count = device.GetCapturedTimestampsCount();
+        for (uint i = 0; i + 4 < count; i++)
+        {
+            string tag = device.GetCapturedTimestampName(i);
+            if (!tag.StartsWith(CloudRenderGpu.TraceStart, StringComparison.Ordinal)) continue;
+            if (device.GetCapturedTimestampName(i + 1) != CloudRenderGpu.TraceEnd
+                || device.GetCapturedTimestampName(i + 2) != CloudRenderGpu.AuroraEnd
+                || device.GetCapturedTimestampName(i + 3) != CloudRenderGpu.CompositeEnd
+                || device.GetCapturedTimestampName(i + 4) != CloudRenderGpu.MsaaEnd) continue;
+            samples.Enqueue(new(frame, device.GetCapturedTimestampCpuTime(i),
+                device.GetCapturedTimestampGpuTime(i), device.GetCapturedTimestampGpuTime(i + 1),
+                device.GetCapturedTimestampGpuTime(i + 2), device.GetCapturedTimestampGpuTime(i + 3),
+                device.GetCapturedTimestampGpuTime(i + 4)));
+        }
+    }
+
+    private static void ReportAuroraCase(string label, GpuStamp[] stamps, double[] wallMs)
+    {
+        if (stamps.Length < 10)
+            throw new InvalidOperationException($"Aurora benchmark {label} captured too few GPU timestamp frames ({stamps.Length}).");
+        double ratio = (double)(stamps[^1].Begin - stamps[0].Begin) / (stamps[^1].Cpu - stamps[0].Cpu);
+        double unitsPerMs = (ratio > 100 ? 1000.0 : 1.0) * 1000.0;
+        double[] aurora = stamps.Select(s => (s.Aurora - s.Trace) / unitsPerMs).Order().ToArray();
+        double[] total = stamps.Select(s => (s.Msaa - s.Begin) / unitsPerMs).Order().ToArray();
+        double[] wall = wallMs.Order().ToArray();
+        GD.Print(FormattableString.Invariant(
+            $"BENCH {label} n={stamps.Length} aurora_ms p50={Pct(aurora, 0.50):F3} p95={Pct(aurora, 0.95):F3} p99={Pct(aurora, 0.99):F3} | postsky_ms p50={Pct(total, 0.50):F3} p95={Pct(total, 0.95):F3} | wall_ms p50={Pct(wall, 0.50):F3} p95={Pct(wall, 0.95):F3}"));
+    }
+
+    private static double Pct(double[] sorted, double p) => sorted[Math.Clamp((int)Math.Ceiling(sorted.Length * p) - 1, 0, sorted.Length - 1)];
 
     private static bool HasArg(string flag)
     {

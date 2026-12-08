@@ -4,6 +4,7 @@ using Watcher.Domain.Acoustics;
 
 public partial class RustedBox
 {
+    internal static event Action AnyBoxOpened;
     private const float SeatSeconds = .30f, JerkSeconds = .26f, FollowSeconds = .40f;
     private const int JerkCount = 3;
     private const float PopAt = SeatSeconds + JerkCount * JerkSeconds;
@@ -179,6 +180,7 @@ public partial class RustedBox
         (_lidVelocity, LidSettled) = (PopVelocity, false);
         Play(_snap, 1);
         Play(_creak, .92f);
+        AnyBoxOpened?.Invoke();
         _audio?.CaptionKey("UI_CAPTION_BOX_OPENED", LipPoint, AcousticCaptionPriority.Interaction);
     }
 

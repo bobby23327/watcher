@@ -6,20 +6,22 @@ layout(local_size_x = 8, local_size_y = 4, local_size_z = 4) in;
 layout(set = 0, binding = 0, std430) buffer Accumulator { uint density[]; };
 layout(set = 0, binding = 1, std430) buffer Tiles { uint tiles[]; };
 layout(set = 0, binding = 2, r16f) uniform writeonly image3D fog_density;
+layout(set = 0, binding = 3, std430) readonly buffer ActiveTiles { uint active_tiles[]; };
 
 const float DENSE_CORE_LIMIT_PER_M = 0.68;
 shared uint flags;
 
 void main() {
     ivec3 grid = imageSize(fog_density);
+    ivec3 span = grid / MIST_TILE_SIZE;
+    int tile = int(active_tiles[gl_WorkGroupID.x]);
     if (gl_LocalInvocationIndex == 0u) {
-        uint tile = mist_grid_index(ivec3(gl_WorkGroupID), grid / MIST_TILE_SIZE);
         flags = tiles[tile];
         tiles[tile] = (flags & MIST_CURRENT_TILE) != 0u ? MIST_PREVIOUS_TILE : 0u;
     }
     barrier();
-    if (flags == 0u) return;
-    ivec3 at = ivec3(gl_GlobalInvocationID);
+    ivec3 brick = ivec3(tile % span.x, (tile / span.x) % span.y, tile / (span.x * span.y));
+    ivec3 at = brick * MIST_TILE_SIZE + ivec3(gl_LocalInvocationID);
     uint index = mist_grid_index(at, grid);
     uint packed = (flags & MIST_CURRENT_TILE) != 0u ? density[index] : 0u;
     if (packed != 0u) density[index] = 0u;

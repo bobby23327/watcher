@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 [Tool]
 public partial class FoamTransport : Node
@@ -20,15 +21,18 @@ public partial class FoamTransport : Node
         internal static readonly StringName PreviousHistory = "foam_previous";
         internal static readonly StringName CurrentHistory = "foam_history";
         internal static readonly StringName PreviousFoam = "previous_foam";
+        internal static readonly StringName HasPrevious = "has_previous_foam";
         internal static readonly StringName StepSeconds = "step_seconds";
         internal static readonly StringName PreviousWaveOffset = "previous_wave_offset_s";
+        internal static readonly StringName PreviousFftEndpoint = "fft_previous_endpoint";
+        internal static readonly StringName HasPreviousFftEndpoint = "fft_has_previous_endpoint";
         internal static readonly StringName WaveClock = "wave_clock";
         internal static readonly StringName Squall = "squall";
         internal static readonly StringName Calm = "calm";
         internal static readonly StringName OceanWind = "ocean_wind";
         internal static readonly StringName DriftHeading = "foam_drift_heading";
     }
-    private static readonly StringName[] SurfaceControls =
+    internal static readonly StringName[] SurfaceControls =
     [
         "shoal_radii_m", "eddy_center_m", "current_speeds", "eddy_motion",
         "coastal_grid", "wave_scale", "u_CoastBounds", "u_TideLevel", "u_WaveEnvelope",
@@ -36,7 +40,7 @@ public partial class FoamTransport : Node
         "shore_wave_heading",
         "rock_chart", "rock_slices", "rock_lap_activity",
         "shoreline_extent", "shore_backwash_grid", "shore_backwash_blend",
-        "offshore_rise_m",
+        "offshore_rise_m", "voyage_open_water",
         "particle_wave_times",
         "particle_wave_gain",
         ..CrossSea.ShaderInputs,
@@ -49,12 +53,15 @@ public partial class FoamTransport : Node
         "crest_front_domain",
         "fft_sea_gains"
     ];
-    private static readonly StringName[] SurfaceFields =
+    internal static readonly StringName[] SurfaceFields =
     {
         "particle_wave_field", "fft_sea_field", "coastal_bed", "shore_distance", "rock_waterlines", "crest_front_field", "swell_shelter_field", "u_BarrierMap", "u_PitWaveSupport", "shore_backwash"
     };
-    private Godot.Collections.Array<SubViewport> _fields = new();
-    private Godot.Collections.Array<ShaderMaterial> _passes = new();
+    private readonly List<SubViewport> _fields = new(TargetCount);
+    private readonly List<ShaderMaterial> _passes = new(TargetCount);
+    private readonly Texture2D[] _textures = new Texture2D[TargetCount];
+    private readonly ulong[] _controlRevisions = new ulong[TargetCount], _fieldRevisions = new ulong[TargetCount];
+    private readonly ulong[] _waveRevisions = new ulong[TargetCount];
     private int _latest = 0;
     private bool _historyValid = false;
     private double _previousWaveClock;
@@ -154,6 +161,13 @@ public partial class FoamTransport : Node
 
     public override void _ExitTree()
     {
+        // Drop the sampler references before FFTSea releases its rendering-device texture.
+        foreach (var pass in _passes)
+        {
+            var parameters = OceanShaderParameters.For(pass);
+            parameters.Set<Texture2D>(Uniform.PreviousFftEndpoint, null);
+            parameters.Set(Uniform.HasPreviousFftEndpoint, false);
+        }
         _wetReceivers?.Dispose();
         _wetReceivers = null;
         _events = null;
@@ -164,6 +178,7 @@ public partial class FoamTransport : Node
         var field = CreateField(FieldSize, TransportShader, out var material);
         _sea?.BindHillMaterial(material);
         AddChild(field);
+        _textures[_fields.Count] = field.GetTexture();
         _fields.Add(field);
         _passes.Add(material);
     }
@@ -217,43 +232,58 @@ public partial class FoamTransport : Node
         int destination = (_latest + 1) % TargetCount;
         UpdatePass(destination, clock, seconds, blend, water);
         _fields[destination].RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-        using Variant previous = _historyValid ? _fields[_latest].GetTexture() : default(Variant);
-        using Variant current = _fields[destination].GetTexture();
-        BindHistory(water, previous, current);
+        BindHistory(water, _historyValid ? _textures[_latest] : null, _textures[destination]);
         _latest = destination;
         _historyValid = true;
         _previousWaveClock = clock;
     }
 
-    private void BindHistory(ShaderMaterial water, Variant previous, Variant current)
+    private void BindHistory(ShaderMaterial water, Texture2D previous, Texture2D current)
     {
-        water.SetShaderParameter(Uniform.PreviousHistory, previous);
-        water.SetShaderParameter(Uniform.CurrentHistory, current);
-        _beach?.SetShaderParameter(Uniform.PreviousHistory, previous);
-        _beach?.SetShaderParameter(Uniform.CurrentHistory, current);
-        water.SetShaderParameter(Uniform.HistoryBlend, 1f);
-        _beach?.SetShaderParameter(Uniform.HistoryBlend, 1f);
+        BindHistoryTextures(OceanShaderParameters.For(water), previous, current);
+        if (_beach != null) BindHistoryTextures(OceanShaderParameters.For(_beach), previous, current);
         _wetReceivers?.Reflections.Interpolate(1f);
         _wetReceivers?.Reflections.Publish(water);
+    }
+
+    private static void BindHistoryTextures(OceanShaderParameters parameters, Texture2D previous, Texture2D current)
+    {
+        parameters.Set(Uniform.PreviousHistory, previous);
+        parameters.Set(Uniform.CurrentHistory, current);
+        parameters.Set(Uniform.HistoryBlend, 1f);
     }
 
     private void UpdatePass(int destination, double waveClock, float stepSeconds, Vector2 blend, ShaderMaterial water)
     {
         // A disabled pass must release its input before its old output becomes the next source.
-        _passes[_latest].SetShaderParameter(Uniform.PreviousFoam, default(Variant));
+        OceanShaderParameters.For(_passes[_latest]).Set<Texture2D>(Uniform.PreviousFoam, null);
         var material = _passes[destination];
-        using Variant source = _historyValid ? _fields[_latest].GetTexture() : default(Variant);
-        material.SetShaderParameter(Uniform.PreviousFoam, source);
-        material.SetShaderParameter(Uniform.StepSeconds, stepSeconds);
-        material.SetShaderParameter(Uniform.PreviousWaveOffset, _historyValid ? (float)(_previousWaveClock - waveClock) : 0f);
-        material.SetShaderParameter(Uniform.WaveClock, (float)waveClock);
-        material.SetShaderParameter(Uniform.Squall, blend.X);
-        material.SetShaderParameter(Uniform.Calm, blend.Y);
-        material.SetShaderParameter(Uniform.OceanWind, _whitecapHeading);
-        material.SetShaderParameter(Uniform.DriftHeading, _driftHeading);
-        SyncSurface(water, material);
+        var parameters = OceanShaderParameters.For(material);
+        parameters.Set(Uniform.PreviousFoam, _historyValid ? _textures[_latest] : null);
+        parameters.Set(Uniform.HasPrevious, _historyValid);
+        parameters.Set(Uniform.StepSeconds, stepSeconds);
+        parameters.Set(Uniform.PreviousWaveOffset, _historyValid ? (float)(_previousWaveClock - waveClock) : 0f);
+        var previousFft = _historyValid ? _sea?.ShoreLookbackEndpoint : null;
+        parameters.Set(Uniform.PreviousFftEndpoint, previousFft);
+        parameters.Set(Uniform.HasPreviousFftEndpoint, previousFft != null);
+        parameters.Set(Uniform.WaveClock, (float)waveClock);
+        parameters.Set(Uniform.Squall, blend.X);
+        parameters.Set(Uniform.Calm, blend.Y);
+        parameters.Set(Uniform.OceanWind, _whitecapHeading);
+        parameters.Set(Uniform.DriftHeading, _driftHeading);
+        var surface = _sea?.WaterParameters;
+        if (surface?.Owns(water) == true) BindPublishedSurface(surface, parameters, destination);
+        else SyncSurface(water, material);
     }
 
+    private void BindPublishedSurface(OceanShaderParameters surface, OceanShaderParameters parameters, int destination)
+    {
+        surface.CopyTo(parameters, SurfaceControls, ref _controlRevisions[destination]);
+        surface.CopyTo(parameters, SurfaceFields, ref _fieldRevisions[destination]);
+        _sea.BindSeaSurfaceWaves(parameters, ref _waveRevisions[destination]);
+    }
+
+    // Standalone replay materials supply their own uniform values.
     internal static void SyncSurface(ShaderMaterial water, ShaderMaterial destination)
     {
         Ocean.SyncSeaSurfaceWaves(water, destination);

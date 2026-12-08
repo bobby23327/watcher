@@ -15,7 +15,17 @@ internal readonly record struct LightningPulse(float Leader, float Core, float B
 // The storm clock schedules discharges. Each visible stroke gets several frames even when the island fast-forwards.
 internal sealed class StormDischarges
 {
+    internal enum Readiness { Busy, Waiting, Ready, OpeningReady }
     private enum Phase { Quiet, Discharging, Clearing }
+    internal const float InterStrikeCooldownSeconds = 2.5f;
+    internal const float ShelfChargeThreshold = 0.45f;
+    private const float CellChargeThreshold = 0.75f;
+    internal const float StandardMinIntervalSeconds = 5f;
+    internal const float StandardMaxIntervalSeconds = 12f;
+    internal const float SupercellMinIntervalSeconds = 3.5f;
+    internal const float SupercellMaxIntervalSeconds = 7.5f;
+    internal const float ShelfMinIntervalSeconds = 6f;
+    internal const float ShelfMaxIntervalSeconds = 13.5f;
     private readonly Func<Transform3D> _stationFrame;
     private readonly Func<Vector2, float> _meanDepth;
     private readonly Func<Vector2, float> _seaHeight;
@@ -28,6 +38,10 @@ internal sealed class StormDischarges
     private const float MaxVisualStep = 1f / 30f;
     private Random _random = new(47149);
     private double _next;
+    private double _cooldownWait;
+    private double _selfCooldownRemaining;
+    private double _displayWait = double.PositiveInfinity;
+    private float _pendingAge;
     private float _age;
     private Phase _phase;
     private LightningPulse _releaseFrom;
@@ -35,6 +49,7 @@ internal sealed class StormDischarges
     private readonly Func<int> _nextSequence;
     internal LightningStrike Strike { get; private set; }
     internal LightningPulse Pulse { get; private set; }
+    internal double CooldownWait => _cooldownWait;
     internal float ReturnAge => _phase == Phase.Discharging ? _age - LeaderSeconds : -1;
     internal float Corona
     {
@@ -42,11 +57,10 @@ internal sealed class StormDischarges
         {
             if (_forecast is not { ReachesSea: true } strike ||
                 strike.End.DistanceSquaredTo(_stationFrame().Origin) >= 300f * 300f) return 0;
-            return 1f - Mathf.SmoothStep(0, _warningSeconds, (float)_next);
+            return 1f - Mathf.SmoothStep(0, _warningSeconds, (float)_displayWait);
         }
     }
     internal bool HasActiveStrike => _phase == Phase.Discharging;
-    internal bool IsLightingCloud => _phase == Phase.Discharging && Pulse.Cloud > 0;
     internal float ClearingGain => _phase == Phase.Clearing ? 1f - Mathf.SmoothStep(0f, ClearingSeconds, _age) : 0f;
 
     internal StormDischarges(Func<Transform3D> stationFrame, Func<Vector2, float> meanDepth, Func<Vector2, float> seaHeight, Func<int> nextSequence = null)
@@ -78,39 +92,147 @@ internal sealed class StormDischarges
         _opening = opening;
         _forecast = null;
         _warningSeconds = Range(1f, 1.8f);
-        _next = opening?.Delay ?? Range(10, 24);
+        _next = opening?.Delay ?? Range(StandardMinIntervalSeconds, StandardMaxIntervalSeconds);
+        _cooldownWait = 0d;
+        _selfCooldownRemaining = 0d;
+        _pendingAge = 0f;
+        _displayWait = double.PositiveInfinity;
         if (_phase != Phase.Discharging) return;
         _releaseFrom = Pulse;
         _age = 0;
         _phase = Phase.Clearing;
     }
 
-    internal bool Advance(float delta, float frameSeconds, WeatherPreset preset, float charge, Vector2 cellKm, Vector2? shelfTravel = null)
+    internal bool Advance(float delta, float frameSeconds, WeatherPreset preset, float charge, Vector2 cellKm,
+        Vector2? shelfTravel = null, float frequencyScale = 1f)
     {
-        if (delta < 0 || !float.IsFinite(delta) || frameSeconds < 0 || !float.IsFinite(frameSeconds))
-            throw new ArgumentOutOfRangeException(nameof(delta));
-        if (shelfTravel.HasValue && !shelfTravel.Value.IsNormalized()) throw new ArgumentException("Shelf travel must be a unit vector.", nameof(shelfTravel));
-        if (delta == 0) return false;
+        var readiness = StepTimer(delta, frameSeconds, preset, charge, shelfTravel, frequencyScale);
+        bool canFire = readiness == Readiness.OpeningReady
+            || (readiness == Readiness.Ready && _selfCooldownRemaining <= 0d);
+        if (canFire)
+        {
+            TriggerStrike(preset, charge, cellKm, shelfTravel);
+            return true;
+        }
+        UpdateForecast(preset, charge, cellKm, shelfTravel, frequencyScale, _selfCooldownRemaining);
+        return false;
+    }
+
+    internal Readiness StepTimer(float delta, float frameSeconds, WeatherPreset preset, float charge,
+        Vector2? shelfTravel, float frequencyScale)
+    {
+        ValidateStep(delta, frameSeconds, charge, shelfTravel, frequencyScale);
+        if (delta == 0f) return Readiness.Busy;
+        _selfCooldownRemaining = Math.Max(0d, _selfCooldownRemaining - delta);
         float visualStep = Mathf.Min(delta, Mathf.Min(frameSeconds, MaxVisualStep));
-        if (charge > 0) _next -= shelfTravel.HasValue ? delta * charge : delta;
+        float rate = CountdownRate(preset, charge, shelfTravel.HasValue, frequencyScale);
+        AdvanceCountdown(delta, visualStep, rate);
         if (_phase != Phase.Quiet)
         {
             AdvanceEnvelope(visualStep);
-            return false;
+            return Readiness.Busy;
         }
-        if (charge <= 0) { _forecast = null; return false; }
-        if (_next <= _warningSeconds) _forecast ??= shelfTravel is Vector2 normal ? PlaceShelf(charge, cellKm, normal) : Place(preset, charge, cellKm);
-        if (_next > 0) return false;
-        Strike = _forecast.Value with { Number = _nextSequence?.Invoke() ?? ++_serial };
+        if (rate <= 0f)
+        {
+            _forecast = null;
+            _cooldownWait = 0d;
+            _pendingAge = 0f;
+            return Readiness.Waiting;
+        }
+        if (_next > 0d) return Readiness.Waiting;
+        return _opening.HasValue ? Readiness.OpeningReady : Readiness.Ready;
+    }
+
+    internal void TriggerStrike(WeatherPreset preset, float charge, Vector2 cellKm, Vector2? shelfTravel = null)
+    {
+        var strike = _forecast ?? (shelfTravel is Vector2 normal ? PlaceShelf(charge, cellKm, normal) : Place(preset, charge, cellKm));
+        if (_forecast.HasValue && strike.ReachesSea)
+            strike = strike with { End = strike.End with { Y = _seaHeight(new(strike.End.X, strike.End.Z)) } };
+        Strike = strike with { Number = _nextSequence?.Invoke() ?? ++_serial };
         _forecast = null;
         _warningSeconds = Range(1f, 1.8f);
-        _age = Mathf.Min((float)-_next, visualStep);
-        _next = shelfTravel.HasValue ? Range(12, 27) : preset == WeatherPreset.Supercell ? Range(7, 15) : Range(10, 24);
+        _age = _pendingAge;
+        _pendingAge = 0f;
+        _cooldownWait = 0d;
+        _next = SampleBaseInterval(preset, shelfTravel.HasValue);
+        _selfCooldownRemaining = InterStrikeCooldownSeconds;
+        _displayWait = double.PositiveInfinity;
         _opening = null;
         _phase = Phase.Discharging;
         Pulse = Sample(_age);
-        return true;
     }
+
+    internal void UpdateForecast(WeatherPreset preset, float charge, Vector2 cellKm,
+        Vector2? shelfTravel, float frequencyScale, double stationCooldownRemaining)
+    {
+        if (_phase != Phase.Quiet)
+        {
+            _displayWait = double.PositiveInfinity;
+            return;
+        }
+        float rate = CountdownRate(preset, charge, shelfTravel.HasValue, frequencyScale);
+        if (rate <= 0f)
+        {
+            _forecast = null;
+            _displayWait = double.PositiveInfinity;
+            return;
+        }
+        double timeToReady = _next > 0d ? _next / rate : 0d;
+        double cooldown = _opening.HasValue ? 0d : Math.Max(_selfCooldownRemaining, stationCooldownRemaining);
+        _displayWait = Math.Max(timeToReady, cooldown);
+        if (_displayWait <= _warningSeconds)
+            _forecast ??= shelfTravel is Vector2 normal ? PlaceShelf(charge, cellKm, normal) : Place(preset, charge, cellKm);
+    }
+
+    private static void ValidateStep(float delta, float frameSeconds, float charge, Vector2? shelfTravel, float frequencyScale)
+    {
+        if (delta < 0f || !float.IsFinite(delta) || frameSeconds < 0f || !float.IsFinite(frameSeconds))
+            throw new ArgumentOutOfRangeException(nameof(delta));
+        if (!float.IsFinite(charge) || charge < 0f)
+            throw new ArgumentOutOfRangeException(nameof(charge));
+        if (!float.IsFinite(frequencyScale) || frequencyScale <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(frequencyScale));
+        if (shelfTravel.HasValue && !shelfTravel.Value.IsNormalized())
+            throw new ArgumentException("Shelf travel must be a unit vector.", nameof(shelfTravel));
+    }
+
+    private float CountdownRate(WeatherPreset preset, float charge, bool isShelf, float frequencyScale)
+    {
+        if (charge <= 0f) return 0f;
+        if (isShelf)
+        {
+            if (charge < ShelfChargeThreshold) return 0f;
+            return _opening.HasValue ? 1f : Mathf.SmoothStep(ShelfChargeThreshold, 1f, charge) * frequencyScale;
+        }
+        if (preset is WeatherPreset.Thundershower or WeatherPreset.Supercell && charge < CellChargeThreshold)
+            return 0f;
+        return _opening.HasValue ? 1f : frequencyScale;
+    }
+
+    private void AdvanceCountdown(float delta, float visualStep, float rate)
+    {
+        if (rate <= 0f) return;
+        if (_next > 0d)
+        {
+            _next -= delta * rate;
+            if (_next > 0d) return;
+            double overshoot = -_next / rate;
+            _next = 0d;
+            _cooldownWait = _phase == Phase.Quiet ? overshoot : 0d;
+            _pendingAge = _phase == Phase.Quiet ? Mathf.Min((float)overshoot, visualStep) : 0f;
+            return;
+        }
+        if (_phase == Phase.Quiet)
+        {
+            _cooldownWait += delta;
+            _pendingAge = 0f;
+        }
+    }
+
+    private float SampleBaseInterval(WeatherPreset preset, bool isShelf) =>
+        isShelf ? Range(ShelfMinIntervalSeconds, ShelfMaxIntervalSeconds)
+        : preset == WeatherPreset.Supercell ? Range(SupercellMinIntervalSeconds, SupercellMaxIntervalSeconds)
+        : Range(StandardMinIntervalSeconds, StandardMaxIntervalSeconds);
 
     private void AdvanceEnvelope(float step)
     {

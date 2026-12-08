@@ -16,7 +16,7 @@ public partial class IslandClock : Node
 
     public const float HoursPerDay = IslandTime.HoursPerDay;
     public const int MinutesPerHour = 60;
-    public const float DaySeconds = 20.0f * 60.0f;
+    public const float DaySeconds = 12.0f * 60.0f;
     public const double StandardRate = 1.0;
     public const double MaxRate = 20.0;
     private const float SolarNoon = 12f;
@@ -143,6 +143,17 @@ public partial class IslandClock : Node
     }
 
     internal static bool SupportsPlaybackSeconds(double seconds) => seconds >= 0d && float.IsFinite((float)seconds);
+
+    public static float GameHoursForDuration(float realSeconds, double rateMultiplier = StandardRate)
+    {
+        if (!float.IsFinite(realSeconds) || realSeconds < 0f)
+            throw new ArgumentOutOfRangeException(nameof(realSeconds));
+        if (!double.IsFinite(rateMultiplier) || rateMultiplier < 0d)
+            throw new ArgumentOutOfRangeException(nameof(rateMultiplier));
+        return (float)(realSeconds * rateMultiplier * HoursPerDay / DaySeconds);
+    }
+
+    internal float GameHoursFor(float realSeconds) => GameHoursForDuration(realSeconds, RateMultiplier);
 
     internal void RestoreVoyageClock(double hour, double playbackSeconds, IslandTime? story = null)
     {

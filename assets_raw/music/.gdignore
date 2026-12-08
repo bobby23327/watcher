@@ -1,0 +1,1 @@
+# Keep raw Suno source audio out of Godot resource imports and Release PCK exports.

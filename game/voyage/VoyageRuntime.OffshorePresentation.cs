@@ -125,6 +125,16 @@ internal sealed partial class VoyageRuntime
         PlayOffshoreCue(OffshoreCue.Canister, from);
     }
 
+    private void RestoreHoistedCanister(ulong id)
+    {
+        _pendingCanister = id;
+        _hoistElapsed = HoistSeconds;
+        _recoveredCanister.Mesh ??= FlotsamVisuals.MakeCanisterMesh();
+        _recoveredCanister.Position = CanisterRest;
+        _recoveredCanister.Show();
+        _recoveredCanister.ResetPhysicsInterpolation();
+    }
+
     private void PresentCanister(float delta)
     {
         if (_pendingCanister == 0 || _hoistElapsed >= HoistSeconds) return;

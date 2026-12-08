@@ -12,6 +12,7 @@ internal sealed class CrestFrontField
     private const float FootprintWidthRatio = 1.55f;
     private const int Channels = 2;
     private readonly byte[] _values = new byte[Side * Side * Channels];
+    private readonly byte[] _uploaded = new byte[Side * Side * Channels];
     private readonly Image _image;
     public ImageTexture Texture { get; }
     private Vector2 _center;
@@ -106,8 +107,12 @@ internal sealed class CrestFrontField
 
     public Vector4 Publish(float reach)
     {
-        _image.SetData(Side, Side, false, Image.Format.Rg8, _values);
-        Texture.Update(_image);
+        if (!_values.AsSpan().SequenceEqual(_uploaded))
+        {
+            _image.SetData(Side, Side, false, Image.Format.Rg8, _values);
+            Texture.Update(_image);
+            _values.CopyTo(_uploaded, 0);
+        }
         return new Vector4(_center.X, _center.Y, 1.0f / DomainM, reach);
     }
 }

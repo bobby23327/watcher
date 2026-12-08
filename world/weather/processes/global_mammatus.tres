@@ -1,8 +1,9 @@
-[gd_resource type="Resource" script_class="WeatherProcess" format=3]
+[gd_resource type="Resource" script_class="WeatherProcess" format=3 uid="uid://pngnclyijqrm"]
 
-[ext_resource type="Script" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
-[ext_resource type="Script" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
-[ext_resource type="Script" path="res://world/weather/WeatherProfile.cs" id="profile"]
+[ext_resource type="Script" uid="uid://b6ly5dfvn3hux" path="res://world/weather/processes/WeatherStageEffect.cs" id="3_vaj40"]
+[ext_resource type="Script" uid="uid://bwhlxij2h8vo1" path="res://world/weather/processes/WeatherProcess.cs" id="process"]
+[ext_resource type="Script" uid="uid://cxqw63xtlqu2b" path="res://world/weather/WeatherProfile.cs" id="profile"]
+[ext_resource type="Script" uid="uid://cy5d3hkugblut" path="res://world/weather/processes/WeatherStage.cs" id="stage"]
 [ext_resource type="Resource" path="res://world/weather/processes/swell/prefrontal.tres" id="swell"]
 
 [sub_resource type="Resource" id="lull"]
@@ -25,12 +26,11 @@ DisplayName = "阵风暴雨"
 DurationSeconds = 120.0
 Sea = 1
 Mammatus = 1
-MammatusStrength = 1
+MammatusStrength = 1.0
 
 [sub_resource type="Resource" id="Stage3"]
 script = ExtResource("stage")
 DisplayName = "云底消散"
-DurationSeconds = 60.0
 Mammatus = 1
 MammatusStrength = 0.12
 CoverageTransitionSeconds = 50.0
@@ -38,7 +38,6 @@ CoverageTransitionSeconds = 50.0
 [sub_resource type="Resource" id="Stage4"]
 script = ExtResource("stage")
 DisplayName = "海风恢复"
-DurationSeconds = 60.0
 
 [resource]
 script = ExtResource("process")

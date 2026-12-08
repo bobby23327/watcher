@@ -9,6 +9,8 @@ internal sealed class WaterContactAtlas
     private const int TilePadding = 2;
     private readonly HeightDraw _top, _bottom;
     private Image _domains;
+    private Color[] _domainValues = [];
+    private readonly List<WaterContactCapture.ContactBody> _drawn = [];
     internal int Columns { get; private set; }
     internal SubViewport Upper { get; }
     internal SubViewport Lower { get; }
@@ -49,6 +51,10 @@ internal sealed class WaterContactAtlas
 
     internal void Draw(List<WaterContactCapture.ContactBody> bodies)
     {
+        // Faces are immutable for a mesh revision. Identity and local pose also preserve atlas order.
+        if (CollectionsMarshal.AsSpan(bodies).SequenceEqual(CollectionsMarshal.AsSpan(_drawn))) return;
+        _drawn.Clear();
+        _drawn.AddRange(bodies);
         if (bodies.Count == 0)
         {
             Upper.RenderTargetUpdateMode = Lower.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
@@ -58,10 +64,12 @@ internal sealed class WaterContactAtlas
         if (columns != Columns) Resize(columns);
         _top.Reset();
         _bottom.Reset();
-        for (int i = 0; i < bodies.Count; i++) ProjectBody(bodies[i], i);
+        bool changedDomains = false;
+        for (int i = 0; i < bodies.Count; i++) changedDomains |= ProjectBody(bodies[i], i);
         _top.QueueRedraw();
         _bottom.QueueRedraw();
-        BodyDomains.Update(_domains);
+        if (BodyDomains == null) BodyDomains = ImageTexture.CreateFromImage(_domains);
+        else if (changedDomains) BodyDomains.Update(_domains);
         Upper.RenderTargetUpdateMode = Lower.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
     }
 
@@ -71,16 +79,23 @@ internal sealed class WaterContactAtlas
         Upper.Size = Lower.Size = Vector2I.One * (TileSide * columns);
         _domains?.Dispose();
         _domains = Image.CreateEmpty(columns, columns, false, Image.Format.Rgbaf);
-        BodyDomains = ImageTexture.CreateFromImage(_domains);
+        _domainValues = new Color[columns * columns];
+        BodyDomains = null;
     }
 
-    private void ProjectBody(WaterContactCapture.ContactBody body, int index)
+    private bool ProjectBody(WaterContactCapture.ContactBody body, int index)
     {
         var center = body.Bounds.GetCenter();
         var size = body.Bounds.Size;
         float width = Mathf.Max(size.X, Mathf.Max(size.Y, size.Z)) * TileSide / (TileSide - 2 * TilePadding);
         int column = index % Columns, row = index / Columns;
-        _domains.SetPixel(column, row, new Color(center.X, center.Y, center.Z, width));
+        var domain = new Color(center.X, center.Y, center.Z, width);
+        bool changed = _domainValues[index] != domain;
+        if (changed)
+        {
+            _domainValues[index] = domain;
+            _domains.SetPixel(column, row, domain);
+        }
         var tile = new Vector2(column + 0.5f, row + 0.5f) * TileSide;
         var normalized = new Transform3D(body.Pose.Basis.Scaled(Vector3.One / width), (body.Pose.Origin - center) / width);
         float determinant = body.Pose.Basis.Determinant();
@@ -90,6 +105,7 @@ internal sealed class WaterContactAtlas
         var faces = body.Surface.Faces;
         for (int i = 0; i < faces.Length; i += 3)
             ProjectFace(tile, normalized * faces[i], normalized * faces[i + 1], normalized * faces[i + 2], positiveWinding);
+        return changed;
     }
 
     private void ProjectFace(Vector2 tile, Vector3 a, Vector3 b, Vector3 c, bool positiveWinding)

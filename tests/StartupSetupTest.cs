@@ -59,13 +59,15 @@ public partial class StartupSetupTest : AsyncSceneTest
     private async Task ChooseOptions(StartupSetup setup)
     {
         var language = setup.GetNode<OptionButton>("%Language");
-        Require(Root.GuiGetFocusOwner() == language && TranslationServer.GetLocale() == "zh_CN",
+        Require(Root.GuiGetFocusOwner() == language && TranslationServer.GetLocale() == "zh_CN" &&
+            UiText.Label("UI_STARTUP_TITLE") == "碧海之巅",
             "First-run language did not receive focus with the saved locale.");
         await Joy(JoyButton.A);
         Require(language.GetPopup().Visible, "Gamepad A did not open the language menu.");
         await Joy(JoyButton.DpadDown);
         await Joy(JoyButton.A);
-        Require(TranslationServer.GetLocale() == "en" && UiText.Label("UI_STARTUP_CONTINUE") == "Continue",
+        Require(TranslationServer.GetLocale() == "en" && UiText.Label("UI_STARTUP_CONTINUE") == "Continue" &&
+            UiText.Label("UI_STARTUP_TITLE") == "Summit of the Azure Sea",
             "Changing language did not update the startup locale.");
 
         await Joy(JoyButton.DpadDown);

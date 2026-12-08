@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dn7yw1oe5asmy"
+path="res://.godot/imported/quadrant_color.glsl-2634b6249b124643ff810f6d5cae19a3.res"
+
+[deps]
+
+source_file="res://world/materials/oil_paint/quadrant_color.glsl"
+dest_files=["res://.godot/imported/quadrant_color.glsl-2634b6249b124643ff810f6d5cae19a3.res"]
+
+[params]
+

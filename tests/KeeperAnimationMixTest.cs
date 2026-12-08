@@ -9,6 +9,7 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
 {
     private const string Forward = "survey_forward", Sprint = "survey_fast";
     private const string Crouch = "patrol_crouch", Turn = "patrol_look_right", LookDown = "patrol_look_down";
+    private const string Jump = "survey_rise";
     private const float SettleSeconds = .65f, MaxStoppedSpeed = .025f;
     private const float LanternLift = .045f, RadioLift = .043f;
     private const float KeyTravel = .0034f, KeyTolerance = .0001f;
@@ -25,6 +26,7 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
             Require(Station.Clock.SetRateMultiplier(0) == Error.Ok && Station.Clock.SetHour(15.5) == Error.Ok,
                 "Cannot set the quay lighting.");
             BindRig(Player);
+            await CheckQuayJumpView();
             await CheckQuickLantern();
             await CheckSprintUse();
             await CheckSimultaneousUse();
@@ -56,6 +58,7 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
             await CheckGaits(standing);
             await CheckTurn();
             await CheckSprintView();
+            await CheckAirView();
         }
         finally
         {
@@ -126,20 +129,77 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
         Input.ActionPress(Sprint);
         Input.ActionPress(LookDown);
         await Record(.72f, "sprint look down");
-        var down = await Record(.36f, "sprint at maximum down pitch");
+        // Sample collar clearance after PatrolPlayer and KeeperBody finish presenting the current frame's lens and rig.
+        var downView = await RecordView(.36f, "sprint at maximum down pitch");
+        var down = _frames.ToArray();
         Input.ActionPress(Turn);
-        var turning = await Record(.62f, "sprint turn while looking down");
+        var turningView = await RecordView(.62f, "sprint turn while looking down");
+        var turning = _frames.ToArray();
         foreach (string action in new[] { Forward, Sprint, LookDown, Turn }) Input.ActionRelease(action);
         CheckPace(down[^1], Move.Sprinting, _subject.FastWalkingSpeed);
         var samples = down.Concat(turning).ToArray();
-        float lowestPitch = Mathf.RadToDeg(samples.Min(frame => frame.ViewPitch));
+        var viewSamples = downView.Concat(turningView).ToArray();
+        float lowestPitch = Mathf.RadToDeg(viewSamples.Min(frame => frame.Pitch));
         float headExtent = samples.Max(frame => NeckExtent(frame.HeadAngles));
-        int visibleRim = samples.Max(frame => frame.VisibleCollarPoints);
+        int visibleRim = viewSamples.Max(frame => frame.VisibleCollarPoints);
         GD.Print($"Sprint view: lowest pitch {lowestPitch:F1}°, maximum neck extent {headExtent:F3}, {visibleRim} collar rim points in view.");
         Require(lowestPitch is < -65f and > -68f && headExtent <= 1.001f,
             "Running gaze did not reach its downward limit or over-rotated the neck.");
         Require(visibleRim == 0, "Looking down at speed revealed the inside of the collar.");
         Require(down[0].View.Dot(turning[^1].View) < .60f, "The neck limit prevented turning the view and body.");
+    }
+
+    private async Task CheckAirView()
+    {
+        _subject.PlaceVoyager(new(0, .035f, 8), 0, -PatrolPlayer.PitchLimit, Vector3.Zero);
+        await Record(SettleSeconds, "before jump view");
+        Input.ActionPress(Forward);
+        ViewFrame[] jump;
+        try { jump = await RecordJumpView(); }
+        finally { Input.ActionRelease(Forward); }
+        _subject.ApplyCameraComfort(new(CameraComfort.MaxVerticalFov, ReducedMotion: true));
+        _subject.PlaceVoyager(new(0, 2.8f, 8), 0, -PatrolPlayer.PitchLimit, Vector3.Zero);
+        var fall = await RecordView(1.35f, "wide steady view during fall and landing");
+        int jumpRim = AirViewCollar(jump, "jump and turn");
+        int fallRim = AirViewCollar(fall, "fall with wide steady view");
+        Require(jumpRim == 0 && fallRim == 0, "Jumping or falling revealed the inside of the collar.");
+    }
+
+    private async Task<ViewFrame[]> RecordJumpView()
+    {
+        await Record(.36f, "walking before jump");
+        await Tap(Jump);
+        Input.ActionPress(Turn);
+        try { return await RecordView(1.15f, "jump, turn and land"); }
+        finally { Input.ActionRelease(Turn); }
+    }
+
+    private async Task CheckQuayJumpView()
+    {
+        await StartQuayWalk();
+        Input.ActionPress(LookDown);
+        ViewFrame[] jump;
+        try { jump = await RecordJumpView(); }
+        finally
+        {
+            Input.ActionRelease(Forward);
+            Input.ActionRelease(LookDown);
+        }
+        Require(AirViewCollar(jump, "official quay jump and turn") == 0, "The official quay jump revealed the collar.");
+    }
+
+    private static int AirViewCollar(ViewFrame[] frames, string phase)
+    {
+        var airborne = frames.Where(frame => frame.Movement == Move.Airborne).ToArray();
+        Require(airborne.Length >= 15 && frames[^1].Grounded, $"{phase} did not complete an airborne cycle.");
+        int rim = frames.Max(frame => frame.VisibleCollarPoints);
+        float deepest = Mathf.RadToDeg(airborne.Min(frame => frame.Pitch));
+        int lastAir = System.Array.FindLastIndex(frames, frame => frame.Movement == Move.Airborne);
+        int peak = System.Array.FindIndex(frames, frame => frame.VisibleCollarPoints == rim);
+        GD.Print($"{phase}: {airborne.Length} airborne samples, deepest pitch {deepest:F1}°, {rim} collar points in view " +
+            $"at sample {peak} (last airborne sample {lastAir}, pitch {Mathf.RadToDeg(frames[peak].Pitch):F1}°, " +
+            $"air max {airborne.Max(frame => frame.VisibleCollarPoints)}, settled {frames[^1].VisibleCollarPoints}).");
+        return rim;
     }
 
     private async Task StartQuayWalk()
@@ -225,9 +285,23 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
             "Radio release did not clear the physical PTT immediately.");
     }
 
+    private async Task StartSprintRunway()
+    {
+        var island = Station.GetNode<WindowStationIsland>("BasaltIsland");
+        var route = island.Layout["route"].AsVector3Array();
+        int bridgeIndex = island.Layout["bridge_index"].AsInt32();
+        var start = island.ToGlobal(route[bridgeIndex].Lerp(route[bridgeIndex + 1], .15f)) + Vector3.Up * .12f;
+        var forward = (island.ToGlobal(route[bridgeIndex + 1]) - start).Slide(Vector3.Up);
+        Player.PlaceVoyager(start, Mathf.Atan2(-forward.X, -forward.Z), 0, Vector3.Zero);
+        var idle = await Record(SettleSeconds, "bridge idle");
+        Require(idle[^1].Grounded && Game.Voyage.AllowsHandInput, "The patrol is not ready for hand input on the bridge.");
+        Input.ActionPress(Forward);
+    }
+
     private async Task CheckSprintUse()
     {
-        await StartQuayWalk();
+        // At 6.16 m/s the continuous sprint-and-release sequence exceeds the 7 m harbour quay flat; use the official WATCH bridge span.
+        await StartSprintRunway();
         SendShift(true);
         bool lit = _lantern.Lit;
         try
@@ -291,9 +365,13 @@ public partial class KeeperAnimationMixTest : WatchStartupTest
         CheckFlame(lit);
     }
 
-    private void CheckQuaySprint(IEnumerable<Frame> frames) =>
-        Require(frames.All(frame => frame.Grounded && frame.Movement == Move.Sprinting &&
-            frame.Speed > Player.FastWalkingSpeed * .90f), "The held actions did not preserve the sprint on the quay.");
+    private void CheckQuaySprint(IEnumerable<Frame> frames)
+    {
+        var bad = frames.FirstOrDefault(frame => !(frame.Grounded && frame.Movement == Move.Sprinting &&
+            frame.Speed > Player.FastWalkingSpeed * .90f));
+        Require(bad == default,
+            $"The held actions did not preserve the sprint on the quay (root={bad.Root}, grounded={bad.Grounded}, move={bad.Movement}, speed={bad.Speed:F2}/{Player.FastWalkingSpeed:F2}).");
+    }
 
     private static void CheckTransmit(Frame[] overlap, float lanternCarry, float radioCarry, string gait = "Walking")
     {

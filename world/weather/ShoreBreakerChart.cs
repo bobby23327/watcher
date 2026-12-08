@@ -126,7 +126,6 @@ internal sealed class ShoreBreakerChart
 
     internal int Draw(MultiMesh mesh, CrestFrontField foam, Vector2 eye, double seconds, float tide, float forcing, Vector2 heading)
     {
-        if (mesh.InstanceCount != _triangles.Count) mesh.InstanceCount = _triangles.Count;
         if (forcing <= 0) return 0;
         _drawNumber++;
         // A vertex is indexed by the quad that first introduced it, up to one cell away on each axis.
@@ -162,7 +161,7 @@ internal sealed class ShoreBreakerChart
             {
                 var tri = _triangles[i];
                 if (((_states[tri.X] | _states[tri.Y] | _states[tri.Z]) & SampleState.MayBreak) == 0) continue;
-                if (Contour(tri, out var a, out var b) && Emit(mesh, foam, count, a, b)) count++;
+                if (Contour(tri, out var a, out var b) && Emit(foam, a, b)) count++;
             }
         }
         _ends.Publish(mesh);
@@ -283,18 +282,17 @@ internal sealed class ShoreBreakerChart
         return new Vector2(_cycles[x.Y] - _cycles[x.X], _cycles[z.Y] - _cycles[z.X]) * scale;
     }
 
-    private bool Emit(MultiMesh mesh, CrestFrontField foam, int index, Section a, Section b)
+    private bool Emit(CrestFrontField foam, Section a, Section b)
     {
         Vector2 half = (b.Position - a.Position) * 0.5f;
         if (half.LengthSquared() < 0.000001f || Mathf.Max(a.Weight, b.Weight) < 0.01f) return false;
         Vector2 center = (a.Position + b.Position) * 0.5f;
         Vector2 across = new Vector2(-half.Y, half.X).Normalized();
         var basis = new Basis(new Vector3(half.X, 0, half.Y), Vector3.Up, new Vector3(across.X, 0, across.Y));
-        _ends.Add(new(basis, new(center.X, 0, center.Y)), a.Edge, b.Edge);
-        mesh.SetInstanceCustomData(index, new(a.Weight, b.Weight, a.Age, b.Age));
         // MultiMesh colours carry both unit headings in [0,1] alongside the four age and energy channels.
-        mesh.SetInstanceColor(index, new(0.5f + 0.5f * a.Travel.X, 0.5f + 0.5f * a.Travel.Y,
-            0.5f + 0.5f * b.Travel.X, 0.5f + 0.5f * b.Travel.Y));
+        var headings = new Color(0.5f + 0.5f * a.Travel.X, 0.5f + 0.5f * a.Travel.Y,
+            0.5f + 0.5f * b.Travel.X, 0.5f + 0.5f * b.Travel.Y);
+        _ends.Add(new(basis, new(center.X, 0, center.Y)), a.Edge, b.Edge, headings, new(a.Weight, b.Weight, a.Age, b.Age));
         float age = (a.Age + b.Age) * 0.5f;
         float impact = Mathf.SmoothStep(0.48f, 0.68f, age) * (1 - Mathf.SmoothStep(0.74f, 0.96f, age));
         float breaking = Mathf.SmoothStep(SpillFormationAge.X, SpillFormationAge.Y, age)

@@ -9,6 +9,8 @@ internal sealed class VoyageStructureWaveLanes
     private const float DiffractedWeight = 0.48f;
     private const float ThinSectionMeters = 1.5f;
     private const float FullSectionMeters = 15f;
+    private const float CoastFrontInsetMeters = 4f;
+    private const float CoastFrontWidthMeters = 6f;
     private const float WakeCoreMeters = 18f;
     private const float ReturnCoreMeters = 12f;
     internal const float WakeReachMeters = 200f;
@@ -17,12 +19,13 @@ internal sealed class VoyageStructureWaveLanes
     internal float Elevation { get; }
 
     private readonly record struct Run(float Entry, float Exit, float Strength);
+    private readonly record struct LanePoint(float Wake, float DownstreamWake, float Reflection);
     private readonly Vector2 _across;
     private readonly Vector2 _first;
     private readonly Vector2I _size;
     private readonly Vector2[] _response;
 
-    internal VoyageStructureWaveLanes(VoyageStructureWaterline section, Vector2 heading, float elevation)
+    internal VoyageStructureWaveLanes(IWaterlineSection section, Vector2 heading, float elevation, bool shore)
     {
         ArgumentNullException.ThrowIfNull(section);
         if (!heading.IsFinite() || !heading.IsNormalized())
@@ -35,15 +38,15 @@ internal sealed class VoyageStructureWaveLanes
         var lateral = Project(section.Bounds, _across);
         _first = new(along.X - ReturnReachMeters, lateral.X);
         _size = new(Samples(along.Y + WakeReachMeters - _first.X), Samples(lateral.Y - _first.Y));
-        _response = BuildResponse(section, along);
+        _response = BuildResponse(section, along, shore);
     }
 
     private static int Samples(float length) => Mathf.CeilToInt(length / SurveySpacing) + 1;
 
-    private Vector2[] BuildResponse(VoyageStructureWaterline section, Vector2 along)
+    private Vector2[] BuildResponse(IWaterlineSection section, Vector2 along, bool shore)
     {
         // Tide or heading changes rebuild the response. The rolling chart atlas may sample it many times in between.
-        var direct = new Vector2[_size.X * _size.Y];
+        var direct = new LanePoint[_size.X * _size.Y];
         var runs = new List<Run>();
         for (int lane = 0; lane < _size.Y; lane++)
         {
@@ -51,20 +54,24 @@ internal sealed class VoyageStructureWaveLanes
             if (runs.Count == 0) continue;
             int row = lane * _size.X;
             for (int sample = 0; sample < _size.X; sample++)
-                direct[row + sample] = OnLane(runs, _first.X + sample * SurveySpacing);
+                direct[row + sample] = OnLane(runs, _first.X + sample * SurveySpacing, shore);
         }
         return FeatherAcross(direct);
     }
 
-    private Vector2[] FeatherAcross(Vector2[] direct)
+    private Vector2[] FeatherAcross(LanePoint[] direct)
     {
         var response = new Vector2[direct.Length];
         int offset = _size.X * LateralFeatherLanes;
         for (int i = 0; i < direct.Length; i++)
         {
-            Vector2 left = i >= offset ? direct[i - offset] : Vector2.Zero;
-            Vector2 right = i + offset < direct.Length ? direct[i + offset] : Vector2.Zero;
-            response[i] = direct[i].Max(left.Max(right) * DiffractedWeight);
+            LanePoint center = direct[i];
+            LanePoint left = i >= offset ? direct[i - offset] : default;
+            LanePoint right = i + offset < direct.Length ? direct[i + offset] : default;
+            // Only downstream leeward wake diffracts laterally so solid interiors never bleed onto windward faces.
+            float wake = Mathf.Max(center.Wake, Mathf.Max(left.DownstreamWake, right.DownstreamWake) * DiffractedWeight);
+            float reflection = Mathf.Max(center.Reflection, Mathf.Max(left.Reflection, right.Reflection) * DiffractedWeight);
+            response[i] = new(wake, reflection);
         }
         return response;
     }
@@ -76,19 +83,19 @@ internal sealed class VoyageStructureWaveLanes
         return new(center - extent, center + extent);
     }
 
-    private void Survey(VoyageStructureWaterline section, Vector2 range, float across, List<Run> runs)
+    private void Survey(IWaterlineSection section, Vector2 range, float across, List<Run> runs)
     {
         runs.Clear();
         Vector2 offset = _across * across;
-        float previous = section.DistanceAt(offset + Heading * range.X, Elevation);
+        float previous = section.SignedAt(offset + Heading * range.X, Elevation);
         float entry = range.X;
         for (float along = range.X + SurveySpacing; along <= range.Y + SurveySpacing; along += SurveySpacing)
         {
-            float distance = section.DistanceAt(offset + Heading * along, Elevation);
-            if ((distance < 0f) != (previous < 0f))
+            float distance = section.SignedAt(offset + Heading * along, Elevation);
+            if (WaterlineContact.TryCrossing(previous, distance, out float fraction))
             {
-                float edge = along - SurveySpacing * distance / (distance - previous);
-                if (distance < 0f) entry = edge;
+                float edge = along - SurveySpacing * (1f - fraction);
+                if (distance <= 0f) entry = edge;
                 else AddRun(runs, entry, edge);
             }
             previous = distance;
@@ -112,20 +119,25 @@ internal sealed class VoyageStructureWaveLanes
         return a.Lerp(b, coordinates.Y - y);
     }
 
-    private static Vector2 OnLane(List<Run> runs, float along)
+    private static LanePoint OnLane(List<Run> runs, float along, bool shore)
     {
-        Vector2 strongest = Vector2.Zero;
+        float wake = 0f, downstreamWake = 0f, reflection = 0f;
         foreach (var run in runs)
         {
             if (along < run.Entry - ReturnReachMeters) break;
             if (along > run.Exit + WakeReachMeters) continue;
             float middle = (run.Entry + run.Exit) / 2f;
-            float wake = Mathf.SmoothStep(middle, run.Exit, along)
-                * (1f - Mathf.SmoothStep(WakeCoreMeters, WakeReachMeters, along - run.Exit));
-            float reflection = (1f - Mathf.SmoothStep(run.Entry, middle, along))
-                * (1f - Mathf.SmoothStep(ReturnCoreMeters, ReturnReachMeters, run.Entry - along));
-            strongest = strongest.Max(new Vector2(wake, reflection) * run.Strength);
+            float shadowStart = shore ? Mathf.Min(run.Entry + CoastFrontInsetMeters, middle) : middle;
+            float shadowFull = shore ? Mathf.Min(shadowStart + CoastFrontWidthMeters, run.Exit) : run.Exit;
+            float rawWake = Mathf.SmoothStep(shadowStart, shadowFull, along)
+                * (1f - Mathf.SmoothStep(WakeCoreMeters, WakeReachMeters, along - run.Exit)) * run.Strength;
+            float rear = Mathf.SmoothStep(run.Exit - SurveySpacing, run.Exit + SurveySpacing, along);
+            float rawReflection = (1f - Mathf.SmoothStep(run.Entry, middle, along))
+                * (1f - Mathf.SmoothStep(ReturnCoreMeters, ReturnReachMeters, run.Entry - along)) * run.Strength;
+            wake = Mathf.Max(wake, rawWake);
+            downstreamWake = Mathf.Max(downstreamWake, rawWake * rear);
+            reflection = Mathf.Max(reflection, rawReflection);
         }
-        return strongest;
+        return new(wake, downstreamWake, reflection);
     }
 }

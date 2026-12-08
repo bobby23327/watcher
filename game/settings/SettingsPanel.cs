@@ -17,17 +17,23 @@ public partial class SettingsPanel : CanvasLayer
     internal UiPreferences PresentationPreferences => _accessibility?.Preferences ?? UiPreferences.Defaults;
     internal event Action<ControlPreferences> ControlPreferencesChanged;
     internal ControlPreferences ControlPreferences => _controls?.Preferences ?? ControlPreferences.Defaults;
+    internal event Action<InkQualityTier> InkQualityChanged;
+    internal InkQualityTier CurrentInkQuality { get; private set; } = InkQualityTier.Balanced;
 
-    private const int NarrowWindowPixels = 1350;
-    private const float NarrowAspectRatio = 1.4f;
+    private const int NarrowWindowPixels = 1280;
+    private const float NarrowAspectRatio = 1.38f;
     private const float PreviewAspectRatio = 16f / 9f;
-    private const float WidePreviewShare = 0.58f;
-    private const float MaxNarrowPreviewHeight = 420f;
+    private const float WidePreviewShare = 0.50f;
+    private const float MaxNarrowPreviewHeight = 320f;
+    private const int InkBackdropLayer = 8;
+
     private Window _window;
     private Control _interface;
     private ColorRect _fallbackBackdrop;
     private MarginContainer _margins;
     private BoxContainer _body;
+    private Control _controlsIsland, _controlsPadding;
+    private Control _previewIsland, _previewPadding;
     private ScrollContainer _scroll;
     private AspectRatioContainer _aperture;
     private Button[] _tabs;
@@ -41,11 +47,15 @@ public partial class SettingsPanel : CanvasLayer
     private AccessibilitySettingsPage _accessibility;
     private ControlsSettingsPage _controls;
     private LighthousePreview _preview;
-    private SettingsEtching[] _etchings = [];
+    private CanvasLayer _inkLayer;
+    private InkModalController _controlsInk, _previewInk;
+    private Vector2 _wind;
+    private float _gale;
     private ConfigFile _baseline;
     private ConfigFile _draft;
     private ConfigFile _applied;
     private ConfigFile _defaults;
+    private readonly ConfigFile _savedOptions = new();
     private Page _activePage;
     private bool _sessionBackdrop, _recoveredConfig;
     private readonly Viewport3DSuspension _sceneDrawSuspension = new();
@@ -65,9 +75,9 @@ public partial class SettingsPanel : CanvasLayer
     {
         DisconnectStationReady();
         BindLighting();
-        _defaults = CaptureSettings();
-        _quality.WriteDefaultPreset(_defaults);
+        _defaults = CreateDefaults();
         RestoreSavedOptions();
+        PublishInkQuality();
     }
 
     private void DisconnectStationReady()
@@ -83,6 +93,10 @@ public partial class SettingsPanel : CanvasLayer
         _fallbackBackdrop.Visible = !_sessionBackdrop;
         _margins = GetNode<MarginContainer>("%Margins");
         _body = GetNode<BoxContainer>("%Body");
+        _controlsIsland = GetNode<Control>("%ControlsIsland");
+        _controlsPadding = GetNode<Control>("%ControlsPadding");
+        _previewIsland = GetNode<Control>("%PreviewIsland");
+        _previewPadding = GetNode<Control>("%PreviewPadding");
         _scroll = GetNode<ScrollContainer>("%Scroll");
         _aperture = GetNode<AspectRatioContainer>("%Aperture");
         _window = GetWindow();
@@ -92,8 +106,26 @@ public partial class SettingsPanel : CanvasLayer
         GetNode<Button>("%Cancel").Pressed += Cancel;
         GetNode<Button>("%ResetPage").Pressed += ResetPage;
         GetNode<Button>("%ResetAll").Pressed += PromptResetAll;
+        BuildInkIslands();
         BindDialogs();
         FitLayout();
+    }
+
+    private void BuildInkIslands()
+    {
+        _inkLayer = new CanvasLayer
+        {
+            Name = "SettingsInkLayer",
+            Layer = InkBackdropLayer,
+            ProcessMode = ProcessModeEnum.Always,
+        };
+        AddChild(_inkLayer);
+        _controlsInk = new InkModalController { Name = "ControlsInk" };
+        _previewInk = new InkModalController { Name = "PreviewInk" };
+        _inkLayer.AddChild(_controlsInk);
+        _inkLayer.AddChild(_previewInk);
+        _controlsInk.Configure(InkModalConfig.FloatingPanel, _controlsPadding, animateContentOffset: false);
+        _previewInk.Configure(InkModalConfig.FloatingPanel, _previewPadding, animateContentOffset: false);
     }
 
     private void BindPages()
@@ -142,16 +174,43 @@ public partial class SettingsPanel : CanvasLayer
         _fallbackBackdrop?.Hide();
     }
 
-    internal void ApplySeaInkTheme(Theme theme, Shader previewMask, Shader etchedBrass = null)
+    internal void ApplySeaInkTheme(Theme theme, Shader previewMask)
     {
         ArgumentNullException.ThrowIfNull(theme);
         ArgumentNullException.ThrowIfNull(previewMask);
         _interface.Theme = theme;
         _preview.ApplyMask(previewMask);
-        if (etchedBrass != null)
-            _etchings = _interface.FindChildren("*", "Control", owned: false)
-                .OfType<Control>().Where(control => control is HSlider or CheckButton or SettingsChoice { UseStepper: false })
-                .Select(control => SettingsEtching.Attach(control, etchedBrass, PresentationPreferences.AnimateInterface)).ToArray();
+        InkUiTheme.ApplyButtonPalette(GetNode<Button>("%Done"), InkThemePreset.Abyssal, primary: true);
+    }
+
+    internal void SetWind(Vector2 wind, float gale)
+    {
+        (_wind, _gale) = (wind, gale);
+        _controlsInk?.SetWind(wind, gale);
+        _previewInk?.SetWind(wind, gale);
+        _preview?.SetWind(wind, gale);
+    }
+
+    internal void SetInkQuality(InkQualityTier quality)
+    {
+        CurrentInkQuality = quality;
+        _controlsInk?.SetQuality(quality);
+        _previewInk?.SetQuality(quality);
+    }
+
+    internal void PresentInkForMeasure()
+    {
+        var prefs = PresentationPreferences;
+        ApplyInkAppearance(prefs);
+        _controlsInk.OpenModal(_controlsIsland, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
+        _previewInk.OpenModal(_previewIsland, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
+    }
+
+    internal void ResetInkImmediate()
+    {
+        _controlsInk?.ResetImmediate();
+        _previewInk?.ResetImmediate();
+        _preview?.SetApertureProgress(0f);
     }
 
     public void BindPreview(ObservationPoint point, Camera3D player, Compositor compositor)
@@ -164,22 +223,37 @@ public partial class SettingsPanel : CanvasLayer
     {
         var pixels = _window.Size;
         bool narrow = pixels.X < NarrowWindowPixels || pixels.X < pixels.Y * NarrowAspectRatio;
-        int gutter = narrow ? 36 : 64;
-        _margins.AddThemeConstantOverride("margin_left", gutter);
-        _margins.AddThemeConstantOverride("margin_right", gutter);
+        int gutterX = narrow ? 44 : 76;
+        int gutterY = narrow ? 36 : 56;
+        _margins.AddThemeConstantOverride("margin_left", gutterX);
+        _margins.AddThemeConstantOverride("margin_right", gutterX);
+        _margins.AddThemeConstantOverride("margin_top", gutterY);
+        _margins.AddThemeConstantOverride("margin_bottom", gutterY);
         _body.Vertical = narrow;
-        float width = _window.GetVisibleRect().Size.X - gutter * 2;
-        if (!narrow) width = (width - _body.GetThemeConstant("separation")) * WidePreviewShare;
-        float height = Mathf.Max(0f, width / PreviewAspectRatio);
+        _body.AddThemeConstantOverride("separation", narrow ? 34 : 56);
+        _previewIsland.SizeFlagsVertical = narrow ? Control.SizeFlags.ShrinkBegin : Control.SizeFlags.ShrinkCenter;
+
+        float width = _window.GetVisibleRect().Size.X - gutterX * 2f;
+        if (!narrow) width = (width - 56f) * WidePreviewShare;
+        float innerWidth = Mathf.Max(120f, width - 56f);
+        float height = Mathf.Max(0f, innerWidth / PreviewAspectRatio);
         _aperture.CustomMinimumSize = new Vector2(0, narrow ? Mathf.Min(height, MaxNarrowPreviewHeight) : height);
-        foreach (var etching in _etchings) etching.Measure();
+        _preview?.RequestResize();
     }
 
     private void OnPresentationPreferences(UiPreferences preferences)
     {
         GetNode<Label>("%ShortcutHint").Visible = preferences.ShowButtonHints;
-        foreach (var etching in _etchings) etching.SetMotion(preferences.AnimateInterface);
+        ApplyInkAppearance(preferences);
         PresentationPreferencesChanged?.Invoke(preferences);
+    }
+
+    private void ApplyInkAppearance(UiPreferences preferences)
+    {
+        bool reduceMotion = !preferences.AnimateInterface;
+        _controlsInk?.SetAppearance(preferences.InkOpacity, reduceMotion, preferences.ReduceFlashes);
+        _previewInk?.SetAppearance(preferences.InkOpacity, reduceMotion, preferences.ReduceFlashes);
+        _preview?.SetMotion(preferences.AnimateInterface);
     }
 
     private void OnControlPreferences(ControlPreferences preferences) => ControlPreferencesChanged?.Invoke(preferences);
@@ -202,6 +276,16 @@ public partial class SettingsPanel : CanvasLayer
 
     private void BindStationBeacon() => Beacon = Station.Beacon;
 
+    public override void _Process(double delta)
+    {
+        if (_previewInk == null || !_previewInk.IsOpenOrOpening)
+        {
+            SetProcess(false);
+            return;
+        }
+        _preview.SetApertureProgress(_previewInk.Progress);
+    }
+
     public override void _ExitTree()
     {
         _sceneDrawSuspension.Resume();
@@ -218,6 +302,7 @@ public partial class SettingsPanel : CanvasLayer
         for (int index = 0; index < (_pageEdits?.Length ?? 0); index++)
             _pages[index].Edited -= _pageEdits[index];
         _defaults?.Dispose();
+        _savedOptions.Dispose();
         DisposeDraft();
     }
 
@@ -235,8 +320,16 @@ public partial class SettingsPanel : CanvasLayer
         RefreshActionText();
         _scroll.ScrollVertical = 0;
         Show();
-        foreach (var etching in _etchings) etching.Refresh();
+        ApplyInkAppearance(PresentationPreferences);
+        _controlsInk.SetQuality(CurrentInkQuality);
+        _previewInk.SetQuality(CurrentInkQuality);
+        _controlsInk.SetWind(_wind, _gale);
+        _previewInk.SetWind(_wind, _gale);
+        _controlsInk.OpenModal(_controlsIsland, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
+        _previewInk.OpenModal(_previewIsland, new InkOpenOptions(Theme: InkThemePreset.Abyssal));
         _preview.StartPreview();
+        _preview.SetApertureProgress(_previewInk.Progress);
+        SetProcess(PresentationPreferences.AnimateInterface);
         if (!_sessionBackdrop) _sceneDrawSuspension.Suspend(GetViewport());
         _tabs[(int)_activePage].GrabFocus();
         if (_recoveredConfig) ShowStatus(ReleaseLabel("设置已从可用副本或默认值恢复。", "Settings recovered from a backup or defaults."));
@@ -246,6 +339,18 @@ public partial class SettingsPanel : CanvasLayer
     {
         var state = new ConfigFile();
         foreach (var page in _pages) page.Capture(state);
+        return state;
+    }
+
+    private ConfigFile CreateDefaults()
+    {
+        var state = new ConfigFile();
+        _display.WriteDefaults(state);
+        _quality.WriteDefaultPreset(state);
+        AudioSettingsPage.WriteDefaults(state);
+        UiPreferences.Defaults.Write(state);
+        ControlPreferences.Defaults.Write(state);
+        ControlBindings.Defaults.Write(state);
         return state;
     }
 
@@ -308,7 +413,19 @@ public partial class SettingsPanel : CanvasLayer
             throw;
         }
         SettingsValues.CopySection(state, _applied, section);
-        if (page == Page.Quality) _preview.RefreshQuality(_quality.Current() != previousQuality);
+        if (page == Page.Quality)
+        {
+            _preview.RefreshQuality(_quality.Current() != previousQuality);
+            PublishInkQuality();
+        }
+    }
+
+    private void PublishInkQuality()
+    {
+        var tier = InkModalConfig.FromRenderPreset(_quality.CurrentPreset());
+        if (CurrentInkQuality == tier) return;
+        SetInkQuality(tier);
+        InkQualityChanged?.Invoke(tier);
     }
 
     private void ApplyRuntime(Page page, ConfigFile state, ConfigFile previous)
@@ -339,7 +456,8 @@ public partial class SettingsPanel : CanvasLayer
     {
         RequireOpen();
         if (_windowTrial != null) return;
-        if (HasEdits() && !CommitSettings()) return;
+        bool saved = HasEdits();
+        if (saved && !CommitSettings()) return;
         ClosePanel();
     }
 
@@ -349,11 +467,10 @@ public partial class SettingsPanel : CanvasLayer
         {
             foreach (var page in _pages) page.Validate(_draft);
             foreach (var page in Enum.GetValues<Page>()) ApplyPage(page, _draft);
-            using var saved = SettingsStorage.Load(ConfigPath);
+            using var saved = ReadOptionsForSave();
             SettingsValues.Copy(_draft, saved);
             _display.CaptureWindow(saved);
-            SettingsStorage.Save(ConfigPath, saved, _recoveredConfig);
-            _recoveredConfig = false;
+            SaveOptions(saved);
             return true;
         }
         catch (Exception failure) when (IsSettingFailure(failure))
@@ -362,6 +479,23 @@ public partial class SettingsPanel : CanvasLayer
             ShowFailure(failure);
             return false;
         }
+    }
+
+    private ConfigFile ReadOptionsForSave()
+    {
+        if (!_recoveredConfig) return SettingsStorage.Load(ConfigPath, out _recoveredConfig);
+        var copy = new ConfigFile();
+        SettingsValues.Copy(_savedOptions, copy);
+        return copy;
+    }
+
+    private void SaveOptions(ConfigFile config)
+    {
+        foreach (var page in _pages) page.Validate(config);
+        _display.MigrateSavedVsync(config);
+        SettingsStorage.Save(ConfigPath, config, _recoveredConfig);
+        SettingsValues.Copy(config, _savedOptions);
+        _recoveredConfig = false;
     }
 
     private void RequireOpen()
@@ -375,17 +509,14 @@ public partial class SettingsPanel : CanvasLayer
         if (TryApplyStoredOptions(saved)) return;
         _recoveredConfig = true;
         using var backup = SettingsStorage.LoadBackup(ConfigPath);
-        if (!TryApplyStoredOptions(backup)) TryApplyStoredOptions(_defaults);
+        if (!TryApplyStoredOptions(backup)) ApplyStoredOptions(_defaults);
     }
 
     private bool TryApplyStoredOptions(ConfigFile config)
     {
         try
         {
-            if (config.GetSections().Length == 0) return true;
-            ApplyInitialQualityDefault(config);
-            foreach (var page in _pages) page.Validate(config);
-            foreach (var page in _pages) page.Apply(config);
+            ApplyStoredOptions(config);
             return true;
         }
         catch (Exception failure) when (IsSettingFailure(failure))
@@ -393,6 +524,16 @@ public partial class SettingsPanel : CanvasLayer
             GD.PushWarning(failure.Message);
             return false;
         }
+    }
+
+    private void ApplyStoredOptions(ConfigFile config)
+    {
+        if (config.GetSections().Length == 0) return;
+        ApplyInitialQualityDefault(config);
+        foreach (var page in _pages) page.Validate(config);
+        _display.MigrateSavedVsync(config);
+        foreach (var page in _pages) page.Apply(config);
+        SettingsValues.Copy(config, _savedOptions);
     }
 
     private void ApplyInitialQualityDefault(ConfigFile config)
@@ -430,7 +571,18 @@ public partial class SettingsPanel : CanvasLayer
     {
         DismissSettingsPrompt();
         _preview.StopPreview();
+        SetProcess(false);
         Hide();
+        if (PresentationPreferences.AnimateInterface)
+        {
+            _controlsInk?.CloseModal();
+            _previewInk?.CloseModal();
+        }
+        else
+        {
+            _controlsInk?.ResetImmediate();
+            _previewInk?.ResetImmediate();
+        }
         _sceneDrawSuspension.Resume();
         DisposeDraft();
         Closed?.Invoke();

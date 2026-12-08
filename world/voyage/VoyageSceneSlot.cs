@@ -5,7 +5,7 @@ using System.IO;
 
 internal sealed class VoyageSceneSlot
 {
-    public enum Phase { Unloaded, Reading, Prepared, Staged, Installing, AwaitingGraphics, Warming, Installed, Failed }
+    public enum Phase { Unloaded, Reading, Prepared, Staged, Installing, AwaitingGraphics, Warming, Installed, Retiring, Failed }
     public enum Layer { Near, Proxy }
     public enum GraphicsPreparation { Immediate, Warmup }
 
@@ -13,30 +13,39 @@ internal sealed class VoyageSceneSlot
 
     private readonly string _path;
     private readonly IslandVisualTier _visualTier;
+    private VoyageSceneCache.Read _read;
     private PackedScene _packed;
     private Node3D _scene;
     private VoyageSceneAssembly _assembly;
+    private VoyageSceneRetirement _retirement;
     private RegionalGraphicsWarmup _warmup;
     private GraphicsPreparation _graphicsPreparation;
     private ulong _installedAt;
+    private bool _publishedVisibility;
     public Phase State { get; private set; }
     public Layer Detail { get; }
     public string Failure { get; private set; } = "";
     public bool Available => State == Phase.Installed && CollisionAvailable;
     public bool CollisionAvailable => (State is Phase.AwaitingGraphics or Phase.Warming or Phase.Installed) &&
         _scene.IsInsideTree() && Engine.GetPhysicsFrames() > _installedAt;
-    public bool HasScene => State is Phase.Staged or Phase.Installing or Phase.AwaitingGraphics or Phase.Warming or Phase.Installed;
+    public bool HasScene => State is Phase.Staged or Phase.Installing or Phase.AwaitingGraphics or Phase.Warming or Phase.Installed or Phase.Retiring;
     public bool HasAsset => State == Phase.Prepared || HasScene;
     public bool CanInstall => State is Phase.Prepared or Phase.Staged or Phase.Installing or Phase.AwaitingGraphics ||
         State == Phase.Warming && (_warmup.CanAdvance || _warmup.IsComplete);
-    public bool Presented => State == Phase.Installed && _scene.Visible;
+    public bool Presented => State == Phase.Installed && _publishedVisibility;
     public bool WantsRead { get; set; }
     public bool WantsEntry { get; set; }
     public float Priority { get; set; }
     public bool Show { get; set; } = true;
     public Vector2 Center { get; }
     internal IslandHlodProxy HlodProxy { get; private set; }
-    internal static int PendingReadDrains { get; private set; }
+    internal static int PendingReadDrains => VoyageSceneCache.Read.Draining;
+    internal static bool UsesDummyMeshes { get; } = DisplayServer.GetName() == "headless" ||
+        RenderingServer.GetRenderingDevice() == null;
+
+    internal static Resource ReadWithoutRenderingDevice(string path, ResourceLoader.CacheMode cacheMode) =>
+        // Dummy mesh RID storage cannot safely allocate on a loader thread while the main thread assembles scenes.
+        ResourceLoader.Load(path, nameof(PackedScene), cacheMode);
 
     public VoyageSceneSlot(string path, Vector2 center, Layer detail, IslandVisualTier visualTier = IslandVisualTier.None)
     {
@@ -47,28 +56,30 @@ internal sealed class VoyageSceneSlot
         Detail = detail;
     }
 
-    public void Request()
+    public void Request(ResourceLoader.CacheMode cacheMode = ResourceLoader.CacheMode.Reuse)
     {
         RequireState(Phase.Unloaded);
-        var error = ResourceLoader.LoadThreadedRequest(_path, "PackedScene");
-        if (error == Error.Ok) State = Phase.Reading;
-        else Fail($"request: {error}");
+        _read = VoyageSceneCache.Read.Acquire(_path, cacheMode);
+        State = Phase.Reading;
+        CollectRead();
     }
 
     public void Poll()
     {
         RequireState(Phase.Reading);
-        var status = ResourceLoader.LoadThreadedGetStatus(_path);
-        if (status == ResourceLoader.ThreadLoadStatus.InProgress) return;
-        var resource = status == ResourceLoader.ThreadLoadStatus.InvalidResource ? null : ResourceLoader.LoadThreadedGet(_path);
-        if (status != ResourceLoader.ThreadLoadStatus.Loaded)
-        {
-            Fail($"load: {status}");
-            return;
-        }
-        _packed = resource as PackedScene;
-        if (_packed is null) Fail("resource is not a PackedScene");
-        else State = Phase.Prepared;
+        _read.Poll();
+        CollectRead();
+    }
+
+    private void CollectRead()
+    {
+        if (!_read.Finished) return;
+        var failure = _read.Failure;
+        _packed = _read.Scene;
+        _read.Release();
+        _read = null;
+        if (failure == null) State = Phase.Prepared;
+        else Fail(failure);
     }
 
     public void Reuse(PackedScene packed)
@@ -137,7 +148,6 @@ internal sealed class VoyageSceneSlot
         }
         RequireState(Phase.Installing);
         if (!_assembly.AttachNext()) return false;
-        _assembly = null;
         return true;
     }
 
@@ -160,15 +170,49 @@ internal sealed class VoyageSceneSlot
         if (_scene is null) return;
         var offset = Center - origin;
         _scene.Position = new(offset.X, 0f, offset.Y);
-        if (_scene.IsInsideTree()) _scene.ResetPhysicsInterpolation();
+        if (_scene.IsInsideTree() && State != Phase.Retiring) _scene.ResetPhysicsInterpolation();
     }
 
     public void ApplyVisibility()
     {
-        if (State == Phase.Installed && _scene.Visible != Show) _scene.Visible = Show;
+        if (State == Phase.Installed && _publishedVisibility != Show)
+            _scene.Visible = _publishedVisibility = Show;
     }
 
-    public bool NeedsReveal(bool show) => show && State == Phase.Installed && !_scene.Visible;
+    public bool NeedsReveal(bool show) => show && State == Phase.Installed && !_publishedVisibility;
+
+    internal bool RetireStep()
+    {
+        if (!TraceRetirement) return RetireSceneBatch();
+        long started = Stopwatch.GetTimestamp();
+        bool finished = RetireSceneBatch();
+        LogRetirement(started, started, Stopwatch.GetTimestamp());
+        return finished;
+    }
+
+    private bool RetireSceneBatch()
+    {
+        if (State != Phase.Retiring)
+        {
+            _scene.Hide();
+            _scene.SetProcess(false);
+            _scene.SetPhysicsProcess(false);
+            _warmup?.Dispose();
+            _warmup = null;
+            _assembly?.BeginRetirement();
+            State = Phase.Retiring;
+            return false;
+        }
+        if (_assembly != null)
+        {
+            if (!_assembly.RetireNext()) return false;
+            _assembly = null;
+        }
+        _retirement ??= new(_scene);
+        if (!_retirement.Advance()) return false;
+        ClearScene();
+        return true;
+    }
 
     public void Deactivate()
     {
@@ -196,41 +240,15 @@ internal sealed class VoyageSceneSlot
     public void LeaveTree(SceneTree tree)
     {
         if (HasScene && State != Phase.Installed) DiscardScene();
-        if (State != Phase.Reading) return;
-        State = Phase.Unloaded;
-        DrainAbandonedRead(tree, _path);
-    }
-
-    internal static void DrainAbandonedRead(SceneTree tree, string path)
-    {
-        // The tree can collect this claim after the slot is freed or has started another read.
-        PendingReadDrains++;
-        tree.ProcessFrame += PollUntilFinished;
-
-        void PollUntilFinished()
-        {
-            var status = ResourceLoader.LoadThreadedGetStatus(path);
-            if (status == ResourceLoader.ThreadLoadStatus.InProgress) return;
-            tree.ProcessFrame -= PollUntilFinished;
-            PendingReadDrains--;
-            if (status != ResourceLoader.ThreadLoadStatus.InvalidResource) ResourceLoader.LoadThreadedGet(path);
-        }
+        Drain(tree);
     }
 
     internal void Drain(SceneTree tree)
     {
         if (State != Phase.Reading) return;
-        // Consume the engine request after a scene switch without blocking teardown.
-        PendingReadDrains++;
-        tree.ProcessFrame += PollUntilFinished;
-
-        void PollUntilFinished()
-        {
-            if (State == Phase.Reading) Poll();
-            if (State == Phase.Reading) return;
-            tree.ProcessFrame -= PollUntilFinished;
-            PendingReadDrains--;
-        }
+        _read.Release(tree);
+        _read = null;
+        State = Phase.Unloaded;
     }
 
     private void DiscardScene()
@@ -241,7 +259,14 @@ internal sealed class VoyageSceneSlot
         _assembly = null;
         if (_scene.GetParent() == null) _scene.Free();
         else _scene.QueueFree();
+        ClearScene();
+    }
+
+    private void ClearScene()
+    {
         _scene = null;
+        _publishedVisibility = false;
+        _retirement = null;
         HlodProxy = null;
         State = Phase.Prepared;
     }

@@ -32,15 +32,18 @@ public partial class WatchVoyageSaveTest : WatchStartupTest
         var clock = await ApproachPunchClock();
         Require(Game.Voyage.Supplies.SaveCards == VoyageSupplyState.StarterCards, "The new voyage did not receive two save cards.");
         await Tap("patrol_interact");
+        await WaitFor(() => !Game.Voyage.IsSaveInFlight, "The first punch clock save did not finish.");
         Require(clock.Stamping && Game.Voyage.Supplies.SaveCards == 1 && Storage.Load().Snapshot.Supplies.Count(VoyageSupplyState.SaveCardId) == 1,
             "Punching at the WATCH desk did not persist the reduced card balance and play the stamp.");
         await WaitFor(() => !clock.Stamping, "The punch clock did not feed the first card.");
         await CheckLockedPunch(clock);
         await Tap("patrol_interact");
+        await WaitFor(() => !Game.Voyage.IsSaveInFlight, "The second punch clock save did not finish.");
         Require(clock.Stamping && Game.Voyage.Supplies.SaveCards == 0, "The punch clock failed to use the remaining card.");
         await WaitFor(() => !clock.Stamping, "The punch clock did not feed the last card.");
         var final = File.ReadAllText(PrimaryPath);
         await Tap("patrol_interact");
+        await WaitFor(() => !Game.Voyage.IsSaveInFlight, "Punching without a card left a save in flight.");
         Require(!clock.Stamping && File.ReadAllText(PrimaryPath) == final, "Punching without a card wrote another voyage.");
         await OpenFromStartup(waitForHome: false);
         Require(Game.Voyage.Supplies.SaveCards == 0, "Reload restored the two starter cards after both were spent.");
@@ -65,7 +68,10 @@ public partial class WatchVoyageSaveTest : WatchStartupTest
     {
         var primary = File.ReadAllText(PrimaryPath);
         using (new FileStream(PrimaryPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
             await Tap("patrol_interact");
+            await WaitFor(() => !Game.Voyage.IsSaveInFlight, "A locked punch save did not finish failing.");
+        }
         Require(Game.Voyage.Supplies.SaveCards == 1 && !clock.Stamping && File.ReadAllText(PrimaryPath) == primary,
             "A locked save consumed a card, played a stamp, or changed the existing voyage.");
     }

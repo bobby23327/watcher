@@ -1,10 +1,10 @@
 [gd_resource type="Resource" script_class="IslandHlodProfile" format=3]
 
-[ext_resource type="Script" path="res://world/voyage/IslandHlodProfile.cs" id="hlod"]
+[ext_resource type="Script" path="res://world/voyage/IslandHlodProfile.cs" id="1_vkjkv"]
 
 [resource]
-script = ExtResource("hlod")
+script = ExtResource("1_vkjkv")
 MiddleScene = "res://world/voyage/island_hlod/kittiwake_mid.scn"
-VisualBounds = AABB(-169.051, -5.855, -158.848, 333.502, 33.627, 333.65)
-FarErrorMeters = 0.691
-MiddleErrorMeters = 0.129
+VisualBounds = AABB(-249.9, -48, -234.81657, 493, 75.770004, 493.21655)
+FarErrorMeters = 0.690127
+MiddleErrorMeters = 0.104673415

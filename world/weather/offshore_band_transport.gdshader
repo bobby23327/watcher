@@ -13,9 +13,11 @@ vec4 previous_band_films(vec2 parcel, vec2 point, mat2 mapping, vec2 margin) {
 	if (previous_domain.w <= 0.0 || !offshore_history_contains(offshore_history_uv(parcel, previous_domain), margin))
 		return vec4(0.0);
 	// The field is stored on water parcels. Carrier-wave orbits are implicit, and only the current crosses parcel addresses.
-	vec2 drift = ocean_parcel_step(mapping, shoal_current(point) * step_seconds);
+	vec2 current = shoal_current(point) * step_seconds;
+	vec2 drift = ocean_parcel_step(mapping, current);
 	vec2 uv = offshore_history_uv(parcel - drift, previous_domain);
-	return offshore_history_contains(uv, margin) ? textureLod(previous_foam, uv, 0.0) : vec4(0.0);
+	if (!offshore_history_contains(uv, margin) || !offshore_history_connected(point, point - current)) return vec4(0.0);
+	return textureLod(previous_foam, uv, 0.0);
 }
 
 void fragment() {
@@ -29,7 +31,7 @@ void fragment() {
 	sample_hill_swell_orbits(parcel, swell_grid_span_at(parcel), wave_clock, displacement, gradient, mapping, compression, short_form, hill);
 	vec2 point = parcel + displacement.xz;
 	float depth_m = coastal_bed_depth_m(point) + tide_mean_height(parcel, point) + hill.x;
-	float deep = offshore_breaking_coverage(depth_m);
+	float deep = offshore_breaking_coverage(depth_m) * voyage_offshore_foam_keep(voyage_obstacle_at(point));
 	COLOR = vec4(0.0);
 	if (deep > 0.0) {
 		float cell_m = SCREEN_PIXEL_SIZE.x / band_domain.z;

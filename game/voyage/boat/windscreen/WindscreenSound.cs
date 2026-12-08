@@ -1,81 +1,137 @@
 using Godot;
 using System;
-using System.Buffers.Binary;
+using Watcher.Domain.Acoustics;
 
 internal sealed class WindscreenSound
 {
-    private const int SampleRate = 22050;
+    private const float FrictionAttackSeconds = 0.06f;
+    private const float FrictionReleaseSeconds = 0.16f;
+    private const float DefrostAttackSeconds = 0.70f;
+    private const float DefrostReleaseSeconds = 0.90f;
+    private const float DefrostBaseDb = -24f;
+    private const float SilentEnvelope = 0.002f;
+
     private readonly AudioStreamPlayer3D _friction;
     private readonly AudioStreamPlayer3D _relay;
+    private readonly AudioStreamPlayer3D _defrost;
+    private ImmersionAudio _audio;
+    private StringName _bus;
+    private float _frictionEnvelope;
+    private float _defrostEnvelope;
 
-    internal WindscreenSound(AudioStreamPlayer3D friction, AudioStreamPlayer3D relay)
+    internal WindscreenSound(AudioStreamPlayer3D friction, AudioStreamPlayer3D relay, AudioStreamPlayer3D defrost = null)
     {
-        (_friction, _relay) = (friction, relay);
-        _friction.Stream = FrictionLoop();
-        _relay.Stream = RelayClick();
+        _friction = friction ?? throw new ArgumentNullException(nameof(friction));
+        _relay = relay ?? throw new ArgumentNullException(nameof(relay));
+        _defrost = defrost;
+        if (_friction.Stream == null || _relay.Stream == null)
+            throw new InvalidOperationException("Boat windscreen requires authored wiper audio streams.");
     }
 
-    internal void Present(bool nearby, float speed, float dryLoad)
+    internal void BindAudio(ImmersionAudio audio)
     {
-        if (!nearby || speed < 0.01f)
+        _audio = audio ?? throw new ArgumentNullException(nameof(audio));
+        UpdateBuses();
+    }
+
+    internal void Present(bool nearby, float speed, float dryLoad, bool defrost, float delta)
+    {
+        if (_audio != null) UpdateBuses();
+        if (!nearby)
         {
-            if (_friction.Playing) _friction.Stop();
-            if (!nearby && _relay.Playing) _relay.Stop();
+            Stop();
             return;
         }
-        _friction.VolumeDb = Mathf.Lerp(-41f, -27f, dryLoad) + Mathf.LinearToDb(speed);
-        _friction.PitchScale = Mathf.Lerp(0.76f, 1.20f, speed) * Mathf.Lerp(0.87f, 1.06f, dryLoad);
-        if (!_friction.Playing) _friction.Play();
+        PresentWiper(speed, dryLoad, delta);
+        PresentDefrost(defrost, delta);
     }
 
-    internal void Reverse() => _relay.Play();
+    internal void Reverse()
+    {
+        if (!AcousticPlayback.Enabled) return;
+        if (_audio != null)
+        {
+            UpdateBuses();
+            _audio.Voices.Play(_relay, AcousticVoiceClass.Focus);
+            return;
+        }
+        _relay.Play();
+    }
 
     internal void Stop()
     {
-        _friction.Stop();
-        _relay.Stop();
+        _frictionEnvelope = 0f;
+        _defrostEnvelope = 0f;
+        StopVoice(_friction);
+        StopVoice(_relay);
+        if (_defrost != null) StopVoice(_defrost);
     }
 
     internal void Release()
     {
-        _friction.Stream = null;
-        _relay.Stream = null;
-    }
-
-    private static AudioStreamWav FrictionLoop()
-    {
-        const int LoopSamples = SampleRate / 2;
-        var noise = new Random(34509);
-        var data = new byte[LoopSamples * sizeof(short)];
-        float grain = 0f;
-        for (int i = 0; i < LoopSamples; i++)
+        Stop();
+        if (_audio != null)
         {
-            float phase = Mathf.Tau * i / LoopSamples;
-            grain = Mathf.Lerp(grain, noise.NextSingle() * 2f - 1f, 0.36f);
-            float body = Mathf.Sin(18f * phase) * (0.66f + 0.22f * Mathf.Cos(3f * phase)) * 0.10f;
-            float brush = grain * 0.64f * Mathf.SmoothStep(0f, 0.055f, Mathf.Sin(phase * 0.5f));
-            Write(data, i, body + brush);
+            _audio.Voices.Detach(_friction);
+            _audio.Voices.Detach(_relay);
+            if (_defrost != null) _audio.Voices.Detach(_defrost);
         }
-        return new() { Data = data, Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = SampleRate,
-            LoopMode = AudioStreamWav.LoopModeEnum.Forward, LoopEnd = LoopSamples };
     }
 
-    private static AudioStreamWav RelayClick()
+    private void PresentWiper(float speed, float dryLoad, float delta)
     {
-        const float RelaySeconds = 0.072f;
-        const int TotalSamples = (int)(RelaySeconds * SampleRate);
-        var noise = new Random(47131);
-        var data = new byte[TotalSamples * sizeof(short)];
-        for (int i = 0; i < TotalSamples; i++)
+        float target = speed >= 0.01f ? Mathf.Clamp(speed, 0f, 1f) : 0f;
+        _frictionEnvelope = Approach(_frictionEnvelope, target, delta, FrictionAttackSeconds, FrictionReleaseSeconds);
+        if (_frictionEnvelope <= SilentEnvelope)
         {
-            float t = (float)i / SampleRate;
-            float impulse = Mathf.Exp(-95f * t) * Mathf.SmoothStep(0f, 0.002f, t);
-            float mechanism = 0.40f * Mathf.Sin(Mathf.Tau * 330f * t) + 0.23f * Mathf.Sin(Mathf.Tau * 815f * t);
-            Write(data, i, impulse * (mechanism + (noise.NextSingle() * 2f - 1f) * 0.30f));
+            _frictionEnvelope = 0f;
+            if (_friction.Playing) StopVoice(_friction);
+            return;
         }
-        return new() { Data = data, Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = SampleRate };
+        _friction.VolumeDb = Mathf.Lerp(-36f, -24f, dryLoad) + Mathf.LinearToDb(_frictionEnvelope);
+        _friction.PitchScale = Mathf.Lerp(0.84f, 1.14f, speed) * Mathf.Lerp(0.92f, 1.05f, dryLoad);
+        PlayLoop(_friction);
     }
 
-    private static void Write(byte[] data, int index, float sample) =>
-        BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan(index * sizeof(short), sizeof(short)), (short)(sample * short.MaxValue));
+    private void PresentDefrost(bool enabled, float delta)
+    {
+        if (_defrost == null || _defrost.Stream == null) return;
+        _defrostEnvelope = Approach(_defrostEnvelope, enabled ? 1f : 0f, delta, DefrostAttackSeconds, DefrostReleaseSeconds);
+        if (_defrostEnvelope <= SilentEnvelope)
+        {
+            _defrostEnvelope = 0f;
+            if (_defrost.Playing) StopVoice(_defrost);
+            return;
+        }
+        _defrost.VolumeDb = DefrostBaseDb + Mathf.LinearToDb(_defrostEnvelope);
+        PlayLoop(_defrost);
+    }
+
+    private void UpdateBuses()
+    {
+        var route = _audio.ListenerRoom == AcousticRoom.Wheelhouse ? _audio.NearBus : _audio.WorldEffectsBus;
+        if (_bus == route) return;
+        _bus = route;
+        _friction.Bus = _relay.Bus = route;
+        if (_defrost != null) _defrost.Bus = route;
+    }
+
+    private void PlayLoop(AudioStreamPlayer3D voice)
+    {
+        if (!AcousticPlayback.Enabled || voice.Playing) return;
+        if (_audio == null) voice.Play();
+        else _audio.Voices.Play(voice, AcousticVoiceClass.Focus, loop: true);
+    }
+
+    private void StopVoice(AudioStreamPlayer3D voice)
+    {
+        if (_audio != null) _audio.Voices.Stop(voice);
+        else if (voice.Playing) voice.Stop();
+    }
+
+    private static float Approach(float current, float target, float delta, float attack, float release)
+    {
+        float duration = target >= current ? attack : release;
+        return Mathf.MoveToward(current, target, Mathf.Max(0f, delta) / duration);
+    }
 }

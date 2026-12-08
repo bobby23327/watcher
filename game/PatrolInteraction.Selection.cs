@@ -37,9 +37,13 @@ internal sealed partial class PatrolInteraction
     }
 
     private static bool CanBrowseChoice(PatrolInteractionChoice choice) => choice.CanPresentFocus || choice.Kind is
-        Kind.ClimbLadder or Kind.TuneBearing or Kind.LeaveHelm or Kind.RetryPlacement or Kind.RetryGeometry;
+        Kind.ClimbLadder or Kind.RetryPlacement or Kind.RetryGeometry;
 
-    private bool SelectionAvailable => !_player.InspectingHooks && !_player.UsingHelmPanel && _player.TelescopeRaise <= 0f;
+    private bool ViewingTelescope => _player.TelescopeRaise > 0f ||
+        _player.Hands.GetHeld(KeeperHand.Left) is TelescopeItem { IsUsing: true } ||
+        _player.Hands.GetHeld(KeeperHand.Right) is TelescopeItem { IsUsing: true };
+
+    private bool SelectionAvailable => !_player.InspectingHooks && !_player.UsingHelmPanel && !ViewingTelescope;
 
     private bool ReceiveSelector(InputEvent input, Source source, bool enabled, bool pressed, out bool consumed)
     {
@@ -52,6 +56,8 @@ internal sealed partial class PatrolInteraction
         if (!pressed || _selectionSource.HasValue || input is not InputEventKey || !input.IsAction(_use.Action) ||
             !ControlBinding.TryReadEvent(input, out var binding) ||
             binding != ControlBindingRuntime.ReadForPrompt(_use.Action, BindingDevice.KeyboardMouse)) return false;
+        // Continuous telegraph hold starts immediately on key down instead of opening the scroll selector.
+        if (enabled && _stackChoices.Count == 1 && _stackChoices[0].Kind == Kind.HoldEvacTelegraph) return false;
         _selectionSource = source;
         if (!enabled || !SelectionAvailable) return true;
         if (input.IsAction(ControlCatalog.Climb)) _interactionClaimedClimbPress = true;

@@ -4,7 +4,7 @@ public partial class Weather
 {
     private static readonly StringName AuroraParamsUniform = "aurora_params";
     private static readonly StringName AuroraAmbientUniform = "aurora_ambient";
-    private readonly AuroraState _aurora = new();
+    private AuroraState _aurora = new();
     private Vector4 _publishedAuroraParams;
     private Vector3 _publishedAuroraAmbient;
     private bool _auroraUniformsBound;
@@ -28,6 +28,15 @@ public partial class Weather
 
     private void AdvanceAurora(double seconds) => _aurora.Advance(seconds);
 
+    private void RestoreAuroraClock(float seconds)
+    {
+        var phase = new AuroraState();
+        if (AuroraMode == AuroraMode.Manual) phase.SetManual(AuroraManualIntensity, AuroraManualSubstorm);
+        phase.Advance(seconds);
+        _aurora = phase;
+        RefreshAuroraNow();
+    }
+
     private void PublishAurora(Vector3 sun, ShaderMaterial water)
     {
         float wallCover = CloudWallCoverAt(GlobalPosition);
@@ -37,12 +46,12 @@ public partial class Weather
         var ambient = snapshot.AmbientColor;
         if (!_auroraUniformsBound || shaderParams != _publishedAuroraParams)
         {
-            _air.Clouds.SetShaderParameter(AuroraParamsUniform, shaderParams);
+            CloudShaderSource.Set(_air.Clouds, AuroraParamsUniform, shaderParams);
             _publishedAuroraParams = shaderParams;
         }
         if (!_auroraUniformsBound || ambient != _publishedAuroraAmbient)
         {
-            _air.Clouds.SetShaderParameter(AuroraAmbientUniform, ambient);
+            CloudShaderSource.Set(_air.Clouds, AuroraAmbientUniform, ambient);
             water.SetShaderParameter(AuroraAmbientUniform, ambient);
             _publishedAuroraAmbient = ambient;
         }
@@ -54,6 +63,7 @@ public partial class Weather
         if (!IsNodeReady()) return;
         var daylight = Clock.Daylight;
         PublishAurora(daylight.SunDirection, (ShaderMaterial)_sea.MaterialOverride);
+        _air.InvalidateAuroraHistory();
         _skyReflection?.Invalidate();
         _directionalSky?.Invalidate();
     }

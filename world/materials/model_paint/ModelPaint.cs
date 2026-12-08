@@ -6,15 +6,17 @@ public partial class ModelPaint : Node
 {
     // GeometryInstance3D does not signal individual surface-override replacements.
     private const int MaterialChecksPerFrame = 32;
+    internal const int InitialBindingsPerFrame = 32;
     private readonly ModelPaintMaterials _materials = new();
     private readonly Dictionary<GeometryInstance3D, int> _locations = new();
     private readonly List<ModelPaintGeometry> _geometry = new();
-    private readonly HashSet<GeometryInstance3D> _dirty = new();
+    private readonly LinkedList<ModelPaintGeometry> _dirty = new();
     private readonly HashSet<GeometryInstance3D> _departed = new();
     private readonly List<ModelPaintGeometry.Use> _scratch = new();
     private int _cursor;
     private bool _enabled, _observing;
     internal int PendingRetirements => _materials.PendingRetirements;
+    internal int PendingBindings => _dirty.Count;
 
     public override void _Ready()
     {
@@ -38,10 +40,14 @@ public partial class ModelPaint : Node
         _enabled = enabled;
         foreach (var shape in _geometry)
         {
-            if (enabled) _dirty.Add(shape.Geometry);
+            if (enabled) QueueBinding(shape);
             else shape.Clear(_materials);
         }
-        if (!enabled) _materials.RestoreRetirements();
+        if (!enabled)
+        {
+            _dirty.Clear();
+            _materials.RestoreRetirements();
+        }
     }
 
     private void OnAdded(Node node)
@@ -52,14 +58,24 @@ public partial class ModelPaint : Node
         {
             if (_departed.Remove(geometry))
             {
-                _geometry[index].InScope = false;
-                _dirty.Add(geometry);
+                var shape = _geometry[index];
+                shape.InScope = false;
+                QueueBinding(shape);
             }
             return;
         }
         _locations.Add(geometry, _geometry.Count);
-        _geometry.Add(new(geometry));
-        _dirty.Add(geometry);
+        var added = new ModelPaintGeometry(geometry);
+        _geometry.Add(added);
+        QueueBinding(added);
+    }
+
+    private void QueueBinding(ModelPaintGeometry shape)
+    {
+        if (!_enabled || shape.PendingBinding.List != null) return;
+        // The rendered opening probes and newly visible models can go ahead of staged terrain.
+        if (shape.Geometry.IsVisibleInTree()) _dirty.AddFirst(shape.PendingBinding);
+        else _dirty.AddLast(shape.PendingBinding);
     }
 
     private void OnRemoved(Node node)
@@ -73,8 +89,9 @@ public partial class ModelPaint : Node
     {
         int index = _locations[geometry];
         _locations.Remove(geometry);
-        _dirty.Remove(geometry);
-        _geometry[index].Clear(_materials, ModelPaintMaterials.ReleaseMode.Retire);
+        var shape = _geometry[index];
+        if (shape.PendingBinding.List != null) _dirty.Remove(shape.PendingBinding);
+        shape.Clear(_materials, ModelPaintMaterials.ReleaseMode.Retire);
         int last = _geometry.Count - 1;
         if (index != last)
         {
@@ -97,13 +114,17 @@ public partial class ModelPaint : Node
     {
         if (!_enabled || _geometry.Count == 0) return;
         var current = GetTree().CurrentScene;
-        foreach (var node in _dirty) Inspect(_geometry[_locations[node]], current);
-        _dirty.Clear();
         int count = System.Math.Min(MaterialChecksPerFrame, _geometry.Count);
         for (int i = 0; i < count; i++)
         {
             if (_cursor >= _geometry.Count) _cursor = 0;
-            Inspect(_geometry[_cursor++], current);
+            var shape = _geometry[_cursor++];
+            if (shape.PendingBinding.List == null) Inspect(shape, current);
+        }
+        for (int i = 0; i < InitialBindingsPerFrame && _dirty.First is { } next; i++)
+        {
+            _dirty.RemoveFirst();
+            Inspect(next.Value, current);
         }
         _materials.RefreshChanged();
     }

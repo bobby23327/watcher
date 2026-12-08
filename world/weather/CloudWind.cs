@@ -4,6 +4,17 @@ using System;
 // Kilometres in the sky, metres per second in the weather controls. World X/Z is east/south.
 internal sealed class CloudWind
 {
+    private static readonly StringName UniformAnvilSlip = "anvil_slip";
+    private static readonly StringName UniformCellAxis = "cell_axis";
+    private static readonly StringName UniformCirrusDrift = "cirrus_drift";
+    private static readonly StringName UniformCloudDrift = "cloud_drift";
+    private static readonly StringName UniformCompactCell = "compact_cell";
+    private static readonly StringName UniformHpForward = "hp_forward";
+    private static readonly StringName UniformHpHook = "hp_hook";
+    private static readonly StringName UniformHpRear = "hp_rear";
+    private static readonly StringName UniformStormCell = "storm_cell";
+    private static readonly StringName UniformStormEvolution = "storm_evolution";
+
     private const float RetireRangeKm = 72f;
     private const float FadeRangeKm = 12f;
     private const float SupercellFormationSeconds = 90f;
@@ -22,7 +33,7 @@ internal sealed class CloudWind
     private const float UpperSteeringWeight = 0.58f;
     private const float CrossShearRatio = 0.32f;
     private const float ShowerRetirementKm = 18f;
-    private const float ShowerRainMillimetresPerHour = 24f;
+    internal const float ShowerRainMillimetresPerHour = 24f;
     private const float SupercellRainMillimetresPerHour = 72f;
     private const float MetresPerKilometre = 1000f;
     internal const float ShowerBaseKm = 1.2f;
@@ -42,8 +53,11 @@ internal sealed class CloudWind
     private float _birthSeconds;
     private double _remainingSeconds;
     private double _formationSeconds, _dissipationSeconds;
+    private float _retiringGrowth = 1f;
+    private float _showerRainScale = 1f;
     internal Vector2 CenterKm { get; private set; }
-    internal float ShowerPeakRain => ShowerRainMillimetresPerHour * CellEnergy;
+    internal float ShowerRainCapacity => ShowerRainMillimetresPerHour * _showerRainScale;
+    internal float ShowerPeakRain => ShowerRainCapacity * (_showerRainScale == 1f ? CellEnergy : Mathf.Min(CellEnergy, 1f));
     internal Vector2 LowDriftKm => _lowDrift;
     internal Vector2 UpperDriftKm => _upperDrift;
     internal Vector2 CellAxis => _axis;
@@ -51,6 +65,9 @@ internal sealed class CloudWind
     private Vector4 _rearRain;
     private Vector4 _hookRain;
     internal bool HasCell => Preset is WeatherPreset.Supercell or WeatherPreset.Thundershower;
+    internal bool IsDissipating => HasCell && _remainingSeconds <= _dissipationSeconds;
+    internal Vector2 CellVelocity => CellMotion();
+    internal double RemainingSeconds => HasCell ? _remainingSeconds : 0d;
     internal Vector4 CellLocation => new(CenterKm.X, CenterKm.Y, CellVisibility, _generation);
     internal Vector4 CellFrame => new(_axis.X, _axis.Y, _anvilSlip.X, _anvilSlip.Y);
     internal Vector4 ForwardLobe => Preset == WeatherPreset.Supercell ? ForwardRain : Vector4.Zero;
@@ -70,25 +87,37 @@ internal sealed class CloudWind
     }
 
     internal void SetCourse(WeatherPreset preset, AirConditions air, Vector2 originKm, float rangeKm, float crossTrackKm, int seed,
-        CourseWind windSource = CourseWind.StageProfile, bool mature = true, double lifetime = double.PositiveInfinity)
+        CourseWind windSource = CourseWind.StageProfile, bool mature = true, double lifetime = double.PositiveInfinity,
+        bool preserveAxis = false, float rainScale = 1f)
     {
+        if (!float.IsFinite(rainScale) || rainScale < 0f) throw new ArgumentOutOfRangeException(nameof(rainScale));
         if (windSource == CourseWind.StageProfile)
         {
             _lower = air.Velocity;
             _upper = UpperTarget(air);
-            _axis = air.Heading.Rotated(VeerRadians);
+            if (!preserveAxis) _axis = air.Heading.Rotated(VeerRadians);
         }
         _originKm = originKm;
         _spawnRangeKm = rangeKm;
         _crossTrackKm = crossTrackKm;
         _generation = (uint)seed % 97;
+        _showerRainScale = rainScale;
         SelectCell(preset, mature, lifetime);
     }
+
+    internal void BeginDissipation()
+    {
+        _remainingSeconds = Math.Min(_remainingSeconds, _dissipationSeconds);
+        _retiringGrowth = Mathf.Min(_retiringGrowth, Growth);
+    }
+
+    internal void ClearCell() => SelectCell(WeatherPreset.SeaBreeze, false, 0d);
 
     private void SelectCell(WeatherPreset preset, bool mature, double lifetime)
     {
         Preset = preset;
         _development = 1f;
+        _retiringGrowth = 1f;
         CellVisibility = CellEnergy = 0f;
         if (!HasCell) return;
         bool shower = preset == WeatherPreset.Thundershower;
@@ -105,9 +134,11 @@ internal sealed class CloudWind
         UpdateCellEvolution();
     }
 
+    private float Growth => (float)Math.Clamp(_birthSeconds / _formationSeconds, 0d, 1d);
+
     private void UpdateCellEvolution()
     {
-        float growth = (float)Math.Clamp(_birthSeconds / _formationSeconds, 0d, 1d);
+        float growth = Mathf.Min(Growth, _retiringGrowth);
         float life = (float)Math.Clamp(_remainingSeconds / _dissipationSeconds, 0d, 1d);
         float distance = CenterKm.DistanceTo(_originKm);
         float range = 1f - Mathf.SmoothStep(_retirementRange * (1f - FadeRangeKm / RetireRangeKm), _retirementRange, distance);
@@ -225,6 +256,7 @@ internal sealed class CloudWind
     internal void Advance(AirConditions air, float seconds, float tendency = 0f)
     {
         if (!float.IsFinite(seconds) || seconds < 0) throw new ArgumentOutOfRangeException(nameof(seconds));
+        if (seconds == 0f) return;
         float blend = 1f - Mathf.Exp(-seconds / UpperResponseSeconds);
         _lower = _lower.Lerp(air.Velocity, 1f - Mathf.Exp(-seconds / LowerResponseSeconds));
         _upper = _upper.Lerp(UpperTarget(air), blend);
@@ -257,8 +289,6 @@ internal sealed class CloudWind
     {
         _originKm += shiftKm;
         CenterKm += shiftKm;
-        _lowDrift += shiftKm;
-        _upperDrift += shiftKm;
     }
 
     internal void ApplyTo(ShaderMaterial material)
@@ -267,24 +297,25 @@ internal sealed class CloudWind
         ApplyCell(material);
     }
 
-    internal void ApplyDrift(ShaderMaterial material)
+    internal void ApplyDrift(ShaderMaterial material, Vector2 chartOriginKm = default)
     {
-        material.SetShaderParameter("cloud_drift", _lowDrift);
-        material.SetShaderParameter("cirrus_drift", _upperDrift);
+        // Mammatus footprints use local coordinates and reconstruct them from the advected point.
+        CloudShaderSource.Set(material, UniformCloudDrift, _lowDrift - chartOriginKm);
+        CloudShaderSource.Set(material, UniformCirrusDrift, _upperDrift);
     }
 
     internal void ApplyCell(ShaderMaterial material)
     {
-        material.SetShaderParameter("compact_cell", Preset == WeatherPreset.Thundershower);
-        material.SetShaderParameter("cell_axis", _axis);
-        material.SetShaderParameter("anvil_slip", _anvilSlip);
-        material.SetShaderParameter("storm_cell", CellLocation);
-        material.SetShaderParameter("storm_evolution", CellEvolution);
+        CloudShaderSource.Set(material, UniformCompactCell, Preset == WeatherPreset.Thundershower);
+        CloudShaderSource.Set(material, UniformCellAxis, _axis);
+        CloudShaderSource.Set(material, UniformAnvilSlip, _anvilSlip);
+        CloudShaderSource.Set(material, UniformStormCell, CellLocation);
+        CloudShaderSource.Set(material, UniformStormEvolution, CellEvolution);
         if (Preset == WeatherPreset.Supercell)
         {
-            material.SetShaderParameter("hp_forward", ForwardRain);
-            material.SetShaderParameter("hp_rear", _rearRain);
-            material.SetShaderParameter("hp_hook", _hookRain);
+            CloudShaderSource.Set(material, UniformHpForward, ForwardRain);
+            CloudShaderSource.Set(material, UniformHpRear, _rearRain);
+            CloudShaderSource.Set(material, UniformHpHook, _hookRain);
         }
     }
 }

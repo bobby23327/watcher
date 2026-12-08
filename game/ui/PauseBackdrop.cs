@@ -1,53 +1,71 @@
 using Godot;
 
+/// <summary>
+/// Frosted frozen-sea backdrop shown behind Pause, Settings, and Logbook.
+/// Provides a cool, softly blurred stage so dark deep-sea ink tendrils and droplets stand out sharply.
+/// </summary>
 internal partial class PauseBackdrop : CanvasLayer
 {
     private const int BackdropLayer = 2;
-    private const int EdgeMist = 1, ReadingMist = 3;
-    private const float ErosionSeconds = 0.34f;
-    private static readonly StringName Form = "form";
+    private const float RevealSeconds = 0.26f;
+    private const float RetreatSeconds = 0.24f;
     private static readonly StringName SharpFrame = "sharp_frame";
     private static readonly StringName MistFrame = "mist_frame";
+    private static readonly StringName HasFrame = "has_frame";
     private static readonly StringName RevealProgress = "reveal_progress";
-    private static readonly StringName Phase = "phase";
-    private static readonly StringName Direction = "flow_direction";
-    private static readonly StringName InkOpacity = "ink_opacity";
+    private static readonly StringName ReadingMode = "reading_mode";
+    private static readonly StringName MistLift = "mist_lift";
+
     private readonly ShaderMaterial _scene = new() { Shader = SeaInkAssets.Load<Shader>("res://game/ui/pause_scene.gdshader") };
-    private readonly ShaderMaterial _curtain = (ShaderMaterial)SeaInkAssets.Ink.Duplicate();
     private ColorRect _sceneSurface;
-    private Vector2 _phase;
+    private ColorRect _fallbackSurface;
     private float _reveal;
     private bool _retreating;
     private bool _reading;
 
+    internal bool NeedsTick => Visible && ((_retreating && _reveal > 0f) || (!_retreating && _reveal < 1f));
+
     public override void _Ready()
     {
         Layer = BackdropLayer;
-        _sceneSurface = AddSurface(_scene);
-        _curtain.SetShaderParameter(Form, EdgeMist);
-        AddSurface(_curtain);
+        _sceneSurface = SeaInkAssets.Surface(_scene);
+        _sceneSurface.Name = "FrozenScene";
+        AddChild(_sceneSurface);
+        _sceneSurface.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        _fallbackSurface = new ColorRect
+        {
+            Name = "FallbackMist",
+            Color = new Color(0.11f, 0.19f, 0.24f, 1f),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        AddChild(_fallbackSurface);
+        _fallbackSurface.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        _scene.SetShaderParameter(HasFrame, false);
+        _scene.SetShaderParameter(RevealProgress, 0f);
+        _scene.SetShaderParameter(ReadingMode, 0f);
+        _scene.SetShaderParameter(MistLift, 1f);
         Hide();
-    }
-
-    private ColorRect AddSurface(ShaderMaterial material)
-    {
-        var surface = SeaInkAssets.Surface(material);
-        AddChild(surface);
-        surface.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        return surface;
     }
 
     internal void Present(PauseFrame frame, bool motion, float opacity)
     {
-        _phase = default;
         _retreating = false;
-        _sceneSurface.Visible = frame != null;
-        if (frame != null)
+        bool hasFrame = frame != null;
+        _sceneSurface.Visible = hasFrame;
+        _fallbackSurface.Visible = !hasFrame;
+        _scene.SetShaderParameter(HasFrame, hasFrame);
+        if (hasFrame)
         {
             _scene.SetShaderParameter(SharpFrame, frame.Sharp);
             _scene.SetShaderParameter(MistFrame, frame.Mist);
         }
-        _reveal = motion ? 0f : 1f;
+        else
+        {
+            _scene.SetShaderParameter(SharpFrame, default);
+            _scene.SetShaderParameter(MistFrame, default);
+        }
+        _reveal = motion ? 0.12f : 1f;
         ApplyAppearance(motion, opacity);
         Show();
     }
@@ -59,34 +77,36 @@ internal partial class PauseBackdrop : CanvasLayer
             _reveal = _retreating ? 0f : 1f;
             if (_retreating) Hide();
         }
-        _curtain.SetShaderParameter(RevealProgress, _reveal);
-        _curtain.SetShaderParameter(InkOpacity, opacity);
+        float lift = Mathf.Clamp(Mathf.InverseLerp(0.75f, 1.5f, opacity) * 0.45f + 0.78f, 0.65f, 1.0f);
+        _scene.SetShaderParameter(RevealProgress, _reveal);
+        _scene.SetShaderParameter(MistLift, lift);
+        if (_fallbackSurface != null) _fallbackSurface.Modulate = new Color(1f, 1f, 1f, _reveal);
     }
 
     internal void Advance(float seconds, Vector2 wind, float gale)
     {
-        _reveal = Mathf.MoveToward(_reveal, _retreating ? 0f : 1f, seconds / ErosionSeconds);
-        if (_retreating && _reveal == 0f) Hide();
-        _phase = (_phase + seconds * (new Vector2(0.011f, -0.008f) + wind * Mathf.Lerp(0.032f, 0.11f, gale)))
-            .PosMod(1f);
-        _curtain.SetShaderParameter(RevealProgress, _reveal);
-        _curtain.SetShaderParameter(Direction, wind);
-        _curtain.SetShaderParameter(Phase, _phase);
+        float duration = _retreating ? RetreatSeconds : RevealSeconds;
+        _reveal = Mathf.MoveToward(_reveal, _retreating ? 0f : 1f, seconds / duration);
+        _scene.SetShaderParameter(RevealProgress, _reveal);
+        if (_fallbackSurface != null) _fallbackSurface.Modulate = new Color(1f, 1f, 1f, _reveal);
+        if (_retreating && _reveal <= 0f) Hide();
     }
 
     internal void SetReading(bool reading)
     {
         if (_reading == reading) return;
         _reading = reading;
-        _curtain.SetShaderParameter(Form, reading ? ReadingMist : EdgeMist);
+        _scene.SetShaderParameter(ReadingMode, reading ? 1f : 0f);
     }
 
     internal void Clear(bool retreat = false)
     {
         _retreating = retreat && _reveal > 0f;
-        if (!_retreating) Hide();
-        _sceneSurface.Hide();
+        _sceneSurface.Visible = false;
+        _fallbackSurface.Visible = _retreating;
+        _scene.SetShaderParameter(HasFrame, false);
         _scene.SetShaderParameter(SharpFrame, default);
         _scene.SetShaderParameter(MistFrame, default);
+        if (!_retreating) Hide();
     }
 }

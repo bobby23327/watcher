@@ -7,8 +7,9 @@ const tau = 2*Math.PI;
 const flat = [0,0,0];
 const gaugeRake = -.88;
 const gaugePlate = [-.37,1.628,-.255];
-const compassPivot = [-.294,1.646,-.485];
-const compassRake = -1.01;
+const compassPivot = [-.285,1.678,-.478];
+// 24 deg raked back toward the helm seat so the gimbaled dial stays round at the 22 deg helm sightline.
+const compassRake = -1.152;
 const pendulumPivot = [-.509,1.686,-.483];
 const keyPivot = [-.593,1.476,-.056];
 const paperMount = [-.011,1.607,-.528];
@@ -107,29 +108,87 @@ function compassBowl() {
   const point = (radius,z,i) => [radius*Math.cos(tau*i/48),radius*Math.sin(tau*i/48),z];
   for (let i=0; i<48; i++) {
     const next = i+1;
-    const base = j => point(.064,-.029,j), outside = j => point(.074,.009,j);
-    const inside = j => point(.066,.009,j), well = j => point(.064,-.029,j);
-    g.face([base(i),base(next),outside(next),outside(i)],T.teal);
-    g.face([inside(i),outside(i),outside(next),inside(next)],T.rubber);
+    const base = j => point(.067,-.034,j), outside = j => point(.077,.009,j);
+    const inside = j => point(.069,.009,j), well = j => point(.066,-.010,j);
+    g.face([base(i),base(next),outside(next),outside(i)],T.brass);
+    g.face([inside(i),outside(i),outside(next),inside(next)],T.brass);
     g.face([well(next),well(i),inside(i),inside(next)],T.rubber);
   }
 }
 
-function compass() {
-  g.pose([compassPivot[0],1.588,compassPivot[2]-.018]);
-  g.pipe(flat,[0,.014,0],.083,T.rubber,44,.065);
-  g.pipe([0,.012,0],[0,.044,0],.062,T.teal,44,.051);
-  g.pose(compassPivot,compassRake);
-  g.pipe([0,0,-.036],[0,0,-.029],.058,T.rubber,48,.064);
+function compassYoke() {
+  // Static aged-brass pedestal and twin-arm gimbal cradle mounted on the console deck.
+  g.pose([compassPivot[0],1.588,compassPivot[2]-.006]);
+  g.pipe(flat,[0,.012,0],.082,T.rubber,44,.070);
+  g.pipe([0,.010,0],[0,.022,0],.074,T.brass,44,.060);
+  g.pipe([0,.020,0],[0,.034,0],.048,T.teal,36,.042);
+  g.pose(compassPivot,compassRake,0);
+  // Curved cradle arms spanning left/right to the outer gimbal pitch trunnions at +/-0.094.
+  for (const s of [-1,1]) {
+    tube(g,[[s*.026,0,-.066],[s*.068,0,-.054],[s*.090,0,-.030],[s*.096,0,-.006],[s*.096,0,.003]],.0062,T.brass,10);
+    g.pipe([s*.089,0,0],[s*.104,0,0],.0082,T.brass,16,.0072);
+    g.pipe([s*.103,0,0],[s*.107,0,0],.0052,T.copper,14,.0045);
+  }
+  // Under-cradle counterweight bar.
+  g.pipe([-.032,0,-.066],[.032,0,-.066],.0075,T.brass,14,.0075);
+}
+
+function compassGimbalRings() {
+  // Part 5: Outer brass pitch gimbal ring pivoting on the yoke's X-axis trunnions.
+  g.pose(compassPivot,compassRake,5);
+  g.ring([0,0,0],Z,.089,.0052,T.brass,56,8);
+  for (const s of [-1,1]) {
+    g.pipe([s*.085,0,0],[s*.094,0,0],.0046,T.brass,12,.0046);
+    // Fore/aft pivot bosses carrying the inner roll ring along local Y.
+    g.pipe([0,s*.081,0],[0,s*.093,0],.0056,T.copper,14,.0048);
+  }
+  // Part 6: Inner brass roll ring, heavy weighted binnacle bowl, fixed deep-teal dial, lubber mark & hood lamp.
+  g.pose(compassPivot,compassRake,6);
+  g.ring([0,0,0],Z,.079,.0044,T.brass,52,8);
+  for (const s of [-1,1]) g.pipe([0,s*.074,0],[0,s*.082,0],.0042,T.brass,12,.0042);
+  g.pipe([0,0,-.042],[0,0,-.034],.052,T.copper,40,.067);
   compassBowl();
-  g.ring([0,0,.0085],Z,.0705,.0054,T.brass,52,7);
-  g.ring([0,0,.0045],Z,.065,.0017,T.rubber,52,6);
-  for (const x of [-.059,.059]) screw(x,-.043,.0031,.0045,x*19);
-  const mark = [[-.0044,.064,.014],[0,.052,.014],[.0044,.064,.014]];
-  g.face(mark,T.red);
+  g.ring([0,0,.0105],Z,.074,.0062,T.brass,56,8);
+  g.ring([0,0,.0065],Z,.069,.0022,T.rubber,52,6);
+  for (const a of [0.65, 2.49, 3.79, 5.63])
+    screw(Math.cos(a)*.074, Math.sin(a)*.074, .0125, .0036, a*3);
+  // Fixed engraved deep-teal dial face and crimson bow lubber triangle at 12 o'clock (+Y).
+  g.pipe([0,0,-.0075],[0,0,-.0045],.065,T.teal,48,.067);
+  dialDisc(.067,-.0042,T.compass);
+  const lubber = [[-.0056,.069,.0145],[0,.056,.0145],[.0056,.069,.0145]];
+  g.face(lubber,T.red);
+  // Retro half-hooded brass binnacle warm lamp perched behind the 12 o'clock rim (angled onto the dial).
+  g.pipe([0,.077,.008],[0,.077,.034],.010,T.brass,18,.009);
+  g.pipe([0,.074,.032],[0,.062,.025],.0125,T.brass,18,.0105);
+  g.pipe([0,.066,.027],[0,.061,.024],.0072,T.ivory,14,.0062);
+}
+
+function compassNeedle() {
+  // Part 1: 3D sculpted dual-color magnetic needle (crimson north spearhead at +Y, brass/ivory south tail at -Y).
   g.pose(compassPivot,compassRake,1);
-  g.pipe([0,0,-.005],[0,0,-.0023],.055,T.teal,48,.061);
-  dialDisc(.061,-.0021,T.compass);
+  const zBase = .0032, zPeak = .0076;
+  // Crimson north half (+Y tip) with faceted ridge for crisp impasto contrast.
+  const nTip = [0,.056,zBase+.0006], nL = [-.0085,.006,zBase], nR = [.0085,.006,zBase], nC = [0,.010,zPeak];
+  g.face([nL,nTip,nC],T.red);
+  g.face([nTip,nR,nC],T.red);
+  g.face([nR,nL,nC],T.red);
+  g.face([nTip,nL,nR],T.red);
+  // Ivory/brass south tail (-Y) with notched marine silhouette.
+  const sTip = [0,-.047,zBase+.0004], sL = [-.0072,-.006,zBase], sR = [.0072,-.006,zBase], sC = [0,-.010,zPeak-.0006];
+  g.face([sR,sTip,sC],T.ivory);
+  g.face([sTip,sL,sC],T.ivory);
+  g.face([sL,sR,sC],T.ivory);
+  g.face([sTip,sR,sL],T.brass);
+  // Central brass jewel pivot cap & collar.
+  g.pipe([0,0,-.0040],[0,0,zBase+.0015],.0052,T.brass,20,.0052);
+  g.pipe([0,0,zBase+.0010],[0,0,zPeak+.0032],.0088,T.brass,24,.0058);
+  g.pipe([0,0,zPeak+.0028],[0,0,zPeak+.0046],.0042,T.copper,16,.0026);
+}
+
+function compass() {
+  compassYoke();
+  compassGimbalRings();
+  compassNeedle();
   makeMount('CompassPivot',compassPivot,compassRake);
 }
 
@@ -144,7 +203,7 @@ function domeRing(elevation, radius, height, rim) {
 function glassDome() {
   g.group('CompassGlass');
   g.pose(compassPivot,compassRake);
-  const radius = .0688, height = .0435, rim = .0095, rings = 9;
+  const radius = .0715, height = .038, rim = .0112, rings = 9;
   const center = domeRing(0,radius,height,rim)[0];
   let inner = null;
   const face = rows => g.face(rows.map(row => row[0]),T.compass,rows.map(row => row[1]),rows.map(row => row[2]));

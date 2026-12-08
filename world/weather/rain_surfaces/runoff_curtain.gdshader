@@ -93,44 +93,43 @@ void vertex() {
 	float stream_fall = fall_metres * reach_scale;
 	float effective_vol = clamp(runoff_volume, 0.0, 1.0) * (1.0 - 0.55 * clamp(drain_fraction, 0.0, 1.0) * smoothstep(0.08, 0.55, tier));
 	float active = smoothstep(tier * 0.78, min(1.0, tier * 0.78 + 0.26), effective_vol);
-
-	vec2 out_xz = normalize(COLOR.rg * 2.0 - 1.0 + vec2(0.00001, 0.0));
-	vec3 rest_lip = VERTEX + vec3(0.0, stream_fall * drop, 0.0);
-	vec3 lip_world = (MODEL_MATRIX * vec4(rest_lip, 1.0)).xyz;
-	vec2 base_wind = wind_at(lip_world);
-	vec3 gust_coord = lip_world * 0.20 - vec3(base_wind.x, 0.0, base_wind.y) * (wind_seconds * 0.072);
-	vec3 eddy = (0.14 * curl_eddy(gust_coord) + 0.045 * curl_eddy(gust_coord * 2.13 + vec3(2.7, 1.4, 3.9))) * curl_strength;
-	float base_speed = length(base_wind);
-	vec2 world_wind = base_wind + eddy.xz * max(base_speed, 1.2);
-	mat3 local_from_world = inverse(mat3(MODEL_MATRIX));
-	vec2 local_wind = (local_from_world * vec3(world_wind.x, 0.0, world_wind.y)).xz;
-
-	vec3 pos0 = stream_local_position(rest_lip, out_xz, local_wind, drop, stream_fall, seed, width_norm);
-	vec3 pos1 = stream_local_position(rest_lip, out_xz, local_wind, min(1.0, drop + 0.03), stream_fall, seed, width_norm);
-	vec3 pos_prev = stream_local_position(rest_lip, out_xz, local_wind, max(0.0, drop - 0.03), stream_fall, seed, width_norm);
-	vec3 flow_local = normalize(pos1 - pos_prev);
-
-	// Re-orthogonalize the elliptical surface normal against the curved falling axis.
-	vec3 tan_local = normalize(TANGENT.xyz - flow_local * dot(TANGENT.xyz, flow_local));
-	vec3 raw_normal = normalize(NORMAL - flow_local * dot(NORMAL, flow_local));
-
 	if (active <= 0.002) {
-		// Collapse inactive stream tiers outside the frustum so light rain pays zero fragment cost.
+		// All vertices of this tier share the same activation. The collapsed tube covers no pixels.
 		VERTEX = vec3(0.0);
 	} else {
-		VERTEX = pos0;
-	}
-	NORMAL = raw_normal;
-	mat3 view_from_local = mat3(MODELVIEW_MATRIX);
-	tube_tangent_view = normalize(view_from_local * tan_local);
-	tube_flow_view = normalize(view_from_local * flow_local);
-	tube_normal_view = normalize(view_from_local * raw_normal);
+		vec2 out_xz = normalize(COLOR.rg * 2.0 - 1.0 + vec2(0.00001, 0.0));
+		vec3 rest_lip = VERTEX + vec3(0.0, stream_fall * drop, 0.0);
+		vec3 lip_world = (MODEL_MATRIX * vec4(rest_lip, 1.0)).xyz;
+		vec2 base_wind = wind_at(lip_world);
+		vec3 gust_coord = lip_world * 0.20 - vec3(base_wind.x, 0.0, base_wind.y) * (wind_seconds * 0.072);
+		vec3 eddy = (0.14 * curl_eddy(gust_coord) + 0.045 * curl_eddy(gust_coord * 2.13 + vec3(2.7, 1.4, 3.9))) * curl_strength;
+		float base_speed = length(base_wind);
+		vec2 world_wind = base_wind + eddy.xz * max(base_speed, 1.2);
+		mat3 local_from_world = inverse(mat3(MODEL_MATRIX));
+		vec2 local_wind = (local_from_world * vec3(world_wind.x, 0.0, world_wind.y)).xz;
 
-	float wind_norm = clamp(length(local_wind) / 24.0, 0.0, 1.25);
-	float v_out = dot(local_wind, out_xz);
-	float leeward = clamp(0.5 + 0.5 * v_out / max(length(local_wind), 2.0), 0.0, 1.0);
-	stream_info = vec4(seed, active, width_norm, reach_scale);
-	wind_info = vec4(wind_norm, leeward, clamp(drop, 0.0, 1.0), 0.5 + 0.5 * eddy.y);
+		vec3 pos0 = stream_local_position(rest_lip, out_xz, local_wind, drop, stream_fall, seed, width_norm);
+		vec3 pos1 = stream_local_position(rest_lip, out_xz, local_wind, min(1.0, drop + 0.03), stream_fall, seed, width_norm);
+		vec3 pos_prev = stream_local_position(rest_lip, out_xz, local_wind, max(0.0, drop - 0.03), stream_fall, seed, width_norm);
+		vec3 flow_local = normalize(pos1 - pos_prev);
+
+		// Re-orthogonalize the elliptical surface normal against the curved falling axis.
+		vec3 tan_local = normalize(TANGENT.xyz - flow_local * dot(TANGENT.xyz, flow_local));
+		vec3 raw_normal = normalize(NORMAL - flow_local * dot(NORMAL, flow_local));
+
+		VERTEX = pos0;
+		NORMAL = raw_normal;
+		mat3 view_from_local = mat3(MODELVIEW_MATRIX);
+		tube_tangent_view = normalize(view_from_local * tan_local);
+		tube_flow_view = normalize(view_from_local * flow_local);
+		tube_normal_view = normalize(view_from_local * raw_normal);
+
+		float wind_norm = clamp(length(local_wind) / 24.0, 0.0, 1.25);
+		float v_out = dot(local_wind, out_xz);
+		float leeward = clamp(0.5 + 0.5 * v_out / max(length(local_wind), 2.0), 0.0, 1.0);
+		stream_info = vec4(seed, active, width_norm, reach_scale);
+		wind_info = vec4(wind_norm, leeward, clamp(drop, 0.0, 1.0), 0.5 + 0.5 * eddy.y);
+	}
 }
 
 float opaque_gap_metres(vec2 screen, float view_z, mat4 inv_projection) {

@@ -163,6 +163,29 @@ function Copy-CaseArtifacts($Case, [Diagnostics.ProcessStartInfo] $Start, [strin
     }
 }
 
+function Assert-CaseResources($Cases) {
+    foreach ($case in $Cases) {
+        foreach ($argument in $case.arguments) {
+            if ($argument.StartsWith('res://', [StringComparison]::Ordinal) -and
+                -not [IO.File]::Exists((Join-Path $project $argument.Substring(6)))) {
+                throw [IO.FileNotFoundException]::new("Audit case '$($case.id)' references missing resource '$argument'.")
+            }
+        }
+    }
+}
+
+function Get-CaseErrors($Case, [string[]] $Logs) {
+    $pattern = '^\s*(?:ERROR:|SCRIPT ERROR:|SHADER ERROR:|FAIL(?:ED)?:|Unhandled exception)'
+    $errors = @(Select-String -LiteralPath $Logs -Encoding UTF8 -Pattern $pattern)
+    $allowance = [Collections.Generic.List[string]]::new()
+    if ($Case.PSObject.Properties['expectedErrors']) { $allowance.AddRange([string[]] $Case.expectedErrors) }
+    $unexpected = @(foreach ($entry in $errors) {
+        $match = $allowance.FindIndex({ param($pattern) $entry.Line -cmatch $pattern })
+        if ($match -ge 0) { $allowance.RemoveAt($match) } else { $entry.Line }
+    })
+    return @{ Total = $errors.Count; Unexpected = $unexpected }
+}
+
 function Invoke-Case($Case) {
     $name = "$($Case.id)-$Attempt"
     $directory = Join-Path $output "runs/$name"
@@ -181,14 +204,16 @@ function Invoke-Case($Case) {
     if ($Case.phase -eq 'release') { $result.releaseArtifacts = $releaseArtifacts }
     if ($ObserveHost) { $result.hostCounters = 'host-process.csv' }
     $logs = "$directory/stdout.log", "$directory/stderr.log"
-    $pattern = '^\s*(?:ERROR:|SCRIPT ERROR:|SHADER ERROR:|FAIL(?:ED)?:|Unhandled exception)'
-    $result.errorLines = @(Select-String -LiteralPath $logs -Encoding UTF8 -Pattern $pattern).Count
+    $errors = Get-CaseErrors $Case $logs
+    $result.errorLines = $errors.Total
+    $result.unexpectedErrorLines = $errors.Unexpected.Count
     Add-Content -LiteralPath (Join-Path $output 'runs.jsonl') -Encoding UTF8 -Value ($result | ConvertTo-Json -Depth 4 -Compress)
-    Write-Host "$name | exit=$($result.exitCode) errors=$($result.errorLines) timeout=$($result.timedOut) wall=$($result.wallSeconds)s"
+    Write-Host "$name | exit=$($result.exitCode) errors=$($result.errorLines) unexpected=$($result.unexpectedErrorLines) timeout=$($result.timedOut) wall=$($result.wallSeconds)s"
     return $result
 }
 
 if (-not (Test-Path -LiteralPath 'project.godot' -PathType Leaf)) { throw "Run from the watcher project root." }
+Assert-CaseResources $matrix
 if ($cases.Count -eq 0) { throw "No audit cases matched the selection." }
 if ($Id -and @($Id | Where-Object { $_ -notin $cases.id }).Count -gt 0) { throw "Unknown audit case id." }
 if ($Attempt -notmatch '^[a-zA-Z0-9][a-zA-Z0-9_-]*$') { throw "Use a simple attempt identifier." }
@@ -206,7 +231,7 @@ if ('release' -in $cases.phase) {
 $failed = 0
 foreach ($case in $cases) {
     $result = Invoke-Case $case
-    if ($result.exitCode -ne 0 -or $result.timedOut) { $failed++ }
+    if ($result.exitCode -ne 0 -or $result.timedOut -or $result.unexpectedErrorLines -gt 0) { $failed++ }
 }
 if ('release' -in $cases.phase) {
     $completedArtifacts = Get-WindowsReleaseAuditArtifacts $ReleaseExecutable
@@ -216,5 +241,5 @@ if ('release' -in $cases.phase) {
         }
     }
 }
-Write-Host "$($cases.Count) cases, $failed nonzero or timed out"
+Write-Host "$($cases.Count) cases, $failed failed"
 exit [int]($failed -gt 0)

@@ -31,6 +31,7 @@ public partial class SceneWind : Node
     }
 
     private readonly Dictionary<IWindReceiver, Binding> _receivers = new();
+    private readonly Dictionary<Node, (ScopedSceneNodes Nodes, Action Unbind)> _additionalRoots = new();
     private ScopedSceneNodes _nodes;
     private bool _sampledLocally;
     private HorizontalWind _current;
@@ -40,9 +41,35 @@ public partial class SceneWind : Node
         ArgumentNullException.ThrowIfNull(Source);
         _current = Source.Conditions.Wind;
         Source.ConditionsChanged += OnConditions;
-        _nodes = new ScopedSceneNodes(GetParent(), node => node is IWindReceiver,
-            node => Register((IWindReceiver)node), OnRemoved);
+        _nodes = ObserveRoot(GetParent());
     }
+
+    internal void BindAdditionalRoot(Node root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        if (_nodes == null || !root.IsInsideTree() || root.GetTree() != GetTree())
+            throw new InvalidOperationException("Bind wind after the scene wind and streamed root enter the same tree.");
+        if (ScopedSceneNodes.Contains(GetParent(), root) || _additionalRoots.ContainsKey(root)) return;
+        var nodes = ObserveRoot(root);
+        Action unbind = null;
+        unbind = () =>
+        {
+            if (!_additionalRoots.Remove(root)) return;
+            if (GodotObject.IsInstanceValid(root)) root.TreeExiting -= unbind;
+            nodes.Dispose();
+        };
+        _additionalRoots.Add(root, (nodes, unbind));
+        root.TreeExiting += unbind;
+    }
+
+    internal void UnbindAdditionalRoot(Node root)
+    {
+        if (root == null || !_additionalRoots.TryGetValue(root, out var binding)) return;
+        binding.Unbind();
+    }
+
+    private ScopedSceneNodes ObserveRoot(Node root) => new(root, node => node is IWindReceiver,
+        node => Register((IWindReceiver)node), OnRemoved);
 
     private void Register(IWindReceiver receiver)
     {
@@ -90,6 +117,7 @@ public partial class SceneWind : Node
     public override void _Process(double delta)
     {
         _nodes.Flush();
+        foreach (var scope in _additionalRoots.Values) scope.Nodes.Flush();
         if (_receivers.Count == 0) return;
         if (!Source.HasSpatialWind) { ApplyUniform(Source.Conditions.Wind); return; }
         var bounds = SampleBounds();
@@ -107,6 +135,13 @@ public partial class SceneWind : Node
     {
         Source.ConditionsChanged -= OnConditions;
         _nodes?.Dispose();
+        _nodes = null;
+        foreach (var (root, scope) in _additionalRoots)
+        {
+            if (GodotObject.IsInstanceValid(root)) root.TreeExiting -= scope.Unbind;
+            scope.Nodes.Dispose();
+        }
+        _additionalRoots.Clear();
         _sampledLocally = false;
         _receivers.Clear();
         RequestReady();

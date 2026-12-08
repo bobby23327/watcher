@@ -15,7 +15,13 @@ internal sealed class KeeperHandSurroundings
     private Vector3 _point, _normal;
     private float _nextProbe;
     private bool _lowerRay;
+    private ReachProbe? _reachProbe;
+    private (PhysicsStep Step, Vector3 Shoulder)? _braceSample;
+    private float _reachObstruction;
     internal float Obstruction { get; private set; }
+
+    internal readonly record struct PhysicsStep(ulong Frame, Transform3D Body, uint Placement);
+    private readonly record struct ReachProbe(PhysicsStep Step, Vector3 Position, Vector3 Travel, float Height);
 
     internal KeeperHandSurroundings(KeeperBody body, PatrolPlayer player, KeeperHand hand)
     {
@@ -30,26 +36,41 @@ internal sealed class KeeperHandSurroundings
         _side.AddException(player);
     }
 
-    internal void Sample(float dt, float eyeHeight, bool onFoot, bool mayBrace, Vector3 reach, HeldItemRigProfile tool)
+    internal void Sample(PhysicsStep step, float dt, float eyeHeight, bool onFoot, bool mayBrace, Vector3 reach, HeldItemRigProfile tool)
     {
         var shoulder = new Vector3(.19f * _sign, eyeHeight - .19f, .09f);
-        Obstruction = 0;
-        if (onFoot)
+        Obstruction = onFoot ? SampleReach(step, shoulder, reach, tool) : 0;
+        if (!onFoot || !mayBrace)
         {
-            float top = Mathf.Max(GloveRadius, tool?.AboveGrip ?? 0);
-            float bottom = Mathf.Max(GloveRadius, tool?.BelowGrip ?? 0);
-            if (!Mathf.IsEqualApprox(_envelope.Height, top + bottom)) _envelope.Height = top + bottom;
-            _forward.Position = shoulder + Vector3.Up * ((top - bottom) * .5f);
-            _forward.TargetPosition = (reach - shoulder).LimitLength(.65f);
-            _forward.ForceShapecastUpdate();
-            if (_forward.IsColliding())
-                Obstruction = 1 - Mathf.SmoothStep(.24f, 1, _forward.GetClosestCollisionSafeFraction());
+            _surface = null;
+            _nextProbe = 0;
+            _braceSample = null;
+            return;
         }
-        if (!onFoot || !mayBrace) { _surface = null; _nextProbe = 0; return; }
+        var sample = (step, shoulder);
+        if (_braceSample == sample) return;
+        _braceSample = sample;
         _nextProbe -= dt;
         if (_nextProbe > 0) return;
         _nextProbe = BraceProbePeriod;
         ProbeRail(shoulder);
+    }
+
+    private float SampleReach(PhysicsStep step, Vector3 shoulder, Vector3 reach, HeldItemRigProfile tool)
+    {
+        float top = Mathf.Max(GloveRadius, tool?.AboveGrip ?? 0);
+        float bottom = Mathf.Max(GloveRadius, tool?.BelowGrip ?? 0);
+        var probe = new ReachProbe(step, shoulder + Vector3.Up * ((top - bottom) * .5f),
+            (reach - shoulder).LimitLength(.65f), top + bottom);
+        if (_reachProbe == probe) return _reachObstruction;
+        if (_reachProbe?.Height != probe.Height && !Mathf.IsEqualApprox(_envelope.Height, probe.Height))
+            _envelope.Height = probe.Height;
+        if (_reachProbe?.Position != probe.Position) _forward.Position = probe.Position;
+        if (_reachProbe?.Travel != probe.Travel) _forward.TargetPosition = probe.Travel;
+        _forward.ForceShapecastUpdate();
+        _reachProbe = probe;
+        return _reachObstruction = _forward.IsColliding()
+            ? 1 - Mathf.SmoothStep(.24f, 1, _forward.GetClosestCollisionSafeFraction()) : 0;
     }
 
     private void ProbeRail(Vector3 shoulder)

@@ -14,6 +14,8 @@ internal readonly record struct IslandHlodGeometry(
     private const int MinimumLodTriangles = 48;
     private const float MidErrorMeters = 0.13f;
     private const float FarErrorMeters = 0.95f;
+    private const float MidSubmergedErrorMeters = 0.9f;
+    private const float FarSubmergedErrorMeters = 1.8f;
     private const float BelowWaterCutoff = -5f;
     private const float LodNormalMergeDegrees = 28f;
 
@@ -24,13 +26,62 @@ internal readonly record struct IslandHlodGeometry(
         _ => throw new ArgumentOutOfRangeException(nameof(tier)),
     };
 
-    internal static IslandHlodGeometry Capture(IslandHlodSurface surface, IslandHlodTier tier, IslandHlodPigments pigments)
+    internal static IslandHlodGeometry Capture(IslandHlodSurface surface, IslandHlodTier tier,
+        IslandHlodPigments pigments, bool requireClosedShell, float? submergedHeight)
     {
         var reference = CaptureSource(surface, pigments);
+        var topology = surface.Part == IslandHlodPart.Land ? new IslandHlodTopology(reference.Vertices, reference.Triangles) : null;
+        if (requireClosedShell && topology is { IsClosed: false })
+            throw new InvalidDataException($"Land surface {surface.Name} requires a closed, consistently wound shell.");
         if (surface.Part is IslandHlodPart.Reflection or IslandHlodPart.Marker ||
             reference.Triangles.Length < MinimumLodTriangles * 3)
             return reference;
-        return Simplify(reference.Vertices, reference.Triangles, tier, surface.Part);
+        if (topology != null && submergedHeight is { } height)
+            return SimplifySubmerged(reference, tier, height, topology);
+        return Simplify(reference.Vertices, reference.Triangles, tier, topology);
+    }
+
+    private static IslandHlodGeometry SimplifySubmerged(IslandHlodGeometry source, IslandHlodTier tier,
+        float height, IslandHlodTopology topology)
+    {
+        var vertices = source.Vertices;
+        var shallow = new List<int>();
+        var deep = new List<int>();
+        for (int i = 0; i < source.Triangles.Length; i += 3)
+        {
+            int a = source.Triangles[i], b = source.Triangles[i + 1], c = source.Triangles[i + 2];
+            var target = MaxHeight(vertices, a, b, c) < height ? deep : shallow;
+            target.Add(a);
+            target.Add(b);
+            target.Add(c);
+        }
+        if (deep.Count == 0) return Simplify(vertices, source.Triangles, tier, topology);
+        // Both sides retain every shared edge, including around the submerged cavities.
+        float deepLimit = tier == IslandHlodTier.Far ? FarSubmergedErrorMeters : MidSubmergedErrorMeters;
+        int[] shallowSource = shallow.ToArray(), deepSource = deep.ToArray();
+        var (above, error) = ReducePiece(vertices, shallowSource, ErrorLimitMeters(tier));
+        var (below, _) = ReducePiece(vertices, deepSource, deepLimit);
+        // Independent simplifiers can produce opposite faces at the same interface even when both edge boundaries match.
+        var joined = JoinClosed(vertices, above, below) ?? JoinClosed(vertices, above, deepSource);
+        if (joined != null) return new(vertices, joined, source.Triangles, error);
+        joined = JoinClosed(vertices, shallowSource, below);
+        return joined != null ? new(vertices, joined, source.Triangles, 0f) :
+            Simplify(vertices, source.Triangles, tier, topology);
+    }
+
+    private static int[] JoinClosed(IslandHlodVertex[] vertices, int[] above, int[] below)
+    {
+        int[] indices = above.Concat(below).ToArray();
+        var topology = new IslandHlodTopology(vertices, indices);
+        if (topology.IsClosed) return indices;
+        return topology.RemoveOppositeFaces(indices);
+    }
+
+    private static (int[] Indices, float Error) ReducePiece(IslandHlodVertex[] vertices, int[] indices, float limit)
+    {
+        if (indices.Length < MinimumLodTriangles * 3) return (indices, 0f);
+        var topology = new IslandHlodTopology(vertices, indices);
+        return Reduce(vertices, indices, limit, IslandHlodError.Prepare(vertices, indices), topology);
     }
 
     internal static IslandHlodGeometry CaptureSource(IslandHlodSurface surface, IslandHlodPigments pigments)
@@ -47,24 +98,48 @@ internal readonly record struct IslandHlodGeometry(
         if (indices.Length == 0) indices = Enumerable.Range(0, positions.Length).ToArray();
         if (indices.Length % 3 != 0) throw new InvalidDataException($"HLOD source {surface.Name} is not a triangle list.");
         var vertices = Transform(surface, pigments.Read(surface), positions, normals, colors, texcoords, detail);
-        indices = TrimTriangles(vertices, indices, surface.Transform.Basis.Determinant() < 0f);
+        indices = SelectTriangles(vertices, indices, surface.Transform.Basis.Determinant() < 0f,
+            surface.Part == IslandHlodPart.Land);
+        if (surface.Part == IslandHlodPart.Land)
+            vertices = WeldShadingVertices(vertices, indices);
         return new(vertices, indices, indices, 0f);
     }
 
-    private static IslandHlodGeometry Simplify(IslandHlodVertex[] vertices, int[] source, IslandHlodTier tier, IslandHlodPart part)
+    private static IslandHlodVertex[] WeldShadingVertices(IslandHlodVertex[] vertices, int[] indices)
+    {
+        var unique = new Dictionary<IslandHlodVertex, int>();
+        var packed = new List<IslandHlodVertex>();
+        // UV chart splits that become identical in the baked finish need not constrain terrain simplification.
+        for (int i = 0; i < indices.Length; i++)
+        {
+            var vertex = vertices[indices[i]];
+            if (!unique.TryGetValue(vertex, out int mapped))
+            {
+                mapped = packed.Count;
+                unique.Add(vertex, mapped);
+                packed.Add(vertex);
+            }
+            indices[i] = mapped;
+        }
+        return packed.ToArray();
+    }
+
+    private static IslandHlodGeometry Simplify(IslandHlodVertex[] vertices, int[] source, IslandHlodTier tier,
+        IslandHlodTopology topology)
     {
         float limit = ErrorLimitMeters(tier);
         var measurement = IslandHlodError.Prepare(vertices, source);
-        if (part == IslandHlodPart.Land)
+        if (topology is { IsClosed: true })
         {
             var (clustered, indices) = IslandHlodClustering.Candidate(vertices, source, tier);
-            if (indices.Length >= 3 && indices.Length < source.Length / 2)
+            if (indices.Length >= 3 && indices.Length < source.Length / 2 &&
+                new IslandHlodTopology(clustered, indices).IsClosed)
             {
                 float clusterError = measurement.Compare(clustered, indices);
                 if (clusterError <= limit) return new(clustered, indices, source, clusterError);
             }
         }
-        var (reduced, error) = Reduce(vertices, source, limit, measurement);
+        var (reduced, error) = Reduce(vertices, source, limit, measurement, topology);
         return new(vertices, reduced, source, error);
     }
 
@@ -85,15 +160,16 @@ internal readonly record struct IslandHlodGeometry(
         return result;
     }
 
-    private static int[] TrimTriangles(IslandHlodVertex[] vertices, int[] indices, bool mirrored)
+    private static int[] SelectTriangles(IslandHlodVertex[] vertices, int[] indices, bool mirrored, bool preserveLandShell)
     {
+        if (preserveLandShell && !mirrored) return indices;
         var visible = new List<int>(indices.Length);
         for (int start = 0; start < indices.Length; start += 3)
         {
             int a = indices[start];
             int b = indices[start + 1];
             int c = indices[start + 2];
-            if (Math.Max(vertices[a].Position.Y, Math.Max(vertices[b].Position.Y, vertices[c].Position.Y)) < BelowWaterCutoff) continue;
+            if (!preserveLandShell && MaxHeight(vertices, a, b, c) < BelowWaterCutoff) continue;
             visible.Add(a);
             visible.Add(mirrored ? c : b);
             visible.Add(mirrored ? b : c);
@@ -101,8 +177,11 @@ internal readonly record struct IslandHlodGeometry(
         return visible.ToArray();
     }
 
+    private static float MaxHeight(IslandHlodVertex[] vertices, int a, int b, int c) =>
+        Math.Max(vertices[a].Position.Y, Math.Max(vertices[b].Position.Y, vertices[c].Position.Y));
+
     private static (int[] Indices, float Error) Reduce(IslandHlodVertex[] vertices, int[] source, float maximumError,
-        IslandHlodError.Measurement measurement)
+        IslandHlodError.Measurement measurement, IslandHlodTopology topology)
     {
         using var importer = new ImporterMesh();
         using var data = Pack(vertices, source);
@@ -117,6 +196,7 @@ internal readonly record struct IslandHlodGeometry(
             if (error > maximumError) continue;
             int[] indices = importer.GetSurfaceLodIndices(0, lod);
             if (indices.Length < 3 || indices.Length >= smallest.Length) continue;
+            if (topology != null && !topology.Matches(indices)) continue;
             error = measurement.Compare(vertices, indices);
             if (error > maximumError) continue;
             smallest = indices;

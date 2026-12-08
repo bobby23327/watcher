@@ -6,7 +6,7 @@ using System.IO;
 using System.Linq;
 
 internal enum IslandHlodTier { Far, Mid }
-internal enum IslandHlodPart { Land, Tower, Instruments, Harbour, Crossing, Marker, Reflection }
+internal enum IslandHlodPart { Land, Tower, Instruments, Harbour, Crossing, Structures, Marker, Reflection }
 
 internal sealed record IslandHlodSelection(Node3D Scene, string Path, IslandHlodPart Part)
 {

@@ -33,15 +33,29 @@ func matches_archive() -> bool:
 	return _column_count > 0 and _column_count * COLUMN_INDICES > _indices.size() * 0.8
 
 
-func exterior_indices() -> PackedInt32Array:
-	var exterior := PackedInt32Array()
-	for column in _column_count:
-		for side in SIDES:
-			append_exposed_wall(exterior, column, side, buried_below(column, side))
-		var crown := column * COLUMN_INDICES + WALL_INDICES
-		exterior.append_array(_indices.slice(crown, crown + CAP_INDICES))
-	exterior.append_array(_indices.slice(_column_count * COLUMN_INDICES))
-	return exterior
+func append_foot(target: PackedInt32Array, column: int) -> void:
+	var start := column * COLUMN_INDICES
+	var foot := PackedInt32Array()
+	var polygon := PackedVector2Array()
+	for side in SIDES:
+		var index := _indices[start + side * QUAD_INDICES]
+		foot.append(index)
+		var p := _vertices[index]
+		polygon.append(Vector2(p.x, p.z))
+	var triangulated := Geometry2D.triangulate_polygon(polygon)
+	assert(triangulated.size() == (SIDES - 2) * TRIANGLE_INDICES, "Invalid LEGACY rock foot %d." % column)
+	for i in range(0, triangulated.size(), TRIANGLE_INDICES):
+		var a := triangulated[i]
+		var b := triangulated[i + 1]
+		var c := triangulated[i + 2]
+		if (polygon[b] - polygon[a]).cross(polygon[c] - polygon[a]) > 0.0:
+			target.append_array(PackedInt32Array([foot[a], foot[c], foot[b]]))
+		else:
+			target.append_array(PackedInt32Array([foot[a], foot[b], foot[c]]))
+
+
+func append_joints(target: PackedInt32Array) -> void:
+	target.append_array(_indices.slice(_column_count * COLUMN_INDICES))
 
 
 func shadow_mesh() -> ArrayMesh:
@@ -89,18 +103,6 @@ func buried_below(column: int, side: int) -> float:
 	var a := outline_key(outline_corner(column, side))
 	var b := outline_key(outline_corner(column, (side + 1) % SIDES))
 	return minf(_corner_heights[a], _corner_heights[b]) - JOINT_MARGIN_METRES
-
-
-func append_exposed_wall(target: PackedInt32Array, column: int, side: int, cutoff: float) -> void:
-	var start := column * COLUMN_INDICES + side * QUAD_INDICES
-	for band in BANDS:
-		var strip := start + band * SIDES * QUAD_INDICES
-		for face in range(strip, strip + QUAD_INDICES, TRIANGLE_INDICES):
-			var a := _vertices[_indices[face]].y
-			var b := _vertices[_indices[face + 1]].y
-			var c := _vertices[_indices[face + 2]].y
-			if maxf(a, maxf(b, c)) >= cutoff:
-				target.append_array(_indices.slice(face, face + TRIANGLE_INDICES))
 
 
 func shadow_crown(column: int) -> PackedVector3Array:

@@ -27,7 +27,8 @@ public partial class ResidentLighthouseBeacon : Node3D
         float daylight = LighthouseSignal.ExteriorDaylight(_station.Clock.Daylight.SunDirection.Y,
             _station.BeaconSkyTransmission(rotor.Origin));
         float weather = _station.Ocean.CurrentWeather.AtmosphereBlend().X;
-        return Signal.Capture(rotor * _projector, rotor.Origin, LanternFrameRadius, seaLevel, daylight, weather, 1f)
+        return Signal.Capture(rotor * _projector, rotor.Origin, LanternFrameRadius * rotor.Basis.X.Length(),
+            seaLevel, daylight, weather, 1f)
             with { HasLanternGeometry = false };
     }
 

@@ -1,5 +1,8 @@
 #include "res://world/weather/crest_breaking_surface.gdshaderinc"
 
+// Standalone transport materials provide their own previous texture.
+uniform bool has_previous_foam = true;
+
 struct FoamSurface {
 	vec2 source;
 	vec3 displacement;
@@ -17,20 +20,24 @@ const int FOAM_NEWTON_STEPS = 9;
 const float FOAM_PARCEL_TOLERANCE_M = 0.012;
 const float HILL_WATERLINE_TOLERANCE_M = 0.00028;
 
-FoamSurface foam_at_parcel(vec2 source, out float attenuation) {
+float foam_orbit_span(vec2 source, float uniform_pitch) {
+	return uniform_pitch > 0.0 ? uniform_pitch : swell_grid_span_at(source);
+}
+
+FoamSurface foam_at_parcel(vec2 source, float uniform_pitch, out float attenuation) {
 	FoamSurface surface;
 	surface.source = source;
-	surface.grid_span = swell_grid_span_at(source);
+	surface.grid_span = foam_orbit_span(source, uniform_pitch);
 	vec3 short_form;
-	attenuation = sample_hill_swell_orbits(source, surface.grid_span, wave_clock,
+	attenuation = sample_hill_swell_orbits_at_pitch(source, surface.grid_span, uniform_pitch, wave_clock, 0.0,
 			surface.displacement, surface.gradient, surface.mapping, surface.band_compression, short_form, surface.hill, surface.unrestricted_mapping);
 	return surface;
 }
 
-bool needs_hill_inverse(vec2 point) {
+bool needs_hill_inverse(vec2 point, float uniform_pitch) {
 	if (!hill_surface_active || hill_macro_only()) return false;
 	if (any(notEqual(hill_wave_controls.xyz, vec3(1.0)))) return hill_wave_control_mask(point).x > 0.0;
-	return any(notEqual(hill_at_footprint(point, swell_grid_span_at(point)).xyz, vec3(0.0)));
+	return any(notEqual(hill_at_footprint(point, foam_orbit_span(point, uniform_pitch)).xyz, vec3(0.0)));
 }
 
 vec2 hill_foam_orbit(vec2 source) {
@@ -39,12 +46,12 @@ vec2 hill_foam_orbit(vec2 source) {
 	return limit_coupled_orbit(source, tide_wave_at_source(source) * fft).xz;
 }
 
-vec2 hill_foam_initial_source(vec2 point, out vec2 grid_orbit, out vec2 best_source, out float best_error) {
+vec2 hill_foam_initial_source(vec2 point, out vec2 grid_orbit, out vec2 best_source) {
 	// Match the boat's first fixed-point steps to select the same sheet at a sharp, nearly folded crest.
 	vec2 source = point;
 	best_source = point;
-	best_error = 1e20;
 	grid_orbit = vec2(0.0);
+	float best_error = 1e20;
 	for (int i = 0; i < FOAM_FIXED_POINT_STEPS; i++) {
 		vec2 orbit = hill_foam_orbit(source);
 		if (i == 0) grid_orbit = orbit;
@@ -57,29 +64,39 @@ vec2 hill_foam_initial_source(vec2 point, out vec2 grid_orbit, out vec2 best_sou
 	return source;
 }
 
-FoamSurface foam_surface_at(vec2 point, out vec2 orbit_at_grid_point) {
-	bool resolve_hill = needs_hill_inverse(point);
+FoamSurface foam_surface_at(vec2 point, float uniform_pitch, out vec2 orbit_at_grid_point) {
+	bool resolve_hill = needs_hill_inverse(point, uniform_pitch);
 	vec2 source = point, initial_best = point;
-	float initial_error = 1e20, best_error = 1e20, attenuation = 1.0, best_attenuation = 1.0;
 	orbit_at_grid_point = vec2(0.0);
-	if (resolve_hill) source = hill_foam_initial_source(point, orbit_at_grid_point, initial_best, initial_error);
+	if (resolve_hill) source = hill_foam_initial_source(point, orbit_at_grid_point, initial_best);
 	int steps = resolve_hill ? FOAM_NEWTON_STEPS : FOAM_FIXED_POINT_STEPS;
 	float tolerance = resolve_hill ? HILL_WATERLINE_TOLERANCE_M : FOAM_PARCEL_TOLERANCE_M;
+	float best_error = 1e20, best_attenuation = 1.0;
 	FoamSurface best;
 	for (int i = 0; i < steps; i++) {
-		FoamSurface surface = foam_at_parcel(source, attenuation);
+		float attenuation;
+		FoamSurface surface = foam_at_parcel(source, uniform_pitch, attenuation);
 		if (!resolve_hill && i == 0) orbit_at_grid_point = surface.displacement.xz;
 		vec2 residual = source + surface.displacement.xz - point;
 		float error = dot(residual, residual);
-		if (!resolve_hill || error < best_error) { best = surface; best_error = error; best_attenuation = attenuation; }
+		if (i == 0 || error < best_error) { best = surface; best_error = error; best_attenuation = attenuation; }
 		if (error <= tolerance * tolerance) break;
 		source -= ocean_parcel_step(surface.mapping, residual);
 	}
-	if (resolve_hill && initial_error < best_error)
-		best = foam_at_parcel(initial_best, best_attenuation);
+	if (resolve_hill && initial_best != best.source) {
+		float attenuation;
+		FoamSurface seed = foam_at_parcel(initial_best, uniform_pitch, attenuation);
+		vec2 residual = seed.source + seed.displacement.xz - point;
+		if (dot(residual, residual) < best_error) { best = seed; best_attenuation = attenuation; }
+	}
 	best.local_crest_m = apply_local_surface(best.source, best_attenuation, wave_clock,
 			best.mapping, best.displacement, best.gradient);
 	return best;
+}
+
+FoamSurface foam_surface_at(vec2 point, out vec2 orbit_at_grid_point) {
+	// Hull contact uses the same sampling pitch and orbit budget as CPU buoyancy at every camera distance.
+	return foam_surface_at(point, swell_grid_cell_m, orbit_at_grid_point);
 }
 
 float surface_breaking(FoamSurface surface, float depth_m) {

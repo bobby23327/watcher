@@ -9,6 +9,7 @@ internal enum PatrolInteractionKind
     TakeBoatHook, ReturnBoatHook, ListenRadio, RecordRadio,
     OpenOffshoreCanister, RepairOffshoreHull, PryRustedBox, TakeBoxItem, TakeLooseItem, PunchSaveClock, TakeSupplyDrop,
     RestAtCot, TakeStrandedFlotsam, ClimbLadder,
+    PullLanternLever, ExtractClimateData, ToggleEmergencyBreaker, HoldEvacTelegraph,
 }
 
 internal readonly record struct PatrolFocus(PatrolInteractionKind Kind, ulong TargetId, StringName Action, bool Engaged);
@@ -19,8 +20,7 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
     private const float BoatFocusFacing = 0.5f;
     private enum Priority { Nearby, VoyageState }
     internal bool Offered => Kind != PatrolInteractionKind.None;
-    internal bool OperatesAnchor => Kind is PatrolInteractionKind.LowerAnchor or PatrolInteractionKind.RaiseAnchor;
-    internal bool Sustained => Kind == PatrolInteractionKind.PushDoor || OperatesAnchor;
+    internal bool Sustained => Kind is PatrolInteractionKind.PushDoor or PatrolInteractionKind.HoldEvacTelegraph;
     internal bool IsRadio => Kind is PatrolInteractionKind.ListenRadio or PatrolInteractionKind.RecordRadio;
     internal bool HasLiveTarget => GodotObject.IsInstanceValid(Target) && Target.IsInsideTree() && !Target.IsQueuedForDeletion();
 
@@ -35,7 +35,9 @@ internal readonly record struct PatrolInteractionChoice(PatrolInteractionKind Ki
             PatrolInteractionKind.LowerAnchor or PatrolInteractionKind.RaiseAnchor or
             PatrolInteractionKind.ListenRadio or PatrolInteractionKind.RecordRadio or
             PatrolInteractionKind.PryRustedBox or PatrolInteractionKind.TakeBoxItem or PatrolInteractionKind.TakeLooseItem or
-            PatrolInteractionKind.PunchSaveClock or PatrolInteractionKind.TakeSupplyDrop or PatrolInteractionKind.RestAtCot => HasLiveTarget,
+            PatrolInteractionKind.PunchSaveClock or PatrolInteractionKind.TakeSupplyDrop or PatrolInteractionKind.RestAtCot or
+            PatrolInteractionKind.PullLanternLever or PatrolInteractionKind.ExtractClimateData or
+            PatrolInteractionKind.ToggleEmergencyBreaker or PatrolInteractionKind.HoldEvacTelegraph => HasLiveTarget,
         _ => false,
     };
 
@@ -88,6 +90,8 @@ internal sealed partial class PatrolInteraction : IDisposable
     private readonly record struct Source(SourceKind Kind, int Device, long Code, StringName Action = null,
         KeyLocation Location = KeyLocation.Unspecified)
     {
+        internal bool FromGamepad => Kind is SourceKind.ControllerButton or SourceKind.Trigger;
+
         internal bool StillPressed => Kind switch
         {
             SourceKind.PhysicalKey => Input.IsPhysicalKeyPressed((Key)Code),
@@ -136,16 +140,19 @@ internal sealed partial class PatrolInteraction : IDisposable
     private readonly ScopedSceneNodes _facilities;
     private readonly PatrolBoxSalvage _boxes;
     private VoyageRuntime _voyage;
+    private EvacuationDirector _evacuation;
     private Func<PatrolInteractionChoice> _chooseRadio;
     private Action<PatrolInteractionKind> _executeRadio;
     private FacilityBench _focusedBench;
     private FacilityBench _activeBench;
-    private KeeperHand _workingHand, _doorHand;
+    private HandControl _activeLever;
+    private KeeperHand _workingHand, _doorHand, _leverHand;
     private KeeperContactPose _benchPose;
     private bool _gripping, _wasPushing;
     private bool _hasFocusSample, _interactionClaimedClimbPress;
-    private float _returnTime, _tuningTime, _pendingControlTravel;
+    private float _returnTime, _leverReturnTime, _pendingControlTravel;
     private const float ContactSeconds = .85f;
+    private const float LeverContactSeconds = .55f;
     private const float TravelPerRadian = 2.2f;
     private const float PreferredBenchHandMargin = .22f;
 
@@ -161,10 +168,13 @@ internal sealed partial class PatrolInteraction : IDisposable
         _facilities = new(station, node => node is FacilityBench, RegisterBench, RemoveBench);
         _boxes = new(player, station, ForgetTarget);
         _storm.DoorLeaving += ForgetTarget;
+        Input.Singleton.JoyConnectionChanged += OnJoyConnectionChanged;
     }
 
     internal bool HasVoyage => _voyage != null;
     internal bool CarryingBoatHook => _voyage?.CarryingBoatHook == true;
+    internal bool CanTuneBearing => _voyage?.CanTuneBearing == true;
+    internal bool HasBottomRightPrompt => _voyage?.HasBottomRightPrompt == true;
     internal bool AllowsHandInput => _voyage == null || _voyage.AllowsHandInput;
     internal bool QueueSalvageDrop(KeeperHand hand, HandheldItem item) => _boxes.QueueDrop(hand, item);
     internal void RebaseSalvage(Vector3 shift) => _boxes.Rebase(shift);
@@ -204,10 +214,24 @@ internal sealed partial class PatrolInteraction : IDisposable
         (_chooseRadio, _executeRadio) = (choose, execute);
     }
 
+    internal void AttachEvacuation(EvacuationDirector evacuation)
+    {
+        ArgumentNullException.ThrowIfNull(evacuation);
+        if (_evacuation != null) throw new InvalidOperationException("Patrol interaction already has an evacuation director.");
+        _evacuation = evacuation;
+    }
+
+    internal void DetachEvacuation(EvacuationDirector evacuation)
+    {
+        if (!ReferenceEquals(_evacuation, evacuation)) return;
+        if (_use.Held.Kind == PatrolInteractionKind.HoldEvacTelegraph) ClearHeld(_use);
+        _evacuation = null;
+    }
+
     internal bool Receive(InputEvent input, bool acceptsInput)
     {
         if (input.IsEcho() || !Source.TryFrom(input, out var source)) return false;
-        bool enabled = acceptsInput && (_voyage?.AllowsInteractionInput ?? _player.HasControlInput);
+        bool enabled = acceptsInput && !ViewingTelescope && (_voyage?.AllowsInteractionInput ?? _player.HasControlInput);
         bool down = ControlBinding.IsDigitalPress(input);
         if (ReceiveSelector(input, source, enabled, down, out bool consumed)) return consumed;
         if (_down.TryGetValue(source, out var pressed))
@@ -270,6 +294,20 @@ internal sealed partial class PatrolInteraction : IDisposable
         if (binding.Pending.Sustained) binding.Pending = default;
     }
 
+    private void OnJoyConnectionChanged(long device, bool connected)
+    {
+        if (connected) return;
+        foreach (var (source, binding) in _down)
+        {
+            if (!source.FromGamepad || source.Device != device) continue;
+            Release(source, binding);
+            if (binding.PressedSources != 0) continue;
+            binding.Pending = default;
+            binding.SelectOnNextStep = false;
+            if (binding == _use && _gripping) ClearBench();
+        }
+    }
+
     internal void ReconcileInput()
     {
         ReconcileSelector();
@@ -284,10 +322,11 @@ internal sealed partial class PatrolInteraction : IDisposable
         _facilities.Flush();
         _boxes.Step(delta);
         ReadFocus();
-        foreach (var binding in _bindings) Advance(binding, delta);
+        foreach (var binding in _bindings) Advance(binding);
         AdvanceSelector(delta);
         var doorFocus = _use.PressedSources == 0 ? _use.Focus : _use.Held;
         _storm.PresentInteraction(_use.Held.Kind, doorFocus.Kind == PatrolInteractionKind.PushDoor);
+        _evacuation?.PresentTelegraphHold(_use.Held.Kind == PatrolInteractionKind.HoldEvacTelegraph, delta);
         UpdateHandContacts(delta);
         var (choice, focusBinding, engaged) = VisibleSelectorFocus();
         FocusBench(choice.Target as FacilityBench);
@@ -296,12 +335,17 @@ internal sealed partial class PatrolInteraction : IDisposable
         PublishInteractionStack();
     }
 
-    private void Advance(Binding binding, float delta)
+    private void Advance(Binding binding)
     {
-        AdvanceHeld(binding, delta);
         var pending = binding.SelectOnNextStep ? binding.Focus : binding.Pending;
         binding.SelectOnNextStep = false;
         binding.Pending = default;
+        if (ViewingTelescope)
+        {
+            ClearHeld(binding);
+            return;
+        }
+        AdvanceHeld(binding);
         if (!pending.Matches(binding.Focus)) return;
         if (pending.Sustained)
         {
@@ -314,23 +358,24 @@ internal sealed partial class PatrolInteraction : IDisposable
         }
     }
 
-    private void AdvanceHeld(Binding binding, float delta)
+    private void AdvanceHeld(Binding binding)
     {
         if (!binding.Held.Offered) return;
-        if (binding.Held.OperatesAnchor)
+        if (binding.Held.Kind == PatrolInteractionKind.HoldEvacTelegraph)
         {
-            if (!_voyage.ContinuesAnchorHold(binding.Held) || _voyage.AdvanceAnchorHold(binding.Held.Kind, delta))
+            if (_evacuation == null || _evacuation.TelegraphComplete || !_evacuation.CanContinueTelegraph())
                 ClearHeld(binding);
+            return;
         }
-        else if (binding == _use && _confirmedHold && _storm.PushComplete) ClearHeld(binding);
+        if (binding == _use && _confirmedHold && _storm.PushComplete) ClearHeld(binding);
         else if (!_player.HasControlInput || !_storm.CanContinue(binding.Held.Kind))
             ClearHeld(binding);
     }
 
     private void ClearHeld(Binding binding)
     {
-        if (binding.Held.OperatesAnchor) _voyage.CancelAnchorHold();
         if (binding.Held.Kind == PatrolInteractionKind.PushDoor) _storm.CancelInteraction();
+        if (binding.Held.Kind == PatrolInteractionKind.HoldEvacTelegraph) _evacuation?.PresentTelegraphHold(false, 0f);
         binding.Held = default;
         if (binding == _use) _confirmedHold = false;
     }
@@ -340,17 +385,24 @@ internal sealed partial class PatrolInteraction : IDisposable
         if (choice.Kind == PatrolInteractionKind.ClimbLadder && choice.Target is PatrolLadder ladder)
             _player.BeginStackClimb(ladder);
         else if (choice.IsRadio) _executeRadio(choice.Kind);
+        else if (choice.Kind is PatrolInteractionKind.PullLanternLever or PatrolInteractionKind.ExtractClimateData or PatrolInteractionKind.ToggleEmergencyBreaker)
+        {
+            if (choice.Kind == PatrolInteractionKind.PullLanternLever && choice.Target is HandControl lever)
+            {
+                _activeLever = lever;
+                _leverHand = FreeHand(lever.GlobalPosition);
+                _leverReturnTime = LeverContactSeconds;
+            }
+            _evacuation?.ExecuteInteraction(choice.Kind, choice.StableId);
+        }
         else if (choice.Target is FacilityBench bench) StartBench(bench, held);
         else if (PatrolBoxSalvage.Handles(choice)) _boxes.Execute(choice);
-        else
-        {
-            _voyage.ExecuteInteraction(choice.Kind, choice.Target);
-            if (choice.Kind == PatrolInteractionKind.TuneBearing) _tuningTime = ContactSeconds;
-        }
+        else _voyage.ExecuteInteraction(choice.Kind, choice.Target);
     }
 
     private void StartBench(FacilityBench bench, bool held)
     {
+        if (!bench.CanOperateFrom(_player)) return;
         ClearBench();
         if (TryChooseBenchHand(bench, out _workingHand, out _benchPose))
         {
@@ -395,7 +447,12 @@ internal sealed partial class PatrolInteraction : IDisposable
 
     private void UpdateHandContacts(float dt)
     {
-        _tuningTime = _player.Piloting ? Mathf.Max(0, _tuningTime - dt) : 0;
+        if (_activeLever != null)
+        {
+            _leverReturnTime -= dt;
+            if (_leverReturnTime <= 0f || !GodotObject.IsInstanceValid(_activeLever) || _activeLever.IsQueuedForDeletion())
+                _activeLever = null;
+        }
         if (_storm.PushingDoor && !_wasPushing) _doorHand = FreeHand(_storm.DoorGripPosition);
         _wasPushing = _storm.PushingDoor;
         if (_activeBench == null) return;
@@ -430,7 +487,7 @@ internal sealed partial class PatrolInteraction : IDisposable
     internal bool DragControl(Vector2 radians)
     {
         if (_player.Piloting) return _player.DragHelm(radians);
-        if (!_gripping || _use.PressedSources == 0 || _activeBench == null) return false;
+        if (!_gripping || _use.PressedSources == 0 || _activeBench == null || ViewingTelescope) return false;
         _pendingControlTravel += (radians.X - radians.Y) * TravelPerRadian;
         return true;
     }
@@ -441,11 +498,14 @@ internal sealed partial class PatrolInteraction : IDisposable
         if (_voyage?.TryBoatHookContact(hand, out contact) == true) return true;
         if (_voyage?.TryPunchContact(hand, out contact) == true) return true;
         if (_storm.PushingDoor && hand == _doorHand) return _storm.DoorContact(hand, out contact);
-        if (_tuningTime > 0 && _player.Piloting && hand == KeeperHand.Right && _voyage != null)
-            contact = _voyage.Boat.BearingReceiver.TunerContact(hand);
-        else if (_activeBench != null && GodotObject.IsInstanceValid(_activeBench) && !_activeBench.IsQueuedForDeletion() && hand == _workingHand)
-            contact = _activeBench.Contact(hand, _benchPose);
-        else return false;
+        if (_activeLever != null && GodotObject.IsInstanceValid(_activeLever) && !_activeLever.IsQueuedForDeletion() && hand == _leverHand)
+        {
+            contact = _activeLever.Contact(hand, 0.72f);
+            return true;
+        }
+        if (_activeBench == null || !GodotObject.IsInstanceValid(_activeBench) || _activeBench.IsQueuedForDeletion() || hand != _workingHand)
+            return false;
+        contact = _activeBench.Contact(hand, _benchPose);
         return true;
     }
 
@@ -463,11 +523,14 @@ internal sealed partial class PatrolInteraction : IDisposable
     {
         _hasFocusSample = true;
         _stackChoices.Clear();
-        _voyage?.CollectInteractionChoices(_stackChoices);
-        bool free = _player.HasControlInput && !_player.PresentingBoatTransfer && !_player.IsClimbing &&
-            !CarryingBoatHook && !(_voyage?.IsPlacing ?? false);
-        if (free && _boxes.IsPrying) _stackChoices.Clear();
-        else if (free) CollectWorldChoices();
+        if (!ViewingTelescope)
+        {
+            _voyage?.CollectInteractionChoices(_stackChoices);
+            bool free = _player.HasControlInput && !_player.PresentingBoatTransfer && !_player.IsClimbing &&
+                !CarryingBoatHook && !(_voyage?.IsPlacing ?? false);
+            if (free && _boxes.IsPrying) _stackChoices.Clear();
+            else if (free) CollectWorldChoices();
+        }
         ReadLegacyFocus();
         _stackChoices.RemoveAll(static choice => !CanBrowseChoice(choice));
     }
@@ -479,11 +542,12 @@ internal sealed partial class PatrolInteraction : IDisposable
             _boxes.CollectChoices(_stackChoices);
         if (!_storm.CanUseOnFoot) return;
         OfferCandidate(_stackChoices, _storm.DoorChoice());
-        OfferCandidate(_stackChoices, RadioChoice());
+        if (_evacuation?.SuppressesFixedReceiver != true) OfferCandidate(_stackChoices, RadioChoice());
+        _evacuation?.CollectInteractionChoices(_stackChoices, _player.Lens);
         foreach (var (bench, stableId) in _benches)
         {
             if (bench.IsQueuedForDeletion()) continue;
-            OfferCandidate(_stackChoices, bench.Choice(_player.Lens, stableId));
+            OfferCandidate(_stackChoices, bench.Choice(_player, stableId));
         }
     }
 
@@ -514,10 +578,11 @@ internal sealed partial class PatrolInteraction : IDisposable
         _hasFocusSample = false;
         _interactionClaimedClimbPress = false;
         ClearBench();
+        _activeLever = null;
+        _leverReturnTime = 0f;
         _boxes.Cancel();
         _voyage?.CancelBoatHookAttempt();
         _wasPushing = false;
-        _tuningTime = 0;
         _player.ReleaseHelmGrips();
         foreach (var binding in _bindings)
         {
@@ -531,7 +596,7 @@ internal sealed partial class PatrolInteraction : IDisposable
 
     private (PatrolInteractionChoice Choice, Binding Binding, bool Engaged) VisibleFocus()
     {
-        if (_player.InspectingHooks || _player.UsingHelmPanel || _player.TelescopeRaise > 0f) return default;
+        if (!SelectionAvailable) return default;
         if (_use.Held.Sustained && _use.Held.HasLiveTarget)
             return (_use.Held, _use, true);
         var use = _use.Focus;
@@ -573,6 +638,7 @@ internal sealed partial class PatrolInteraction : IDisposable
 
     private void FocusBench(FacilityBench bench)
     {
+        bench?.RefreshLegend(_player.PromptDevice);
         if (ReferenceEquals(_focusedBench, bench)) return;
         if (GodotObject.IsInstanceValid(_focusedBench)) _focusedBench.ShowReadout(false);
         _focusedBench = bench;
@@ -581,6 +647,7 @@ internal sealed partial class PatrolInteraction : IDisposable
 
     public void Dispose()
     {
+        Input.Singleton.JoyConnectionChanged -= OnJoyConnectionChanged;
         Cancel();
         _facilities.Dispose();
         _boxes.Dispose();

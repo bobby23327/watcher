@@ -111,7 +111,8 @@ internal sealed partial class VoyageRuntime
     {
         if (_repairParts == RepairCapacity)
         {
-            NotifyPlayer("修补料已满  ·  可在浅水下锚检修");
+            NotifyPlayer(_boat.UsesSpeedModifier(BoatSpeedModifiers.HullDamage)
+                ? "修补料已满  ·  可在浅水下锚检修" : "修补料已满");
             return false;
         }
         _flotsam.Collect(id, kind);
@@ -146,10 +147,12 @@ internal sealed partial class VoyageRuntime
         NotifyPlayer("挂筒内的手绘补丁已夹到驾驶台海图上");
     }
 
-    private bool CanRepairHull() => AnchorDown && SoundBoatDepth(Xz(_boat.GlobalPosition)) <= SurveyBoat.ShallowShelterDepth;
+    private bool CanRepairHull() => _boat.UsesSpeedModifier(BoatSpeedModifiers.HullDamage) && AnchorDown &&
+        SoundBoatDepth(Xz(_boat.GlobalPosition)) <= SurveyBoat.ShallowShelterDepth;
 
     private void RepairOffshoreHull()
     {
+        if (!_boat.UsesSpeedModifier(BoatSpeedModifiers.HullDamage)) throw new InvalidOperationException("Hull repairs are disabled.");
         if (!CanRepairHull()) throw new InvalidOperationException("Hull repairs require anchoring in shallow water.");
         if (_boat.HullCondition < BasicCondition)
             _boat.RepairOffshoreHull(BasicCondition - _boat.HullCondition);

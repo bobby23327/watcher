@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://world/island/window_station/WindowShelf.cs" id="shelf_collision"]
 [ext_resource type="ArrayMesh" path="res://world/weather/window_coast/continental_shelf.res" id="shelf"]
+[ext_resource type="ConcavePolygonShape3D" path="res://world/island/window_station/continental_shelf_collision.res" id="bathymetry"]
 [ext_resource type="Material" path="res://world/island/littoral/sediment.tres" id="sand"]
 [ext_resource type="Resource" path="res://world/interaction/sandbed.tres" id="ground"]
 [ext_resource type="Script" path="res://world/island/tracks/SedimentFootprints.cs" id="prints"]
@@ -14,6 +15,7 @@
 script = ExtResource("shelf_collision")
 material_override = ExtResource("sand")
 SurveyMesh = ExtResource("shelf")
+SurveyCollision = ExtResource("bathymetry")
 
 [node name="SedimentSections" parent="ContinentalShelf" instance=ExtResource("sections")]
 

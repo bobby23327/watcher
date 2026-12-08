@@ -41,7 +41,10 @@ public partial class Main
     private readonly Viewport3DSuspension _pauseDraw = new();
     private PatrolStorm _stormPresentation;
     private StationReceiverInteraction _receiver;
+    private EvacuationDirector _evacuation;
+    private ShiftEpilogueOverlay _epilogue;
     private WatchLogbook _logbook;
+    private bool _logbookReturnsToEpilogue;
     private readonly InvestigationJournal _investigation = new();
 
     private void BindPresentation()
@@ -51,8 +54,11 @@ public partial class Main
         AddChild(_presentation);
         _environmentCaptions = new() { Name = "AudioCaptions" };
         AddChild(_environmentCaptions);
-        _environmentCaptions.UseSeaInk(_presentation.InkTheme, SeaInkAssets.Ink);
+        _environmentCaptions.UseSeaInk(_presentation.InkTheme);
+        _environmentCaptions.DialogueActiveChanged += OnEnvironmentDialogueActiveChanged;
         Station.Audio.AttachCaptions(_environmentCaptions);
+        Station.Audio.BindSessionScope(this);
+        Station.Audio.SessionFade.TreePauseFadeCompleted += OnTreePauseFadeCompleted;
         BindPresentationInputs();
         StylePauseMenu();
         UiText.LanguageChanged += RefreshPresentationLanguage;
@@ -64,15 +70,21 @@ public partial class Main
     {
         _settings.UseSessionBackdrop();
         _settings.BindLiquidPrompt(_presentation.Prompts);
-        _settings.ApplySeaInkTheme(_presentation.InkTheme, SeaInkAssets.PreviewAperture, SeaInkAssets.Brass);
+        _settings.ApplySeaInkTheme(_presentation.InkTheme, SeaInkAssets.PreviewAperture);
+        _settings.InkQualityChanged += OnInkQualityChanged;
         Player.InteractionFocusChanged += _presentation.ChangeFocus;
         Player.InteractionStackChanged += _presentation.ChangeInteractionStack;
+        Player.ActionContextChanged += _presentation.ChangeActionContext;
+        _presentation.HintDeviceChanged += OnHintDeviceChanged;
         _settings.PresentationPreferencesChanged += ApplyInterfacePreferences;
         ApplyInterfacePreferences(_settings.PresentationPreferences);
+        OnInkQualityChanged(_settings.CurrentInkQuality);
         _settings.ControlPreferencesChanged += ApplyControlPreferences;
         ApplyControlPreferences(_settings.ControlPreferences);
+        Player.RefreshActionContext();
+        _presentation.ChangeActionContext(Player.ActionContext);
         _stormPresentation = GetNode<PatrolStorm>("Storm");
-        _stormPresentation.InterfaceWindSampled += _presentation.SetWind;
+        _stormPresentation.InterfaceWindSampled += OnInterfaceWindSampled;
         Station.FixtureVoltageSagChanged += OnInterfaceVoltageSag;
     }
 
@@ -89,18 +101,22 @@ public partial class Main
         GetNode<Label>("%PauseTitle").Text = UiText.Label("UI_PAUSED");
         RefreshKeeperHealth();
         foreach (var (button, key) in new[] { ("%Resume", "UI_RESUME"), ("%Settings", "UI_SETTINGS"),
-            ("%SaveAndExit", "UI_SAVE_AND_EXIT"), ("%RecoverVoyage", "UI_RECOVERY"), ("%Tools", "UI_DEBUG"),
-            ("%Logbook", "UI_LOGBOOK") })
+            ("%SaveAndExit", "UI_SAVE_AND_EXIT"), ("%RecoverVoyage", "UI_RECOVERY"),
+            ("%RestartVoyage", "UI_RESTART_VOYAGE"), ("%Tools", "UI_DEBUG"), ("%Logbook", "UI_LOGBOOK") })
             GetNode<Button>(button).Text = UiText.Label(key);
         var observation = GetNode<ObservationPoint>("SettingsView");
         observation.Title = UiText.Label("UI_SETTINGS_PREVIEW_SITE");
         _settings.GetNode<Label>("%PreviewTitle").Text = observation.Title;
-        if (_receiver != null) OnRadioCaption(_receiver.Caption);
+        if (_receiver != null || _evacuation != null) RefreshActiveRadioCaption();
+        RefreshActiveObjectiveText();
+        _presentation.RefreshControls();
     }
 
     private void ApplyInterfacePreferences(UiPreferences preferences)
     {
         _presentation.Apply(preferences);
+        _breakPanel.ApplyPreferences(preferences);
+        _logbook?.ApplyAppearance(preferences);
         _environmentCaptions.ApplyAppearance(preferences);
         Player.ShowButtonHints = preferences.ShowButtonHints;
         Player.ApplyInterfaceTextSize(preferences);
@@ -110,12 +126,34 @@ public partial class Main
         Station.Ocean.SetReducedFlashes(preferences.ReduceFlashes);
     }
 
-    private void ApplyControlPreferences(ControlPreferences preferences) => Player.ApplyControlPreferences(preferences);
+    private void OnInkQualityChanged(InkQualityTier quality)
+    {
+        _presentation.SetInkQuality(quality);
+        _breakPanel.SetQuality(quality);
+        _logbook?.SetQuality(quality);
+        _keeperHealthOverlay?.SetInkQuality(quality);
+        _voyage?.SetInkQuality(quality);
+    }
+
+    private void OnInterfaceWindSampled(Vector2 wind, float gale)
+    {
+        _presentation.SetWind(wind, gale);
+        _breakPanel.SetWind(wind, gale);
+        _settings.SetWind(wind, gale);
+        _logbook?.SetWind(wind, gale);
+    }
+
+    private void ApplyControlPreferences(ControlPreferences preferences)
+    {
+        Player.ApplyControlPreferences(preferences);
+        _presentation.RefreshControls();
+    }
 
     private void OnInterfaceVoltageSag(float sag)
     {
         _presentation.SetVoltageSag(sag);
         _receiver?.SetPowerSag(sag);
+        _evacuation?.SetPowerSag(sag);
     }
 
     private void BeginPauseCapture()
@@ -232,12 +270,32 @@ public partial class Main
     private void SyncPresentation()
     {
         bool patrol = !VoyageExitOpen && _session == Session.Patrol && !HasDebugControl && !_mouseCaptureSuspended;
+        bool worldFrozen = IsWorldFrozen();
+        bool defeat = _session == Session.KeeperDefeat;
         _presentation.SetPresenting(patrol);
-        _keeperHealthOverlay?.SetPresenting(patrol || _session == Session.KeeperDefeat);
+        if (!patrol && _session == Session.Epilogue)
+        {
+            _presentation.Story.SetPresenting(true);
+            if (_presentation.Objectives.IsFinishingClear) _presentation.Objectives.SetPresenting(true);
+        }
+        bool unfocusedEyes = _session == Session.WindowUnfocused && !VoyageExitOpen && !HasDebugControl &&
+            _keeperHealthOverlay?.Eyes.Closure > 0f;
+        _keeperHealthOverlay?.SetPresenting(patrol || defeat || unfocusedEyes, paused: unfocusedEyes);
         _presentation.SetReading(_session == Session.Logbook);
-        _environmentCaptions.SetPresenting(patrol && !(_receiver?.IsListening ?? false));
-        _receiver?.SetPaused(!patrol && _session != Session.ReturningToBerth);
+        _environmentCaptions.SetPresenting(patrol && !IsAnyRadioActive());
+        SyncDialogueBusy();
+        bool receiverPaused = !patrol && _session != Session.ReturningToBerth;
+        _receiver?.SetPaused(receiverPaused, deferStreamPause: receiverPaused && (worldFrozen || defeat));
+        bool evacPaused = !patrol && _session != Session.ReturningToBerth && _session != Session.Epilogue;
+        _evacuation?.SetSessionAudio(evacPaused, deferStreamPause: evacPaused && (worldFrozen || defeat),
+            keepMusicLooping: defeat && !worldFrozen, defeatSuspended: defeat);
         if (_session == Session.ReturningToBerth) _receiver?.CancelListening();
+    }
+
+    private void OnTreePauseFadeCompleted()
+    {
+        _receiver?.CommitDeferredStreamPause();
+        _evacuation?.CommitDeferredStreamPause();
     }
 
     private void ReleasePresentation()
@@ -245,12 +303,23 @@ public partial class Main
         if (!IsInstanceValid(_presentation)) return;
         Player.InteractionFocusChanged -= _presentation.ChangeFocus;
         Player.InteractionStackChanged -= _presentation.ChangeInteractionStack;
+        Player.ActionContextChanged -= _presentation.ChangeActionContext;
+        _presentation.HintDeviceChanged -= OnHintDeviceChanged;
         UiText.LanguageChanged -= RefreshPresentationLanguage;
         _settings.PresentationPreferencesChanged -= ApplyInterfacePreferences;
         _settings.ControlPreferencesChanged -= ApplyControlPreferences;
-        _stormPresentation.InterfaceWindSampled -= _presentation.SetWind;
+        _settings.InkQualityChanged -= OnInkQualityChanged;
+        _stormPresentation.InterfaceWindSampled -= OnInterfaceWindSampled;
         Station.FixtureVoltageSagChanged -= OnInterfaceVoltageSag;
+        if (IsInstanceValid(_environmentCaptions))
+            _environmentCaptions.DialogueActiveChanged -= OnEnvironmentDialogueActiveChanged;
+        if (IsInstanceValid(Station?.Audio))
+        {
+            Station.Audio.SessionFade.TreePauseFadeCompleted -= OnTreePauseFadeCompleted;
+            Station.Audio.SessionFade.ReleaseScope();
+        }
         ReleaseStationReceiver();
+        ReleaseEvacuation();
         EndPauseCapture();
         _pauseCapture?.Dispose();
         _pauseCapture = null;

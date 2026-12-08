@@ -10,6 +10,8 @@ public partial class AcousticCaptions : CanvasLayer
     private const float BottomInsetPixels = 76f;
     private const float CaptionWidthPixels = 480f;
     private const float MinimumDirectionDistance = 0.25f;
+    private static readonly Color CaptionOutlineColor = new(0.01f, 0.03f, 0.05f, 0.96f);
+    private static readonly Color CaptionShadowColor = new(0.0f, 0.01f, 0.025f, 0.72f);
     private static readonly string[] DirectionKeys =
     [
         "UI_CAPTION_FORWARD", "UI_CAPTION_FORWARD_RIGHT", "UI_CAPTION_RIGHT", "UI_CAPTION_BACK_RIGHT",
@@ -19,14 +21,16 @@ public partial class AcousticCaptions : CanvasLayer
     private CenterContainer _placement;
     private PanelContainer _background;
     private StyleBoxFlat _backing;
-    private ShaderMaterial _ink;
-    private ColorRect _surface;
     private Label _cue;
     private string _cueText, _directionKey;
     private double _remaining;
     private AcousticCaptionPriority _priority;
     private CaptionPreferences _appearance = CaptionPreferences.Defaults;
-    private bool _presenting = true, _motion;
+    private bool _presenting = true;
+    private bool _publishedDialogueActive;
+
+    internal bool HasActiveDialogue => _remaining > 0 && _priority == AcousticCaptionPriority.Dialogue;
+    internal event Action<bool> DialogueActiveChanged;
 
     public override void _Ready()
     {
@@ -59,24 +63,30 @@ public partial class AcousticCaptions : CanvasLayer
         _cue = new Label { Name = "Cue", HorizontalAlignment = HorizontalAlignment.Center,
             AutowrapMode = TextServer.AutowrapMode.WordSmart, MouseFilter = Control.MouseFilterEnum.Ignore };
         _cue.AddThemeFontSizeOverride("font_size", CaptionFontSize);
-        _cue.AddThemeColorOverride("font_color", Colors.White);
-        _cue.AddThemeColorOverride("font_outline_color", new Color("#111b20"));
-        _cue.AddThemeConstantOverride("outline_size", 3);
+        _cue.AddThemeColorOverride("font_color", InkThemePalette.Abyssal.TextPrimary);
+        _cue.AddThemeColorOverride("font_outline_color", CaptionOutlineColor);
+        _cue.AddThemeConstantOverride("outline_size", 4);
+        _cue.AddThemeColorOverride("font_shadow_color", CaptionShadowColor);
+        _cue.AddThemeConstantOverride("shadow_offset_x", 0);
+        _cue.AddThemeConstantOverride("shadow_offset_y", 2);
+        _cue.AddThemeConstantOverride("shadow_outline_size", 4);
         _background.AddChild(_cue);
     }
 
     public override void _ExitTree()
     {
+        DialogueActiveChanged = null;
+        _publishedDialogueActive = false;
         AudioPreferences.Changed -= UpdatePreferences;
         UiText.LanguageChanged -= HideCue;
-        if (IsInstanceValid(_cue)) GetViewport().SizeChanged -= ResizeCue;
+        var viewport = GetViewport();
+        if (IsInstanceValid(_cue) && IsInstanceValid(viewport)) viewport.SizeChanged -= ResizeCue;
     }
 
     public override void _Process(double delta)
     {
         _remaining -= delta;
         if (_remaining <= 0) HideCue();
-        else if (_motion && _ink != null) _ink.SetShaderParameter("reveal_progress", (float)Math.Min(1, _remaining / 0.25));
     }
 
     internal void ShowCue(string text, Camera3D listener = null, Vector3? source = null, float seconds = 2.5f,
@@ -95,11 +105,17 @@ public partial class AcousticCaptions : CanvasLayer
         (_cueText, _directionKey) = (text, direction);
         _priority = priority;
         _remaining = seconds;
+        SyncBacking();
         RefreshCue();
-        _ink?.SetShaderParameter("reveal_progress", 1f);
         _placement.Show();
         SetProcess(true);
+        SyncDialogueActive();
     }
+
+    private void SyncBacking() =>
+        _backing.BgColor = _remaining > 0 && _priority == AcousticCaptionPriority.Dialogue
+            ? Colors.Transparent
+            : _appearance.BackgroundColor;
 
     private bool CanShow(AcousticCaptionPriority priority) =>
         _presenting && AudioPreferences.Current.Captions
@@ -126,32 +142,22 @@ public partial class AcousticCaptions : CanvasLayer
 
     private void ResizeCue()
     {
-        float width = GetViewport().GetVisibleRect().Size.X;
+        var viewport = GetViewport();
+        if (!IsInstanceValid(viewport)) return;
+        float width = viewport.GetVisibleRect().Size.X;
         float textWidth = _cue.GetThemeFont("font").GetStringSize(_cue.Text, fontSize: _cue.GetThemeFontSize("font_size")).X;
         float widthLimit = Mathf.Min(CaptionWidthPixels * _appearance.TextScale, width * 0.75f);
         _cue.CustomMinimumSize = new(Mathf.Ceil(Mathf.Min(textWidth, widthLimit)), 0f);
     }
 
-    internal void UseSeaInk(Theme theme, ShaderMaterial template)
-    {
-        _placement.Theme = theme;
-        _ink = (ShaderMaterial)template.Duplicate();
-        _surface = SeaInkAssets.Surface(_ink);
-        _surface.ZIndex = -1;
-        _background.AddChild(_surface);
-        _surface.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-    }
+    internal void UseSeaInk(Theme theme) => _placement.Theme = theme;
 
     internal void ApplyAppearance(UiPreferences preferences)
     {
-        _motion = preferences.AnimateInterface;
-        _ink?.SetShaderParameter("ink_opacity", preferences.InkOpacity);
-        if (!_motion) _ink?.SetShaderParameter("reveal_progress", 1f);
         if (_appearance == preferences.Captions) return;
         _appearance = preferences.Captions;
         _cue.AddThemeFontSizeOverride("font_size", _appearance.ScaleFontSize(CaptionFontSize));
-        _backing.BgColor = _appearance.BackgroundColor;
-        if (_surface != null) _surface.Visible = _appearance.BackgroundOpacity > 0f;
+        SyncBacking();
         if (_remaining <= 0) return;
         if (_appearance.EssentialOnly && _priority < AcousticCaptionPriority.Essential) HideCue();
         else RefreshCue();
@@ -173,7 +179,18 @@ public partial class AcousticCaptions : CanvasLayer
     {
         _remaining = 0;
         _cueText = _directionKey = null;
+        _priority = AcousticCaptionPriority.Environment;
+        SyncBacking();
         _placement.Hide();
         SetProcess(false);
+        SyncDialogueActive();
+    }
+
+    private void SyncDialogueActive()
+    {
+        bool active = HasActiveDialogue;
+        if (_publishedDialogueActive == active) return;
+        _publishedDialogueActive = active;
+        DialogueActiveChanged?.Invoke(active);
     }
 }

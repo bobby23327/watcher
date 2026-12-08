@@ -1,16 +1,16 @@
 # 天气、风雨与雷电任务记录
 
-当前操作见[天气与云](../../weather-and-volumetric-clouds.md)、[天气过程与采样](../../guides/weather-runtime.md)与[体积云、云影与天空倒影](../../guides/cloud-rendering.md)。返回[任务索引](../README.md)。
+当前入口见[天气与云](../../weather-and-volumetric-clouds.md)、[天气过程与采样](../../guides/weather-runtime.md)、[体积云、云影与天空倒影](../../guides/cloud-rendering.md)和[风雨、飞沫与镜头](../../guides/storm-effects.md)。光照、月相和倒影配置见[昼夜光照与大气配置](../../guides/weather-runtime.md#昼夜光照与大气配置)。返回[任务索引](../README.md)。
 
 ## 过程、风雨和云
 
 | 记录 | 类型 | 状态 | 摘要 / 关键结论 |
 | --- | --- | --- | --- |
-| [统一雨场、雨丝受光与门廊湿度](../rain-field-upgrade.md) | 实施与验证 | 实验 | 三项候选已集成，用海陆回放和整帧 GPU 增量决定默认启用 |
-| [海岸天光与云缘](../coastal-daylight.md) | 实施及验证 | 已落地 | 七个时段、六种天气的概念与实机对照，高日轨、天空方向补光与云缘采样 |
-| [云内闪电的前云遮挡与局部漏光](../cloud-lightning-depth.md) | 实施及验证 | 已落地 | 厚薄云层透光、并发光源和原速近海放电 |
-| [云墙从远海形成，低雾横扫水面](../cloud-wall-refinement.md) | 实施及验证 | 已落地 | 成形过程、侧光云边、墙内近水阵雾与固定机位实测 |
-| [终局云墙的实景与帧时回放](../cloud-wall-replay.md) | 实施及验证 | 已落地 | 永久覆盖前锋、多单体共存、局地遮光、正式航行实景和原生 1080p 云通道计时 |
+| [统一雨场、雨丝受光与门廊湿度](../rain-field-upgrade.md) | 实施 | 实验 | 三项候选已集成并完成首轮海陆回放与 GPU 验证，正式默认关闭。选项见[统一雨场实验](../../guides/weather-runtime.md#统一雨场实验) |
+| [海岸天光与云缘](../coastal-daylight.md) | 实施 | 已落地 | 高日轨、天空方向补光与云缘采样，含七个时段、六种天气的概念与实机对照 |
+| [云内闪电的前云遮挡与局部漏光](../cloud-lightning-depth.md) | 实施 | 已落地 | 厚薄云层透光与并发光源，含原速近海放电验证 |
+| [云墙从远海形成，低雾横扫水面](../cloud-wall-refinement.md) | 实施 | 已落地 | 成形过程、侧光云边、墙内近水阵雾与固定机位实测 |
+| [终局云墙的实景与帧时回放](../cloud-wall-replay.md) | 实施 | 已落地 | 永久覆盖前锋、多单体共存、局地遮光，含正式航行实景验证和原生 1080p 云通道计时。开场与续播见[终局云墙](../../guides/weather-runtime.md#终局云墙) |
 | [体积云 GPU 与剪影回放](../cloud-render-replay.md) | 验证 | 已落地 | 原生 1080p 的追踪、合成和 MSAA 解析分项计时，固定天气和移动细栏杆画面对照 |
 | [物理大气与分层空中透视](../daylight-atmosphere.md) | 实施 | 已落地 | 地平线太阳、大气查表及前景雾合成 |
 | [体积云蓝噪声与云隙光](../daylight-cloud-compositor.md) | 实施 | 已落地 | 按环境时间推进采样及有界云隙光 |
@@ -18,9 +18,9 @@
 | [天空方向补光与海天倒影](../daylight-reflection.md) | 实施 | 已落地 | 粗糙度预滤波及方向天空辐照度 |
 | [程序化海洋与海天环境](../weather.md) | 实施 | 已落地 | 汇总海天程序化气象系统演进、风暴预览、雷电引导与各海况观测入口 |
 | [天气过程与自动调度](../weather-process.md) | 实施 | 已落地 | `WeatherDirector` 与 `WeatherTimeline` 实现可复现过程编排、六种预览与剧情接管 |
-| [玩法天气影响与局部采样](../weather-influence.md) | 实施 | 已落地 | `AddInfluence`、`SampleAt` 优先级叠加、通道覆盖与多站点隔离验证 |
+| [玩法天气影响与局部采样](../weather-influence.md) | 实施 | 已落地 | `AddInfluence`、`SampleAt` 优先级叠加、通道覆盖与多站点隔离验证。现行优先级见[雷暴与局地影响](../../guides/weather-runtime.md#雷暴与局地影响) |
 | [乳状云覆盖与光照](../weather-coverage.md) | 实施 | 已落地 | 全域云锋与 4 个局部圆形覆盖槽同步调控天空云囊、环境光、月光与雾 |
-| [云影经过海面与岛岸](../sea-cloud-shadows.md) | 实施 | 已落地 | 近远双级 96² 云影纹理与岛心 2×2 异步读回，驱动陆海动态直射阴影 |
+| [云影经过海面与岛岸](../sea-cloud-shadows.md) | 实施 | 已落地 | 历史记录中的双级云影均为 96²，并使用岛心 2×2 异步读回。现行近级 1,024 m / 96²、远级 16,384 m / 256²，见[云影规格](../../guides/cloud-rendering.md#天空云影和倒影的关系) |
 | [海面上的云光](../sea-sky-reflection.md) | 实施 | 已落地 | 96² 方向图天空倒影及 `sea_reflection_occluder` 静态高度图遮挡优化 |
 
 ## 风线与测绘

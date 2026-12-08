@@ -19,15 +19,25 @@ vec2 ocean_hill_chart_position(vec2 coast_xz) {
 	return vec2(dot(hill_chart_axes.xy, coast_xz), dot(hill_chart_axes.zw, coast_xz)) + hill_chart_offset;
 }
 
-vec4 ocean_hill_sample(vec2 coast_xz) {
+vec4 ocean_hill_sample(vec2 coast_xz, out vec3 open_water) {
+	open_water = vec3(0.0);
 	if (!hill_surface_active) return vec4(0.0);
 	vec2 chart = ocean_hill_chart_position(coast_xz);
 	vec3 edge = ocean_hill_coast_boundary(chart, hill_shore_budget.z);
 	if (edge.x <= 0.0) return vec4(0.0);
+	float t = clamp(edge.x / hill_coastal_fade, 0.0, 1.0);
+	float parabola = t * (1.0 - t);
+	vec2 coast_gradient = vec2(dot(hill_chart_axes.xz, edge.yz), dot(hill_chart_axes.yw, edge.yz));
+	open_water = vec3(ocean_hill_shore_weight(t), coast_gradient * (30.0 * parabola * parabola / hill_coastal_fade));
 	vec4 field = ocean_hill_raw(chart) * hill_strength;
 	if (edge.x < hill_shore_budget.z)
 		field = ocean_hill_compose(field, edge, hill_coastal_fade, hill_shore_budget.xy);
 	return vec4(field.x, dot(hill_chart_axes.xz, field.yz), dot(hill_chart_axes.yw, field.yz), field.w);
+}
+
+vec4 ocean_hill_sample(vec2 coast_xz) {
+	vec3 open_water;
+	return ocean_hill_sample(coast_xz, open_water);
 }
 
 float ocean_hill_vertical_speed(vec2 coast_xz) {

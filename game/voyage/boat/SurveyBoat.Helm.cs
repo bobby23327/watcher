@@ -73,7 +73,10 @@ public partial class SurveyBoat
             Effort01 = helm.Effort01,
         };
         if (nearby)
-            _feedback.PresentMechanical(Telemetry, _helmControl.Shifted, Engine.LeverTremorDegrees, WakeInput, _propeller.ScrubStrength, authority);
+        {
+            float surfAudio = Mathf.Clamp(HandlingAdjustment.SurfIntensity01 * 0.88f + HandlingAdjustment.QuarteringCut01 * 0.45f, 0f, 1f);
+            _feedback.PresentMechanical(Telemetry, _helmControl.Shifted, Engine.LeverTremorDegrees, WakeInput, _propeller.ScrubStrength, authority, surfAudio, delta);
+        }
     }
 
     internal void RecordCabinTelemetry(float wiperAngle, float voltage, float waterLiters) =>

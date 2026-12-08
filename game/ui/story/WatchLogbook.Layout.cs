@@ -2,24 +2,23 @@ using Godot;
 
 internal partial class WatchLogbook
 {
-    private const float PageFraction = 0.86f;
-    private const float MaxPageWidth = 1140f;
-    private const float TwoColumnWidth = 730f;
+    private const float PageWidthFraction = 0.78f;
+    private const float PageHeightFraction = 0.80f;
+    private const float MaxPageWidth = 1080f;
+    private const float TwoColumnWidth = 680f;
     private const int PagePadding = 34;
     private const int BodyGap = 28;
     private const int ScrollGutter = 14;
-    private const int RowHeight = 60;
+    private const int RowHeight = 62;
     private static readonly StringName TitleType = "SeaInkLogbookTitle";
     private static readonly StringName EntryType = "SeaInkLogbookEntry";
     private static readonly StringName ReadingType = "SeaInkLogbookBody";
     private static readonly StringName MetadataType = "SeaInkLogbookMetadata";
     private static readonly StringName TimeType = "SeaInkLogbookTime";
-    private static readonly Color Paper = new("#d9d3c7");
-    private static readonly Color Muted = new("#bdb9af");
-    private static readonly Color Brass = new("#9e8354");
-    private static readonly Color Rule = new("#9e835490");
+    private static readonly InkThemePalette Palette = InkThemePalette.Abyssal;
 
     private PanelContainer _sheet;
+    private VBoxContainer _pageContent;
     private Button _back;
     private ScrollContainer _index, _detail;
     private VBoxContainer _rows;
@@ -32,30 +31,30 @@ internal partial class WatchLogbook
         _sheet = new PanelContainer { Name = "LogbookPage", MouseFilter = MouseFilterEnum.Stop };
         _sheet.AddThemeStyleboxOverride("panel", PageStyle());
         AddChild(_sheet);
-        var page = new VBoxContainer();
-        page.AddThemeConstantOverride("separation", 18);
-        _sheet.AddChild(page);
-        BuildHeader(page);
-        BuildIndex(page);
-        BuildDetail(page);
+        _pageContent = new VBoxContainer { Name = "PageContent" };
+        _pageContent.AddThemeConstantOverride("separation", 18);
+        _sheet.AddChild(_pageContent);
+        BuildHeader(_pageContent);
+        BuildIndex(_pageContent);
+        BuildDetail(_pageContent);
     }
 
     private void BuildHeader(VBoxContainer page)
     {
         var header = new HBoxContainer();
         page.AddChild(header);
-        var title = AddLabel(header, "UI_LOGBOOK", TitleType, Paper);
+        var title = AddLabel(header, "UI_LOGBOOK", TitleType, InkUiTheme.EnamelWhite);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _back = new Button
         {
-            Name = "Back", ThemeTypeVariation = "SeaInkOption", CustomMinimumSize = new(132, 43),
+            Name = "Back", ThemeTypeVariation = "SeaInkOption", CustomMinimumSize = new(144, 44),
             MouseDefaultCursorShape = CursorShape.PointingHand
         };
         _back.Pressed += OnBackPressed;
         header.AddChild(_back);
         page.AddChild(new ColorRect
         {
-            Color = Rule, CustomMinimumSize = new(0, 1), MouseFilter = MouseFilterEnum.Ignore
+            Color = Palette.BorderFocused with { A = 0.45f }, CustomMinimumSize = new(0, 1), MouseFilter = MouseFilterEnum.Ignore
         });
     }
 
@@ -64,9 +63,9 @@ internal partial class WatchLogbook
         _index = AddScroll(page, "EntryIndex");
         _index.FollowFocus = true;
         _rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _rows.AddThemeConstantOverride("separation", 0);
+        _rows.AddThemeConstantOverride("separation", 8);
         _index.AddChild(_rows);
-        _empty = AddLabel(_rows, "UI_LOGBOOK_EMPTY", ReadingType, Muted);
+        _empty = AddLabel(_rows, "UI_LOGBOOK_EMPTY", ReadingType, Palette.TextMuted);
         _empty.CustomMinimumSize = new(0, RowHeight);
     }
 
@@ -79,13 +78,13 @@ internal partial class WatchLogbook
         var article = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         article.AddThemeConstantOverride("separation", 16);
         _detail.AddChild(article);
-        _entryTitle = AddLabel(article, "", EntryType, Paper);
+        _entryTitle = AddLabel(article, "", EntryType, InkUiTheme.EnamelWhite);
         _entryTitle.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         var metadata = new HBoxContainer();
         metadata.AddThemeConstantOverride("separation", 22);
         article.AddChild(metadata);
-        _entrySource = AddLabel(metadata, "", MetadataType, Brass);
-        _entryTime = AddLabel(metadata, "", TimeType, Muted);
+        _entrySource = AddLabel(metadata, "", MetadataType, Palette.AccentBright);
+        _entryTime = AddLabel(metadata, "", TimeType, Palette.TextMuted);
         BuildReading(article);
     }
 
@@ -94,7 +93,7 @@ internal partial class WatchLogbook
         _reading = new BoxContainer();
         _reading.AddThemeConstantOverride("separation", BodyGap);
         article.AddChild(_reading);
-        _entryBody = AddLabel(_reading, "", ReadingType, Paper);
+        _entryBody = AddLabel(_reading, "", ReadingType, Palette.TextPrimary);
         _entryBody.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _entryBody.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _entryBody.SizeFlagsVertical = SizeFlags.ShrinkBegin;
@@ -116,13 +115,10 @@ internal partial class WatchLogbook
             AccessibilityName = entry.Title, AccessibilityDescription = $"{entry.Source}，{entry.Time}",
             CustomMinimumSize = new(0, RowHeight), MouseDefaultCursorShape = CursorShape.PointingHand
         };
-        row.AddThemeStyleboxOverride("normal", RowRule(Colors.Transparent, Rule));
-        row.AddThemeStyleboxOverride("hover", RowRule(Colors.Transparent, Brass));
-        row.AddThemeStyleboxOverride("pressed", RowRule(Colors.Transparent, Brass));
-        row.AddThemeStyleboxOverride("focus", new StyleBoxFlat
-        {
-            DrawCenter = false, BorderColor = Brass, BorderWidthLeft = 3
-        });
+        row.AddThemeStyleboxOverride("normal", RowBox(Palette.SurfaceFill with { A = 0.65f }, Palette.Border with { A = 0.45f }, leftWidth: 1));
+        row.AddThemeStyleboxOverride("hover", RowBox(Palette.SurfaceHover, Palette.BorderFocused, leftWidth: 3));
+        row.AddThemeStyleboxOverride("pressed", RowBox(Palette.Accent.Darkened(0.32f), Palette.AccentBright, leftWidth: 4));
+        row.AddThemeStyleboxOverride("focus", RowBox(Palette.SurfaceHover.Lightened(0.08f), Palette.AccentBright, leftWidth: 4));
         _rows.AddChild(row);
         AddRowFields(row, entry);
         return row;
@@ -134,18 +130,21 @@ internal partial class WatchLogbook
         fields.AddThemeConstantOverride("separation", 22);
         row.AddChild(fields);
         fields.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        fields.OffsetLeft = 18;
-        fields.OffsetRight = -18;
-        var title = AddLabel(fields, entry.Title, ReadingType, Paper);
+        fields.OffsetLeft = 20;
+        fields.OffsetRight = -20;
+        var title = AddLabel(fields, entry.Title, ReadingType, Palette.TextPrimary);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        title.VerticalAlignment = VerticalAlignment.Center;
         title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        AddLabel(fields, entry.Source, MetadataType, Muted);
-        AddLabel(fields, entry.Time, TimeType, Muted);
+        var source = AddLabel(fields, entry.Source, MetadataType, Palette.AccentBright);
+        source.VerticalAlignment = VerticalAlignment.Center;
+        var time = AddLabel(fields, entry.Time, TimeType, Palette.TextMuted);
+        time.VerticalAlignment = VerticalAlignment.Center;
     }
 
     private void FitPage()
     {
-        var pageSize = new Vector2(Mathf.Min(MaxPageWidth, Size.X * PageFraction), Size.Y * PageFraction);
+        var pageSize = new Vector2(Mathf.Min(MaxPageWidth, Size.X * PageWidthFraction), Size.Y * PageHeightFraction);
         _sheet.Size = pageSize;
         _sheet.Position = (Size - _sheet.Size) * 0.5f;
         FitArt();
@@ -186,6 +185,12 @@ internal partial class WatchLogbook
         ContentMarginTop = PagePadding, ContentMarginBottom = PagePadding
     };
 
-    private static StyleBoxFlat RowRule(Color color, Color rule) =>
-        new() { BgColor = color, BorderColor = rule, BorderWidthBottom = 1 };
+    private static StyleBoxFlat RowBox(Color fill, Color border, int leftWidth)
+    {
+        var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, AntiAliasing = true };
+        box.SetBorderWidthAll(1);
+        box.BorderWidthLeft = leftWidth;
+        box.SetCornerRadiusAll(4);
+        return box;
+    }
 }

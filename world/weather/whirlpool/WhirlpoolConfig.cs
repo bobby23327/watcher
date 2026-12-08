@@ -76,7 +76,10 @@ public partial class WhirlpoolConfig : Resource
             Small != null ? Small.ToSpec() : defaults.Small,
             Medium != null ? Medium.ToSpec() : defaults.Medium,
             Large != null ? Large.ToSpec() : defaults.Large,
-            ExtraLarge != null ? ExtraLarge.ToSpec() : defaults.ExtraLarge);
+            ExtraLarge != null ? ExtraLarge.ToSpec() : defaults.ExtraLarge)
+        {
+            MistIntensityMultiplier = MistIntensityMultiplier,
+        };
         settings.Validate();
         ValidateExtras();
         return settings;
@@ -86,7 +89,6 @@ public partial class WhirlpoolConfig : Resource
     {
         Range(TurquoiseScatterIntensity, 0f, 2f, nameof(TurquoiseScatterIntensity));
         Range(EyeDarkeningIntensity, 0f, 2f, nameof(EyeDarkeningIntensity));
-        Range(MistIntensityMultiplier, 0f, 2f, nameof(MistIntensityMultiplier));
         Range(DebrisDensityMultiplier, 0f, 2f, nameof(DebrisDensityMultiplier));
     }
 
@@ -130,6 +132,7 @@ public partial class WhirlpoolConfig : Resource
             DepthMultiplier = d.DepthMultiplier,
             FlowMultiplier = d.FlowMultiplier,
             FoamMultiplier = d.FoamMultiplier,
+            MistIntensityMultiplier = d.MistIntensityMultiplier,
             Small = WhirlpoolTierConfig.FromSpec(d.Small),
             Medium = WhirlpoolTierConfig.FromSpec(d.Medium),
             Large = WhirlpoolTierConfig.FromSpec(d.Large),

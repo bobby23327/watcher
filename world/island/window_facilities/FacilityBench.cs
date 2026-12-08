@@ -5,17 +5,24 @@ using Watcher.Domain.Acoustics;
 public partial class FacilityBench : Marker3D
 {
     public enum Equipment { Diesel, SoundingLine, Reflector, Mast, Recorder }
+    public event Action<Equipment> Operated;
     private const float ServiceReach = 2.65f;
     private const float FacingThreshold = 0.48f;
     private const float TestDuration = 1.35f;
     private const float DieselIdleEnergy = 1.1f;
     private const float RecorderIdleEnergy = 0.59f;
+    private const float RaisedCableScale = 0.68f;
+    private const string InteractionToken = "{interact}";
+    private static readonly StringName InteractionAction = ControlCatalog.Interact;
     [Export] public Equipment Test { get; set; }
     [Export] public Node3D Mechanism { get; set; }
     [Export] public AudioStream Sample { get; set; }
     [Export] public string Legend { get; set; }
     [Export] public float StandHeight { get; set; }
+    internal Func<bool> ValidateOperation { get; set; }
     private Label3D _readout;
+    private string _legendTemplate;
+    private ControlBinding? _legendBinding;
     private AudioStreamPlayer3D _sound;
     private ImmersionAudio _audio;
     internal void BindAudio(ImmersionAudio audio)
@@ -27,16 +34,18 @@ public partial class FacilityBench : Marker3D
     private bool _adjusted;
     private HandControl _control;
     private float _travel, _effort;
-    private bool _dragged, _passedDetent;
+    private bool _dragged, _attemptedDetent;
 
     public override void _Ready()
     {
         ArgumentNullException.ThrowIfNull(Mechanism);
         ArgumentNullException.ThrowIfNull(Sample);
         ArgumentException.ThrowIfNullOrWhiteSpace(Legend);
+        if (Legend.Contains(InteractionToken, StringComparison.Ordinal)) _legendTemplate = Legend;
+        RefreshLegend(BindingDevice.KeyboardMouse);
         ValidateMechanism();
         BuildControl();
-        _readout = new Label3D { FontSize = 32, PixelSize = 0.0038f, OutlineSize = 4,
+        _readout = new Label3D { Font = InkUiTheme.CreateWorldReadoutFont(), FontSize = 32, PixelSize = 0.0038f, OutlineSize = 4,
             Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, Modulate = new Color(0.86f,0.87f,0.72f),
             VisibilityRangeEnd = 4, Text = Legend, Visible = false };
         _sound = new AudioStreamPlayer3D { Stream = Sample, UnitSize = 0.8f, MaxDistance = 9 };
@@ -64,27 +73,26 @@ public partial class FacilityBench : Marker3D
 
     internal void BeginGrip()
     {
-        _dragged = _passedDetent = false;
+        _dragged = _attemptedDetent = false;
         _travel = _adjusted ? 1f : 0f;
         _effort = 0;
     }
 
     internal void Drag(float distance)
     {
-        if (_passedDetent || _remaining > 0) return;
+        if (_attemptedDetent || _remaining > 0) return;
         _travel = Mathf.Clamp(_travel + distance, 0f, 1f);
         float progress = _adjusted ? 1f - _travel : _travel;
         _dragged |= progress > .026f;
-        _effort = Mathf.SmoothStep(.06f, .56f, progress);
-        _control.LoadDetent(_effort);
         const float detent = .58f;
         if (progress >= detent)
         {
-            _passedDetent = true;
-            _control.ReleaseDetent(!_adjusted);
-            Operate();
+            _attemptedDetent = true;
+            Operate(releaseDetent: true);
             return;
         }
+        _effort = Mathf.SmoothStep(.06f, .56f, progress);
+        _control.LoadDetent(_effort);
         // Compress virtual travel at the notch while the hand loads the spring.
         float flex = progress - .11f * _effort;
         _control.SetDemand(_adjusted ? 1f - flex : flex);
@@ -92,8 +100,13 @@ public partial class FacilityBench : Marker3D
 
     internal void EndGrip(bool cancelled)
     {
+        if (!cancelled && !_dragged && !_attemptedDetent) Operate();
+        ResetGripDemand();
+    }
+
+    private void ResetGripDemand()
+    {
         _control.LoadDetent(0);
-        if (!cancelled && !_dragged && !_passedDetent) Operate();
         _control.SetDemand(_adjusted ? 1f : 0f);
         _effort = 0;
     }
@@ -111,10 +124,29 @@ public partial class FacilityBench : Marker3D
         if (!compatible) throw new InvalidOperationException($"{GetPath()} cannot use {Mechanism.GetType().Name} for {Test}.");
     }
 
-    internal PatrolInteractionChoice Choice(Camera3D eye, string stableId)
+    internal PatrolInteractionChoice Choice(PatrolPlayer player, string stableId)
     {
-        var choice = PatrolInteractionChoice.Aim(PatrolInteractionKind.OperateBench, this, GlobalPosition, eye, stableId);
-        return choice.DistanceSquared <= ServiceReach * ServiceReach && choice.Facing >= FacingThreshold ? choice : default;
+        var choice = PatrolInteractionChoice.Aim(PatrolInteractionKind.OperateBench, this, GlobalPosition, player.Lens, stableId);
+        return choice.DistanceSquared <= ServiceReach * ServiceReach && choice.Facing >= FacingThreshold &&
+            CanOperateFrom(player) ? choice : default;
+    }
+
+    internal bool CanOperateFrom(PatrolPlayer player)
+    {
+        // The recorder is within service reach from the far side of the shelter wall.
+        if (Test != Equipment.Recorder) return true;
+        using var hit = InteractionRay.Cast(player, player.Lens.GlobalPosition, GlobalPosition, hitFromInside: true);
+        return hit.Count == 0;
+    }
+
+    internal void RefreshLegend(BindingDevice device)
+    {
+        if (_legendTemplate == null) return;
+        var binding = ControlBindingRuntime.ReadForPrompt(InteractionAction, device);
+        if (_legendBinding == binding) return;
+        _legendBinding = binding;
+        Legend = _legendTemplate.Replace(InteractionToken, ControlPrompt.Label(binding), StringComparison.Ordinal);
+        if (_remaining <= 0 && IsInstanceValid(_readout)) _readout.Text = Legend;
     }
 
     internal void ShowReadout(bool focused)
@@ -122,15 +154,24 @@ public partial class FacilityBench : Marker3D
         if (IsInstanceValid(_readout)) _readout.Visible = focused;
     }
 
-    internal void Operate()
+    internal void Operate() => Operate(releaseDetent: false);
+
+    private void Operate(bool releaseDetent)
     {
         if (_remaining > 0) return;
+        if (ValidateOperation?.Invoke() == false)
+        {
+            if (releaseDetent) ResetGripDemand();
+            return;
+        }
         _adjusted = !_adjusted;
+        if (releaseDetent) _control.ReleaseDetent(_adjusted);
         _control.SetDemand(_adjusted ? 1f : 0f);
         _effort = 0;
         _remaining = TestDuration;
         _readout.Text = ApplyTest();
         PlayResult();
+        Operated?.Invoke(Test);
     }
 
     private void PlayResult()
@@ -159,7 +200,7 @@ public partial class FacilityBench : Marker3D
                 ((Light3D)Mechanism).LightEnergy = 3.5f;
                 return "油压正常";
             case Equipment.SoundingLine:
-                Mechanism.Scale = new Vector3(1, _adjusted ? 0.68f : 1, 1);
+                Mechanism.Scale = new Vector3(1, _adjusted ? RaisedCableScale : 1f, 1);
                 return _adjusted ? "探头已收浅" : "探头已放深";
             case Equipment.Reflector:
                 ((AcousticMirror)Mechanism).DepressionDegrees = _adjusted ? -16 : -7;

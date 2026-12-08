@@ -64,7 +64,21 @@ export function saveCabin(parts, mounts) {
 }
 
 export function bakeStop() {
-  const rate=22050, duration=.14, count=Math.ceil(rate*duration), header=Buffer.alloc(44);
+  writeMonoWav('../pendulum_stop.wav', 22050, .14, t => {
+    const resonances = Math.sin(2*Math.PI*147*t)*.64 + Math.sin(2*Math.PI*263*t)*.22;
+    const envelope = (1-Math.exp(-1300*t))*Math.exp(-t*61)*(1-t/.14);
+    return resonances * envelope;
+  });
+  // Warm muted brass clink for heavy binnacle gimbal ring hitting its stop in rough seas.
+  writeMonoWav('../gimbal_stop.wav', 22050, .18, t => {
+    const body = Math.sin(2*Math.PI*212*t)*.52 + Math.sin(2*Math.PI*548*t)*.26 + Math.sin(2*Math.PI*1190*t)*.14;
+    const envelope = (1-Math.exp(-1800*t))*Math.exp(-t*42)*(1-t/.18);
+    return body * envelope;
+  });
+}
+
+function writeMonoWav(relativePath, rate, duration, sampleAt) {
+  const count=Math.ceil(rate*duration), header=Buffer.alloc(44);
   header.write('RIFF');
   header.writeUInt32LE(36+count*2,4);
   header.write('WAVEfmt ',8);
@@ -79,10 +93,8 @@ export function bakeStop() {
   header.writeUInt32LE(count*2,40);
   const data=Buffer.alloc(count*2);
   for (let i=0; i<count; i++) {
-    const t=i/rate;
-    const resonances=Math.sin(2*Math.PI*147*t)*.64 + Math.sin(2*Math.PI*263*t)*.22;
-    const envelope=(1-Math.exp(-1300*t))*Math.exp(-t*61)*(1-t/duration);
-    data.writeInt16LE(Math.round(32767*resonances*envelope),i*2);
+    const s = Math.max(-1, Math.min(1, sampleAt(i/rate)));
+    data.writeInt16LE(Math.round(32767*s),i*2);
   }
-  writeFileSync(new URL('../pendulum_stop.wav',import.meta.url),Buffer.concat([header,data]));
+  writeFileSync(new URL(relativePath,import.meta.url),Buffer.concat([header,data]));
 }

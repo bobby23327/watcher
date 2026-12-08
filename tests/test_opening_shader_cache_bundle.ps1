@@ -6,7 +6,6 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $tools = Join-Path $PSScriptRoot '../tools'
 . (Join-Path $tools 'opening_shader_cache_data.ps1')
-$bundle = Join-Path $tools 'bundle_opening_shader_cache.ps1'
 
 function Assert-Test([bool] $Condition, [string] $Message) {
     if (-not $Condition) { throw [InvalidOperationException]::new($Message) }
@@ -123,6 +122,14 @@ function New-TestCapture([string] $Directory, [string] $Id, [System.Collections.
 }
 
 $output = Get-OpeningOutputPath $OutputDirectory @()
+$editor = Join-Path $output 'editor'
+$editorTools = Join-Path $editor 'tools'
+[void] [IO.Directory]::CreateDirectory($editorTools)
+[IO.File]::WriteAllText((Join-Path $editor 'project.godot'), 'config_version=5')
+foreach ($file in 'bundle_opening_shader_cache.ps1', 'opening_shader_cache_data.ps1') {
+    Copy-Item -LiteralPath (Join-Path $tools $file) -Destination $editorTools
+}
+$bundle = Join-Path $editorTools 'bundle_opening_shader_cache.ps1'
 $source = Join-Path $output 'graphical'
 $assembly = Join-Path $source $openingAssemblyPath
 [void] [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($assembly))
@@ -149,12 +156,20 @@ $opening = New-TestCapture (Join-Path $output 'opening') 'release-boot-input' $b
     $repeatPath = $openingVariant
     (New-TestShaderPath 'BakedShaderRD') = New-TestShader @(11, 5)
 }
+$editorRoute = Join-Path $editor ($openingCachePrefix + $routePath)
+[void] [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($editorRoute))
+[IO.File]::WriteAllBytes($editorRoute, (New-TestShader @(16, 0)))
 $baseline = Join-Path $output 'baseline'
 & $bundle -ReleaseDirectory $source -CaptureManifest $legacy -BaselineReleaseDirectory $source -OutputDirectory $baseline
+Assert-Test ((Get-OpeningFileHash (Join-Path $editor $bakedPath)) -eq (Get-OpeningByteHash $baked)) 'The baked shader was not synced to F5.'
 $first = Join-Path $output 'first'
 $second = Join-Path $output 'second'
 & $bundle -ReleaseDirectory $source -CaptureManifest @($legacy, $opening) -BaselineReleaseDirectory $baseline -OutputDirectory $first
+Assert-Test ((Get-OpeningFileHash $editorRoute) -eq (Get-OpeningByteHash (New-TestShader @(16, 10)))) 'F5 sync did not preserve and complete the local variants.'
+$editorTimestamp = [datetime]::new(2020, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
+[IO.File]::SetLastWriteTimeUtc($editorRoute, $editorTimestamp)
 & $bundle -ReleaseDirectory $source -CaptureManifest @($opening, $legacy) -BaselineReleaseDirectory $baseline -OutputDirectory $second
+Assert-Test ([IO.File]::GetLastWriteTimeUtc($editorRoute) -eq $editorTimestamp) 'F5 sync rewrote unchanged variants.'
 $firstPack = Join-Path $first $openingPackName
 Assert-Test ((Get-OpeningFileHash $firstPack) -eq (Get-OpeningFileHash (Join-Path $second $openingPackName))) 'Capture order changed the PCK.'
 Assert-Test ((Get-OpeningFileHash (Join-Path $first $openingReportName)) -eq (Get-OpeningFileHash (Join-Path $second $openingReportName))) 'Capture order changed its manifest.'
@@ -174,10 +189,12 @@ Assert-BundleRejected {
 } $rejected "Include an exact-build '$openingLegacyAuditId'"
 $wrongBuild = [ordered]@{} + $build
 $wrongBuild.dllSha256 = '0' * 64
-$wrong = New-TestCapture (Join-Path $output 'wrong') $openingLegacyAuditId $wrongBuild @{ $routePath = New-TestShader @(9, 0) }
+$wrongPath = New-TestShaderPath 'WrongBuildShaderRD'
+$wrong = New-TestCapture (Join-Path $output 'wrong') $openingLegacyAuditId $wrongBuild @{ $wrongPath = New-TestShader @(9, 0) }
 Assert-BundleRejected {
     & $bundle -ReleaseDirectory $source -CaptureManifest $wrong -BaselineReleaseDirectory $baseline -OutputDirectory $rejected
 } $rejected 'Incompatible Windows Voyage build (dllSha256)'
+Assert-Test (-not (Test-Path -LiteralPath (Join-Path $editor ($openingCachePrefix + $wrongPath)))) 'An incompatible build seeded F5.'
 $mutated = Join-Path (Split-Path -Parent $opening) "$openingCacheDirectory/$routePath"
 [IO.File]::WriteAllBytes($mutated, (New-TestShader @(0, 13)))
 Assert-BundleRejected {

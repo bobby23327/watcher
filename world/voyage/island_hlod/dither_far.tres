@@ -1,0 +1,7 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://world/voyage/island_hlod/dither.gdshader" id="1"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/is_mid = false

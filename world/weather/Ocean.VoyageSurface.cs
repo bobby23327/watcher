@@ -7,7 +7,7 @@ public partial class Ocean
 {
     private const float SurfaceEdgeTolerance = -0.00001f;
     private const int AdjacentSurfaceWalkSteps = 2;
-    private const int SurfaceTriangleWalkSteps = 15;
+    private const int SurfaceTriangleWalkSteps = 28;
     private static readonly StringName TileBlendParameter = "ocean_tile_blend";
     private readonly OceanTileLayout _tileLayout = new();
     private OceanTileBatch _tileBatch;
@@ -15,11 +15,14 @@ public partial class Ocean
     private OceanTileLayout.Cell? _playerSurfaceCell;
     private SurfaceTriangle _playerSurfaceTriangle;
     private ulong _playerSurfaceVersion;
+    private const int SurfaceVertexCacheSize = 64;
+    private readonly record struct SurfaceVertex(OceanTileLayout.Cell Cell, ulong Version, Vector3 Position);
+    private readonly SurfaceVertex[] _surfaceVertices = new SurfaceVertex[SurfaceVertexCacheSize];
     internal OceanTileLayout SurfaceTiles => _tileLayout;
 
     private void InitializeSurfaceTiles()
     {
-        _water.SetShaderParameter(TileBlendParameter, OceanTileLayout.MorphRanges());
+        WaterParameters.Set(TileBlendParameter, OceanTileLayout.MorphRanges());
         _baseCullingBounds = CustomAabb;
         _tileBatch = new OceanTileBatch();
         _tileLayout.Update(_surfaceGridCenter);
@@ -56,37 +59,50 @@ public partial class Ocean
     internal void SampleRenderedDepths(ReadOnlySpan<Vector3> points, Span<float> depths)
     {
         if (depths.Length != points.Length) throw new ArgumentException("Water depth samples require matching spans.", nameof(depths));
-        RefreshFrame();
+        ulong version = ShoreQueryVersion;
         OceanTileLayout.Cell? cell = null;
         SurfaceTriangle triangle = default;
         for (int index = 0; index < points.Length; index++)
         {
             Vector3 point = points[index];
             if (!point.IsFinite()) throw new ArgumentException("Water depth sample points must be finite.", nameof(points));
-            Vector2 local = TransformToCoastXZ(Xz(point));
-            if (_pools.TryGetIsolatedLevel(local, out float isolated)) depths[index] = _pose.Origin.Y + isolated - point.Y;
-            else if (OutsideSurfaceGrid(local)) depths[index] = ResolveShorePoint(local).Height - point.Y;
-            else depths[index] = _pose.Origin.Y + CachedTriangleHeight(local, ref cell, ref triangle) - point.Y;
+            depths[index] = SampleVisibleSurfaceHeight(TransformToCoastXZ(Xz(point)), version, ref cell, ref triangle) - point.Y;
         }
     }
 
     internal float SamplePlayerSurfaceHeight(Vector2 worldXz)
     {
         if (!worldXz.IsFinite()) throw new ArgumentOutOfRangeException(nameof(worldXz));
-        ulong version = ShoreQueryVersion;
-        Vector2 local = TransformToCoastXZ(worldXz);
-        if (_pools.TryGetIsolatedLevel(local, out float level)) return _pose.Origin.Y + level;
-        // A teleport can query the destination before the camera's ocean mesh has moved there.
-        if (OutsideSurfaceGrid(local)) return ResolveShorePoint(local).Height;
-        float height = CachedTriangleHeight(local, ref _playerSurfaceCell, ref _playerSurfaceTriangle,
+        return SamplePlayerSurfaceHeight(worldXz, ShoreQueryVersion);
+    }
+
+    private float SamplePlayerSurfaceHeight(Vector2 worldXz, ulong version)
+    {
+        float height = SampleVisibleSurfaceHeight(TransformToCoastXZ(worldXz), version, ref _playerSurfaceCell, ref _playerSurfaceTriangle,
             triangleCurrent: version == _playerSurfaceVersion);
         _playerSurfaceVersion = version;
-        return _pose.Origin.Y + height;
+        return height;
+    }
+
+    private float SampleVisibleSurfaceHeight(Vector2 local, ulong version, ref OceanTileLayout.Cell? cell,
+        ref SurfaceTriangle triangle, bool triangleCurrent = true)
+    {
+        if (_pools.TryGetIsolatedLevel(local, out float level))
+        {
+            cell = null;
+            return _pose.Origin.Y + level;
+        }
+        // A teleport can query the destination before the camera's ocean mesh has moved there.
+        bool outside = OutsideSurfaceGrid(local);
+        if (outside) cell = null;
+        float oceanHeight = outside ? ResolveShorePoint(local).Height - _pose.Origin.Y
+            : CachedTriangleHeight(local, version, ref cell, ref triangle, triangleCurrent);
+        return _pose.Origin.Y + _pools.ResolveConnectedLevel(local, TideLevel, oceanHeight);
     }
 
     private bool OutsideSurfaceGrid(Vector2 local) => !_tileLayout.Contains(local);
 
-    private float CachedTriangleHeight(Vector2 point, ref OceanTileLayout.Cell? cell, ref SurfaceTriangle triangle, bool triangleCurrent = true)
+    private float CachedTriangleHeight(Vector2 point, ulong version, ref OceanTileLayout.Cell? cell, ref SurfaceTriangle triangle, bool triangleCurrent = true)
     {
         // Nearby queries often share a displaced triangle along a rail or a near plane.
         if (cell is OceanTileLayout.Cell previous)
@@ -100,35 +116,36 @@ public partial class Ocean
             // Across wave updates only the cell is a search hint. Its three vertices must be rebuilt.
             var source = OceanTileLayout.Position(previous.Index);
             if (_tileLayout.TryGetCell(source + Vector2.One * (OceanTileLayout.Pitch(previous.Level) * 0.5f), out var active)
-                && active == previous && TryLocateSurfaceTriangle(point, ref previous, AdjacentSurfaceWalkSteps, out var adjacent, out var adjacentWeights))
+                && active == previous && TryLocateSurfaceTriangle(point, ref previous, AdjacentSurfaceWalkSteps, version, out var adjacent, out var adjacentWeights))
             {
                 cell = previous;
                 triangle = adjacent;
                 return adjacent.InterpolateHeight(adjacentWeights);
             }
         }
-        triangle = LocateSurfaceTriangle(point, out var search, out var resolvedWeights);
+        triangle = LocateSurfaceTriangle(point, version, out var search, out var resolvedWeights);
         cell = search;
         return triangle.InterpolateHeight(resolvedWeights);
     }
 
-    private SurfaceTriangle LocateSurfaceTriangle(Vector2 local, out OceanTileLayout.Cell cell, out Vector3 weights)
+    private SurfaceTriangle LocateSurfaceTriangle(Vector2 local, ulong version, out OceanTileLayout.Cell cell, out Vector3 weights)
     {
         if (_tileLayout.TryGetCell(local, out cell) &&
-            TryLocateSurfaceTriangle(local, ref cell, SurfaceTriangleWalkSteps, out var triangle, out weights)) return triangle;
+            TryLocateSurfaceTriangle(local, ref cell, SurfaceTriangleWalkSteps, version, out var triangle, out weights)) return triangle;
         throw new InvalidOperationException($"Cannot locate an ocean tile triangle at {local}.");
     }
 
-    private bool TryLocateSurfaceTriangle(Vector2 point, ref OceanTileLayout.Cell cell, int stepLimit,
+    private bool TryLocateSurfaceTriangle(Vector2 point, ref OceanTileLayout.Cell cell, int stepLimit, ulong version,
         out SurfaceTriangle triangle, out Vector3 weights)
     {
         triangle = default;
         weights = default;
         for (int step = 0; step < stepLimit; step++)
         {
-            Vector3 left = TileVertex(cell.At(Vector2I.Down)), right = TileVertex(cell.At(Vector2I.Right));
+            Vector3 left = CachedTileVertex(cell.At(Vector2I.Down), version);
+            Vector3 right = CachedTileVertex(cell.At(Vector2I.Right), version);
             bool lower = Xz(right - left).Cross(point - Xz(left)) <= 0f;
-            triangle = new(TileVertex(lower ? cell : cell.At(Vector2I.One)), left, right);
+            triangle = new(CachedTileVertex(lower ? cell : cell.At(Vector2I.One), version), left, right);
             weights = triangle.Weights(point);
             if (weights.Y >= SurfaceEdgeTolerance && weights.Z >= SurfaceEdgeTolerance) return true;
             Vector2I direction = lower ? (weights.Y < weights.Z ? Vector2I.Up : Vector2I.Left)
@@ -136,6 +153,18 @@ public partial class Ocean
             if (!_tileLayout.TryStep(cell, direction, point, out cell)) return false;
         }
         return false;
+    }
+
+    private Vector3 CachedTileVertex(OceanTileLayout.Cell cell, ulong version)
+    {
+        int pitch = 1 << cell.Level;
+        int column = cell.Index.X / pitch, row = cell.Index.Y / pitch;
+        int slot = (column + 19 * row + 11 * cell.Level) & (SurfaceVertexCacheSize - 1);
+        ref var cached = ref _surfaceVertices[slot];
+        if (cached.Version == version && cached.Cell == cell) return cached.Position;
+        var position = TileVertex(cell);
+        cached = new(cell, version, position);
+        return position;
     }
 
     internal Vector3 TileVertex(OceanTileLayout.Cell vertex)
@@ -156,7 +185,7 @@ public partial class Ocean
         float attenuation = _pools.Attenuation(source);
         var wave = UnrestrictedSurfaceDisplacement(source, pitch, attenuation, out _);
         // Parent samples stay inside the child's horizontal orbit budget during the blend.
-        var orbit = OceanSurfaceGrid.LimitUniformOrbit(Xz(wave), Mathf.Max(OceanTileLayout.BasePitch, pitch * 0.5f));
+        var orbit = OceanSurfaceGrid.LimitUniformOrbit(wave.Bands, Mathf.Max(OceanTileLayout.BasePitch, pitch * 0.5f), wave.OpenWater);
         var displaced = source + orbit;
         return new(displaced.X, AttenuatedParcelHeight(displaced, wave.Y, attenuation), displaced.Y);
     }

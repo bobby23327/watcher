@@ -2,11 +2,13 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 
 internal sealed class SeaReflectionOccluders : IDisposable
 {
     internal static readonly StringName Group = "sea_reflection_occluder";
+    private static readonly StringName IgnoreBaseCap = "sea_reflection_ignore_base_cap";
     private const double CaptureBudgetMilliseconds = 0.75;
     private const int MaximumCapturesPerSlice = 4;
 
@@ -46,23 +48,33 @@ internal sealed class SeaReflectionOccluders : IDisposable
 
         public bool NeedsCapture => _dirty && _mesh != null;
 
-        public Lazy<SeaReflectionRaster> Capture()
+        public Lazy<SeaReflectionRaster> Capture(CancellationToken cancellation)
         {
-            Raster = Capture(_mesh, _pose);
+            Raster = Capture(_mesh, _pose, CaptureCutoff(), cancellation);
             _dirty = false;
             return Raster;
         }
 
         private void Invalidate() => _dirty = true;
 
-        private static Lazy<SeaReflectionRaster> Capture(Mesh mesh, Transform3D pose)
+        private float CaptureCutoff()
+        {
+            for (Node branch = Node; branch != null; branch = branch.GetParent())
+            {
+                if (branch.GetMeta(IgnoreBaseCap, false).AsBool())
+                    return _mesh.GetAabb().Position.Y;
+            }
+            return float.NegativeInfinity;
+        }
+
+        private static Lazy<SeaReflectionRaster> Capture(Mesh mesh, Transform3D pose, float cutoff, CancellationToken cancellation)
         {
             if (!pose.IsFinite()) throw new InvalidOperationException("A sea reflection caster needs a finite pose.");
             var triangles = mesh.GetFaces();
             return new Lazy<SeaReflectionRaster>(() =>
             {
                 var raster = new SeaReflectionRaster();
-                raster.Add(triangles, pose);
+                raster.Add(triangles, pose, cutoff, cancellation);
                 return raster;
             });
         }
@@ -82,7 +94,10 @@ internal sealed class SeaReflectionOccluders : IDisposable
     private Dictionary<MeshInstance3D, Source> _previousSources = new();
     private bool _membershipChanged = true;
     private Task _rasterizing;
-    private Task<SeaReflectionRaster.Region[]> _building;
+    private Task<SeaReflectionRaster.Atlas> _building;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly SeaReflectionRaster.AtlasBinding _bindings = new();
+    private SeaReflectionRaster.Atlas _atlas;
     private long _revision, _buildingRevision;
     // The materials may still hold a previous world's atlas when the new world has no visible sources.
     private long? _publishedRevision;
@@ -125,12 +140,13 @@ internal sealed class SeaReflectionOccluders : IDisposable
     private bool BeginRasterSlice()
     {
         long start = Stopwatch.GetTimestamp();
+        var cancellation = _lifetime.Token;
         List<Lazy<SeaReflectionRaster>> slice = null;
         foreach (var source in _sources.Values)
         {
             if (!source.NeedsCapture) continue;
             slice ??= new(MaximumCapturesPerSlice);
-            slice.Add(source.Capture());
+            slice.Add(source.Capture(cancellation));
             if (slice.Count >= MaximumCapturesPerSlice ||
                 Stopwatch.GetElapsedTime(start).TotalMilliseconds >= CaptureBudgetMilliseconds) break;
         }
@@ -138,8 +154,12 @@ internal sealed class SeaReflectionOccluders : IDisposable
         // Rasterize each slice before taking the next one so large face arrays can be reclaimed early.
         _rasterizing = Task.Run(() =>
         {
-            foreach (var snapshot in slice) _ = snapshot.Value;
-        });
+            foreach (var snapshot in slice)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                _ = snapshot.Value;
+            }
+        }, cancellation);
         return true;
     }
 
@@ -149,7 +169,9 @@ internal sealed class SeaReflectionOccluders : IDisposable
         foreach (var source in _sources.Values)
             if (source.Raster is { } raster) snapshots.Add(raster);
         _buildingRevision = _revision;
-        _building = Task.Run(() => Prepare(snapshots));
+        var previous = _atlas;
+        var cancellation = _lifetime.Token;
+        _building = Task.Run(() => SeaReflectionRaster.Atlas.Build(snapshots, previous, cancellation), cancellation);
     }
 
     private void PublishReady()
@@ -160,16 +182,10 @@ internal sealed class SeaReflectionOccluders : IDisposable
         var atlas = completed.GetAwaiter().GetResult();
         // Streaming can change the static set during a build. Keep the last complete atlas until the current set is ready.
         if (_buildingRevision != _revision) return;
-        SeaReflectionRaster.Bind(atlas, _materials);
+        _bindings.Bind(atlas.Regions, _materials);
+        _atlas = atlas;
         _publishedRevision = _buildingRevision;
         AtlasBuilds++;
-    }
-
-    private static SeaReflectionRaster.Region[] Prepare(List<Lazy<SeaReflectionRaster>> snapshots)
-    {
-        var raster = new SeaReflectionRaster();
-        foreach (var source in snapshots) raster.Merge(source.Value);
-        return raster.PrepareRegions();
     }
 
     private bool CollectSources()
@@ -215,9 +231,11 @@ internal sealed class SeaReflectionOccluders : IDisposable
         _tree.NodeRemoved -= OnSceneNodeChanged;
         foreach (var source in _sources.Values) source.Dispose();
         _sources.Clear();
-        _rasterizing?.GetAwaiter().GetResult();
+        // Pending jobs only hold captured triangles or rasters and cannot publish after departure.
+        _lifetime.Cancel();
+        _lifetime.Dispose();
         _rasterizing = null;
-        _building?.GetAwaiter().GetResult();
         _building = null;
+        _atlas = null;
     }
 }

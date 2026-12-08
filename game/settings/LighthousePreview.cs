@@ -6,23 +6,31 @@ public partial class LighthousePreview : SubViewport
     private const int FramesPerRefresh = 8;
     private static readonly Vector2I MaxRenderSize = new(960, 540);
     private static readonly Vector2I InactiveSize = new(2, 2);
+    private static readonly StringName ProgressUniform = "u_progress";
+    private static readonly StringName TimeUniform = "u_time";
+    private static readonly StringName ReduceMotionUniform = "u_reduce_motion";
+    private static readonly StringName WindOffsetUniform = "u_wind_offset";
 
     private TextureRect _surface;
+    private ShaderMaterial _apertureMaterial;
     private Window _window;
     private WatchStation _station;
     private ObservationPoint _point;
     private Camera3D _source, _lens;
-    private bool _open;
+    private Vector2 _windDir, _windOffset;
+    private float _gale, _apertureTime, _apertureProgress = 1f;
+    private bool _open, _motion = true, _drawing;
+    private bool _resizePending, _refreshPending;
     private int _framesRemaining;
 
     public override void _Ready()
     {
+        ProcessMode = ProcessModeEnum.Always;
         _lens = GetNode<Camera3D>("Lens");
         _surface = GetNode<TextureRect>("%PreviewImage");
         _surface.Texture = GetTexture();
-        _surface.Resized += ResizePreview;
+        _surface.Resized += RequestResize;
         _window = GetWindow();
-        _window.SizeChanged += ResizePreview;
         _window.OutputMaxLinearValueChanged += OutputChanged;
         SetProcess(false);
     }
@@ -32,10 +40,9 @@ public partial class LighthousePreview : SubViewport
         StopPreview();
         if (IsInstanceValid(_window))
         {
-            _window.SizeChanged -= ResizePreview;
             _window.OutputMaxLinearValueChanged -= OutputChanged;
         }
-        if (IsInstanceValid(_surface)) _surface.Resized -= ResizePreview;
+        if (IsInstanceValid(_surface)) _surface.Resized -= RequestResize;
     }
 
     internal void Bind(ObservationPoint point, Camera3D source, Compositor compositor, WatchStation station)
@@ -49,7 +56,32 @@ public partial class LighthousePreview : SubViewport
         _lens.Compositor = compositor;
     }
 
-    internal void ApplyMask(Shader shader) => _surface.Material = new ShaderMaterial { Shader = shader };
+    internal void ApplyMask(Shader shader)
+    {
+        _apertureMaterial = new ShaderMaterial { Shader = shader };
+        _apertureMaterial.SetShaderParameter(ProgressUniform, _apertureProgress);
+        _apertureMaterial.SetShaderParameter(ReduceMotionUniform, _motion ? 0f : 1f);
+        _surface.Material = _apertureMaterial;
+    }
+
+    internal void SetMotion(bool enabled)
+    {
+        _motion = enabled;
+        _apertureMaterial?.SetShaderParameter(ReduceMotionUniform, enabled ? 0f : 1f);
+        UpdateProcessing();
+    }
+
+    internal void SetWind(Vector2 direction, float gale)
+    {
+        _windDir = direction;
+        _gale = gale;
+    }
+
+    internal void SetApertureProgress(float progress)
+    {
+        _apertureProgress = Mathf.Clamp(progress, 0f, 1f);
+        _apertureMaterial?.SetShaderParameter(ProgressUniform, _apertureProgress);
+    }
 
     internal void StartPreview()
     {
@@ -60,33 +92,52 @@ public partial class LighthousePreview : SubViewport
         _point.Frame(_lens);
         SyncQuality();
         _open = true;
-        ResizePreview();
-        Refresh();
-        SetProcess(!_station.SummitPreviewReady);
+        RequestResize();
+        RequestRefresh();
+        UpdateProcessing();
     }
 
     internal void RefreshQuality(bool sceneQualityChanged)
     {
         if (!_open) return;
-        if (SyncQuality() || sceneQualityChanged) Refresh();
+        if (SyncQuality() || sceneQualityChanged) RequestRefresh();
     }
 
     internal void StopPreview()
     {
         _open = false;
         SetProcess(false);
+        ClearPendingUpdate();
         if (IsInstanceValid(_station)) _station.EndSummitPreview();
-        if (_framesRemaining > 0) FinishRefresh();
+        FinishRefresh();
         if (Size != InactiveSize) Size = InactiveSize;
     }
 
-    // The player simulation stays paused while the observation view requests its own landmark.
+    private void UpdateProcessing()
+    {
+        bool needsSummit = _open && IsInstanceValid(_station) && !_station.SummitPreviewReady;
+        bool needsEdgeFlow = _open && _motion && _apertureMaterial != null;
+        SetProcess(needsSummit || needsEdgeFlow);
+    }
+
+    // The player simulation stays paused while the observation view requests its own landmark
+    // and the torn-ink aperture border continues flowing smoothly on the 2D canvas.
     public override void _Process(double delta)
     {
-        _station.AdvanceSummitPreview(_lens.GlobalPosition);
-        if (!_station.SummitPreviewReady) return;
-        SetProcess(false);
-        Refresh();
+        float dt = (float)delta;
+        if (_open && IsInstanceValid(_station) && !_station.SummitPreviewReady)
+        {
+            _station.AdvanceSummitPreview(_lens.GlobalPosition);
+            if (_station.SummitPreviewReady) RequestRefresh();
+        }
+        if (_motion && _apertureMaterial != null)
+        {
+            _apertureTime += dt;
+            _windOffset += _windDir * (dt * (0.2f + _gale) * 0.04f);
+            _apertureMaterial.SetShaderParameter(TimeUniform, _apertureTime);
+            _apertureMaterial.SetShaderParameter(WindOffsetUniform, _windOffset);
+        }
+        UpdateProcessing();
     }
 
     private bool SyncQuality()
@@ -102,44 +153,78 @@ public partial class LighthousePreview : SubViewport
         return true;
     }
 
-    private void ResizePreview()
+    private bool ResizePreview()
     {
-        if (!_open) return;
         var pixels = (_surface.Size * _surface.GetGlobalTransformWithCanvas().Scale
             * _window.GetFinalTransform().Scale).Max(InactiveSize);
         float scale = Mathf.Min(1f, Mathf.Min(MaxRenderSize.X / pixels.X, MaxRenderSize.Y / pixels.Y));
         var size = ((Vector2I)(pixels * scale).Round()).Max(InactiveSize);
-        if (Size == size) return;
+        if (Size == size) return false;
         Size = size;
-        Refresh();
+        return true;
     }
 
     private void OutputChanged(double _)
     {
         if (!_open) return;
         SyncQuality();
-        Refresh();
+        RequestRefresh();
     }
 
-    private void Refresh()
+    internal void RequestResize()
     {
-        if (_framesRemaining == 0)
-        {
-            RenderingServer.FramePostDraw += CountDraw;
-            RenderTargetUpdateMode = UpdateMode.Always;
-        }
+        if (!_open) return;
+        ScheduleUpdate();
+        _resizePending = true;
+    }
+
+    private void RequestRefresh()
+    {
+        ScheduleUpdate();
+        _refreshPending = true;
+        EnableDrawing();
+    }
+
+    private void ScheduleUpdate()
+    {
+        if (!_resizePending && !_refreshPending) RenderingServer.FramePreDraw += ApplyPendingUpdate;
+    }
+
+    private void ApplyPendingUpdate()
+    {
+        bool resize = _resizePending, refresh = _refreshPending;
+        ClearPendingUpdate();
+        if (resize) refresh |= ResizePreview();
+        if (!refresh) return;
+        EnableDrawing();
         _framesRemaining = FramesPerRefresh;
+    }
+
+    private void ClearPendingUpdate()
+    {
+        if (_resizePending || _refreshPending) RenderingServer.FramePreDraw -= ApplyPendingUpdate;
+        _resizePending = _refreshPending = false;
     }
 
     private void CountDraw()
     {
-        if (_framesRemaining == 1) FinishRefresh();
-        else _framesRemaining--;
+        if (_framesRemaining > 0) _framesRemaining--;
+        if (_framesRemaining == 0 && !_refreshPending) FinishRefresh();
+    }
+
+    private void EnableDrawing()
+    {
+        if (_drawing) return;
+        RenderingServer.FramePostDraw += CountDraw;
+        _drawing = true;
+        RenderTargetUpdateMode = UpdateMode.Always;
     }
 
     private void FinishRefresh()
     {
+        if (!_drawing) return;
         RenderingServer.FramePostDraw -= CountDraw;
+        _drawing = false;
         RenderTargetUpdateMode = UpdateMode.Disabled;
         _framesRemaining = 0;
     }

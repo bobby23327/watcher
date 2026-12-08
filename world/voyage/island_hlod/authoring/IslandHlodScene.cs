@@ -51,9 +51,8 @@ internal static class IslandHlodScene
     {
         var geometry = Add(root, root, new Node3D { Name = "Geometry" });
         var dither = Add(root, root, new Node3D { Name = "Dither", Visible = false });
-        var steady = NewMaterial("steady");
-        var fading = NewMaterial("dither");
-        fading.SetShaderParameter("is_mid", tier == IslandHlodTier.Mid);
+        var steady = LoadMaterial("steady");
+        var fading = LoadMaterial(tier == IslandHlodTier.Mid ? "dither_mid" : "dither_far");
         bool authoredHull = batches.Ordered.Any(cell => cell.Key.Part == IslandHlodPart.Reflection);
         var hull = tier == IslandHlodTier.Far ? Add(root, root, new Node3D { Name = "ReflectionHull" }) : null;
         var reflection = hull != null && !authoredHull ? new IslandHlodReflection() : null;
@@ -88,12 +87,9 @@ internal static class IslandHlodScene
         GIMode = GeometryInstance3D.GIModeEnum.Disabled,
     };
 
-    private static ShaderMaterial NewMaterial(string shader) => new()
-    {
-        ResourceLocalToScene = true,
-        Shader = GD.Load<Shader>($"{ShaderRoot}{shader}.gdshader")
-            ?? throw new InvalidDataException($"The island proxy {shader} shader must be available before baking."),
-    };
+    private static ShaderMaterial LoadMaterial(string name) =>
+        GD.Load<ShaderMaterial>($"{ShaderRoot}{name}.tres")
+        ?? throw new InvalidDataException($"The shared island proxy material {name} must be available before baking.");
 
     private static void AddReflection(Node3D root, Node3D hull, string name, ArrayMesh mesh)
     {
@@ -125,6 +121,8 @@ internal static class IslandHlodScene
             throw new InvalidDataException($"Invalid steady and dither branches in {path}.");
         var meshes = steady.GetChildren().Cast<MeshInstance3D>().ToArray();
         foreach (var mesh in meshes) ValidatePair(mesh, dither.GetNode<MeshInstance3D>(new NodePath(mesh.Name)), tier);
+        if (!Path.GetFileName(path).StartsWith("legacy_watch_", StringComparison.Ordinal))
+            ValidateLandShell(meshes, path);
         ValidateHull(root, tier);
         var marker = root.GetNodeOrNull<Node3D>("Marker")?.GetChildren().Cast<MeshInstance3D>() ?? [];
         var visible = meshes.Concat(marker).ToArray();
@@ -134,6 +132,23 @@ internal static class IslandHlodScene
         if (draws < 1 || draws > budget || triangles < 1)
             throw new InvalidDataException($"{path} has {draws}/{budget} surfaces and {triangles} triangles.");
         return visible.Select(mesh => mesh.Mesh.GetAabb()).Aggregate((left, right) => left.Merge(right));
+    }
+
+    private static void ValidateLandShell(MeshInstance3D[] meshes, string path)
+    {
+        var vertices = new System.Collections.Generic.List<IslandHlodVertex>();
+        var triangles = new System.Collections.Generic.List<int>();
+        foreach (var mesh in meshes.Where(mesh => mesh.Name.ToString().StartsWith("Land_", StringComparison.Ordinal)))
+        {
+            using var arrays = mesh.Mesh.SurfaceGetArrays(0);
+            int offset = vertices.Count;
+            var points = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            foreach (var point in points)
+                vertices.Add(new(mesh.Transform * point, default, default, default));
+            triangles.AddRange(arrays[(int)Mesh.ArrayType.Index].AsInt32Array().Select(index => index + offset));
+        }
+        if (triangles.Count == 0 || !new IslandHlodTopology(vertices.ToArray(), triangles.ToArray()).IsClosed)
+            throw new InvalidDataException($"Open or nonmanifold terrain shell in {path} after spatial batching.");
     }
 
     private static void ValidatePair(MeshInstance3D steady, MeshInstance3D dither, IslandHlodTier tier)

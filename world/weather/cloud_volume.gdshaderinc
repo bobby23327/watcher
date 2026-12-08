@@ -21,7 +21,8 @@ const vec2 BANK_AXIS = normalize(vec2(0.021, -0.009));
 const vec2 BANK_CROSS = vec2(-BANK_AXIS.y, BANK_AXIS.x);
 
 vec2 cloud_drift_km() {
-	return cloud_drift;
+	// The material's local deck offset also moves the mammatus footprints. Detail uses wind alone.
+	return cloud_drift + cloud_chart_origin_km;
 }
 
 vec2 scud_heights_km() {
@@ -51,9 +52,10 @@ float maritime_bank(vec2 advected_xz) {
 }
 
 vec2 shell_roots(vec3 eye_km, vec3 ray, float radius_km, float shell_height) {
-	float along = (radius_km + eye_km.y) * ray.y + dot(eye_km.xz, ray.xz);
+	vec2 chart = eye_km.xz + cloud_chart_origin_km;
+	float along = (radius_km + eye_km.y) * ray.y + dot(chart, ray.xz);
 	float radial = (eye_km.y - shell_height) * (2.0 * radius_km + eye_km.y + shell_height)
-			+ dot(eye_km.xz, eye_km.xz);
+			+ dot(chart, chart);
 	float discriminant = along * along - radial;
 	if (discriminant < 0.0) { return vec2(1.0, -1.0); }
 	// The second root uses the product of the roots to retain precision for vertical rays.
@@ -98,13 +100,13 @@ vec2 cloud_step_interval(int index, float count, float span, float stretch) {
 }
 
 vec3 cloud_sample_position(vec3 eye_km, vec3 ray, float distance_km, vec2 drift_km) {
-	vec3 point = eye_km + distance_km * ray;
+	vec2 chart = (eye_km.xz + cloud_chart_origin_km) + distance_km * ray.xz;
+	float height = eye_km.y + distance_km * ray.y;
 	// Evaluate the same shell as the ray bounds, before advecting the density field.
-	float radius = CLOUD_CURVATURE_RADIUS_KM + point.y;
-	float lateral_sq = dot(point.xz, point.xz);
-	point.y += lateral_sq / (sqrt(radius * radius + lateral_sq) + radius);
-	point.xz -= drift_km;
-	return point;
+	float radius = CLOUD_CURVATURE_RADIUS_KM + height;
+	float lateral_sq = dot(chart, chart);
+	height += lateral_sq / (sqrt(radius * radius + lateral_sq) + radius);
+	return vec3(chart.x - drift_km.x, height, chart.y - drift_km.y);
 }
 
 vec3 wind_sheared_shape(vec3 point, float height) {

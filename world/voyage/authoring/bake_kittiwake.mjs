@@ -52,10 +52,24 @@ function terrainNormals(mesh) {
   return result.map(normalized);
 }
 
+function sealSeabed(mesh, sides) {
+  const { points, colors, indices } = mesh;
+  const rim = points.slice(-sides);
+  const bedColor = colors.at(-1);
+  const normals = terrainNormals(mesh);
+  const center = points.length;
+  points.push([0, rim[0][1], 0], ...rim);
+  colors.push(...Array(sides + 1).fill(bedColor));
+  normals.push(...Array(sides + 1).fill([0, -1, 0]));
+  for (let side = 0; side < sides; side++)
+    indices.push(center, center + 1 + side, center + 1 + (side + 1) % sides);
+  return { points, colors, indices, normals };
+}
+
 function writeMesh(name, mesh) {
   const chunks = [
     Buffer.from(Float32Array.from(mesh.points.flat()).buffer),
-    Buffer.from(Float32Array.from(terrainNormals(mesh).flat()).buffer),
+    Buffer.from(Float32Array.from(mesh.normals.flat()).buffer),
     Buffer.from(Float32Array.from(mesh.colors.flat()).buffer),
     Buffer.from(Uint16Array.from(mesh.indices).buffer),
   ];
@@ -149,8 +163,8 @@ VisualLod = ExtResource("hlod")
 }
 
 const terrain = buildTerrain(1, profile.map((_, i) => i));
-writeMesh("kittiwake_near", terrain);
 writeCollision(terrain);
-writeMesh("kittiwake_far", buildTerrain(2, [0, 2, 4, 6, 8, 10, 13, 16]));
+writeMesh("kittiwake_near", sealSeabed(terrain, shore.length));
+writeMesh("kittiwake_far", sealSeabed(buildTerrain(2, [0, 2, 4, 6, 8, 10, 13, 16]), shore.length / 2));
 writeCoastDefinition();
 console.log(`Baked Kittiwake coast definition, ${terrain.indices.length / 3} detailed triangles, silhouette and collision at ${fileURLToPath(assets)}.`);

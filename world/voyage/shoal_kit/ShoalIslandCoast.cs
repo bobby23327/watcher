@@ -19,6 +19,7 @@ public partial class ShoalIslandCoast : Node3D, IVoyageBatchedScene
         new("TerrainSections/NE"),
         new("TerrainSections/SW"),
         new("TerrainSections/SE"),
+        new("DeepShelfSkirt"),
         new("WreckageSections/NW"),
         new("WreckageSections/NE"),
         new("WreckageSections/SW"),

@@ -12,8 +12,10 @@ const ISLAND_ID := "spit_shoal"
 const DISPLAY_NAME := "浅潮沙嘴"
 const CALLSIGN := "SPIT"
 const ISLAND_CENTER := Vector2(860.0, 140.0)
-const GRID_SIZE := 360
-const MESH_STEP := 2.0
+const GRID_SIZE := 440
+const MESH_STEP := 2.2
+const SKIRT_OUTER_RADIUS_M := 400.0
+const SKIRT_DEPTH_M := 185.0
 const OUT_DIR := "res://world/voyage/shoals/spit_shoal"
 const SKYLIGHT_TEXEL_M := 1.25
 
@@ -67,6 +69,7 @@ func _build_island_spec() -> Dictionary:
 	return {
 		"id": ISLAND_ID, "display_name": DISPLAY_NAME, "callsign": CALLSIGN,
 		"center": ISLAND_CENTER, "grid_size": GRID_SIZE, "mesh_step": MESH_STEP,
+		"skirt_outer_radius": SKIRT_OUTER_RADIUS_M, "skirt_depth_m": SKIRT_DEPTH_M,
 		"out_dir": OUT_DIR, "shore_rays": 72, "skylight_texel_m": SKYLIGHT_TEXEL_M,
 		"props": _build_all_props(),
 		"micro_specs": _build_micro_specs(),
@@ -104,8 +107,13 @@ func _bar_point(theta: float, s: float) -> Vector2:
 
 
 func _ambient_bed(x: float, z: float, r: float, u: float) -> float:
-	var d_island := Vector2(x, z).length()
-	var outer_bed := lerpf(-9.0, -47.5, smoothstep(52.0, 166.0, d_island))
+	# Drop smoothly from the crescent's actual outer flank (r from ARC_CENTER) with organic warp so the
+	# 10-24 m pelagic boundary never forms a circular halo centered at (0, 0).
+	var warp := 22.0 * sin(x * 0.015 + z * 0.012) + 14.0 * cos(x * 0.021 - z * 0.017)
+	var d_origin := Vector2(x, z).length()
+	var d_arc := maxf(r - 48.0, d_origin - 34.0)
+	var shelf_t := clampf((d_arc + warp * smoothstep(32.0, 72.0, d_arc)) / 142.0, 0.0, 1.0)
+	var outer_bed := lerpf(-8.6, -48.0, pow(shelf_t, 1.08))
 	var mouth_open := 1.0 - smoothstep(-54.0, -2.0, u)
 	var bay_shelter := exp(-pow(r / 56.0, 2.2))
 	var bay_bed := lerpf(-3.65, -13.0, 1.0 - smoothstep(-55.0, 18.0, u))

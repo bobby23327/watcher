@@ -1,92 +1,99 @@
 # 多 Agent 按需查找总索引
 
-本页为跨模块检索枢纽：只需知道**代码目录、接口名称、烘焙脚本或问题状态**，即可直接定位对应的现行专题（`docs/guides/`）、入口源码和回归脚本。全库路由见[项目文档库](README.md)。
+本页是跨模块检索枢纽（基线 `2026-12-07` / `main@184e371f`）。**先看用途直达**：
+- 按改动意图找唯一现行指南 → [项目文档库](README.md)
+- 查全部离线烘焙与素材生成命令 → [离线烘焙与素材链](index/bake-pipelines.md)
+- 查高频类名、着色器家族、CanvasLayer、音频总线、`playthrough_audit.json` ID 与 `tools/` → [符号、着色器与测试速查](index/symbol-and-test-map.md)
+- 命令行秒查关键词 → `git grep -I -n -e "<关键词>" -- docs/index.md docs/index/`
+
+> 测试命令前缀默认从 worktree 根目录运行：无头用 `& .\tools\godot.ps1 --headless --fixed-fps 60 --script res://tests/<脚本>`，标「图形」用 `--rendering-method forward_plus --rendering-driver d3d12 --audio-driver Dummy --fixed-fps 60`（性能测试去 `--fixed-fps`）。详见[构建与验证](validation.md#基础命令)。
 
 ## 一、按代码目录查找
 
-| 代码目录 | 负责内容与核心所有者 | 现行专题 | 主要回归入口 |
+| 代码目录 | 核心所有者与职责 | 现行专题 | 首选回归 |
 | --- | --- | --- | --- |
-| `game/` | 正式启动 [startup.tscn](../game/startup.tscn)、主控 [Main.cs](../game/Main.cs)、访问装配 [IslandVisit.cs](../game/IslandVisit.cs)、玩家与接触 | [巡视与站点](guides/runtime.md) | [PlayerPatrol](../tests/PlayerPatrol.cs) · [StationSmoke](../tests/StationSmoke.cs) |
-| `game/locomotion/` · `game/footsteps/` | 第一人称步态、攀爬、阶梯探测、镜头视点与脚步声 | [巡视与站点](guides/runtime.md) | [PatrolLocomotionTest](../tests/PatrolLocomotionTest.cs) · [PlayerContactTest](../tests/PlayerContactTest.cs) |
-| `game/gym/` | 3C 通行白盒 [3C_Metrics_Gym.tscn](../game/gym/3C_Metrics_Gym.tscn) 与楼梯度量 | [巡视与站点](guides/runtime.md) · [3C 计划](tasks/first-person-3c.md) | [PatrolGymRoute](../tests/PatrolGymRoute.cs) |
-| `game/settings/` | 画质/显示设置页、持久化与设置预览 `LighthousePreview` | [渲染链路](rendering.md#画质设置) · [巡视与站点](guides/runtime.md) | [PatrolSettingsTest](../tests/PatrolSettingsTest.cs) |
-| `game/storm/` · `game/storm_interaction/` · `game/storm_optics/` · `game/breath_vapor/` | 风阻漂移、风压推门、暴雨镜头水珠 compute、呼气白雾 | [风雨、飞沫与镜头](guides/storm-effects.md) · [巡视与站点](guides/runtime.md) | [PatrolStormTest](../tests/PatrolStormTest.cs) · [PatrolStormOpticsRender](../tests/PatrolStormOpticsRender.cs) · [BreathVaporRender](../tests/BreathVaporRender.cs) |
-| `game/voyage/` · `world/voyage/` | 群岛海图、小艇驾驶、流送缓存、局部测深切片、原点迁移与存档 | [群岛航行](guides/voyage.md) | [VoyagePatrol](../tests/VoyagePatrol.cs) · [SurveyBoatTest](../tests/SurveyBoatTest.cs) · [VoyageContentTest](../world/voyage/authoring/VoyageContentTest.cs) |
-| `game/debug/` | Debug 运行时控制台、观测机位、调参和诊断 | [运行时调试控制台](guides/runtime.md#运行时调试控制台) | [RuntimeDebugConsoleTest](../tests/RuntimeDebugConsoleTest.cs) |
-| `architecture/Watcher.Domain/` | 纯 .NET 领域规则（`Stations`、`Locomotion`、`Routes`、`Bridges`、`Equipment`、`Weather`、`Coast`、`Environment`） | [巡视与站点](guides/runtime.md) · [站点装配决策](decisions/2026-11-25-station-composition.md) | `dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj` |
-| `world/WatchStation.cs` · `world/ExposureField.cs` | 整岛实例根 [WatchStation](../world/WatchStation.cs)、设备索引、遮蔽场与塔内遮蔽 | [巡视与站点](guides/runtime.md) | [StationConfigurationTest](../tests/StationConfigurationTest.cs) |
-| `world/island/` | 玄武岩地形、巡检线、悬索桥、沙床海床、林地、足印变形与漂浮来物 | [岛体与资产](guides/assets.md) · [海岸](guides/coast.md) | [TerrainJoints](../tests/TerrainJoints.cs) · [CrossingGeometry](../tests/CrossingGeometry.cs) · [OffshoreFlotsamTest](../tests/OffshoreFlotsamTest.cs) |
-| `world/coastal_detail/` · `world/interaction/` | 木桩/钢构/岩缝接地装饰烘焙、表面声学与搁浅承托、可变形桥跨接触 | [岛体与资产](guides/assets.md) · [巡视与站点](guides/runtime.md) | [CoastalDetailTest](../tests/CoastalDetailTest.cs) · [SceneContacts](../tests/SceneContacts.cs) |
-| `world/lighthouse/` · `world/quarters/` · `world/harbour/` · `world/instruments/` | 灯塔壳体与旋转主灯、三层室内、港口栈桥浮标柴油机、听音碗与标定针塔 | [岛体与资产](guides/assets.md) · [灯塔与体积光](guides/lighting.md) | [TowerEnvelope](../tests/TowerEnvelope.cs) · [QuartersCollision](../tests/QuartersCollision.cs) · [HarbourGeometry](../tests/HarbourGeometry.cs) · [InstrumentGeometry](../tests/InstrumentGeometry.cs) |
-| `world/storm_fixtures/` | 近雷电晕预报、暖灯压降与 GPU 索具摆动 | [岛体与资产](guides/assets.md) · [风暴设施](tasks/storm-fixtures.md) | [StormFixtureTest](../tests/StormFixtureTest.cs) |
-| `world/lighting/` | 体素反弹光 `VoxelGI`、HDR 曲线与灯芯、灯室三维雾流、侧散射、门廊/桥头积水 | [灯塔与体积光](guides/lighting.md) · [厚涂、油画与显示](guides/oil-paint.md) | [BeaconVolume](../tests/BeaconVolume.cs) · [BeaconBounce](../tests/BeaconBounce.cs) · [BeaconReflections](../tests/BeaconReflections.cs) · [BeaconHdr](../tests/BeaconHdr.cs) |
-| `world/materials/` | `BakeImpasto` 厚涂材质母版、`OilPaintEffect` 后处理 compute 与暗部颗粒 | [厚涂、油画与显示](guides/oil-paint.md) | [OilPaint](../tests/OilPaint.cs) · [OilPaintTile](../tests/OilPaintTile.gd) · [MsaaEdgeRadiance](../tests/MsaaEdgeRadiance.gd) |
-| `world/soundscape/` | 站点混音、室外传播、局部干声、浸没、材质雨声、悬索受力声与传播雷声 | [音频与声场](guides/audio.md) · [音频搜集](audio-sourcing.md) | [AudioRoutingTest](../tests/AudioRoutingTest.cs) · [StormAcousticsTest](../tests/StormAcousticsTest.cs) · [ThunderPropagationTest](../tests/ThunderPropagationTest.cs) |
-| `world/weather/`（过程与调度） | `Weather`、岛时 `IslandClock`、`processes/`、`influences/`、海况设备配置 | [天气过程与采样](guides/weather-runtime.md) | [WeatherDirectorTest](../tests/WeatherDirectorTest.cs) · [WeatherInfluenceTest](../tests/WeatherInfluenceTest.cs) · [WeatherProcessIntegration](../tests/WeatherProcessIntegration.cs) |
-| `world/weather/`（天空与云影） | `cloud_rendering/`、`sky.gdshader`、`CloudWind`、`MammatusCoverage`、云影与天空倒影缓存 | [体积云、云影与天空倒影](guides/cloud-rendering.md) | [CloudVolume](../tests/CloudVolume.cs) · [CloudBindingReplay](../tests/CloudBindingReplay.gd) · [SeaCloudShadowTest](../tests/SeaCloudShadowTest.cs) |
-| `world/weather/`（海面、岸浪与潮池） | `FftSea*`、`Ocean*`、`WaveParticles*`、`ShoreBreaker*`、`FoamTransport`、`TidePool*`、`SeaReflection*`、`Horizon` | [海面、海岸与潮池](guides/coast.md) · [群岛航行](guides/voyage.md) | [FftSeaTransformTest](../tests/FftSeaTransformTest.cs) · [SwellShelterTest](../tests/SwellShelterTest.cs) · [TidePoolRendering](../tests/TidePoolRendering.cs) |
-| `world/weather/`（雨、飞沫、风与水下） | `LayeredRain`、`fog/`、`rain_surfaces/`、`shore_impact/`、`Spindrift`、`wind/`、`submersion/`、`wading/` | [风雨、飞沫与镜头](guides/storm-effects.md) · [海岸](guides/coast.md) | [LayeredRainTest](../tests/LayeredRainTest.cs) · [ShoreSpraySharedViewTest](../tests/ShoreSpraySharedViewTest.cs) · [WetLensRender](../tests/WetLensRender.cs) |
-| `world/weather/gulls/` | 银鸥栖位、滑翔避障决策与距离分档 | [岛体与资产](guides/assets.md#海鸥飞行与表现) | [GullRigTest](../tests/GullRigTest.cs) · [GullFlightTest](../tests/GullFlightTest.cs) |
-| `tools/` | Godot 启动、按需验证、worktree 状态、配对性能采帧与截图分析 | [构建与验证](validation.md#辅助脚本tools) · [性能复测](guides/performance.md) | `& .\tools\validate.ps1 -Step Docs` |
+| `architecture/Watcher.Domain/` | 纯 .NET 13 个领域子目录（`Acoustics`/`Bridges`/`Coast`/`Environment`/`Equipment`/`Investigation`/`Keeper`/`Locomotion`/`Magnetic`/`Routes`/`Stations`/`Voyage`/`Weather`） | [巡视与站点](guides/runtime.md) · [领域目录表](index/symbol-and-test-map.md#一watcherdomain-13-目录速查) | `dotnet test architecture/Watcher.Domain.Tests/Watcher.Domain.Tests.csproj` |
+| `game/` | 正式入口 [startup.tscn](../game/startup.tscn)（撤离无档外海开局 `Offshore (-420, 680)`）、主控 [Main.cs](../game/Main.cs)、访问装配 [IslandVisit.cs](../game/IslandVisit.cs)、`PatrolPlayer` | [巡视与站点](guides/runtime.md) | [EvacuationRunTest.cs](../tests/EvacuationRunTest.cs) · [StationSmoke.cs](../tests/StationSmoke.cs) · [Wave1BRegressionTest.cs](../tests/Wave1BRegressionTest.cs) |
+| `game/camera/` · `game/debug/` | `ObservationPoint`、`OrbitClearance`、`RuntimeDebugConsole`、`DebugCamera`、`DebugCameraShortcuts`、`render/OilPaintPanel` | [运行时调试控制台](guides/runtime.md#运行时调试控制台) · [油画](guides/oil-paint.md) | [RuntimeDebugConsoleTest.cs](../tests/RuntimeDebugConsoleTest.cs) · [PatrolCameraMotionTest.cs](../tests/PatrolCameraMotionTest.cs) |
+| `game/locomotion/` · `game/gym/` | `SurveyWalker`、`PatrolGroundMotor`、`PatrolView`、3C 通行白盒 [3C_Metrics_Gym.tscn](../game/gym/3C_Metrics_Gym.tscn) | [巡视与站点](guides/runtime.md) | [PatrolLocomotionTest.cs](../tests/PatrolLocomotionTest.cs) · [PatrolGymRoute.cs](../tests/PatrolGymRoute.cs) |
+| `game/keeper/`（含 `hooks/`、`items/`、`items/salvage/`） | `KeeperBody`、`KeeperHands`、`ChestHookHardware`、`HandheldItem`、`TelescopeItem`、`CompassItem`、可存档物资 | [巡视与站点](guides/runtime.md) | [KeeperEquipmentTest.cs](../tests/KeeperEquipmentTest.cs) · [KeeperChestHooksTest.cs](../tests/KeeperChestHooksTest.cs) · [KeeperTelescopeTest.cs](../tests/KeeperTelescopeTest.cs) |
+| `game/narrative/` · `game/ui/story/` | `EvacuationDirector`、`NarrativeCatalogLoader`（6 项生产事实）、`objectives.csv`（7 主+3 子目标）、`StationRadio`/`StoryRadioChannel`、`EvacuationMusicDirector`、`KeeperVocalSfx`、`ObjectiveTrackerHud`、`WatchLogbook`、`ShiftEpilogueOverlay` | [叙事配置与本地化](guides/narrative-data.md) · [撤离导演手册](evac-director-brief.md) | [NarrativeCatalogTest.cs](../tests/NarrativeCatalogTest.cs) · [ObjectiveTrackerTest.cs](../tests/ObjectiveTrackerTest.cs) · [StationRadioTest.cs](../tests/StationRadioTest.cs) · [EvacuationMusicTest.cs](../tests/EvacuationMusicTest.cs) |
+| `game/settings/` | `SettingsPanel`、`SettingsStorage`（含 `.bak`）、`RenderQuality`、`DisplaySettingsPage`（D3D12 VSync 迁移）、`ControlBindingRuntime`、`LighthousePreview` | [渲染链路](rendering.md#画质设置) · [巡视与站点](guides/runtime.md) | [PatrolSettingsTest.cs](../tests/PatrolSettingsTest.cs) · 图形 [Wave1BRegressionTest.cs](../tests/Wave1BRegressionTest.cs) |
+| `game/ui/`（含 `ink/`、`liquid_modal/`、`injury/`、`skin/`） | `UiPresentationHub`、`PauseFrameCapture`、`InspectionCursor`、`InkModalController`、`LiquidPrompt`、`KeeperHealthOverlay`/`EyeTransition` | [渲染链路](rendering.md#海墨界面与画质预览) · [巡视与站点](guides/runtime.md) | [ActionHintsHudTest.cs](../tests/ActionHintsHudTest.cs) · [LiquidModalTest.cs](../tests/LiquidModalTest.cs) · [EyeTransitionTest.cs](../tests/EyeTransitionTest.cs) · 图形 [SeaInkBudget.cs](../tests/SeaInkBudget.cs) |
+| `game/audio/` · `game/footsteps/` | `AudioPreferences`、`AcousticCaptions`、`Footsteps` 脚步实录与离线合成 | [音频与声场](guides/audio.md) | [AudioRoutingTest.cs](../tests/AudioRoutingTest.cs) · [PlayerPatrol.cs](../tests/PlayerPatrol.cs) |
+| `game/storm/` · `game/storm_interaction/` · `game/storm_optics/` · `game/breath_vapor/` | `PatrolStorm`、`PorchPressureDoor`、`WetGlassGpu`（`glass_dynamics.glsl`、`ImpactBlur`）、`PatrolBreathVapor` | [风雨、飞沫与镜头](guides/storm-effects.md) | [PatrolStormTest.cs](../tests/PatrolStormTest.cs) · 图形 [PatrolStormOpticsRender.cs](../tests/PatrolStormOpticsRender.cs) · 图形 [BreathVaporRender.cs](../tests/BreathVaporRender.cs) |
+| `game/voyage/`（含 `boat/`、`instruments/`、`buoys/`、`offshore/`、`persistence/`） | `VoyageOpeningPlan`、`VoyageRuntime`、`SurveyBoat`（Jolt 自扶正）、驾驶台仪表、`VoyageBuoys`、`StormFlotsamManager`、`VoyageSnapshot`（v19） | [群岛航行](guides/voyage.md) | [VoyagePatrol.cs](../tests/VoyagePatrol.cs) · [SurveyBoatTest.cs](../tests/SurveyBoatTest.cs) · [VoyageBoatRecoveryTest.cs](../tests/VoyageBoatRecoveryTest.cs) · [VoyageResumeContinuationTest.cs](../tests/VoyageResumeContinuationTest.cs) |
+| `game/voyage/{dynamics,bioluminescence,leviathan,rogue_waves,whirlpools}/` | 船体动力学调制、7 带夜间荧光、16 关节软体巨兽+3 槽环浪、2 槽疯狗浪、6 活/8 硬限漩涡 | [群岛航行](guides/voyage.md) · [海岸](guides/coast.md) | [VoyageDynamicsTest.cs](../tests/VoyageDynamicsTest.cs) · [VoyageLeviathanTest.cs](../tests/VoyageLeviathanTest.cs) · [VoyageWhirlpoolTest.cs](../tests/VoyageWhirlpoolTest.cs) · [VoyageBioluminescenceTest.cs](../tests/VoyageBioluminescenceTest.cs) |
+| `world/WatchStation.cs` · `world/ExposureField.cs` · `world/Viewport3DSuspension.cs` | 整岛实例根 [WatchStation](../world/WatchStation.cs)、`StationFixtures`、`ExposureField`、3D 视口挂起所有权 | [巡视与站点](guides/runtime.md#玩法接入) | [StationConfigurationTest.cs](../tests/StationConfigurationTest.cs) · [StationSmoke.cs](../tests/StationSmoke.cs) |
+| `world/magnetic/` | `MagneticFieldService.SampleAtWorld`（地磁+海图+物件+剧情源） | [巡视与站点](guides/runtime.md) | [KeeperCompassTest.cs](../tests/KeeperCompassTest.cs) · [VoyageMagneticInstrumentsTest.cs](../tests/VoyageMagneticInstrumentsTest.cs) |
+| `world/interaction/`（含 `rusted_box/`、`salvage/`、`supplies/`） | `GroundSurface`、`InteractionRay`、`FlexibleSpan`/`SpanContact`、`RustedBox`、`KeeperSalvageWorld`、`BreakableSupplyCrate` | [巡视与站点](guides/runtime.md) | [PlayerContactTest.cs](../tests/PlayerContactTest.cs) · [KeeperInteractionRegressionTest.cs](../tests/KeeperInteractionRegressionTest.cs) · [WatchSupplyCratesTest.cs](../tests/WatchSupplyCratesTest.cs) |
+| `world/island/window_station/` · `window_facilities/` · `window_habitat/` | **正式 WATCH 主岛**（已剥离原型依赖：`window_layout.json`、`window.glb`、岩体/陆架离线碰撞、钢桥、五处工位、`CoastalHabitatStaging` 植被） | [岛体与资产](guides/assets.md) | [WatchWindowPatrol.cs](../tests/WatchWindowPatrol.cs) · [WatchHarbourPassage.cs](../tests/WatchHarbourPassage.cs) · [Wave3BPackagingTest.cs](../tests/Wave3BPackagingTest.cs) · [Wave2DIslandStreamingTest.cs](../tests/Wave2DIslandStreamingTest.cs) |
+| `world/island/`（含 `rope_bridge/`、`tracks/`、`littoral/`、`flotsam/`、`woodland/`） | 旧站玄武岩源、可变形木索桥、`FootprintField`（128×128 R8）、旧海床与四槽来物、共用草甸/松树物种 | [岛体与资产](guides/assets.md) · [海岸](guides/coast.md) | [TerrainJoints.cs](../tests/TerrainJoints.cs) · [CrossingGeometry.cs](../tests/CrossingGeometry.cs) · [GroundTracksTest.cs](../tests/GroundTracksTest.cs) · [OffshoreFlotsamTest.cs](../tests/OffshoreFlotsamTest.cs) |
+| `world/ecology/` · `world/coastal_detail/` | `BakeHabitat`（`station.tres` 指向 WATCH）、`reef.gdshader`、`CoastalDetails` 接地装饰烘焙 | [岛体与资产](guides/assets.md) · [贴图材质规范](guides/texture-material-rules.md) | [CoastalHabitatTest.cs](../tests/CoastalHabitatTest.cs) · [CoastalDetailTest.cs](../tests/CoastalDetailTest.cs) |
+| `world/lighthouse/` · `world/quarters/` · `world/harbour/` · `world/instruments/` · `world/storm_fixtures/` | 塔壳与 1.32× 旋转主灯/远光、三层内装、港口浮标、听音碗/针塔、电晕/压降/180 Hz GPU 索具 | [岛体与资产](guides/assets.md) · [灯塔与体积光](guides/lighting.md) | [TowerEnvelope.cs](../tests/TowerEnvelope.cs) · [QuartersCollision.cs](../tests/QuartersCollision.cs) · 图形 [Wave2DIslandLightingTest.cs](../tests/Wave2DIslandLightingTest.cs) · [StormFixtureTest.cs](../tests/StormFixtureTest.cs) |
+| `world/lighting/`（含 `bounce/`、`hdr/`、`lantern_flow/`、`mist_bounce/`、`reflections/`、`skylight/`） | 峰肩 `SummitShoulder` `VoxelGI`、HDR 曲线、20 Hz 灯室雾流、侧散射、观测台水洼、`TerrainSkylight` | [灯塔与体积光](guides/lighting.md) · [厚涂与油画](guides/oil-paint.md) | 图形 [BeaconVolume.cs](../tests/BeaconVolume.cs) · 图形 [BeaconHdr.cs](../tests/BeaconHdr.cs) · 图形 [TerrainSkylightRender.cs](../tests/TerrainSkylightRender.cs) |
+| `world/materials/`（含 `model_paint/`、`oil_paint/`、`authoring/`） | `BakeImpasto`、`ModelPaint`（32/32/1 分帧预算）、`OilPaintEffect`（6 预设/3 算法）、`runtime_shader_programs.scn`（205 项） | [厚涂、油画与显示](guides/oil-paint.md) · [贴图材质规范](guides/texture-material-rules.md) | 图形 [OilPaint.cs](../tests/OilPaint.cs) · [VoyageModelPaintRetentionTest.cs](../tests/VoyageModelPaintRetentionTest.cs) |
+| `world/soundscape/`（含 `shore/`、`rain/`、`rope_strain/`、`thunder/`、`radio/`、`music/evac/`） | 运行时动态总线树（无 `.tres`）、室外传播、木桩 3D 浪击、75/25 混音底床、对白避让、撤离配乐、雾号 240 分钟周期 | [音频与声场](guides/audio.md) · [音效需求](sfx-requirements-guide.md) | [AudioRoutingTest.cs](../tests/AudioRoutingTest.cs) · [StormAcousticsTest.cs](../tests/StormAcousticsTest.cs) · [ThunderPropagationTest.cs](../tests/ThunderPropagationTest.cs) · [LighthouseFoghornTest.cs](../tests/LighthouseFoghornTest.cs) |
+| `world/voyage/`（含 `island/`、`legacy_watch/`、`shoals/`、`shoal_kit/`、`island_hlod/`、`marks/`、`obstacles/`、`pipeline_preparation/`） | 16×16 km 六岸海图 `north_reach.tres`、`VoyageStreaming`（72 m 门禁/6 项 LRU/Mid 释放）、三浅滩、巨构障碍、`voyage_shader_programs.scn`（22 项） | [群岛航行](guides/voyage.md) | [VoyageContentTest.cs](../world/voyage/authoring/VoyageContentTest.cs) · [Wave3AVoyageWorldTest.cs](../tests/Wave3AVoyageWorldTest.cs)（无头+D3D12） |
+| `world/weather/`（过程与调度：`processes/`、`climate/`、`influences/`、`equipment/`） | `Weather`、`WeatherDirector`、`IslandClock`、区域气候、终局云墙、`AddInfluence`/`SpawnStormCell` | [天气过程与采样](guides/weather-runtime.md) | [WeatherDirectorTest.cs](../tests/WeatherDirectorTest.cs) · [WeatherInfluenceTest.cs](../tests/WeatherInfluenceTest.cs) · [WatchHillWeatherResumeTest.cs](../tests/WatchHillWeatherResumeTest.cs) |
+| `world/weather/`（天空与云：`cloud_rendering/`、`atmosphere/`、`fog/`） | `CloudRenderEffect`（8 程序）、`CloudWind`、`SeaCloudShadows`（近 96² / 远 256² 16 km）、`SeaSkyReflection`、`AuroraState`、`MarineFog` | [体积云与云影](guides/cloud-rendering.md) | 图形 [Wave2BWeatherRebaseTest.cs](../tests/Wave2BWeatherRebaseTest.cs) · 图形 [AuroraRenderTest.cs](../tests/AuroraRenderTest.cs) · 图形 [CloudRenderReplay.cs](../tests/CloudRenderReplay.cs) |
+| `world/weather/`（海洋与海岸：`hills/`、`window_coast/`、`whirlpool/`、`rogue_wave/`、`ring_wave/`、`ink_wavelets/`） | 四级联 `FftSea`、`Ocean`、外海 0→24 m 抬升、实时潮位挡浪、连通潮池、`FoamTransport`、`Horizon` | [海面、海岸与潮池](guides/coast.md) | 图形 [Wave2AOceanParityTest.cs](../tests/Wave2AOceanParityTest.cs) · [SwellShelterTest.cs](../tests/SwellShelterTest.cs) · 图形 [TidePoolRendering.cs](../tests/TidePoolRendering.cs) · [VoyageOffshoreRiseTest.cs](../tests/VoyageOffshoreRiseTest.cs) |
+| `world/weather/`（风雨、水下与海鸥：`rain_field/`、`rain_surfaces/`、`shore_impact/`、`submersion/`、`wading/`、`wind/`、`gulls/`） | `LayeredRain`、统一雨场实验（默认 `Off`）、`CoastalImpactGpu`/半分浪雾、2× MSAA 水下光学、`SceneWind`/`WindEffects`、`Gulls` | [风雨、飞沫与镜头](guides/storm-effects.md) · [岛体与资产](guides/assets.md#海鸥飞行与表现) | 图形 [Wave2CShoreSubmersionTest.cs](../tests/Wave2CShoreSubmersionTest.cs) · 图形 [UnderwaterOpticsRender.cs](../tests/UnderwaterOpticsRender.cs) · [GullFlightTest.cs](../tests/GullFlightTest.cs) |
+| `tools/`（含 `native_startup/`、`shader_bake_probe/`） | Godot 启动器、`validate.ps1`、`export_voyage_release.ps1`、着色器缓存/迁包、性能配对、音频母带与原生补丁 | [构建与验证](validation.md#辅助脚本tools) · [工具全表](index/symbol-and-test-map.md#五tools-工具全表) | `& .\tools\check_docs.ps1` · `& .\tests\tools_export_cache_test.ps1` · `& .\tests\verify_export_excludes.ps1` |
+| `prototypes/`（`twin_review/`、`keeper_models/`、`wave_profile/`、`audio_convolution/`） | 原型与离线作者工具（发布排除 `prototypes/*`，但 `bake.py`/`bake_profile.gd` 等仍可输出生产资产） | [岛体与资产](guides/assets.md) · [离线烘焙链](index/bake-pipelines.md) | [Wave3BPackagingTest.cs](../tests/Wave3BPackagingTest.cs) · `& .\tests\verify_export_excludes.ps1` |
 
 ## 二、跨模块契约、节点组与运行配置速查
 
-| 契约类型 | 名称与取值 | 生产者 / 使用规范 |
+| 类别 | 名称与取值 | 生产者 / 约束 / 入口 |
 | --- | --- | --- |
-| 设备元数据 `fixture_id` | `lighthouse_beacon`、`emergency_cutoff`、`telegraph`、`hydrophone_winch`、`acoustic_probe`、`gyroscope`、`diesel_engine`（另有 `buoy_bell`、`anemometer`、`telescope` 等） | 在 [WatchStation](../world/WatchStation.cs) 站点内唯一；通过 `RequireFixture<T>(id)` 获取；增删节点后调 `IndexFixtures()`，详见[巡视与站点](guides/runtime.md#玩法接入) |
-| 节点组 `wave_barrier` | 码头、防波墩、可拆除海工构件及其空间父节点 | 加入组后自动纳入背浪遮蔽与绕行传播，详见[海面、海岸与潮池](guides/coast.md) |
-| 节点组 `sea_reflection_occluder` | 固定岩体、实体墙面、屋顶（仅整子树均静态时标在父节点） | 生成静态海面反射遮挡高度图；风动草木、布料、雨衣、玻璃与架空桥面**不得加入**，详见[海岸反射](guides/coast.md#光源与环境如何进入反射) |
-| 场景风接口 | `IWindReceiver.SetWind(HorizontalWind)` | 北为 `0°`、东为 `90°`（世界 +X 东、+Z 南）；由 `SceneWind` 分发，详见[巡视与站点](guides/runtime.md#玩法接入) |
-| 核心站点与天气信号 | `WatchStation.WeatherChanged(SeaState)`、`WatchStation.ShelterChanged(bool)`、`Weather.ProgramChanged` | 订阅时须保存发布者并在 `_ExitTree()` 解绑，详见[站点装配决策](decisions/2026-11-25-station-composition.md) |
-| 环境与声水信号 | `CoastalSubmersion.ImmersionChanged(bool)`、`StormThunder.NearPealArrived` | 切换水下/空中状态与近雷声压反馈，详见[岛体与资产](guides/assets.md)与[天气过程](guides/weather-runtime.md) |
-| 接地与用途组 | 元数据 `ground_surface`（[GroundSurface](../world/interaction/GroundSurface.cs)）；用途组 `detail_piles` / `detail_steel` / `detail_basalt` / `detail_apron` / `detail_foundation` / `detail_steps` | 决定脚步声与搁浅承托判断，以及 `CoastalDetails` 局部接地烘焙，详见[海岸细节](tasks/coastal-details.md) |
-| 运行时设置与导出 | `user://settings.cfg`、`user://oil-paint.cfg`、`user://voyage-replay-metrics.log`、导出预设 `Windows Voyage` | 画质/窗口持久化、24 项油画参数存档、航程回放日志与完整目录导出，详见[渲染链路](rendering.md)与[群岛航行](guides/voyage.md) |
+| 设备元数据 `fixture_id` | `lighthouse_beacon`、`lantern_clutch_lever`、`emergency_cutoff`、`telegraph`、`radio_receiver`、`hydrophone_winch`、`diesel_engine`、`acoustic_probe`、`mast_power`、`oscilloscope`、`gyroscope`、`buoy_bell`、`anemometer`、`telescope` | 站点内唯一，[WatchStation](../world/WatchStation.cs) `RequireFixture<T>(id)` 获取，增删后调 `IndexFixtures()`；LEGACY 道具另用 `watcher_interaction_anchor`。详见[巡视与站点](guides/runtime.md#玩法接入) |
+| 地面与接触元数据 | `ground_surface`（[GroundSurface](../world/interaction/GroundSurface.cs)）；接口 `IPlayerContactReceiver.OnPlayerContact`；船体 `dry_sections`/`water_entry_rim`/`float_probes`/`sounding_points` | 沿命中形状父链解析，决定脚步声与搁浅承托；补给破坏射线使用碰撞层 20。详见[巡视与站点](guides/runtime.md) |
+| 海洋与海岸节点组 | `wave_barrier`、`coastal_waterline`、`coastal_impact`、`coastal_wet_receiver`、`sea_reflection_occluder`、`water_contact_volume`、`offshore_hard_obstacle`、`shoal_wind_net`、`island_walkable` | `sea_reflection_occluder` 仅限静态实体（风动草木/布料/玻璃/架空桥禁入）；`wave_barrier` 纳入实时潮位切片与挡浪；残骸加 `wreck_solids`。详见[海岸](guides/coast.md)与[群岛航行](guides/voyage.md) |
+| 雨幕与接地用途组 | `rain_moving_occluder`（遮雨层 `1 << 24` / `1 << 25`）；`detail_piles`/`detail_steel`/`detail_basalt`/`detail_apron`/`detail_foundation`/`detail_steps` | 移动遮雨（船棚/结构）与 `CoastalDetails` 局部接地烘焙。详见[风雨与镜头](guides/storm-effects.md)与[岛体与资产](guides/assets.md) |
+| 场景风接口 | `IWindReceiver.SetWind(HorizontalWind)` | 北 `0°`、东 `90°`（+X 东、+Z 南），由 `SceneWind` 按站点/流送海湾根显式绑定与解绑。详见[巡视与站点](guides/runtime.md#玩法接入) |
+| 核心跨模块信号 | `WatchStation.{WeatherChanged,ShelterChanged,BeaconIgnitionStruck}`、`Weather.{ConditionsChanged,TargetConditionsChanged,ProgramChanged}`、`CoastalSubmersion.ImmersionChanged`、`StormThunder.NearPealArrived`、`InvestigationJournal.FactDiscovered`、`VoyageRuntime.{SavedStateRestored,AnchorChanged,BeaconCycled,SoundingMeasured,HornSounded}` | 订阅方须保存发布者引用并在 `_ExitTree()` 解绑；`RegionActorAdded` 通知流送入场。详见[站点装配决策](decisions/2026-11-25-station-composition.md) |
+| 输入与呈现契约 | `patrol_interact`（`F`/`X`，`E` 兼容）、`patrol_climb`、`patrol_inspect`、`voyage_panel_press`（左键/`A`）；`ActionContextChanged`、`ObjectiveUpdated`；着色器全局 `u_ui_paper_white`（`u_ui_env_state` 已移除） | `project.godot` 为初始 InputMap，`ControlCatalog` 与 `ControlBindingRuntime` 负责默认与运行时迁移。详见[巡视与站点](guides/runtime.md#玩家交互) |
+| 本机存档与配置 `user://` | `user://voyage-anchor-<buoyRev>-<obstacleRev>.json`（附 `.bak` 与 `.incompatible-<SHA256>`）、`user://settings.cfg`（附 `.bak`）、`user://oil-paint.cfg`（损坏报错降级）、`user://debug-camera-shortcuts.cfg`、`user://voyage-replay-metrics.log` | 正式存档路径由 `VoyageRuntime.Buoys.SavePathForLayout` 生成；自定义路径直写；v19 快照校验拒收倒扣艇姿。详见[群岛航行](guides/voyage.md#航程存档) |
+| Release / 诊断 CLI 开关 | `voyage-replay ...`、`startup-control-timing --landing=<offshore\|harbour\|summit>`、`offshore-swell-replay`、`shoal-islands-audit`、`--watch-opening-audit`、`--rain-upgrade=<off\|field\|sun\|porch\|all>` | `--` 之后传给 `game/startup.gd` 路由；空档正式开局为 `Offshore`。详见[群岛航行](guides/voyage.md#release-性能复测与回放参数)与[测试速查](index/symbol-and-test-map.md#四playthrough_auditjson-核心-id-与回归速查) |
 
 ## 三、场景入口与离线烘焙脚本速查
 
-| 资产 / 输出 | 烘焙入口与方式 | 何时重新生成 |
-| --- | --- | --- |
-| 表面厚涂纹理 `impasto.png` | [BakeImpasto.cs](../world/materials/BakeImpasto.cs)（Godot 脚本运行） | 调整笔触种子或起伏尺度时；详情见[厚涂与油画](guides/oil-paint.md#随物体受光的厚涂材质) |
-| 体积云 3D 噪声 `cloud_billows.res` | [BakeCloudBillows.cs](../world/weather/authoring/BakeCloudBillows.cs) | 调整大尺度/侵蚀噪波参数时；详情见[云渲染](guides/cloud-rendering.md) |
-| 海面短风浪细节 `wind_sea_detail.res` | [BakeWindSea.cs](../world/weather/authoring/BakeWindSea.cs) | 调整毛细波谱或泡沫胞元时 |
-| 翻卷浪截面网格 `beach_roller_mesh.res` | [bake_beach_roller.gd](../world/weather/authoring/bake_beach_roller.gd) | 修改翻卷水唇、飞沫分段密度时 |
-| 异常静海冰墙 `crystal_wall.res` | 打开 [horizon.tscn](../world/weather/horizon.tscn) 根节点点击 `Bake crystal wall` | 修改 [Horizon.cs](../world/weather/Horizon.cs) 冰墙截面或卷浪形体后 |
-| 海床测深、潮池门槛与岩壁水线切片 | [BakeCoastalBed.cs](../world/weather/authoring/BakeCoastalBed.cs) · [BakeRockWaterlines.cs](../world/weather/authoring/BakeRockWaterlines.cs)（读取 [island_bake.tres](../world/weather/authoring/island_bake.tres)） | 双岛海岸、沙滩、礁石几何改动后；详情见[海面、海岸与潮池](guides/coast.md) |
-| 风场障碍高度图 | [BakeWindObstacles.cs](../world/weather/authoring/BakeWindObstacles.cs)（读取 `station_coast.tres`） | 地面、塔体或建筑风障几何改动后 |
-| 双岛地形、踏步与巡检线 | [BakeIsland.cs](../world/island/authoring/BakeIsland.cs)（`--mainland-vegetation` 可单烘植被） | 调整山脊、桥头基坪或路线交叉口后 |
-| 沙湾海床与潮线沉积 | [BakeLittoral.cs](../world/island/littoral/BakeLittoral.cs)（`--strandline-only` 单烘滩砾） | 调整沙湾剖面或海床深度后 |
-| 草甸纹理与植物网格 | [BakeMeadowTextures.cs](../world/island/woodland/BakeMeadowTextures.cs) · [BakeSpecies.cs](../world/island/woodland/BakeSpecies.cs) | 调整草皮纹理或松树/草丛形态后 |
-| 海岸实体接地装饰 `world/coastal_detail/baked/` | 在 `WatchStation/CoastalDetails` 检查器点击 `Bake coastal details`（图形模式） | 修改 `GeneratorRevision`、摆放算法或宿主网格后；详见[海岸细节](tasks/coastal-details.md) |
-| 灯塔体素反弹光 `VoxelGI` | [BakeBeaconBounce.cs](../world/lighting/bounce/BakeBeaconBounce.cs)（需 Forward+） | 调整近崖或灯室静态表面与颜料反射率后 |
-| 屋檐径流雨幕贴图 `runoff_streams.png` · `runoff_veil.png` | [BakeRunoffMaps.cs](../world/weather/rain_surfaces/authoring/BakeRunoffMaps.cs)（Godot 无头脚本运行） | 调整檐口断续水股、落珠斜率或多级模糊喷雾场时；详情见[风雨、飞沫与镜头](guides/storm-effects.md#降雨湿面与可见风) |
-| 拍岸浪花序列帧 | `python world/weather/shore_impact/authoring/bake_shore_spray.py` 生成普通水片，加 `--surge` 生成强浪图集、裁切轮廓和发射边缘 | 修改三维粒子模拟后还需用 [bake_surge_body.py](../world/weather/shore_impact/authoring/bake_surge_body.py) 重烘闭合水体。独立的高频液丝纹理由 [bake_spray_filaments.py](../world/weather/shore_impact/authoring/bake_spray_filaments.py) 生成。[现行采样约定](guides/storm-effects.md#拍岸飞沫与浪尖飞沫) |
-| 灯塔 / 港口 / 航行小艇 / 设施模型 | `node world/lighthouse/source/bake.mjs` · `node world/harbour/model_source/bake_voyage.mjs` · `node world/voyage/authoring/bake_kittiwake.mjs` · `node world/instruments/authoring/build.mjs` | 调整对应程序化模型脚本后；含索桥音频 `node world/soundscape/rope_strain/source/render_strain.mjs` |
+为控制冷启动上下文开销，全量离线烘焙链与高频符号/测试映射拆分至两份按需加载的速查卡（均受 `check_docs.ps1` 字面路径与审计 ID 校验保护）：
 
-## 四、现行专题指南
+- **离线烘焙与素材生成链**（WATCH 岩体/双碰撞/生态、六岸 HLOD、航标与巨构、三浅滩、云与极光 8 程序、海床/风障/飞沫、厚涂与双着色器清单、程序化模型与音频母带）：见 [离线烘焙与素材链](index/bake-pipelines.md)
+- **符号、着色器、拓扑与测试速查**（`Watcher.Domain` 13 目录、高频 C#/GDScript 类路由、核心着色器家族、3D 通道与完整 CanvasLayer `-2..100` 栈、动态音频总线树、`playthrough_audit.json` 26 项 Release ID 与 `tools/` 全表）：见 [符号、着色器与测试速查](index/symbol-and-test-map.md)
 
-| 专题 | 核心覆盖范围 | 对应历史任务索引 |
-| --- | --- | --- |
-| [巡视与站点](guides/runtime.md) | F5 入口、调试控制台、出生点、`WatchStation` 装配、`fixture_id`、接触、场景风与 `Watcher.Domain` | [巡视与站点任务](tasks/index/runtime.md) |
-| [群岛航行](guides/voyage.md) | 工作艇驾驶、海图流送、6 项场景 LRU、1,024 m 原点迁移、近镜头细浪与 `Windows Voyage` 导出 | [巡视与站点任务](tasks/index/runtime.md#群岛航行) |
-| [岛体与资产](guides/assets.md) | 双岛地形、建筑、巡检线、悬索桥、接地装饰、风暴设施、设备海况响应与海鸥模拟 | [岛体与资产任务](tasks/index/assets.md) |
-| [Tripo 资产制作与性能验收](guides/asset-pipeline.md) | Studio MCP、Smart Mesh P2、智能 UV、PBR、Godot 贴图实测和资产分档 | [岛体与资产任务](tasks/index/assets.md) |
-| [天气过程与采样](guides/weather-runtime.md) | `WeatherDirector` 自动与剧情过程、六种预览、环境时钟、`AddInfluence` 与 `SampleAt` 分发 | [天气任务](tasks/index/weather.md) |
-| [体积云、云影与天空倒影](guides/cloud-rendering.md) | `PostSky` 棋盘重投影、三层云、乳状云、超级单体、两级云影缓存、倒影方向图与三层雾 | [天气任务](tasks/index/weather.md) |
-| [海面、海岸与潮池](guides/coast.md) | 四层 FFT、挡浪场、卷浪条带、泡沫输运、潮池门槛、双程吸收、近岸折射与静态遮挡 | [海面与海岸任务](tasks/index/coast.md) |
-| [灯塔与体积光](guides/lighting.md) | 聚光、四类散射雾、灯室 20 Hz 雾流、公里级远光锥、`VoxelGI` 反弹光与项目边界 | [画面任务](tasks/index/rendering.md) |
-| [厚涂、油画与显示](guides/oil-paint.md) | `BakeImpasto` 材质、三种屏幕油画算法与六套预设、景深、ACES/AgX 与暗部颗粒 | [画面任务](tasks/index/rendering.md) |
-| [风雨、飞沫与镜头](guides/storm-effects.md) | 分层雨、湿材质、GPU 拍岸与浪尖飞沫、半分辨率合成、可见风线、水下与暴雨镜头 | [天气任务](tasks/index/weather.md) · [海岸飞沫](tasks/index/coast.md#飞沫) |
-| [玩法与场景扩展性能规约](guides/performance-rules.md) | 开工预算、扩展成本上限、正式工况、性能门禁和 Agent 交付证据 | [性能与验收任务](tasks/index/performance.md) |
-| [D3D12 着色器烘焙自检](guides/d3d12-shader-baking.md) | 检查新变体、图形导出、捕获并补齐发行缓存、空应用缓存验收 | [性能与验收任务](tasks/index/performance.md) |
-| [着色器漏编排查手册](guides/shader-coverage-audit.md) | 从运行时工厂和路线清单检查 PCK 覆盖，将 ShaderRD 缺项和驱动 PSO 等待定位到帧 | [性能与验收任务](tasks/index/performance.md) |
-| [性能复测](guides/performance.md) | A1/B1/B2/A2 配对测量、内存寿命口径、缓存有效性边界、夹具选用与验收门槛 | [性能与验收任务](tasks/index/performance.md) |
+## 四、现行专题指南与历史任务映射
 
-## 五、当前待办、待批与未闭环事项雷达
-
-| 事项 | 当前状态 | 关键卡点或后续方向 | 记录入口 |
+| 专题指南（唯一现行真相源） | 核心覆盖范围 | 回归入口 | 历史任务索引 |
 | --- | --- | --- | --- |
-| 性能回归夹具债（3 项） | **待批** | 海鸥脚掌 2 mm 收紧、泡沫退出音频报错、72 波包满载测试 | [夹具债审批](tasks/performance-fixture-debt-2026-11-25.md) |
-| P0-1 FFT 快照缓冲复用 | **已实施·暂缓签收** | 数值与 900 帧卷浪已在新构建通过，等待独占 GPU 专项对照后正式签收 | [P0-1 验收记录](tasks/fft-snapshot-buffer-2026-11-25.md) |
-| 群岛航行主岛暴雨性能 | **已落地·仍有峰值超预算** | 晴天全程与暴雨实船出港 P95（15.37 ms）已入预算；仍有 96.04 ms 单帧峰值与 17 帧超 33.33 ms（主岛港外固定机位待复测） | [航行实录](tasks/voyage-north-reach.md) |
-| 岸边小物与风暴来物后续 | **运动与投放已接入** | 存档持久化与捡拾/互动玩法待实施 | [岸边来物决策](decisions/2026-11-24-shore-flotsam.md) |
-| 岛屿音频素材补充 | **部分基准已就位** | 逐次岩岸浪击声剪辑与塔内真实短混响仍在搜集和试听接入 | [音频搜集指南](audio-sourcing.md) |
+| [巡视与站点](guides/runtime.md) | F5 撤离开局、3C、调试控制台、设备索引、`InteractionRay`、接触、场景风与 `Watcher.Domain` | [#回归](guides/runtime.md#回归) | [巡视与站点](tasks/index/runtime.md) |
+| [叙事配置与本地化](guides/narrative-data.md) | 五表 Schema + `keeper_vocal_sfx.json`、6 项生产事实、双电台路由与零代码改表 | [#回归](guides/narrative-data.md#回归) | [主线 GDD](gdd/narrative.md) · [导演手册](evac-director-brief.md) |
+| [群岛航行](guides/voyage.md) | 六岸海图、工作艇与自扶正、海险巨兽、72 m 流送门禁、v19 存档与 `Windows Voyage` 导出 | [#回归](guides/voyage.md#回归) | [巡视与站点](tasks/index/runtime.md#群岛航行) |
+| [音频与声场](guides/audio.md) | 动态音频总线、室外传播、对白避让、75/25 混音底床、木桩 3D、巨兽 8 槽与素材门禁 | [#回归](guides/audio.md#回归) | [声音与音频](tasks/index/weather.md) · [素材搜集](audio-sourcing.md) |
+| [岛体与资产](guides/assets.md) | WATCH 生产岩体/双碰撞/五工位、LEGACY 航区、生态流送、索桥、足印、风暴设施与海鸥 | [#回归](guides/assets.md#回归) | [岛体与资产](tasks/index/assets.md) |
+| [Tripo 资产制作与性能验收](guides/asset-pipeline.md) | Studio MCP、Smart Mesh P2、智能 UV、PBR、Godot 贴图实测与资产分档 | [#回归](guides/asset-pipeline.md#回归) | [岛体与资产](tasks/index/assets.md) |
+| [贴图、材质与海岸着色规范](guides/texture-material-rules.md) | sRGB/暗色下限、AO 与天光、镂空外扩、通道压缩与浅滩海床折射约束 | [#回归](guides/texture-material-rules.md#回归) | [岛体与资产](tasks/index/assets.md) |
+| [天气过程与采样](guides/weather-runtime.md) | 自动/撤离天气、区域气候、终局云墙、昼夜大气配置、覆写与 `AddInfluence` 优先级、统一雨场 | [#回归](guides/weather-runtime.md#回归) | [天气任务](tasks/index/weather.md) |
+| [体积云、云影与天空倒影](guides/cloud-rendering.md) | `PostSky` 重投影、8 程序烘焙、乳状云/超级单体、近 96²/远 256² 云影、倒影、极光与 Rebase | [#回归](guides/cloud-rendering.md#回归) | [天气任务](tasks/index/weather.md) |
+| [海面、海岸与潮池](guides/coast.md) | 四级联 FFT、0→24 m 外海抬升、实时潮位挡浪、连通潮池、泡沫、漩涡与夜间荧光带 | [#回归](guides/coast.md#回归) | [海面与海岸](tasks/index/coast.md) |
+| [灯塔与体积光](guides/lighting.md) | 单一所有权聚光与 1.32× 包络、5.2 s 复明、20 Hz 灯室雾流、6.5 km 远束、峰肩 `VoxelGI`、雾号 | [#回归](guides/lighting.md#回归) | [画面与渲染](tasks/index/rendering.md) |
+| [厚涂、油画与显示](guides/oil-paint.md) | `BakeImpasto`、`ModelPaint` 分帧预算、3 算法/6 预设油画、`oil-paint.cfg` 恢复、景深与颗粒 | [#回归](guides/oil-paint.md#回归) | [画面与渲染](tasks/index/rendering.md) |
+| [风雨、飞沫与镜头](guides/storm-effects.md) | 分层雨、湿面、Froxel/椭球浪雾深度裁切、2× MSAA 水下光学、`WetLens`/`WetGlass`、风场与呼气 | [#回归](guides/storm-effects.md#回归) | [天气任务](tasks/index/weather.md) · [海岸飞沫](tasks/index/coast.md#飞沫) |
+| [玩法与场景扩展性能规约](guides/performance-rules.md) | 开工预算、1080p/1440p 性能红线、扩展实现约束与 Agent 交付记录格式 | [#回归](guides/performance-rules.md#回归) | [性能与验收](tasks/index/performance.md) |
+| [D3D12 着色器烘焙自检](guides/d3d12-shader-baking.md) | `export_voyage_release.ps1` 增量/无头迁移、多路线合包、`outputBuild` 核签与空缓存首用验收 | [#回归](guides/d3d12-shader-baking.md#回归) | [性能与验收](tasks/index/performance.md) |
+| [着色器漏编排查手册](guides/shader-coverage-audit.md) | 静态清点、区分 ShaderRD 缺项 / 同步 Surface PSO / 0-PSO 渲染线程等待 | [#回归](guides/shader-coverage-audit.md#回归) | [性能与验收](tasks/index/performance.md) |
+| [性能复测](guides/performance.md) | A1/B1/B2/A2 配对采样、正式开场/流送/内存门禁、2026-12-07 夹具与观测限制 | [#回归](guides/performance.md#回归) | [性能与验收](tasks/index/performance.md) |
+
+## 五、当前基线与未闭环事项雷达（2026-12-07）
+
+仅维护当前开放事项与证据入口（2026-11 月旧项如 FFT 连续快照已验收归档、岩岸浪击已实录入库，均不再占雷达位）：
+
+| 优先级 | 事项 | 当前状态与实测关键点 | 证据与入口 |
+| --- | --- | --- | --- |
+| **P0** | 冷启动 18 组缺失 `SceneForwardClusteredShaderRD` + 巨构同步 Surface PSO | Offshore 空缓存冷开场缺 16 组（最长 `4,178 ms`、`helm_input 28.08 s`），Summit 缺 2 组（`1,691 ms`）；北海平台暴雨入场 `531.6 + 465.6 ms`（+14 PSO） | [12 月 7 日基线](tasks/watcher-general-performance-baseline-2026-12-07.md) · [漏编手册](guides/shader-coverage-audit.md) |
+| **P0** | `WatchStation/Weather/Sea` 跨区/首驾尖峰与 `BoatPhysics` 靠岸峰值 | `Ocean` 跨区/首驾单帧 `25–122 ms` + `2–10 MiB` 分配；旧岛靠岸 `boat_physics` `42–57 ms` 与流送 `install` 重叠致工作集峰 `3,083 MiB`（超 3 GiB 红线） | [12 月 7 日基线](tasks/watcher-general-performance-baseline-2026-12-07.md) |
+| **P1** | 步行 DC 爆发、波浪粒子纯 CPU、1440p/4K GPU 与 20× 追步 GC | `watch_station_walk` 慢帧 `1,813–3,284 DC` 且岸上阴影 DC 高于可见；波浪粒子 CPU P95 `+4.45 ms`；1440p 稳态 `41–56 FPS` / 4K 暴雨 `16.1 FPS`；20× 追步 `11.0 FPS` / 15 次 Gen2 GC | [12 月 7 日基线](tasks/watcher-general-performance-baseline-2026-12-07.md) |
+| **P2** | 4 类测试夹具回归 + 既有夹具债 | ① Debug `marine_fog`/`rain_curtain` 着色器编译与退出挂起；② `NativeBeachTiming.gd`/`SouthShorePatrolAudit.gd`/`FftGroundedStormAudit.gd` 单参 `SetControlled` 签名失配；③ `IslandHlodAudit`/`SwellShelterPerformance` 近岸镜头漂移；④ 利维坦第 2 轮满载环浪 `2≠3`；另含旧债海鸥 12 mm / 72 波包同刻断言 | [性能复测限制](guides/performance.md#2026-12-07-夹具与观测限制) · [旧夹具债](tasks/performance-fixture-debt-2026-11-25.md) |
+| **P2** | 音频台账 `-Release` 阻塞与采购表对账 | `radio.station_seven.speech` 登记为场景绑定但实际由 `StationRadio` 按 JSON 加载，导致 `check_audio_assets.ps1 -Release` 失败；采购表待回填 41 个非人声 `in_use` ID，复合母带次级 CC BY 署名及塔内实录混响/湿沙涉水占位待补 | [音效需求指南](sfx-requirements-guide.md) · [音频指南](guides/audio.md) |
+| **P2** | 原型烘焙脚本残余依赖与旧站点来物 | `world/voyage/authoring/bake_watch_chart.py` 仍硬编码原型布局，`world/voyage/authoring/bake_kittiwake.mjs` 重跑会覆写水线字段；旧站点 `OffshoreFlotsam` 四槽来物存档/互动待收口 | [岛体与资产](guides/assets.md) · [岸边来物决策](decisions/2026-11-24-shore-flotsam.md) |

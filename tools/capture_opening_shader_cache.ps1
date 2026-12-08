@@ -26,7 +26,14 @@ function New-OpeningCatalogAudit([string] $Release, [string] $Output, [System.Co
     foreach ($name in 'runtime_shader_probe.gd', 'runtime_shader_probe.tscn') {
         Copy-Item -LiteralPath (Join-Path $assets $name) -Destination $probe
     }
-    @('[application]', 'run/main_scene="res://runtime_shader_probe.tscn"') |
+    $managedProbe = Join-Path $probe 'tools/shader_bake_probe'
+    [void] [IO.Directory]::CreateDirectory($managedProbe)
+    Copy-Item -LiteralPath (Join-Path $assets 'RuntimeModelPaintProbe.cs') -Destination $managedProbe
+    $threads = [Math]::Min(12, [Math]::Max(4, [Environment]::ProcessorCount - 2))
+    # Override both base and Windows feature-tagged keys so project.godot's .windows cap does not win.
+    @('[application]', 'run/main_scene="res://runtime_shader_probe.tscn"', '',
+        '[threading]', "worker_pool/max_threads=$threads", "worker_pool/max_threads.windows=$threads",
+        'worker_pool/low_priority_thread_ratio=1.0') |
         Set-Content -LiteralPath (Join-Path $probe 'override.cfg') -Encoding UTF8
     $case = @{
         id = 'release-shader-catalog'; phase = 'release'; area = 'shaders'; timeoutSeconds = 600
@@ -40,7 +47,8 @@ function New-OpeningCatalogAudit([string] $Release, [string] $Output, [System.Co
 
 function Assert-OpeningCatalogAudit([string] $Output, [System.Collections.IDictionary] $Audit) {
     $stdout = Join-Path $Output $Audit.stdout
-    if (-not (Select-String -LiteralPath $stdout -Pattern '^RuntimeShaderCoverage validated=[1-9][0-9]*$' -Quiet)) {
+    if (-not (Select-String -LiteralPath $stdout -Pattern '^RuntimeShaderCoverage validated=[1-9][0-9]*$' -Quiet) -or
+        -not (Select-String -LiteralPath $stdout -Pattern '^RuntimeShaderCoverage live_model_paint=res://' -Quiet)) {
         throw [IO.InvalidDataException]::new("The release shader catalog did not finish. See '$stdout'.")
     }
     $receipt = Get-Content -LiteralPath (Join-Path $Output $openingAuditReport) -Raw | ConvertFrom-Json -AsHashtable

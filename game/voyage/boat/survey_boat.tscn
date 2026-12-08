@@ -10,6 +10,10 @@
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/island_bearing_receiver.tscn" id="receiver"]
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/helm_push_button.tscn" id="helm_key"]
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/helm_aux_button.tscn" id="aux_key"]
+[ext_resource type="PackedScene" path="res://game/voyage/instruments/helm_exit_button.tscn" id="exit_key"]
+[ext_resource type="ArrayMesh" path="res://game/voyage/instruments/helm_panel_housing.res" id="panel_housing"]
+[ext_resource type="ArrayMesh" path="res://game/voyage/instruments/helm_panel_extension.res" id="panel_extension"]
+[ext_resource type="ArrayMesh" path="res://game/voyage/instruments/helm_panel_mount.res" id="panel_mount"]
 [ext_resource type="PackedScene" path="res://game/voyage/boat/windscreen/boat_windscreen.tscn" id="windscreen"]
 [ext_resource type="PackedScene" path="res://game/voyage/boat/equipment/boat_bilge_view.tscn" id="bilge"]
 [ext_resource type="PackedScene" path="res://game/voyage/instruments/cabin/boat_cabin_readouts.tscn" id="gauges"]
@@ -152,42 +156,24 @@ tracks/1/keys = {"times": PackedFloat32Array(0, 0.35), "transitions": PackedFloa
 _data = {&"flash": SubResource("SternFlash")}
 
 [sub_resource type="ShaderMaterial" id="SearchlightScatter"]
+resource_local_to_scene = true
 shader = ExtResource("searchlight_scatter")
 
-[sub_resource type="StandardMaterial3D" id="SearchlightLens"]
-albedo_color = Color(0.98, 0.96, 0.89, 1)
-roughness = 0.2
-emission_enabled = true
-emission = Color(1, 0.94, 0.81, 1)
-emission_energy_multiplier = 3.8
+[sub_resource type="Gradient" id="SearchlightBeamGradient"]
+interpolation_mode = 2
+offsets = PackedFloat32Array(0, 0.22, 0.42, 0.62, 0.85, 1)
+colors = PackedColorArray(1, 0.97, 0.9, 1, 0.93, 0.89, 0.8, 1, 0.75, 0.7, 0.61, 1, 0.6, 0.55, 0.47, 1, 0.3, 0.27, 0.23, 1, 0, 0, 0, 1)
 
-[sub_resource type="SphereMesh" id="SearchlightBulb"]
-material = SubResource("SearchlightLens")
-radius = 0.044
-height = 0.016
-is_hemisphere = true
-radial_segments = 24
-rings = 6
+[sub_resource type="GradientTexture2D" id="SearchlightBeamProfile"]
+gradient = SubResource("SearchlightBeamGradient")
+width = 64
+height = 64
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
 
 [sub_resource type="PhysicsMaterial" id="HullContact"]
 friction = 0.23
-
-[sub_resource type="StandardMaterial3D" id="PanelFinish"]
-albedo_color = Color(0.12, 0.16, 0.15, 1)
-metallic = 0.30
-roughness = 0.62
-
-[sub_resource type="BoxMesh" id="PanelHousing"]
-material = SubResource("PanelFinish")
-size = Vector3(0.169, 0.258, 0.108)
-
-[sub_resource type="BoxMesh" id="PanelHousingExtension"]
-material = SubResource("PanelFinish")
-size = Vector3(0.093, 0.065, 0.108)
-
-[sub_resource type="BoxMesh" id="PanelFoot"]
-material = SubResource("PanelFinish")
-size = Vector3(0.11, 0.159, 0.075)
 
 [sub_resource type="BoxMesh" id="CanisterTray"]
 material = ExtResource("hook_rack_metal")
@@ -358,21 +344,24 @@ spot_attenuation = 0.5
 visible = false
 position = Vector3(0, 3.54, -1.20)
 rotation = Vector3(-0.10, 0, 0)
-light_color = Color(1, 0.97, 0.91, 1)
-light_energy = 12.0
-light_specular = 0.66
-light_volumetric_fog_energy = 1.7
+light_color = Color(1, 0.89, 0.72, 1)
+light_energy = 8.4
+light_specular = 0.52
+light_bake_mode = 0
+light_volumetric_fog_energy = 1.05
+light_projector = SubResource("SearchlightBeamProfile")
 shadow_enabled = true
+shadow_bias = 0.04
+shadow_normal_bias = 1.2
+shadow_blur = 1.25
+distance_fade_enabled = true
+distance_fade_begin = 115.0
+distance_fade_shadow = 75.0
+distance_fade_length = 25.0
 spot_range = 65.0
-spot_attenuation = 0.5
+spot_attenuation = 1.05
 spot_angle = 26.0
-spot_angle_attenuation = 0.85
-
-[node name="Bulb" type="MeshInstance3D" parent="Deck/Searchlight"]
-position = Vector3(0, 0, 0.052)
-rotation = Vector3(-1.5708, 0, 0)
-cast_shadow = 0
-mesh = SubResource("SearchlightBulb")
+spot_angle_attenuation = 0.55
 
 [node name="Scatter" type="FogVolume" parent="Deck/Searchlight"]
 layers = 262144
@@ -383,13 +372,16 @@ script = ExtResource("searchlight_fog")
 [node name="BowFill" type="OmniLight3D" parent="Deck"]
 position = Vector3(0, 2.1397378, -3.1519077)
 visible = false
-light_color = Color(1, 0.93, 0.84, 1)
-light_energy = 1.65
+light_color = Color(1, 0.86, 0.68, 1)
+light_energy = 1.55
 light_specular = 0.0
 light_bake_mode = 0
-light_volumetric_fog_energy = 0.38
-omni_range = 18.0
-omni_attenuation = 0.82
+light_volumetric_fog_energy = 0.07
+distance_fade_enabled = true
+distance_fade_begin = 70.0
+distance_fade_length = 20.0
+omni_range = 15.0
+omni_attenuation = 1.15
 
 [node name="SternBeacon" type="MeshInstance3D" parent="Deck"]
 position = Vector3(0.86, 1.105, 3.46)
@@ -458,24 +450,25 @@ RecoveredNavigation = NodePath("../RecoveredNavigation")
 ChartLight = NodePath("../NightLights/ChartLight")
 
 [node name="Housing" type="MeshInstance3D" parent="Deck/HelmPanel"]
-position = Vector3(0.038, 0, -0.060)
-mesh = SubResource("PanelHousing")
+mesh = ExtResource("panel_housing")
 
 [node name="HousingExtension" type="MeshInstance3D" parent="Deck/HelmPanel"]
-position = Vector3(0, -0.1295, -0.060)
-mesh = SubResource("PanelHousingExtension")
+mesh = ExtResource("panel_extension")
 
 [node name="Mount" type="MeshInstance3D" parent="Deck/HelmPanel"]
-position = Vector3(-0.069, -0.102, -0.090)
-mesh = SubResource("PanelFoot")
+mesh = ExtResource("panel_mount")
 
 [node name="Searchlight" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
-position = Vector3(0, 0.065, 0)
+position = Vector3(0, 0.096, 0)
 
 [node name="Sounding" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
+position = Vector3(0, 0.032, 0)
 
 [node name="Bearing" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
-position = Vector3(0, -0.065, 0)
+position = Vector3(0, -0.032, 0)
+
+[node name="Anchor" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
+position = Vector3(0, -0.096, 0)
 
 [node name="Engine" parent="Deck/HelmPanel" instance=ExtResource("aux_key")]
 position = Vector3(0.076, 0.096, 0)
@@ -490,7 +483,10 @@ position = Vector3(0.076, -0.032, 0)
 position = Vector3(0.076, -0.096, 0)
 
 [node name="Hydrophone" parent="Deck/HelmPanel" instance=ExtResource("helm_key")]
-position = Vector3(0, -0.130, 0)
+position = Vector3(0, -0.174, 0)
+
+[node name="LeaveHelm" parent="Deck/HelmPanel" instance=ExtResource("exit_key")]
+position = Vector3(0.038, 0.156, 0)
 
 [node name="Throttle" parent="Deck" instance=ExtResource("throttle")]
 position = Vector3(0.128, 0.40, 0.145)
@@ -555,8 +551,9 @@ script = ExtResource("feedback")
 
 [node name="Engine" type="AudioStreamPlayer3D" parent="Deck/Feedback"]
 position = Vector3(0, 0.54, 3.70)
-max_distance = 22.0
-unit_size = 1.6
+max_distance = 45.0
+unit_size = 4.0
+attenuation_filter_db = -6.0
 
 [node name="PropellerWash" type="MeshInstance3D" parent="Deck/Feedback"]
 position = Vector3(0, 0.085, 4.84)

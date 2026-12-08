@@ -59,7 +59,9 @@ public partial class PatrolPlayer
         _interaction?.Cancel();
         _handInput.CancelEquipment(this);
         _viewingScope?.CancelViewing();
+        _viewingCompass?.CancelViewing();
         InspectingHooks = true;
+        RefreshActionContext();
         ChestHookModeChanged?.Invoke();
         ResetHookPointer();
         _hookHint.Visible = true;
@@ -73,6 +75,7 @@ public partial class PatrolPlayer
         HideHookPrompts();
         _handInput.CancelInspection();
         ReleaseHookHands();
+        RefreshActionContext();
         ChestHookModeChanged?.Invoke();
     }
 

@@ -3,8 +3,12 @@
 [ext_resource type="Script" path="res://world/soundscape/Soundscape.cs" id="1"]
 [ext_resource type="AudioStream" path="res://world/soundscape/surf.wav" id="2"]
 [ext_resource type="AudioStream" path="res://world/soundscape/wind.wav" id="3"]
+[ext_resource type="AudioStream" path="res://world/soundscape/wind_gust.wav" id="wind_gust"]
 [ext_resource type="AudioStream" path="res://world/soundscape/bell.wav" id="4"]
 [ext_resource type="AudioStream" path="res://world/soundscape/diesel.wav" id="5"]
+[ext_resource type="Script" path="res://world/soundscape/LighthouseFoghorn.cs" id="foghorn_script"]
+[ext_resource type="AudioStream" path="res://world/soundscape/foghorn.wav" id="foghorn"]
+[ext_resource type="AudioStream" path="res://world/soundscape/foghorn_echo.wav" id="foghorn_echo"]
 [ext_resource type="Script" path="res://world/soundscape/ImmersionAudio.cs" id="mix"]
 [ext_resource type="AudioStream" path="res://world/soundscape/water_bed.wav" id="bed"]
 [ext_resource type="AudioStream" path="res://world/soundscape/plunge.wav" id="plunge"]
@@ -13,9 +17,12 @@
 [ext_resource type="Script" path="res://world/soundscape/thunder/StormThunder.cs" id="thunder"]
 [ext_resource type="AudioStream" path="res://world/soundscape/thunder/crack_short.ogg" id="crack1"]
 [ext_resource type="AudioStream" path="res://world/soundscape/thunder/crack_split.ogg" id="crack2"]
+[ext_resource type="AudioStream" path="res://world/soundscape/thunder/crack_close.ogg" id="crack3"]
 [ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_short.ogg" id="roll1"]
 [ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_broad.ogg" id="roll2"]
 [ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_long.ogg" id="roll3"]
+[ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_close_boem.ogg" id="roll4"]
+[ext_resource type="AudioStream" path="res://world/soundscape/thunder/roll_distant_boom.ogg" id="roll5"]
 [ext_resource type="Resource" path="res://world/soundscape/acoustic_bank.tres" id="acoustic_bank"]
 
 [node name="Soundscape" type="Node3D"]
@@ -31,7 +38,7 @@ stream = ExtResource("3")
 volume_db = -22.0
 
 [node name="Windward" type="AudioStreamPlayer" parent="."]
-stream = ExtResource("3")
+stream = ExtResource("wind_gust")
 volume_db = -60.0
 
 [node name="BuoyBell" type="AudioStreamPlayer3D" parent="."]
@@ -45,6 +52,11 @@ stream = ExtResource("5")
 volume_db = -15.0
 unit_size = 4.2
 max_distance = 45.0
+
+[node name="FogHorn" type="Node3D" parent="."]
+script = ExtResource("foghorn_script")
+Direct = ExtResource("foghorn")
+Echo = ExtResource("foghorn_echo")
 
 [node name="Immersion" type="Node" parent="."]
 process_priority = 101
@@ -61,5 +73,5 @@ stream = ExtResource("surface")
 
 [node name="Thunder" type="Node3D" parent="."]
 script = ExtResource("thunder")
-Cracks = Array[AudioStream]([ExtResource("crack1"), ExtResource("crack2")])
-Rolls = Array[AudioStream]([ExtResource("roll1"), ExtResource("roll2"), ExtResource("roll3")])
+Cracks = Array[AudioStream]([ExtResource("crack1"), ExtResource("crack2"), ExtResource("crack3")])
+Rolls = Array[AudioStream]([ExtResource("roll1"), ExtResource("roll2"), ExtResource("roll3"), ExtResource("roll4"), ExtResource("roll5")])

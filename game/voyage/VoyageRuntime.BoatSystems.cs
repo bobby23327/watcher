@@ -8,6 +8,8 @@ internal sealed partial class VoyageRuntime
     private readonly BoatElectrical _electrical = new();
     private readonly Vector3[] _bilgeProbes = new Vector3[8];
     private readonly float[] _bilgeHeads = new float[8];
+    private float _savedBilgeLiters;
+    private bool? _savedBilgeAutoPumpActive;
     private float _nextRimSample;
     private float _lastVoltage = 1f;
     private BoatWindscreen _windscreen;
@@ -18,11 +20,14 @@ internal sealed partial class VoyageRuntime
     private SpotLight3D _instrumentLight;
     private OmniLight3D _cabinLight;
     private float _instrumentEnergy, _cabinEnergy;
+    internal float BilgeLiters => _bilge.Liters;
+    internal bool BilgePumpRunning => _bilge.PumpRunning;
+    internal bool WiperActive => _windscreen != null && _windscreen.Mode != WiperMode.Off;
+    internal event System.Action<bool> SearchlightToggled;
 
     private void PrepareBoatSystems()
     {
         _windscreen = _boat.GetNode<BoatWindscreen>("Deck/Windshield");
-        _bilgeView = _boat.GetNode<BoatBilgeView>("Deck/BilgeView");
         _readouts = _boat.GetNode<BoatCabinReadouts>("Deck/CabinReadouts");
         _instrumentLight = _nightLights.GetNode<SpotLight3D>("InstrumentLight");
         _cabinLight = _nightLights.GetNode<OmniLight3D>("CabinLight");
@@ -32,16 +37,30 @@ internal sealed partial class VoyageRuntime
         AddChild(_hornAudio);
         var bus = _station.Coast.Soundscape.AmbienceBus;
         _hornAudio.Bind(_frame, bus);
-        _boat.GetNode<BoatFeedback>("Deck/Feedback").BindAudio(bus);
+        _windscreen.BindAudio(_station.Audio);
         _voyageGulls = _station.Ocean.Birds;
         _voyageGulls.BindLaunchPerch(_boat.DeckDevices.BowPerch, () => _boat.VelocityXZ.Length());
         if (_station.Coast.Harbour.GetNodeOrNull<Node3D>("WarningBuoy/FloatingHull") is { } buoy)
             _voyageGulls.BindBuoyPerch(buoy);
         _boat.DeckDevices.HornSounded += OnHornSounded;
         _windscreen.WiperReversed += OnWiperReversed;
-        _boat.Panel.ManualPump += SetManualPump;
-        PrepareRimProbes();
+        PrepareBilge();
         UpdatePanelLamps();
+    }
+
+    private void PrepareBilge()
+    {
+        var panel = _boat.Panel;
+        panel.BilgeEnabled = _boat.UsesSpeedModifier(BoatSpeedModifiers.BilgeWater);
+        if (!panel.BilgeEnabled)
+        {
+            panel.SetLamp(HelmButton.Bilge, false);
+            return;
+        }
+        _bilgeView = _boat.GetNode<BoatBilgeView>("Deck/BilgeView");
+        _bilgeView.BindAudio(_station.Audio);
+        panel.ManualPump += SetManualPump;
+        PrepareRimProbes();
     }
 
     private void PrepareRimProbes()
@@ -94,7 +113,8 @@ internal sealed partial class VoyageRuntime
         UpdatePanelLamps();
         PresentVoltage(sample.VoltageScale);
         if (!nearby) return;
-        _bilgeView.Present(sample.BilgeLiters, _bilge.FlowLitersPerSecond, sample.GravityAt(new(.17f, .6f, 3.115f)));
+        if (_boat.UsesSpeedModifier(BoatSpeedModifiers.BilgeWater))
+            _bilgeView.Present(sample.BilgeLiters, _bilge.FlowLitersPerSecond, sample.GravityAt(new(.17f, .6f, 3.115f)));
         if (pose.Origin.DistanceSquaredTo(_player.GlobalPosition) <= VisibleGaugesMeters * VisibleGaugesMeters)
             PresentCabinReadings(delta, pose, sample);
     }
@@ -111,13 +131,12 @@ internal sealed partial class VoyageRuntime
     {
         var air = _boatWind;
         var relativeWind = pose.Basis.Transposed() * (new Vector3(air.X, 0f, air.Y) - _boat.LinearVelocity);
-        float deviation = _station.Ocean.Preset == WeatherPreset.DeadCalm
-            ? Mathf.DegToRad(2.4f + .6f * Mathf.Sin(sample.Tick * 0.021f)) : 0f;
-        float interference = _chart.ObstacleIndex.InterferenceAt(_frame.ChartPoint(Xz(pose.Origin)));
-        deviation += CabinCompass.ReefDeviation(interference, Sea.VoyageWaveSeconds);
-        var reading = new BoatInstrumentReading(-pose.Basis.GetEuler().Y, deviation, sample.SpeedThroughWater,
+        Vector3 binnacleWorld = pose * new Vector3(-0.285f, 1.678f, -0.478f);
+        var magnetic = _station.MagneticField.SampleAtWorld(binnacleWorld);
+        var reading = new BoatInstrumentReading(-pose.Basis.GetEuler().Y, 0f, sample.SpeedThroughWater,
             sample.EngineRpm, sample.VoltageScale, _boat.Engine.FuelLiters / BoatEngine.TankLiters,
-            _boat.Engine.OilTemperatureC, sample.GravityAt(new(-.4f, 1.64f, -.28f)), relativeWind);
+            _boat.Engine.OilTemperatureC, sample.GravityAt(new(-.285f, 1.678f, -.478f)), relativeWind,
+            magnetic, pose.Basis.Orthonormalized());
         _readouts.Present(reading, delta);
     }
 
@@ -127,7 +146,8 @@ internal sealed partial class VoyageRuntime
         panel.SetLamp(HelmButton.Engine, _boat.Engine.Mode != BoatEngineMode.Off);
         panel.SetLamp(HelmButton.Wiper, _windscreen.Mode != WiperMode.Off);
         panel.SetLamp(HelmButton.Defrost, _windscreen.Defrost);
-        panel.SetLamp(HelmButton.Bilge, _bilge.PumpRunning);
+        if (panel.BilgeEnabled) panel.SetLamp(HelmButton.Bilge, _bilge.PumpRunning);
+        panel.SetAnchorState(CurrentAnchorState());
     }
 
     private void PresentVoltage(float voltage)
@@ -136,6 +156,7 @@ internal sealed partial class VoyageRuntime
         _lastVoltage = voltage;
         _instrumentLight.LightEnergy = _instrumentEnergy * voltage;
         _cabinLight.LightEnergy = _cabinEnergy * voltage;
+        _boat.Panel.SetBacklight(voltage);
     }
 
     private void OnWiperReversed() => _electrical.Trigger(BoatElectricalLoad.Wiper);
@@ -155,6 +176,7 @@ internal sealed partial class VoyageRuntime
         {
             case HelmButton.Searchlight:
                 if (_boat.Panel.Powered) _electrical.Trigger(BoatElectricalLoad.Searchlight);
+                SearchlightToggled?.Invoke(_boat.Panel.Powered);
                 break;
             case HelmButton.Engine:
                 if (_boat.ToggleEngine()) _electrical.Trigger(BoatElectricalLoad.Starter);
@@ -180,9 +202,15 @@ internal sealed partial class VoyageRuntime
         NotifyPlayer(notice);
     }
 
-    private VoyageBoatEquipmentState CaptureBoatEquipment() => new(_boat.Engine.Mode == BoatEngineMode.Running,
-        (VoyageSaveWiperMode)_windscreen.Mode, _windscreen.Defrost, _boat.Panel.Powered,
-        _boat.DeckDevices.Aim.X, _boat.DeckDevices.Aim.Y, _bilge.Liters, _boat.Engine.FuelLiters, _boat.Engine.OilTemperatureC);
+    private VoyageBoatEquipmentState CaptureBoatEquipment()
+    {
+        bool simulatesBilge = _boat.UsesSpeedModifier(BoatSpeedModifiers.BilgeWater);
+        return new(_boat.Engine.Mode == BoatEngineMode.Running,
+            (VoyageSaveWiperMode)_windscreen.Mode, _windscreen.Defrost, _boat.Panel.Powered,
+            _boat.DeckDevices.Aim.X, _boat.DeckDevices.Aim.Y, simulatesBilge ? _bilge.Liters : _savedBilgeLiters,
+            _boat.Engine.FuelLiters, _boat.Engine.OilTemperatureC, BearingTarget.Id,
+            simulatesBilge ? _bilge.AutomaticPumpActive : _savedBilgeAutoPumpActive);
+    }
 
     private void RestoreBoatEquipment(VoyageBoatEquipmentState state)
     {
@@ -191,8 +219,16 @@ internal sealed partial class VoyageRuntime
         _windscreen.Defrost = state.DefrostEnabled;
         _boat.Panel.SetSearchlight(state.SearchlightEnabled);
         _boat.DeckDevices.RestoreAim(new(state.SearchlightYawRadians, state.SearchlightPitchRadians));
-        _bilge.Restore(state.BilgeLiters);
-        _boat.SetBilgeWater(state.BilgeLiters);
+        if (_boat.UsesSpeedModifier(BoatSpeedModifiers.BilgeWater))
+        {
+            _bilge.Restore(state.BilgeLiters, state.BilgeAutoPumpActive);
+            _boat.SetBilgeWater(state.BilgeLiters);
+        }
+        else
+        {
+            _savedBilgeLiters = state.BilgeLiters;
+            _savedBilgeAutoPumpActive = state.BilgeAutoPumpActive;
+        }
         UpdatePanelLamps();
     }
 
@@ -208,6 +244,6 @@ internal sealed partial class VoyageRuntime
     {
         _boat.DeckDevices.HornSounded -= OnHornSounded;
         _windscreen.WiperReversed -= OnWiperReversed;
-        _boat.Panel.ManualPump -= SetManualPump;
+        if (_boat.Panel.BilgeEnabled) _boat.Panel.ManualPump -= SetManualPump;
     }
 }

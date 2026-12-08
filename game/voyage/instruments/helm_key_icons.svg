@@ -1,18 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="64" viewBox="0 0 256 64">
-  <g stroke="white" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
-    <path d="M32 15c12 0 20 7 20 17s-8 17-20 17z M11 20h14 M9 32h16 M11 44h14"/>
-    <g transform="translate(64)">
-      <path d="M10 17q5-6 11 0t11 0t11 0t11 0 M32 22v21m-8-8 8 8 8-8 M10 52l12-4 12 3 9-4 11 2"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="512" viewBox="0 0 384 512">
+  <g stroke="white" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <!-- 0: Searchlight -->
+    <g transform="translate(0 0)">
+      <path d="M62 30c24 0 38 14 38 34s-14 34-38 34z"/>
+      <path d="M100 52h9v24h-9" stroke-width="6.5"/>
+      <path d="M22 39l28 8 M18 64h32 M22 89l28-8"/>
     </g>
-    <g transform="translate(128)">
-      <circle cx="32" cy="32" r="21"/>
-      <path d="m41 18-5 18-13 10 5-18z"/>
-      <path d="m41 18-5 18-8-8z" fill="white" stroke="none"/>
+
+    <!-- 1: Sounding -->
+    <g transform="translate(128 0)">
+      <path d="M18 30q11-10 23 0t23 0t23 0t23 0"/>
+      <path d="M64 42v39 m-15-14 15 15 15-15"/>
+      <path d="M18 102l24-9 23 7 21-9 24 5"/>
     </g>
-    <g transform="translate(192)">
-      <path d="M10 13q5-5 11 0t11 0t11 0t11 0 M32 15v9"/>
-      <rect x="26" y="24" width="12" height="25" rx="6"/>
-      <path d="M19 28q-8 8 0 16 M45 28q8 8 0 16 M13 22q-13 14 0 28 M51 22q13 14 0 28" stroke-width="3"/>
+
+    <!-- 2: Bearing -->
+    <g transform="translate(256 0)">
+      <circle cx="64" cy="64" r="42"/>
+      <path d="M64 22v9 M64 97v9 M22 64h9 M97 64h9" stroke-width="6"/>
+      <path d="M84 36 73 73 44 92 55 55z" stroke-width="6.5"/>
+      <path d="M84 36 73 73 55 55z" fill="white" stroke="none"/>
+    </g>
+
+    <!-- 3: Engine -->
+    <g transform="translate(0 128)">
+      <path d="M46 34h32 M62 34v12 M20 54v30 M20 69h12"/>
+      <path d="M32 54h12l6-8h28l6 8h8v8l14-8v32l-14-8v10H78l-6 8H46l-8-10h-6z"/>
+    </g>
+
+    <!-- 4: Wiper -->
+    <g transform="translate(128 128)">
+      <path d="M19 54a64 64 0 0 1 90 0L92 90a40 40 0 0 0-56 0z"/>
+      <path d="M64 94L85 38"/>
+      <circle cx="64" cy="95" r="5.5" fill="white" stroke="none"/>
+    </g>
+
+    <!-- 5: Defrost -->
+    <g transform="translate(256 128)">
+      <path d="M20 46a68 68 0 0 1 88 0L95 80a48 48 0 0 0-62 0z"/>
+      <path d="M44 103q-6-11 0-21t0-21 m-6 7 6-8 6 8" stroke-width="6"/>
+      <path d="M64 105q-6-11 0-22t0-22 m-6 7 6-8 6 8" stroke-width="6"/>
+      <path d="M84 103q-6-11 0-21t0-21 m-6 7 6-8 6 8" stroke-width="6"/>
+    </g>
+
+    <!-- 6: Bilge Pump -->
+    <g transform="translate(0 256)">
+      <path d="M42 84V44q0-16 16-16h16"/>
+      <path d="M32 66l10-12 10 12" stroke-width="6.5"/>
+      <path d="M84 28q18 2 22 22" stroke-width="6.5"/>
+      <path d="M96 60v9 M107 69v8" stroke-width="6.5"/>
+      <path d="M18 92q11-8 23 0t23 0t23 0t23 0"/>
+      <path d="M24 107q10-7 20 0t20 0t20 0t20 0" stroke-width="6"/>
+    </g>
+
+    <!-- 7: Hydrophone -->
+    <g transform="translate(128 256)">
+      <path d="M19 26q11-9 22.5 0t22.5 0t22.5 0t22.5 0"/>
+      <path d="M64 30v17"/>
+      <rect x="52" y="47" width="24" height="49" rx="12"/>
+      <path d="M39 55q-14 17 0 34 M89 55q14 17 0 34 M27 44q-22 28 0 56 M101 44q22 28 0 56" stroke-width="6"/>
+    </g>
+
+    <!-- 8: Leave Helm -->
+    <g transform="translate(256 256)">
+      <path d="M70 26H35a9 9 0 0 0-9 9v58a9 9 0 0 0 9 9h35"/>
+      <path d="M51 64h53 M84 44l20 20-20 20"/>
+    </g>
+
+    <!-- 9: Anchor -->
+    <g transform="translate(0 384)">
+      <circle cx="64" cy="29" r="8"/>
+      <path d="M64 37v66 M41 50h46"/>
+      <path d="M29 73a35 30 0 0 0 70 0"/>
+      <path d="M20 82l9-12 10 9 M108 82l-9-12-10 9" stroke-width="6.5"/>
     </g>
   </g>
 </svg>

@@ -25,7 +25,7 @@ public sealed record VoyageJournalState([property: JsonRequired] ImmutableArray<
     {
         if (Facts.IsDefaultOrEmpty)
             throw new InvalidDataException("A persisted investigation journal requires facts.");
-        InvestigationJournal.ValidateSnapshot(Restore());
+        InvestigationJournal.ValidateSnapshot(Restore(), enforcePrerequisites: true);
     }
 
     public bool Equals(VoyageJournalState? other) => other != null && Facts.AsSpan().SequenceEqual(other.Facts.AsSpan());
