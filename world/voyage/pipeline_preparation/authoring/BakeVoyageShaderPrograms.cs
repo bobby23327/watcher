@@ -18,6 +18,7 @@ public partial class BakeVoyageShaderPrograms : AsyncSceneTest
     ];
     private static readonly string[] RenderEffects =
     [
+        Ocean.FarSurfaceShaderPath,
         VoyageStructureReflection.CaptureShaderPath,
         VoyagePipelineMaterials.Runoff,
         VoyagePipelineMaterials.Searchlight,

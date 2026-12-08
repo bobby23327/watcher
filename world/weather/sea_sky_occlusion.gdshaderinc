@@ -47,10 +47,10 @@ float sea_reflection_tile_obstruction(SeaReflectionRay ray, vec2 interval, int l
 		ivec2 last_cell, float obstruction, float penumbra) {
 	int samples = int(ceil((interval.y - interval.x) / REFLECTION_SAMPLE_SPACING_CELLS));
 	float height_budget = (peak - ray.origin_y) / sea_reflection_cell_m;
-	float distance_cells = mix(interval.x, interval.y, 0.5 / float(samples));
-	if (height_budget <= (obstruction + ray.slope) * distance_cells) return obstruction;
 	ivec2 previous_cell = ivec2(-1);
 	for (int i = 0; i < samples; i++) {
+		float distance_cells = mix(interval.x, interval.y, (float(i) + 0.5) / float(samples));
+		if (height_budget <= (obstruction + ray.slope) * distance_cells) break;
 		ivec2 cell = clamp(ivec2(ray.origin_cells + ray.heading * distance_cells), ivec2(0), last_cell);
 		// A blocker in the same cell can only contribute a smaller slope at a greater distance.
 		if (any(notEqual(cell, previous_cell))) {
@@ -60,8 +60,6 @@ float sea_reflection_tile_obstruction(SeaReflectionRay ray, vec2 interval, int l
 			obstruction = max(obstruction, (height - ray.origin_y) / reach_m - ray.slope);
 			if (obstruction >= penumbra) break;
 		}
-		distance_cells = mix(interval.x, interval.y, (float(i + 1) + 0.5) / float(samples));
-		if (height_budget <= (obstruction + ray.slope) * distance_cells) break;
 	}
 	return obstruction;
 }
@@ -143,6 +141,7 @@ float sea_reflection_atlas_obstruction(vec3 origin, vec2 heading, vec2 inverse_h
 	float atlas_start = sea_reflection_guarded_start(atlas_enter, precise_bounds);
 	float group_start = atlas_start;
 	float obstruction = 0.0;
+	float target_slope = slope * sea_reflection_cell_m;
 	for (int layer = 0; layer < regions; layer++) {
 		if (regions > REFLECTION_REGIONS_PER_GROUP && layer % REFLECTION_REGIONS_PER_GROUP == 0) {
 			vec2 group_span = sea_reflection_group_interval(origin.xz, inverse_heading, layer, regions);
@@ -153,12 +152,12 @@ float sea_reflection_atlas_obstruction(vec3 origin, vec2 heading, vec2 inverse_h
 			group_start = max(atlas_start, sea_reflection_guarded_start(group_span.x, precise_bounds));
 		}
 		vec4 region = texelFetch(sea_reflection_regions, ivec2(layer, 0), 0);
-		float target_slope = (slope + obstruction) * sea_reflection_cell_m;
 		if (region.z <= origin.y + group_start * target_slope) continue;
 		vec2 origin_cells = (origin.xz - region.xy) / sea_reflection_cell_m;
 		SeaReflectionRay ray = SeaReflectionRay(origin_cells, heading, inverse_heading, origin.y, slope);
 		obstruction = sea_reflection_obstruction(ray, grid, layer, region.z, int(region.w), obstruction, penumbra);
 		if (obstruction >= penumbra) break;
+		target_slope = (slope + obstruction) * sea_reflection_cell_m;
 	}
 	return obstruction;
 }
