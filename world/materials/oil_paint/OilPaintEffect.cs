@@ -11,15 +11,9 @@ using WindowTextures = OilPaintGpu.WindowTextures;
 [GlobalClass]
 public partial class OilPaintEffect : CompositorEffect
 {
-    public enum Axis
-    {
-        Horizontal,
-        Vertical,
-    }
-
     public static readonly RDShaderFile Program = GD.Load<RDShaderFile>("res://world/materials/oil_paint/oil_paint.glsl");
     public static readonly RDShaderFile Copy = GD.Load<RDShaderFile>("res://world/materials/oil_paint/copy_scene.glsl");
-    public static readonly RDShaderFile Moments = GD.Load<RDShaderFile>("res://world/materials/oil_paint/quadrant_moments.glsl");
+    private static readonly RDShaderFile BandedMoments = GD.Load<RDShaderFile>("res://world/materials/oil_paint/quadrant_bands.glsl");
     private static readonly RDShaderFile TileMoments = GD.Load<RDShaderFile>("res://world/materials/oil_paint/quadrant_tile.glsl");
     private static readonly RDShaderFile PairedMoments = GD.Load<RDShaderFile>("res://world/materials/oil_paint/quadrant_pair.glsl");
     private static readonly RDShaderFile ColorMoments = GD.Load<RDShaderFile>("res://world/materials/oil_paint/quadrant_color.glsl");
@@ -27,9 +21,11 @@ public partial class OilPaintEffect : CompositorEffect
     public const string Context = "watcher_oil_paint";
     public const string Source = "scene_copy";
     private static readonly StringName CopyContext = Context, SceneSnapshot = Source;
+    private static readonly StringName RenderBuffers = "render_buffers", BackBuffer = "blur_0";
     private static readonly MomentTarget CoarseTarget = new(Context + "_coarse", Context + "_coarse_depth");
     private static readonly MomentTarget FineTarget = new(Context + "_fine", Context + "_fine_depth");
     private static readonly MomentTarget StripTarget = new(Context + "_strip", Context + "_strip_depth");
+    private static readonly MomentTarget FineStripTarget = new(Context + "_fine_strip", Context + "_fine_strip_depth");
     private static readonly StringName MomentColor = "color";
     private static readonly StringName MomentDepth = "depth";
     public const int LocalSize = 8;
@@ -38,11 +34,21 @@ public partial class OilPaintEffect : CompositorEffect
     private const int MaximumKuwaharaRadius = OilPaintProfile.MaximumBrushRadius * MaximumKuwaharaRenderHeight / OilPaintProfile.BrushReferenceHeight;
     private const int DirectionalBrush = -1;
     private const int SurfacePigmentBrush = -2;
-    private const int TileRadiusLimit = 10;
+    private const int DepthTileRadiusLimit = 10;
+    private const int ColorTileRadiusLimit = 12;
+    private const int VerticalTileRadiusLimit = 32;
+    private const int MaximumBandRows = 128;
+    // The RTX 4060 exposes 24 MiB of L2, leaving room for scene inputs beyond the scratch textures.
+    private const int ScratchBudgetBytes = 23 * 1024 * 1024;
+    private const int PigmentMomentBytes = 4 * sizeof(float);
+    private const int DepthIntervalBytes = 2 * sizeof(ushort);
+    private const RenderingDevice.DataFormat SnapshotFormat = RenderingDevice.DataFormat.R16G16B16A16Sfloat;
     private const float FineBrushReferenceRadius = 2f;
     private const float FineBrushStartMetres = 2f;
     private const float FineBrushEndMetres = 11f;
     private static readonly Vector2I MomentTile = new(16, 8);
+    private static readonly Vector2I VerticalTile = new(16, 16);
+    private static readonly Vector2I WideVerticalTile = new(8, 16);
     public const RenderingDevice.TextureUsageBits CopyUsage = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.StorageBit;
     private readonly OilPaintGpu _gpu = new();
     private readonly object _settingsLock = new();
@@ -56,6 +62,22 @@ public partial class OilPaintEffect : CompositorEffect
     private OffshoreBeam _beam;
 
     private readonly record struct SceneTextures(Rid Target, Rid Source, Rid Depth);
+    private readonly record struct PaintBand(int Start, int End)
+    {
+        internal int Rows => End - Start;
+    }
+
+    private readonly record struct BandScratch(int Radius, WindowTextures Moments, WindowTextures Ring, int RingRows);
+    private readonly record struct WindowPlan(Vector2I Size, int Radius, OilPaintBrushTransition Brush, bool KeepDepth)
+    {
+        internal int TexelBytes => PigmentMomentBytes + (KeepDepth ? DepthIntervalBytes : 0);
+        internal bool Strips => Radius > TileRadiusLimit(KeepDepth);
+        internal bool FineStrips => Brush.Enabled && Brush.Radius > TileRadiusLimit(KeepDepth);
+        internal bool Banded => Strips || ((KeepDepth || Brush.Enabled) && FullBytes > ScratchBudgetBytes);
+
+        private long FullBytes => TexelBytes * (WindowArea(Radius) + (Brush.Enabled ? WindowArea(Brush.Radius) : 0));
+        private long WindowArea(int r) => (Size.X + r) * (long)(Size.Y + r);
+    }
 
     private readonly record struct MomentTarget(StringName ColorContext, StringName DepthContext)
     {
@@ -130,33 +152,52 @@ public partial class OilPaintEffect : CompositorEffect
         using var camera = data.GetRenderSceneData();
         var (beam, finish, brush) = FrameConstants(camera.GetCamProjection(), camera.GetCamTransform(), size.Y, data.GetEnvironment());
         bool paint = _frame[StrengthSlot] > 0f || _frame[^6] != 0 || _frame[^5] != 0;
-        int radius = (int)_frame[BrushSlot];
-        bool kuwahara = _frame[StrengthSlot] > 0f && radius >= 0;
-        bool keepDepth = kuwahara && _frame[DepthGuardSlot] > 0f;
-        ReclaimUnusedScratch(buffers, paint, kuwahara, brush.Enabled, radius, keepDepth);
+        int radius = _frame[StrengthSlot] > 0f ? (int)_frame[BrushSlot] : DirectionalBrush;
+        var windows = new WindowPlan(size, radius, brush, radius >= 0 && _frame[DepthGuardSlot] > 0f);
+        ReclaimUnusedScratch(buffers, windows);
         if (!beam.Active) OffshoreBeamGpu.ClearShaft(buffers);
+        bool borrowSnapshot = paint && CanBorrowSnapshot(buffers, size);
+        if (!paint || borrowSnapshot) ClearTexture(buffers, CopyContext, SceneSnapshot);
         if (!paint && !beam.Active && finish.NightAdaptation <= 0)
             return;
-        var snapshot = paint ? Texture(buffers, CopyContext, SceneSnapshot, size, RenderingDevice.DataFormat.R16G16B16A16Sfloat) : default;
+        var snapshot = paint && !borrowSnapshot ? Texture(buffers, CopyContext, SceneSnapshot, size, SnapshotFormat) : default;
+        DrawViews(buffers, camera, windows, beam, finish, paint, borrowSnapshot, snapshot);
+    }
+
+    private void DrawViews(RenderSceneBuffersRD buffers, RenderSceneData camera, WindowPlan windows,
+        OffshoreBeam beam, OilPaintFinishParameters finish, bool paint, bool borrowSnapshot, Rid snapshot)
+    {
         uint views = buffers.GetViewCount();
         for (uint view = 0; view < views; view++)
         {
             // The snapshot and neighborhood statistics both need the shaft-lit scene.
             var lens = _gpu.Offshore.PrepareView(buffers, camera, view, beam);
             var depth = buffers.GetDepthLayer(view, false);
-            var scene = new SceneTextures(buffers.GetColorLayer(view, false), paint ? snapshot : depth, depth);
-            var specular = BindFinishForView(buffers, (int)view, finish, brush);
-            DrawView(buffers, scene, size, lens, paint, specular, brush, kuwahara, keepDepth);
+            var source = borrowSnapshot ? buffers.GetTextureSlice(RenderBuffers, BackBuffer, view, 0, 1, 1) : snapshot;
+            var scene = new SceneTextures(buffers.GetColorLayer(view, false), paint ? source : depth, depth);
+            var specular = BindFinishForView(buffers, (int)view, finish, windows.Brush);
+            DrawView(buffers, scene, windows, lens, paint, specular);
         }
     }
 
-    private static void ReclaimUnusedScratch(RenderSceneBuffersRD buffers, bool paint, bool kuwahara, bool fineBrush,
-        int radius, bool keepDepth)
+    private static int TileRadiusLimit(bool keepDepth) => keepDepth ? DepthTileRadiusLimit : ColorTileRadiusLimit;
+
+    private static void ReclaimUnusedScratch(RenderSceneBuffersRD buffers, WindowPlan windows)
     {
-        if (!paint) ClearTexture(buffers, CopyContext, SceneSnapshot);
-        CoarseTarget.Reclaim(buffers, kuwahara, keepDepth);
-        FineTarget.Reclaim(buffers, fineBrush, keepDepth);
-        StripTarget.Reclaim(buffers, kuwahara && radius > TileRadiusLimit, keepDepth);
+        CoarseTarget.Reclaim(buffers, windows.Radius >= 0, windows.KeepDepth);
+        FineTarget.Reclaim(buffers, windows.Brush.Enabled, windows.KeepDepth);
+        StripTarget.Reclaim(buffers, windows.Strips, windows.KeepDepth);
+        FineStripTarget.Reclaim(buffers, windows.FineStrips, windows.KeepDepth);
+    }
+
+    private static bool CanBorrowSnapshot(RenderSceneBuffersRD buffers, Vector2I size)
+    {
+        if (!buffers.HasTexture(RenderBuffers, BackBuffer)) return false;
+        // Transparent draws have finished sampling blur_0. Subsequent engine post-processing initializes its own inputs.
+        using var format = buffers.GetTextureFormat(RenderBuffers, BackBuffer);
+        return format.Format == SnapshotFormat && format.Samples == RenderingDevice.TextureSamples.Samples1
+            && format.Width == size.X && format.Height == size.Y && format.ArrayLayers == buffers.GetViewCount()
+            && (format.UsageBits & CopyUsage) == CopyUsage;
     }
 
     private static void ClearTexture(RenderSceneBuffersRD buffers, StringName context, StringName name)
@@ -184,7 +225,11 @@ public partial class OilPaintEffect : CompositorEffect
     private static Rid Texture(RenderSceneBuffersRD buffers, StringName context, StringName name, Vector2I size,
         RenderingDevice.DataFormat format)
     {
-        if (buffers.HasTexture(context, name)) return buffers.GetTexture(context, name);
+        if (buffers.HasTexture(context, name))
+        {
+            if (buffers.GetTextureSliceSize(context, name, 0) == size) return buffers.GetTexture(context, name);
+            buffers.ClearContext(context);
+        }
         var texture = buffers.CreateTexture(context, name, format, (uint)CopyUsage,
             RenderingDevice.TextureSamples.Samples1, size, 1, 1, false, false);
         return texture.IsValid ? texture : throw new InvalidOperationException($"Cannot allocate oil paint texture {context}/{name}.");
@@ -235,118 +280,207 @@ public partial class OilPaintEffect : CompositorEffect
         return fineRadius < radius ? new(fineRadius, FineBrushReferenceRadius, FineBrushStartMetres, FineBrushEndMetres) : default;
     }
 
-    private void DrawView(RenderSceneBuffersRD buffers, SceneTextures scene, Vector2I size, Rid lens, bool paint,
-        Rid specular, OilPaintBrushTransition brush, bool kuwahara, bool keepDepth)
+    private void DrawView(RenderSceneBuffersRD buffers, SceneTextures scene, WindowPlan windows, Rid lens,
+        bool paint, Rid specular)
     {
-        var groups = (size + Vector2I.One * (LocalSize - 1)) / LocalSize;
-        var inputs = new WindowTextures(scene.Source, scene.Depth);
-        int radius = (int)_frame[BrushSlot];
-        if (paint && (!kuwahara || radius > TileRadiusLimit)) CopyFrame(scene, groups);
-        var (boxes, fine) = kuwahara
-            ? MeasureWindows(buffers, scene, size, radius, brush, keepDepth)
-            : (inputs, inputs);
-        var uniforms = PaintBindings(scene, boxes, fine, specular);
-        Dispatch(_gpu.Main.Pipeline, uniforms, groups, MemoryMarshal.AsBytes(_frame.AsSpan()), lens);
+        if (windows.Banded)
+        {
+            CopyFrame(scene, windows.Size);
+            DrawBands(buffers, scene, windows, lens, specular);
+            return;
+        }
+
+        var fullFrame = new PaintBand(0, windows.Size.Y);
+        var coarse = new WindowTextures(scene.Source, scene.Depth);
+        var fine = coarse;
+        if (windows.Radius >= 0)
+        {
+            coarse = CoarseTarget.Get(buffers, windows.Size + Vector2I.One * windows.Radius, windows.KeepDepth);
+            fine = windows.Brush.Enabled
+                ? FineTarget.Get(buffers, windows.Size + Vector2I.One * windows.Brush.Radius, windows.KeepDepth) : coarse;
+            ReduceTile(scene, coarse, fine, windows, fullFrame);
+        }
+        else if (paint) CopyFrame(scene, windows.Size);
+        PaintBandPixels(windows.Size.X, fullFrame, PaintBindings(scene, coarse, fine, specular), lens);
     }
 
-    private void CopyFrame(SceneTextures scene, Vector2I groups)
+    private void CopyFrame(SceneTextures scene, Vector2I size)
     {
         var set = _gpu.Uniforms(UniformPass.Copy, _gpu.Copy.Shader, stackalloc Binding[]
             { Binding.Image(0, scene.Target), Binding.Image(1, scene.Source) });
-        Dispatch(_gpu.Copy.Pipeline, set, groups);
+        Dispatch(_gpu.Copy.Pipeline, set, Groups(size, Vector2I.One * LocalSize));
     }
 
-    private (WindowTextures Coarse, WindowTextures Fine) MeasureWindows(RenderSceneBuffersRD buffers,
-        SceneTextures scene, Vector2I size, int radius, OilPaintBrushTransition brush, bool keepDepth)
+    private void DrawBands(RenderSceneBuffersRD buffers, SceneTextures scene, WindowPlan windows, Rid lens, Rid specular)
     {
-        int padding = KuwaharaRadius(OilPaintProfile.MaximumBrushRadius, size.Y);
-        var boxes = CoarseTarget.Get(buffers, size + Vector2I.One * padding, keepDepth);
-        var fine = brush.Enabled ? FineTarget.Get(buffers, size + Vector2I.One * brush.Radius, keepDepth) : boxes;
-        if (radius <= TileRadiusLimit)
+        int rows = BandRows(windows);
+        var coarse = AllocateBand(buffers, windows, rows, windows.Radius, CoarseTarget, windows.Strips ? StripTarget : null);
+        var fine = windows.Brush.Enabled
+            ? AllocateBand(buffers, windows, rows, windows.Brush.Radius, FineTarget, windows.FineStrips ? FineStripTarget : null)
+            : coarse;
+        var uniforms = PaintBindings(scene, coarse.Moments, fine.Moments, specular);
+        int coarseRow = 0, fineRow = 0;
+        for (int start = 0; start < windows.Size.Y; start += rows)
         {
-            ReduceTile(scene, boxes, size, radius, keepDepth, fine, brush);
-            return (boxes, fine);
+            var band = new PaintBand(start, Math.Min(start + rows, windows.Size.Y));
+            if (windows.Strips)
+            {
+                ReduceBand(scene, windows, coarse, band, ref coarseRow);
+                if (windows.FineStrips) ReduceBand(scene, windows, fine, band, ref fineRow);
+                else if (windows.Brush.Enabled) ReduceTile(scene, fine.Moments, default, windows, band, fineOnly: true);
+            }
+            else ReduceTile(scene, coarse.Moments, fine.Moments, windows, band);
+            int coarseOffset = windows.Strips ? band.Start % coarse.RingRows : 0;
+            int fineOffset = windows.FineStrips ? band.Start % fine.RingRows : 0;
+            PaintBandPixels(windows.Size.X, band, uniforms, lens, coarseOffset, fineOffset);
+        }
+    }
+
+    private static int BandRows(WindowPlan windows)
+    {
+        long coarse = (windows.Size.X + windows.Radius) * (long)windows.TexelBytes * (windows.Strips ? 2 : 1);
+        long fine = windows.Brush.Enabled
+            ? (windows.Size.X + windows.Brush.Radius) * (long)windows.TexelBytes * (windows.FineStrips ? 2 : 1) : 0;
+        // Each ring retains one radius of rows from the preceding dispatch.
+        long halos = coarse * windows.Radius + fine * windows.Brush.Radius;
+        int rows = (int)Math.Clamp((ScratchBudgetBytes - halos) / (coarse + fine), LocalSize, MaximumBandRows);
+        return Math.Min(windows.Size.Y, rows / LocalSize * LocalSize);
+    }
+
+    private static BandScratch AllocateBand(RenderSceneBuffersRD buffers, WindowPlan windows, int rows,
+        int radius, MomentTarget target, MomentTarget? strip)
+    {
+        int columns = windows.Size.X + radius;
+        var moments = target.Get(buffers, new(columns, rows + radius), windows.KeepDepth);
+        if (strip is not MomentTarget horizontal) return new(radius, moments, default, 0);
+        int ringRows = rows + radius;
+        return new(radius, moments, horizontal.Get(buffers, new(columns, ringRows), windows.KeepDepth), ringRows);
+    }
+
+    private void ReduceBand(SceneTextures scene, WindowPlan windows, BandScratch scratch, PaintBand band, ref int nextRow)
+    {
+        int radius = scratch.Radius;
+        int columns = windows.Size.X + radius;
+        int momentEnd = band.End + radius;
+        int rowEnd = Math.Min(windows.Size.Y, momentEnd);
+        // The horizontal and vertical rings let adjacent bands reuse the same halo without redoing its sums.
+        if (nextRow < rowEnd)
+        {
+            Span<int> horizontal = stackalloc int[8] { windows.Size.X, radius, nextRow, scratch.RingRows, 0, 0, 0, 0 };
+            _frame.AsSpan(^4).CopyTo(MemoryMarshal.Cast<int, float>(horizontal[4..]));
+            RunStrip(WindowPass.Horizontal, new(scene.Source, scene.Depth), scratch.Ring,
+                windows.KeepDepth, Groups(new(columns, rowEnd - nextRow), new(StripeLanes, 1)), horizontal);
         }
 
-        ReduceStrips(buffers, scene, boxes, size, radius, padding, keepDepth);
-        if (brush.Enabled)
-        {
-            if (brush.Radius <= TileRadiusLimit)
-                ReduceTile(scene, fine, size, brush.Radius, keepDepth, fineDepthLimit: brush.End);
-            else
-                ReduceStrips(buffers, scene, fine, size, brush.Radius, padding, keepDepth);
-        }
-        return (boxes, fine);
+        bool wide = radius > VerticalTileRadiusLimit;
+        int momentRows = momentEnd - nextRow;
+        ReadOnlySpan<int> vertical = [windows.Size.Y, radius, nextRow, momentRows];
+        RunStrip(wide ? WindowPass.WideVertical : WindowPass.Vertical, scratch.Ring, scratch.Moments,
+            windows.KeepDepth, Groups(new(columns, momentRows), wide ? WideVerticalTile : VerticalTile), vertical);
+        nextRow = momentEnd;
     }
 
-    private void ReduceStrips(RenderSceneBuffersRD buffers, SceneTextures scene, WindowTextures boxes, Vector2I size,
-        int radius, int padding, bool keepDepth)
+    private void RunStrip(WindowPass pass, WindowTextures inputs, WindowTextures outputs, bool depth,
+        Vector2I groups, ReadOnlySpan<int> constants)
     {
-        var rows = StripTarget.Get(buffers, size + new Vector2I(padding, 0), keepDepth);
-        var kernel = _gpu.PrepareMoments(keepDepth ? Moments : ColorMoments, WindowPass.Strip, keepDepth);
-        ReduceStrip(kernel, Axis.Horizontal, new(scene.Source, scene.Depth), rows, size, radius, keepDepth);
-        ReduceStrip(kernel, Axis.Vertical, rows, boxes, size, radius, keepDepth);
-    }
-
-    private void ReduceStrip(OilPaintGpu.Kernel kernel, Axis axis, WindowTextures inputs, WindowTextures outputs,
-        Vector2I size, int radius, bool keepDepth)
-    {
-        bool horizontal = axis == Axis.Horizontal;
-        var pass = horizontal ? UniformPass.StripHorizontal : UniformPass.StripVertical;
+        var kernel = _gpu.PrepareMoments(BandedMoments, pass, depth);
+        var uniformPass = pass == WindowPass.Horizontal ? UniformPass.StripHorizontal : UniformPass.StripVertical;
         ReadOnlySpan<Binding> bindings = stackalloc Binding[]
         {
             Binding.Sampled(0, _gpu.Nearest, inputs.Color), Binding.Image(2, outputs.Color),
             Binding.Sampled(1, _gpu.Nearest, inputs.Depth), Binding.Image(3, outputs.Depth),
         };
-        var uniforms = _gpu.Uniforms(pass, kernel.Shader, keepDepth ? bindings : bindings[..2]);
-        Span<float> constants = stackalloc float[8];
-        constants[0] = size.X;
-        constants[1] = size.Y;
-        constants[2] = radius;
-        constants[3] = (float)axis;
-        _frame.AsSpan(^4).CopyTo(constants[4..]);
-        var groups = horizontal
-            ? new Vector2I((size.X + radius + StripeLanes - 1) / StripeLanes, size.Y)
-            : new Vector2I((size.Y + radius + StripeLanes - 1) / StripeLanes, size.X + radius);
+        var uniforms = _gpu.Uniforms(uniformPass, kernel.Shader, depth ? bindings : bindings[..2]);
         Dispatch(kernel.Pipeline, uniforms, groups, MemoryMarshal.AsBytes(constants));
     }
 
-    private void ReduceTile(SceneTextures scene, WindowTextures boxes, Vector2I size, int radius, bool keepDepth,
-        WindowTextures fine = default, OilPaintBrushTransition brush = default, float fineDepthLimit = 0)
+    private void ReduceTile(SceneTextures scene, WindowTextures boxes, WindowTextures fine, WindowPlan windows,
+        PaintBand band, bool fineOnly = false)
     {
-        bool paired = brush.Enabled;
-        var kernel = _gpu.PrepareMoments(keepDepth ? (paired ? PairedMoments : TileMoments) : ColorMoments,
-            paired ? WindowPass.Paired : WindowPass.Tile, keepDepth);
-        var uniforms = TileBindings(kernel.Shader, scene, boxes, fine, paired, keepDepth);
-        var groups = (size + Vector2I.One * radius + MomentTile - Vector2I.One) / MomentTile;
-        Span<int> constants = stackalloc int[12];
-        constants[0] = size.X;
-        constants[1] = size.Y;
-        constants[2] = radius;
-        constants[3] = BitConverter.SingleToInt32Bits(paired ? brush.End : fineDepthLimit);
-        _frame.AsSpan(^4).CopyTo(MemoryMarshal.Cast<int, float>(constants[4..8]));
-        constants[8] = brush.Radius;
-        constants[9] = keepDepth ? 1 : 0;
-        constants[10] = constants[11] = 0;
-        Dispatch(kernel.Pipeline, uniforms, groups, MemoryMarshal.AsBytes(paired ? constants : constants[..8]));
+        bool paired = windows.Brush.Enabled && !fineOnly;
+        bool banded = windows.Banded;
+        var pass = (banded, paired) switch
+        {
+            (true, true) => WindowPass.BandPaired,
+            (true, false) => WindowPass.BandTile,
+            (false, true) => WindowPass.Paired,
+            _ => WindowPass.Tile,
+        };
+        var shader = banded ? BandedMoments : !windows.KeepDepth ? ColorMoments : paired ? PairedMoments : TileMoments;
+        var kernel = _gpu.PrepareMoments(shader, pass, windows.KeepDepth);
+        var uniforms = TileBindings(kernel.Shader, pass, scene, boxes, fine, windows.KeepDepth);
+        int radius = fineOnly ? windows.Brush.Radius : windows.Radius;
+        var groups = Groups(new(windows.Size.X + radius, band.Rows + radius), MomentTile);
+        Span<int> constants = stackalloc int[16];
+        Dispatch(kernel.Pipeline, uniforms, groups,
+            MemoryMarshal.AsBytes(TileConstants(constants, windows, band, radius, paired, banded)));
     }
 
-    private Rid TileBindings(Rid shader, SceneTextures scene, WindowTextures boxes, WindowTextures fine, bool paired, bool keepDepth)
+    private ReadOnlySpan<int> TileConstants(Span<int> constants, WindowPlan windows, PaintBand band, int radius,
+        bool paired, bool banded)
+    {
+        constants[0] = windows.Size.X;
+        constants[1] = windows.Size.Y;
+        constants[2] = radius;
+        constants[3] = BitConverter.SingleToInt32Bits(windows.Brush.End);
+        _frame.AsSpan(^4).CopyTo(MemoryMarshal.Cast<int, float>(constants[4..8]));
+        int count = 8;
+        if (paired)
+        {
+            constants[count++] = windows.Brush.Radius;
+            constants[count++] = windows.KeepDepth ? 1 : 0;
+            constants[count++] = 0;
+            constants[count++] = 0;
+        }
+        if (banded)
+        {
+            constants[count++] = band.Start;
+            constants[count++] = band.End;
+            constants[count++] = 0;
+            constants[count++] = 0;
+        }
+        return constants[..count];
+    }
+
+    private Rid TileBindings(Rid shader, WindowPass pass, SceneTextures scene, WindowTextures boxes, WindowTextures fine, bool keepDepth)
     {
         Span<Binding> bindings = stackalloc Binding[7];
-        bindings[0] = Binding.Image(0, scene.Target);
+        bool banded = pass is WindowPass.BandTile or WindowPass.BandPaired;
+        bindings[0] = Binding.Image(0, banded ? scene.Source : scene.Target);
         bindings[1] = Binding.Sampled(1, _gpu.Nearest, scene.Depth);
         bindings[2] = Binding.Image(2, boxes.Color);
-        bindings[3] = Binding.Image(4, scene.Source);
-        int count = 4;
+        int count = 3;
+        if (!banded) bindings[count++] = Binding.Image(4, scene.Source);
         if (keepDepth) bindings[count++] = Binding.Image(3, boxes.Depth);
-        if (paired)
+        if (pass is WindowPass.Paired or WindowPass.BandPaired)
         {
             bindings[count++] = Binding.Image(5, fine.Color);
             if (keepDepth) bindings[count++] = Binding.Image(6, fine.Depth);
         }
-        return _gpu.Uniforms(paired ? UniformPass.Paired : UniformPass.Tile, shader, bindings[..count]);
+        var uniformPass = pass switch
+        {
+            WindowPass.Tile => UniformPass.Tile,
+            WindowPass.Paired => UniformPass.Paired,
+            WindowPass.BandTile => UniformPass.BandTile,
+            WindowPass.BandPaired => UniformPass.BandPaired,
+            _ => throw new ArgumentOutOfRangeException(nameof(pass)),
+        };
+        return _gpu.Uniforms(uniformPass, shader, bindings[..count]);
     }
+
+    private void PaintBandPixels(int width, PaintBand band, Rid uniforms, Rid lens, int coarseOffset = 0, int fineOffset = 0)
+    {
+        Span<int> constants = stackalloc int[_frame.Length];
+        _frame.AsSpan(..^4).CopyTo(MemoryMarshal.Cast<int, float>(constants[..^4]));
+        constants[^4] = band.Start;
+        constants[^3] = band.End;
+        constants[^2] = coarseOffset;
+        constants[^1] = fineOffset;
+        Dispatch(_gpu.Main.Pipeline, uniforms, Groups(new(width, band.Rows), Vector2I.One * LocalSize),
+            MemoryMarshal.AsBytes(constants), lens);
+    }
+
+    private static Vector2I Groups(Vector2I size, Vector2I tile) => (size + tile - Vector2I.One) / tile;
 
     private Rid PaintBindings(SceneTextures scene, WindowTextures boxes, WindowTextures fine, Rid specular)
     {

@@ -12,6 +12,8 @@ internal sealed class OffshoreBeamGpu
     private const int ExposureTimeSlot = 37;
     private const int BeamHullCorners = 8;
     private const int FarCapBit = 4;
+    private const int ShaftAllocationStep = 64;
+    private const int RetainedShaftAreaRatio = 2;
     private const float EyePlaneW = 0.001f;
     private const float SubpixelPupilDiameter = 0.6f, ResolvedPupilDiameter = 1.7f;
     private const float SignalGlow = 0.65f, SignalFlash = 10f;
@@ -64,7 +66,7 @@ internal sealed class OffshoreBeamGpu
         if (values[PupilWeightSlot] > 0f) star = Star(buffers, layer, depth, pupilImage);
         if (region.HasArea())
         {
-            var shaft = Target(buffers, ShaftContext, Shaft, low, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
+            var shaft = ShaftTarget(buffers, low, region.Size);
             CompositeShaft(buffers, layer, depth, shaft, region.Size, beam.ResolutionDivisor);
         }
         return _gpu.Uniforms(UniformPass.LensFinish, _gpu.Main.Shader,
@@ -278,6 +280,21 @@ internal sealed class OffshoreBeamGpu
     }
 
     private static Vector2I Divide(Vector2I size, int stride) => (size + Vector2I.One * (stride-1)) / stride;
+
+    private static Rid ShaftTarget(RenderSceneBuffersRD buffers, Vector2I full, Vector2I region)
+    {
+        // A moving beam can cross the next texel every frame. Retain a small capacity margin for its next bounds.
+        var extent = (Divide(region, ShaftAllocationStep) * ShaftAllocationStep).Min(full);
+        if (buffers.HasTexture(ShaftContext, Shaft))
+        {
+            var current = buffers.GetTextureSliceSize(ShaftContext, Shaft, 0);
+            if (buffers.GetViewCount() > 1) extent = extent.Max(current).Min(full);
+            bool fits = current.X >= extent.X && current.Y >= extent.Y;
+            bool close = current.X * (long)current.Y <= RetainedShaftAreaRatio * (long)extent.X * extent.Y;
+            if (fits && close) return buffers.GetTexture(ShaftContext, Shaft);
+        }
+        return Target(buffers, ShaftContext, Shaft, extent, RenderingDevice.DataFormat.R16G16B16A16Sfloat);
+    }
 
     private static Rid Target(RenderSceneBuffersRD buffers, StringName context, StringName name, Vector2I size,
         RenderingDevice.DataFormat format)

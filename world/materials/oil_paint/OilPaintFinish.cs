@@ -95,7 +95,7 @@ public partial class OilPaintEffect
             if (!specular.IsValid)
                 finish = finish with { Highlights = OilPaintHighlightSource.FineLuminance };
         }
-        _gpu.UploadFinish(finish, brush);
+        _gpu.UploadFinish(finish, brush, new(_frame[^4], _frame[^3], _frame[^2], _frame[^1]));
         return specular;
     }
 }

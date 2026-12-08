@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bk217faqlytq2"
+path="res://.godot/imported/quadrant_bands.glsl-34bb76aa24daaca6709d54a0b0a428ac.res"
+
+[deps]
+
+source_file="res://world/materials/oil_paint/quadrant_bands.glsl"
+dest_files=["res://.godot/imported/quadrant_bands.glsl-34bb76aa24daaca6709d54a0b0a428ac.res"]
+
+[params]
+

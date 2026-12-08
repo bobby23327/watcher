@@ -134,7 +134,8 @@ vec2 integrate_face(vec3 origin, vec3 ray, vec3 direction, float limit, float ji
 }
 
 void main() {
-	ivec2 cell = ivec2(gl_GlobalInvocationID.xy) + ivec2(beam.region.xy);
+	ivec2 local_cell = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 cell = local_cell + ivec2(beam.region.xy);
 	if (any(greaterThanEqual(cell, ivec2(beam.region.zw)))) return;
 #ifdef OFFSHORE_MULTISAMPLE_DEPTH
 	ivec2 size = textureSize(scene_depth);
@@ -155,5 +156,5 @@ void main() {
 	for (int face = 0; face < int(beam.lens.w); ++face)
 		total += integrate_face(origin,ray,beacon_face(beam.axis.xyz,face,int(beam.lens.w)),limit,jitter);
 	// Reverse depth scaled into half precision, independent of the camera's far plane.
-	imageStore(shaft, cell, vec4(total, z*1024.0, 0.0));
+	imageStore(shaft, local_cell, vec4(total, z*1024.0, 0.0));
 }
