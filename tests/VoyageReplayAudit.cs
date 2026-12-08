@@ -32,7 +32,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
     private RenderTrace _renderTrace;
     private FftSea _fft;
 
-    internal VoyageReplayAudit(Main game, bool traceCallbacks = false)
+    internal VoyageReplayAudit(Main game, bool traceCallbacks = false, bool timePostSky = false)
     {
         var station = game.Station;
         var weather = station.Ocean;
@@ -45,6 +45,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         _coastStreaming = game.Voyage.GetNode<VoyageStreaming>("Sectors");
         BoundPatrol(root, game, station, weather);
         BoundAudio(station);
+        if (timePostSky) MeasurePostSky(weather.GetNode<MaritimeLight>("MaritimeAir"));
         if (traceCallbacks)
         {
             BoundLaunchCallbacks(root);
@@ -142,6 +143,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
             _drawFrame = Engine.GetProcessFrames();
         }
         _renderTrace?.Record(_drawStarted, end);
+        if (_postSkyDevice != null) RenderingServer.CallOnRenderThread(Callable.From(ReadPostSky));
     }
 
     internal void Reset(long now)
@@ -155,6 +157,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
             span.Take();
         }
         _rows.Append(StreamingColumns);
+        if (_postSkyDevice != null) _rows.Append(PostSkyColumns);
         _rows.AppendLine();
         _lastFrame = now;
         _lastPhysics = Engine.GetPhysicsFrames();
@@ -185,6 +188,7 @@ internal sealed partial class VoyageReplayAudit : IDisposable
         if (_renderTrace != null) _rows.Append(CultureInfo.InvariantCulture, $",{now},{_drawStarted},{_drawFinished},{_drawFrame}");
         AppendSpans();
         AppendStreaming();
+        if (_postSkyDevice != null) AppendPostSky();
         _rows.AppendLine();
         _lastFrame = now;
         _lastPhysics = physics;

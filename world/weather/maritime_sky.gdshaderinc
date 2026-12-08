@@ -527,6 +527,10 @@ vec4 low_clouds(vec3 eye_km, vec3 ray, vec2 pixel, vec2 clip_km) {
 	deck.distances = vec2(max(deck.distances.x, clip_km.x), min(deck.distances.y, clip_km.y));
 	scud.distances = vec2(max(scud.distances.x, clip_km.x), min(scud.distances.y, clip_km.y));
 	if (max(deck.distances.y - deck.distances.x, scud.distances.y - scud.distances.x) <= 0.0) { return vec4(0.0); }
+#ifdef CLOUD_COMPUTE
+	// Opaque depth can end every band before its first step, so defer the neighbouring ray.
+	prepare_cloud_pixel_radius(ray);
+#endif
 	return composite_cloud_bands(eye_km, ray, cloud_lighting(ray), deck, scud, bands.offset);
 }
 

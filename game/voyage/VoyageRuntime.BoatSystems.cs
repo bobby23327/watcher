@@ -32,6 +32,8 @@ internal sealed partial class VoyageRuntime
         _instrumentLight = _nightLights.GetNode<SpotLight3D>("InstrumentLight");
         _cabinLight = _nightLights.GetNode<OmniLight3D>("CabinLight");
         _instrumentEnergy = _instrumentLight.LightEnergy;
+        // Voltage sag cannot extinguish a powered instrument lamp.
+        if (_instrumentEnergy == 0f) _instrumentLight.ShadowEnabled = false;
         _cabinEnergy = _cabinLight.LightEnergy;
         _hornAudio = new LaunchHornAudio { Name = "HornAudio" };
         AddChild(_hornAudio);

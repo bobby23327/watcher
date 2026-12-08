@@ -7,6 +7,7 @@ internal sealed class CloudRenderGpu
 {
     private const int GroupSide = 8;
     internal const string TraceStart = "watcher.cloud.trace.";
+    internal const string DepthEnd = "watcher.cloud.depth-end";
     internal const string TraceEnd = "watcher.cloud.trace-end";
     internal const string AuroraEnd = "watcher.cloud.aurora-end";
     internal const string CompositeEnd = "watcher.cloud.composite-end";
@@ -131,6 +132,7 @@ internal sealed class CloudRenderGpu
         Rid textures = TextureSet(weatherTextures);
         if (timing) _device.CaptureTimestamp(TraceStart + reset);
         if (_msaa) PrepareDepth(size, pass.Depth, auroraActive);
+        if (timing) _device.CaptureTimestamp(DepthEnd);
         Trace(size, textures, pass.Trace);
         if (timing) _device.CaptureTimestamp(TraceEnd);
         if (auroraActive)

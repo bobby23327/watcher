@@ -9,7 +9,8 @@ const float TAU = 6.28318530718;
 uniform sampler2D cloud_blue_noise;
 
 float cloud_jitter;
-float cloud_pixel_rad = 0.0028;
+float cloud_pixel_rad = -1.0;
+vec2 trace_uv;
 float front_km = CLOUD_VISIBLE_KM;
 float front_cell = 0.0;
 float deck_moment_km = 0.0;
@@ -39,6 +40,11 @@ void record_rain_end(float distance_km, float opacity) {
 
 bool trace_discharge = false;
 bool trace_wall_beacon = false;
+
+void prepare_cloud_pixel_radius(vec3 ray) {
+	if (cloud_pixel_rad >= 0.0) { return; }
+	cloud_pixel_rad = half_pixel_rad(trace_uv, eye_m.xyz, ray, ivec2(trace_depth_layout.xy));
+}
 
 #include "res://world/weather/maritime_sky.gdshaderinc"
 #include "res://world/weather/solar_cloud_projection.gdshaderinc"
@@ -209,7 +215,7 @@ void store_history(ivec2 pixel, vec4 color, vec4 geometry) {
 	imageStore(cloud_color, pixel, color);
 #ifdef CLOUD_COMPACT_HISTORY
 	imageStore(cloud_geometry, pixel, uvec4(encode_geometry(geometry.xyz), 0u, 0u, 0u));
-	if (view_lighting.y > 0.0) { imageStore(cloud_shafts_image, pixel, vec4(geometry.w)); }
+	if (shaft_history_available(CURRENT_SHAFTS)) { imageStore(cloud_shafts_image, pixel, vec4(geometry.w)); }
 #else
 	if (rain_history(geometry.z)) { geometry.x = conservative_half_distance_km(geometry.x); }
 	imageStore(cloud_geometry, pixel, geometry);
@@ -230,7 +236,7 @@ float jitter_sample(ivec2 pixel) {
 	return fract(noise + time_slice * 0.61803398875);
 }
 
-void trace_cloud(ivec2 pixel, ivec2 size, HalfPixelView view, bool discharge, out vec4 color, out vec4 geometry) {
+void trace_cloud(ivec2 pixel, HalfPixelView view, bool discharge, out vec4 color, out vec4 geometry) {
 	front_km = CLOUD_VISIBLE_KM;
 	front_cell = 0.0;
 	deck_moment_km = 0.0;
@@ -240,7 +246,7 @@ void trace_cloud(ivec2 pixel, ivec2 size, HalfPixelView view, bool discharge, ou
 	trace_wall_beacon = discharge && wall_beacon_published();
 	float limit_km = min(view.scene_km, CLOUD_VISIBLE_KM);
 	cloud_jitter = jitter_sample(pixel);
-	cloud_pixel_rad = half_pixel_rad(view.uv, view.origin, view.ray, size);
+	trace_uv = view.uv;
 	vec3 eye = view.origin * WORLD_TO_KM;
 	color = sky_cloud_layers(eye, view.ray, vec2(pixel), limit_km, view.opaque <= 0.0);
 	if (deck_moment_weight > VISIBLE_CLOUD_ALPHA) {
@@ -449,7 +455,7 @@ void sample_trace_pixel(ivec2 pixel, ivec2 size, int mode, bool phase_pixel,
 	}
 	view = half_pixel_view(pixel, size);
 	if (phase_pixel || !reuse_cloud(pixel, size, view, color, geometry)) {
-		trace_cloud(pixel, size, view, phase_pixel, color, geometry);
+		trace_cloud(pixel, view, phase_pixel, color, geometry);
 	}
 }
 
@@ -467,7 +473,6 @@ void main() {
 	if (inside) { sample_trace_pixel(pixel, size, mode, phase_pixel, view, color, geometry); }
 	if (accumulates_fresh(mode, tiled, phase)) {
 		share_fresh_sample(inside && phase_pixel, color);
-		memoryBarrierShared();
 		barrier();
 		if (inside && phase_pixel) { color = accumulate_fresh(pixel, size, view, color, geometry); }
 	}

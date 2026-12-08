@@ -48,13 +48,14 @@ internal partial class VoyageSurfacePreparation : Node
         if (!Supported || !patrol.IsInsideTree() || patrol.IsQueuedForDeletion() || !patrol.OpeningComplete) return;
         var catalog = GD.Load<PackedScene>(ScenePath) ?? throw new FileNotFoundException($"Missing {ScenePath}.", ScenePath);
         var preparation = Start(patrol, catalog);
-        preparation._samples = preparation._samples.Where(IsBackgroundSample).ToArray();
+        preparation._samples = preparation._samples.Where(IsUncoveredPatrolSample).ToArray();
         if (preparation.HasPending) preparation.DrawDuringPatrol();
         else preparation.QueueFree();
     }
 
-    private static bool IsBackgroundSample(string key) => key == SearchlightSample ||
-        key.StartsWith(HelmSamplePrefix, StringComparison.Ordinal) || key.StartsWith(LegacySamplePrefix, StringComparison.Ordinal);
+    // The original WATCH's streamed scenes prepare their actual geometry before reveal.
+    private static bool IsUncoveredPatrolSample(string key) => key == SearchlightSample ||
+        key.StartsWith(HelmSamplePrefix, StringComparison.Ordinal);
 
     private async void DrawDuringPatrol()
     {

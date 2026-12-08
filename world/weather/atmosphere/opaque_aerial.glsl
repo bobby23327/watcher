@@ -97,9 +97,9 @@ void main() {
 	if (depth <= 0.0) { discard; }
 	vec2 uv = gl_FragCoord.xy / vec2(depth_size());
 	vec4 view = view_from_clip * vec4(uv * 2.0 - 1.0, depth, 1.0);
-	vec3 point = view.xyz / view.w;
-	float view_depth_m = -point.z;
+	float view_depth_m = -(view.z / view.w);
 	if (view_depth_m <= max(native_fog_length_m, ATM_MIN_VIEW_DEPTH_M)) { discard; }
+	vec3 point = vec3(view.xy / view.w, -view_depth_m);
 	bool ortho = solar_and_ortho.w > 0.5;
 	vec3 view_ray = ortho ? vec3(0.0, 0.0, -1.0) : normalize(point);
 	vec3 ray = normalize(mat3(world_from_view) * view_ray);

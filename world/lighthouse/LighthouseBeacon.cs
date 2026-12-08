@@ -345,7 +345,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
         _apertureMaterial.SetShaderParameter(OpticalTintParameter, ScaleSrgbColor(color, Signal.BeamGain));
         _projector.Visible = beamActive;
         UpdateProjectorEnergy();
-        _lowerSpill.Visible = beamActive;
+        _lowerSpill.Visible = beamActive && _lowerSpill.LightEnergy > 0f;
         _lensExit.Visible = beamActive;
         _lensExit.LightEnergy = _lensExitEnergy * Signal.BeamGain;
         _chamberLight.Visible = chamberActive;
@@ -378,6 +378,7 @@ public partial class LighthouseBeacon : Node3D, IEnvironmentPlayback
     private void ApplySolarDaylight(float daylight)
     {
         _lowerSpill.LightEnergy = _nightSpillEnergy * Mathf.Lerp(1.0f, DaylightSpillFraction, daylight) * Signal.BeamGain;
+        _lowerSpill.Visible = _beam.Visible && _lowerSpill.LightEnergy > 0f;
         _exteriorFill.Visible = Powered && daylight < ExteriorFillDaylightCutoff && Signal.ChamberGain > 0.001f;
         _exteriorFill.LightEnergy = _nightExteriorFillEnergy * (1f - Mathf.SmoothStep(0f, ExteriorFillDaylightCutoff, daylight)) * Signal.ChamberGain;
         _beamMaterial.SetShaderParameter(DaylightParameter, daylight);

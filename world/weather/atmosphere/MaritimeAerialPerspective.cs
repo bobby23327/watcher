@@ -9,6 +9,9 @@ internal partial class MaritimeAerialPerspective : CompositorEffect
     internal readonly record struct Visibility(Vector4 Profile, float SeaLevelKm, Vector4 Front);
 
     internal const string ShaderPath = "res://world/weather/atmosphere/opaque_aerial.glsl";
+    internal const string TimingBegin = "watcher.aerial.begin";
+    internal const string TimingEnd = "watcher.aerial.end";
+    internal volatile bool CaptureGpuTimings;
     private static readonly StringName SkyBuffers = "sky_buffers";
     private static readonly StringName FogBlack = "half_texture";
     private static readonly StringName FogWhite = "quarter_texture";
@@ -130,9 +133,12 @@ internal partial class MaritimeAerialPerspective : CompositorEffect
         bool msaa = buffers.GetMsaa3D() != RenderingServer.ViewportMsaa.Disabled;
         int index = msaa ? 1 : 0;
         var renderer = _gpu[index] ??= new AerialPerspectiveGpu(_shader, msaa);
+        var timingDevice = CaptureGpuTimings ? RenderingServer.GetRenderingDevice() : null;
+        timingDevice?.CaptureTimestamp(TimingBegin);
         for (uint view = 0; view < buffers.GetViewCount(); view++)
             renderer.Draw(buffers, scene, view, frame, Probe(buffers, FogBlack, view), Probe(buffers, FogWhite, view),
                 resolveColor: !_resolveWithClouds);
+        timingDevice?.CaptureTimestamp(TimingEnd);
     }
 
     internal void ReleaseOnRenderThread()
